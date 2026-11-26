@@ -11,7 +11,7 @@ description: >-
   deliberately IGNORE the host project's own conventions. Do NOT auto-apply this in a
   codebase with established team standards (e.g. an employer's monorepo) unless the
   user explicitly asks for the canon there. This is the rulebook for WRITING code; to
-  AUDIT existing changes against it, use laravel-kanon-audit instead.
+  AUDIT existing changes against it, use kanon-pr-audit instead.
 ---
 
 # The Kanon
@@ -80,7 +80,7 @@ Each rule in the reference files starts with its ID, a stable code such as `ORCH
 
 ## Companions
 
-- `laravel-kanon-audit` audits a branch, PR, or diff against these same references.
+- `kanon-pr-audit` audits a branch, PR, or diff against these same references.
 - `symfony-kanon` is the Symfony overlay. It reads `php-core.md` and
   `reliability.md` from this skill's `references/` folder.
 - The canon covers standards, not correctness: keep using normal judgment (and

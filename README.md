@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks code against it (`laravel-kanon-audit`), a Symfony overlay of the Kanon (`symfony-kanon`), the skeleton of a Next.js Kanon (`nextjs-kanon`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), a Symfony overlay of the Kanon (`symfony-kanon`), the skeleton of a Next.js Kanon (`nextjs-kanon`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -20,12 +20,17 @@ Five folders, five different jobs:
   MAY (RFC 2119), split into 13 reference files by what you are writing. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `laravel-kanon-audit`: the audit, run after writing. It checks a branch or diff
-  against the same reference files, one subagent per rule family, and takes each
-  finding's severity from the rule's keyword. Every finding cites the rule's ID.
+- `kanon-pr-audit`: the audit, run after writing, for Laravel and Symfony diffs. It
+  checks a branch or diff against the reference files, one subagent per rule family,
+  and takes each finding's severity from the rule's keyword. Every finding cites the
+  rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch: canon-first
+  reports a project conflict as a finding, project-first as a suggestion. It writes
+  `findings.json`, validated against the schema in its `references/` folder.
+- `laravel-kanon-audit`: now a pointer to `kanon-pr-audit`. It stays so existing
+  installs and project templates that call `/laravel-kanon-audit` keep working.
 - `symfony-kanon`: the Kanon's Symfony rules, on top of the
   `php-core.md` and `reliability.md` files it reads from `laravel-kanon`'s `references/`
-  folder, so install it next to `laravel-kanon`. It has no audit yet.
+  folder, so install it next to `laravel-kanon`. `kanon-pr-audit` audits its code too.
 - `nextjs-kanon`: the Kanon for the Next.js frontend of a product with its own API. Its
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
@@ -43,8 +48,9 @@ Five folders, five different jobs:
   load` then copies the overlay into the working tree and hides it through `.git/info/exclude`.
   The record template is `kanon/standards-discovery/references/policy-record.md`.
 
-Install `laravel-kanon` and `laravel-kanon-audit` together. The audit reads the
-rulebook's `references/` folder, so the two folders must sit next to each other.
+Install `laravel-kanon` and `kanon-pr-audit` together (and `symfony-kanon` for Symfony
+apps). The audit reads the rulebook's `references/` folder, so the folders must sit
+next to each other.
 
 ### Changing a rule
 
@@ -172,7 +178,7 @@ writes them into the Desktop task folders.
 ## Install
 
 Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/`
-to use it in every project. Install `laravel-kanon` and `laravel-kanon-audit`
+to use it in every project. Install `laravel-kanon` and `kanon-pr-audit`
 side by side. Install `symfony-kanon` next to `laravel-kanon` too, because it reads
 files from `laravel-kanon`'s `references/` folder.
 
