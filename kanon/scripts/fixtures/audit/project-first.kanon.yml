@@ -1,0 +1,7 @@
+mode: project-first
+overlay:
+  - id: ORCH-008
+    effect: change
+    rule: .ai/rules/project/logging.md
+    evidence:
+      - CLAUDE.md:12
