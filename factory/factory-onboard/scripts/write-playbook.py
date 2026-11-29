@@ -30,7 +30,7 @@ POST_MERGE_BODY = (
     "- Deploy check: none\n"
     "- Sentry: none\n"
     "- Failure simulator: covers this repo only if `targets.yml` in codysseydev/codyssey-failure-sim lists it. "
-    "Today it runs only the Codyssey backend, so PRs here get `not-applied`. Covering this repo needs an owner change "
+    "Today it runs only the Codyssey backend (codysseydev/codyssey); PRs in other repos get `not-applied`. Covering this repo needs an owner change "
     "in that repo (entry, scenario folder, stack support), see its README \"Adding a product\"."
 )
 GATE_WORDS = {"lint", "check", "analyse", "analyze", "typecheck", "test", "phpstan", "pint", "arkitect", "rector", "build", "cs"}
