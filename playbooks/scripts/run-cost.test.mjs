@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,12 +112,8 @@ test('6: the second next prints only the increment and the increments sum to the
   assert.equal(c.cost_usd, 0);
   close(a.cost_usd + b.cost_usd + c.cost_usd, c.total_usd);
   close(stateOf(fx).reported_usd, 6);
-  assert.deepEqual(readdirNames(fx.stateDir), [`${SID}.json`]);
+  assert.deepEqual(readdirSync(fx.stateDir), [`${SID}.json`]);
 });
-
-function readdirNames(dir) {
-  return execFileSync('ls', [dir], { encoding: 'utf8' }).split('\n').filter(Boolean);
-}
 
 test('7: no session id or no transcript gives null with a reason, and the own file is picked', () => {
   const fx = fixture();
