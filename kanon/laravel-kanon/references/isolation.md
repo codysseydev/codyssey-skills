@@ -26,7 +26,7 @@ Separate application surfaces (the customer-facing app and an admin panel, for e
 - `ISO-010` Each application **MUST** own its read models (read-only, pointing at the same tables), its write models (carrying finders, invariants, and state transitions for anything it mutates), and its enums.
 - `ISO-011` Cross-application event subscriptions **MUST NOT** exist: an application's provider never registers a listener on another application's event, by `::class` or by string FQCN. There is no listener exception.
 - `ISO-012` Every side effect of an application's action (history rows, audit rows, cache flushes, notification emails) **MUST** be handled by that application's own listeners. An application **MUST NOT** dispatch another application's domain events to reuse its cascades; it replicates the steps it actually needs with its own write models.
-- `ISO-013` A handler **MUST NOT** be a pass-through whose body only dispatches an event with no preceding mutation; it does real work against a write model or it does not exist.
+- `ISO-013` A handler **MUST NOT** be a pass-through whose body only dispatches an event with no preceding mutation; it does real work against a write model or through a module-owned contract, or it does not exist. This rule never removes a slice's command or handler: every write slice keeps both (see `architecture.md`).
 - `ISO-014` Each application **MUST** authenticate through its own guard; guards and role enums are never shared across applications.
 
 ## What is NOT a violation

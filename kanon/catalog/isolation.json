@@ -184,7 +184,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A handler **MUST NOT** be a pass-through whose body only dispatches an event with no preceding mutation; it does real work against a write model or it does not exist.",
+          "rule": "A handler **MUST NOT** be a pass-through whose body only dispatches an event with no preceding mutation; it does real work against a write model or through a module-owned contract, or it does not exist. This rule never removes a slice's command or handler: every write slice keeps both (see `architecture.md`).",
           "checks": [
             {
               "tool": "PHPStan",
