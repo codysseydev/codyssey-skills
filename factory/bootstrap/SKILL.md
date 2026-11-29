@@ -48,7 +48,8 @@ The journey is empty on purpose. Domain design adds the product's lanes, slices 
 ## After the script
 
 - Creating `<slug>-docs` and `<slug>` on GitHub (private) is a separate step. The session does it with `gh`, and only after the user says yes. Push both after that.
-- Each pack's `.ai/rules/` (except `index.md`) are copies of the Kanon references under `kanon/` in codyssey-skills, kept in sync by the pack's `scripts/sync-rules.py` (per the `laravel-template` and `symfony-template` READMEs).
+- A product's `.ai/rules/` files (except `index.md`) are copies of the Kanon references under `kanon/` in codyssey-skills. A Laravel product carries `scripts/sync-rules.py`: run `python3 scripts/sync-rules.py` from its root to rewrite the copies, and `python3 scripts/sync-rules.py --check` to detect drift (exit 1, writes nothing). Rules the product owns go in `.ai/rules/local-*.md`, which the script never reports or touches (per the `laravel-template` README).
+- Symfony products do not carry the script yet: `symfony-template` keeps `scripts/sync-rules.py` at its own repo root, outside `template/`. Refresh their copies from the `symfony-template` repo (per its README "Rule copies").
 - The failure simulator (codysseydev/codyssey-failure-sim) covers a repo only when its `targets.yml` lists it, and today it can run only the Codyssey backend, so a new product's PRs get the gate result `not-applied`. Covering a product needs an owner change in that repo (an entry, a scenario folder and stack support for that product); see its README "Adding a product". The generated playbook's `## Post-merge` section says the same.
 - Boards are not created here. Create them later, per the `event-model` skill, once the journeys exist.
 - Write the next steps into the brain's `Ideas/Build Log.md` and commit.
