@@ -221,7 +221,7 @@ class ExistingTest(unittest.TestCase):
         self.assertTrue(new.startswith(EXISTING.split("## Notes")[0].split("## Cleanup")[0]))
         self.assertIn("## Notes\n\nNone yet.\n\n## Post-merge\n\n", new)
         self.assertIn("- Deploy check: none\n- Sentry: none\n- Failure simulator: ", new)
-        self.assertTrue(new.endswith("on this repo's PRs.\n\n"))
+        self.assertTrue(new.endswith("\"Adding a product\".\n\n"))
 
     def test_missing_post_merge_gets_the_stub_not_none_yet(self):
         old = EXISTING.replace("## Cleanup", "## Local setup\n\nx\n\n## Cleanup").split("## Post-merge")[0]

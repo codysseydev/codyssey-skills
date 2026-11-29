@@ -49,7 +49,7 @@ The journey is empty on purpose. Domain design adds the product's lanes, slices 
 
 - Creating `<slug>-docs` and `<slug>` on GitHub (private) is a separate step. The session does it with `gh`, and only after the user says yes. Push both after that.
 - Each pack's `.ai/rules/` (except `index.md`) are copies of the Kanon references under `kanon/` in codyssey-skills, kept in sync by the pack's `scripts/sync-rules.py` (per the `laravel-template` and `symfony-template` READMEs).
-- A new product has no `targets.yml` entry in codysseydev/codyssey-failure-sim, so the failure-sim gate reports `not-applied` on its PRs. Once the product has a flow that must not break (for example sign-in or payment), the owner adds an entry with that flow and its path globs to `targets.yml` in that repo. Its README has the steps. The generated playbook's `## Post-merge` section says the same.
+- The failure simulator (codysseydev/codyssey-failure-sim) covers a repo only when its `targets.yml` lists it, and today it can run only the Codyssey backend, so a new product's PRs get the gate result `not-applied`. Covering a product needs an owner change in that repo (an entry, a scenario folder and stack support for that product); see its README "Adding a product". The generated playbook's `## Post-merge` section says the same.
 - Boards are not created here. Create them later, per the `event-model` skill, once the journeys exist.
 - Write the next steps into the brain's `Ideas/Build Log.md` and commit.
 

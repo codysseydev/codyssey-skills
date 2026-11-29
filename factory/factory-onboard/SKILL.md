@@ -47,7 +47,7 @@ A stack pack from `bootstrap` (Laravel or Symfony) writes this file for a fresh 
 4. `## Local setup`: how to prepare the one worktree.
 5. `## Cleanup`: what archive removes.
 6. `## Notes`: anything else run-specific.
-7. `## Post-merge`: the deploy check run name on main commits and the Sentry `org/project`, each `none` when the repo has none. The starter writes a one-sentence explanation and `- Deploy check: none`, `- Sentry: none` and a `- Failure simulator:` line saying the owner must list the repo in codysseydev/codyssey-failure-sim's `targets.yml`.
+7. `## Post-merge`: the deploy check run name on main commits and the Sentry `org/project`, each `none` when the repo has none. The starter writes a one-sentence explanation and `- Deploy check: none`, `- Sentry: none` and a `- Failure simulator:` line saying the failure simulator covers the repo only after an owner change in codysseydev/codyssey-failure-sim.
 
 A section with nothing to say keeps its heading and the line `None yet.`. `## Post-merge` keeps its two `none` lines instead.
 
