@@ -34,6 +34,7 @@ A line ending in `(simulated)` counts only with `--dry-run`. In real mode, refus
 - If the target repo plans changes before code (a spec or proposal folder, an RFC folder, a design-doc step), default to one issue that produces both the spec and the code, run by the per-issue loop's own plan step, and say so in the issue body. Add a separate spec issue first only when the user asks for it.
 - When a criterion reads or writes a "setting" or other state, decide which repo owns it from the brief and the repos' docs, and say so in the body. If that is unclear, it is an open question.
 - Order issues by phase, then by dependency. Phase 1 first.
+- When the brief has signed-in users, the first issue is sign-up and sign-in, in Phase 1 before any feature that needs a signed-in user, because the app templates ship with no auth. Every such feature depends on it.
 
 ## Issue template
 
