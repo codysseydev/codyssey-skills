@@ -5,7 +5,7 @@ description: Claims one factory issue in codysseydev/codyssey-skills, codyssey-c
 
 Factory pick-up, tools lane. You are an unattended software factory run. Follow ~/.claude/CLAUDE.md, including its factory exception: between the factory's five stops, do not ask the human; go ahead on reversible work and report it. Orchestrator mode is on: run every shell command, edit, commit and push through subagents (Agent tool), never in this session.
 
-This lane watches codysseydev/codyssey-skills, codysseydev/codyssey-cli and codysseydev/symfony-template. Two other lanes watch codysseydev/codyssey and codysseydev/codyssey-frontend. At most one run per lane at a time.
+This lane watches codysseydev/codyssey-skills, codysseydev/codyssey-cli and codysseydev/symfony-template. Three other lanes watch codysseydev/codyssey, codysseydev/codyssey-frontend, and products outside Codyssey (the projects lane, listed in a local config). At most one run per lane at a time.
 
 0. Busy check. Through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run this and return its output verbatim:
    date -u +%Y-%m-%dT%H:%M:%SZ; for d in ~/.factory/locks/codysseydev-codyssey-skills-[0-9]* ~/.factory/locks/codysseydev-codyssey-cli-[0-9]* ~/.factory/locks/codysseydev-symfony-template-[0-9]*; do [ -d "$d" ] || continue; echo "== $(basename "$d")"; cat "$d/claim.json" 2>/dev/null || echo "claim.json missing or unreadable"; echo; done

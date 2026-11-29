@@ -498,6 +498,28 @@ test('each repo prompt runs the policy check before it reads the project file', 
   }
 });
 
+test('the projects lane is installed, reads its repos from the local config and names no repo', () => {
+  assert.ok(FACTORY_TASKS.includes('factory-pickup-projects'));
+  const text = repoPrompt('factory-pickup-projects').toString('utf8');
+  assert.ok(text.includes('~/.factory/projects-lane.json'));
+  assert.ok(text.includes('--repo <owner/name>'));
+  assert.ok(!/--repo [^<\s]/.test(text), 'a fixed --repo flag');
+});
+
+test('each lane prompt names the other three lanes', () => {
+  const lanes = {
+    'factory-pickup': ['codyssey-frontend', 'codyssey-skills', 'projects lane'],
+    'factory-pickup-frontend': ['codysseydev/codyssey,', 'codyssey-skills', 'projects lane'],
+    'factory-pickup-tools': ['codysseydev/codyssey,', 'codysseydev/codyssey-frontend', 'projects lane'],
+    'factory-pickup-projects': ['codysseydev/codyssey,', 'codysseydev/codyssey-frontend', 'tool repos'],
+  };
+  for (const [name, mentions] of Object.entries(lanes)) {
+    const text = repoPrompt(name).toString('utf8');
+    assert.match(text, /Three other lanes watch/, name);
+    for (const m of mentions) assert.ok(text.includes(m), `${name}: missing ${m}`);
+  }
+});
+
 test('scheduled-tasks/ in the repo holds exactly the listed task folders', () => {
   const folders = readdirSync(join(REPO, 'scheduled-tasks'), { withFileTypes: true }).filter((e) => e.isDirectory());
   assert.deepEqual(folders.map((e) => e.name).sort(), [...FACTORY_TASKS].sort());

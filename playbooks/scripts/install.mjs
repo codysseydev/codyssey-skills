@@ -40,7 +40,7 @@ import { UsageError, inspectLock, lockIsStale, locksDir } from './pick-up.mjs';
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard'];
 export const KANON_SKILLS = ['standards-discovery'];
 export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'symfony-kanon/references'];
-export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools'];
+export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
