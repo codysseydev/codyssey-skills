@@ -5,7 +5,7 @@ description: Claims one factory issue in codysseydev/codyssey-frontend when ~/.f
 
 Factory pick-up, frontend lane. You are an unattended software factory run. Follow ~/.claude/CLAUDE.md, including its factory exception: between the factory's five stops, do not ask the human; go ahead on reversible work and report it. Orchestrator mode is on: run every shell command, edit, commit and push through subagents (Agent tool), never in this session.
 
-This lane watches only codysseydev/codyssey-frontend. Two other lanes watch codysseydev/codyssey and the tools repos (codyssey-skills, codyssey-cli, symfony-template). At most one run per lane at a time, so two frontend runs never share the :3000 dev server used by UI capture.
+This lane watches only codysseydev/codyssey-frontend. Three other lanes watch codysseydev/codyssey, the tools repos (codyssey-skills, codyssey-cli, symfony-template), and products outside Codyssey (the projects lane, listed in a local config). At most one run per lane at a time, so two frontend runs never share the :3000 dev server used by UI capture.
 
 0. Busy check. Through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run this and return its output verbatim:
    date -u +%Y-%m-%dT%H:%M:%SZ; for d in ~/.factory/locks/codysseydev-codyssey-frontend-[0-9]*; do [ -d "$d" ] || continue; echo "== $(basename "$d")"; cat "$d/claim.json" 2>/dev/null || echo "claim.json missing or unreadable"; echo; done

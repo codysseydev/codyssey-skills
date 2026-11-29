@@ -150,10 +150,12 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 
 ## scheduled-tasks/
 
-The prompts of the three Claude Desktop scheduled tasks that run the factory pick-up, one per
-repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend)
-and `factory-pickup-tools/SKILL.md` (the tool repos). Each prompt's `--repo` flags name the repos
-its lane watches. The install script writes them into the Desktop task folders.
+The prompts of the four Claude Desktop scheduled tasks that run the factory pick-up, one per
+repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend),
+`factory-pickup-tools/SKILL.md` (the tool repos) and `factory-pickup-projects/SKILL.md` (products
+outside Codyssey). Each prompt's `--repo` flags name the repos its lane watches, except the projects
+lane, which reads its repos from `~/.factory/projects-lane.json` on the machine. The install script
+writes them into the Desktop task folders.
 
 ## Install
 
@@ -191,8 +193,11 @@ For unattended runs:
 
 - Register the report MCP server once:
   `claude mcp add --scope user report-stage -- sh <dashboard checkout>/mcp/report-stage/run.sh`.
-- Create each lane task once in Claude Desktop: `factory-pickup`, `factory-pickup-frontend` and
-  `factory-pickup-tools`, Hourly, Auto permission mode. The instructions text does not matter.
+- Write `~/.factory/projects-lane.json` for the projects lane (never commit it). It maps each
+  `<owner>/<name>` to its `checkout`, `brain` and `brain_repo`, all absolute paths. The lane ends
+  with `config error` when the file is missing.
+- Create each lane task once in Claude Desktop: `factory-pickup`, `factory-pickup-frontend`,
+  `factory-pickup-tools` and `factory-pickup-projects`, Hourly, Auto permission mode. The instructions text does not matter.
   Then run the install: it writes each prompt from `scheduled-tasks/` over the task's file, and
   each armed tick with no live claim lock reinstalls it (the install refuses while any lane holds
   one). Schedule, folder and permission mode stay in Desktop.
@@ -202,7 +207,7 @@ For unattended runs:
   runs the old installer), or `node playbooks/scripts/install.mjs --source <checkout>` from a pulled
   checkout. Check that the file exists before you point the tasks at it. Move one lane's task first and check one real tick in it: `report_stage` is reachable and
   `node ~/.agents/playbooks/scripts/startup-load.mjs --cwd ~/.factory/session` reports a main-session
-  number. Only then move the other two lanes. The folder holds the lean session profile (`factory/session/` in this repo): its
+  number. Only then move the other three lanes. The folder holds the lean session profile (`factory/session/` in this repo): its
   `.claude/settings.json` turns off the plugins no run uses, allows only the MCP servers factory
   runs call and turns auto memory off, and its `factory-shell` agent runs shell-only steps with
   Bash and nothing else. A plugin you enable later loads in factory sessions until it is added to
