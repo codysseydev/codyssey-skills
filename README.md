@@ -200,7 +200,9 @@ For unattended runs:
   `~/.factory/session` in the Desktop UI. The folder appears only after an install by the new
   `install.mjs`: the second armed tick with no live claim lock after the merge (the first tick still
   runs the old installer), or `node playbooks/scripts/install.mjs --source <checkout>` from a pulled
-  checkout. Check that the file exists before you point the tasks at it. The folder holds the lean session profile (`factory/session/` in this repo): its
+  checkout. Check that the file exists before you point the tasks at it. Move one lane's task first and check one real tick in it: `report_stage` is reachable and
+  `node ~/.agents/playbooks/scripts/startup-load.mjs --cwd ~/.factory/session` reports a main-session
+  number. Only then move the other two lanes. The folder holds the lean session profile (`factory/session/` in this repo): its
   `.claude/settings.json` turns off the plugins no run uses, allows only the MCP servers factory
   runs call and turns auto memory off, and its `factory-shell` agent runs shell-only steps with
   Bash and nothing else. A plugin you enable later loads in factory sessions until it is added to
