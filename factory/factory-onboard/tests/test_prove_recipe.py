@@ -122,5 +122,189 @@ class ProveTest(unittest.TestCase):
         self.assertIn("unknown key", ev["error"])
 
 
+def commit_recipe(repo, recipe, msg):
+    with open(os.path.join(repo, ".factory", "recipe.yml"), "w") as f:
+        f.write(recipe)
+    subprocess.run(["git", "commit", "-q", "-am", msg], cwd=repo, check=True, capture_output=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+class ProveOptionsTest(unittest.TestCase):
+    def run_script(self, repo, *extra, env=None):
+        out = os.path.join(tempfile.mkdtemp(), "ev.json")
+        e = dict(os.environ, **(env or {}))
+        p = subprocess.run([sys.executable, SCRIPT, repo, "--out", out, *extra], capture_output=True,
+                           text=True, env=e)
+        with open(out) as f:
+            return p.returncode, json.load(f), p
+
+    def gates(self, repo, *extra):
+        gf = os.path.join(tempfile.mkdtemp(), "gates.json")
+        code, ev, _ = self.run_script(repo, "--gates-out", gf, *extra)
+        rows = None
+        if os.path.exists(gf):
+            with open(gf) as f:
+                rows = json.load(f)
+        return code, ev, rows
+
+    def test_linked_worktree(self):
+        repo = make_repo(GOOD)
+        wt = os.path.join(tempfile.mkdtemp(), "wt")
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feat", wt], cwd=repo, check=True,
+                       capture_output=True)
+        sha = commit_recipe(wt, GOOD + "# changed\n", "on feat")
+        code, ev, _ = self.run_script(wt)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["head"], sha)
+
+    def test_rev_older_commit(self):
+        old = "version: 1\nchecks:\n  - name: old\n    run: test -f .factory/recipe.yml\n"
+        repo = make_repo(old)
+        old_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                                 text=True).stdout.strip()
+        commit_recipe(repo, "version: 1\nchecks:\n  - name: new\n    run: 'false'\n", "break")
+        code, ev, _ = self.run_script(repo, "--rev", old_sha)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["head"], old_sha)
+        self.assertEqual(ev["rev"], old_sha)
+        self.assertEqual([s["name"] for s in ev["steps"]], ["old"])
+        code, ev, _ = self.run_script(repo)
+        self.assertEqual(code, 1)
+        self.assertEqual(ev["rev"], "HEAD")
+
+    def test_rev_detached_commit_not_on_a_branch(self):
+        repo = make_repo(GOOD)
+        subprocess.run(["git", "checkout", "-q", "--detach"], cwd=repo, check=True, capture_output=True)
+        sha = commit_recipe(repo, GOOD + "# detached\n", "detached")
+        code, ev, _ = self.run_script(repo)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["head"], sha)
+
+    def test_origin_refs_copied_into_clone(self):
+        repo = make_repo(GOOD)
+        first = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                               text=True).stdout.strip()
+        commit_recipe(repo, GOOD + "# two\n", "two")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", first], cwd=repo, check=True)
+        recipe = ("version: 1\nchecks:\n  - name: origin\n    run: test \"$(git rev-parse origin/main)\" = "
+                  + first + "\n")
+        # The recipe must be committed for the clone to see it.
+        commit_recipe(repo, recipe, "recipe")
+        code, ev, _ = self.run_script(repo)
+        self.assertEqual(code, 0, ev)
+
+    def test_no_remote_refs_still_passes(self):
+        code, ev, _ = self.run_script(make_repo(GOOD))
+        self.assertEqual(code, 0, ev)
+        self.assertIsNone(ev["error"])
+
+    def test_bad_rev_exit_2(self):
+        code, ev, _ = self.run_script(make_repo(GOOD), "--rev", "no-such-rev")
+        self.assertEqual(code, 2)
+        self.assertIn("no-such-rev", ev["error"])
+
+    def test_missing_recipe_at_older_rev(self):
+        repo = make_repo(GOOD)
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "two"], cwd=repo, check=True)
+        subprocess.run(["git", "rm", "-q", "-r", ".factory"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "rm"], cwd=repo, check=True)
+        code, ev, _ = self.run_script(repo, "--rev", "HEAD~1")
+        self.assertEqual(code, 0, ev)
+        code, ev, _ = self.run_script(repo, "--rev", "HEAD")
+        self.assertEqual(code, 2)
+        self.assertIn("not committed at HEAD", ev["error"])
+        subprocess.run(["git", "checkout", "-q", "HEAD~2"], cwd=repo, check=True, capture_output=True)
+
+    def test_no_usable_temp_folder_is_error_evidence(self):
+        # Python falls back to /tmp when TMPDIR is bad, so simulate "no candidate works" in process.
+        repo = make_repo(GOOD)
+
+        def none_usable():
+            raise FileNotFoundError(2, "No usable temporary directory found in ['/x']")
+
+        orig = pr.tempfile.gettempdir
+        pr.tempfile.gettempdir = none_usable
+        try:
+            ev = pr.prove(repo)
+        finally:
+            pr.tempfile.gettempdir = orig
+        self.assertIn("--workdir", ev["error"])
+        self.assertIn("No usable temporary directory", ev["error"])
+        self.assertEqual(ev["steps"], [])
+        self.assertFalse(ev["passed"])
+
+    def test_bad_tmpdir_env_does_not_crash_and_workdir_is_used(self):
+        repo = make_repo(GOOD)
+        bad = os.path.join(tempfile.mkdtemp(), "missing")
+        code, ev, p = self.run_script(repo, env={"TMPDIR": bad})
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn(code, (0, 2))
+        ok = os.path.join(tempfile.mkdtemp(), "nested", "work")
+        code, ev, _ = self.run_script(repo, "--workdir", ok, env={"TMPDIR": bad})
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["workdir"], ok)
+        self.assertEqual(os.listdir(ok), [])
+
+    def test_workdir_is_not_creatable(self):
+        blocker = os.path.join(tempfile.mkdtemp(), "file")
+        open(blocker, "w").close()
+        code, ev, p = self.run_script(make_repo(GOOD), "--workdir", os.path.join(blocker, "sub"))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot create a temp folder", ev["error"])
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_gates_shape_and_names(self):
+        code, ev, g = self.gates(make_repo(GOOD))
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(g["head_sha"], ev["head"])
+        for row in g["gates"]:
+            self.assertEqual(sorted(row), ["command", "exit_code", "gate", "result"])
+        self.assertEqual([r["gate"] for r in g["gates"]], ["setup:install", "has-setup", "quoted", "teardown:done"])
+        self.assertTrue(all(r["result"] == "pass" and r["exit_code"] == 0 for r in g["gates"]))
+        self.assertEqual(g["gates"][2]["command"], "echo 'hi there'")
+
+    def test_gates_setup_failure_marks_checks_not_exercised(self):
+        recipe = ("version: 1\nsetup:\n  - name: bad\n    run: 'exit 3'\nchecks:\n  - name: a\n    run: true\n"
+                  "  - name: b\n    run: true\nteardown:\n  - name: t\n    run: echo bye\n")
+        code, ev, g = self.gates(make_repo(recipe))
+        self.assertEqual(code, 1)
+        rows = {r["gate"]: r for r in g["gates"]}
+        self.assertEqual([r["gate"] for r in g["gates"]], ["setup:bad", "a", "b", "teardown:t"])
+        self.assertEqual((rows["setup:bad"]["result"], rows["setup:bad"]["exit_code"]), ("fail", 3))
+        for n in ("a", "b"):
+            self.assertEqual((rows[n]["result"], rows[n]["exit_code"]), ("not_exercised", -1))
+        self.assertEqual(rows["teardown:t"]["result"], "pass")
+
+    def test_gates_stop_at_first_failing_check(self):
+        recipe = ("version: 1\nchecks:\n  - name: a\n    run: 'exit 7'\n  - name: b\n    run: true\n")
+        code, _, g = self.gates(make_repo(recipe))
+        self.assertEqual(code, 1)
+        self.assertEqual([(r["gate"], r["result"], r["exit_code"]) for r in g["gates"]],
+                         [("a", "fail", 7), ("b", "not_exercised", -1)])
+        code, _, g = self.gates(make_repo(recipe), "--keep-going")
+        self.assertEqual([(r["gate"], r["result"]) for r in g["gates"]], [("a", "fail"), ("b", "pass")])
+
+    def test_gates_timeout_is_fail(self):
+        recipe = "version: 1\nchecks:\n  - name: slow\n    run: sleep 5\n"
+        code, _, g = self.gates(make_repo(recipe), "--timeout", "1")
+        self.assertEqual(code, 1)
+        self.assertEqual((g["gates"][0]["result"], g["gates"][0]["exit_code"]), ("fail", 124))
+
+    def test_gates_truncate_long_fields(self):
+        recipe = "version: 1\nchecks:\n  - name: " + "n" * 150 + "\n    run: echo " + "x" * 1500 + "\n"
+        _, _, g = self.gates(make_repo(recipe))
+        self.assertEqual(len(g["gates"][0]["gate"]), 100)
+        self.assertEqual(len(g["gates"][0]["command"]), 1000)
+
+    def test_no_gates_file_on_error(self):
+        code, ev, g = self.gates(make_repo("version: 1\nbogus: x\n"))
+        self.assertEqual(code, 2)
+        self.assertIsNone(g)
+        code, ev, g = self.gates(make_repo(GOOD), "--rev", "nope")
+        self.assertEqual(code, 2)
+        self.assertIsNone(g)
+
+
 if __name__ == "__main__":
     unittest.main()
