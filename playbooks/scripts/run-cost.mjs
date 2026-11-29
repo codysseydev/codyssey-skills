@@ -59,9 +59,9 @@ export function priceKey(model) {
 // A priced call: one deduped assistant response, or one advisor iteration inside it.
 // { id, model, speed, input, output, read, write5m, write1h, searches }
 function callFrom(id, model, speed, u, searches) {
-  const write5m = u.cache_creation?.ephemeral_5m_input_tokens
-    ?? (u.cache_creation ? 0 : u.cache_creation_input_tokens ?? 0);
   const write1h = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+  const write5m = u.cache_creation?.ephemeral_5m_input_tokens
+    ?? Math.max(0, (u.cache_creation_input_tokens ?? 0) - write1h);
   return {
     id,
     model: priceKey(model),
@@ -132,7 +132,8 @@ export function estimate(files, d) {
       let line;
       try { line = JSON.parse(text); } catch { continue; }
       const id = line?.message?.id;
-      if (line?.type !== 'assistant' || (id && seen.has(id))) continue;
+      if (line?.type !== 'assistant' || line.message?.model === '<synthetic>') continue;
+      if (id && seen.has(id)) continue;
       if (id) seen.add(id);
       calls.push(...callsFromLine(line));
     }
@@ -197,7 +198,7 @@ export function main(argv, d = makeDeps()) {
   const stateFile = join(opts.stateDir ?? join(d.home, '.factory', 'cost'), `${sessionId}.json`);
   const reported = readReported(stateFile, d);
   const cost = Math.round(Math.max(0, total - reported) * 1e6) / 1e6;
-  d.write(stateFile, `${JSON.stringify({ reported_usd: total })}\n`);
+  d.write(stateFile, `${JSON.stringify({ reported_usd: Math.max(total, reported) })}\n`);
   return { session_id: sessionId, cost_usd: cost, total_usd: Math.round(total * 1e6) / 1e6, calls, unpriced, files: files.length };
 }
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,6 +136,63 @@ test('7: no session id or no transcript gives null with a reason, and the own fi
   const viaEnv = run(fx, [], { CLAUDE_CODE_SESSION_ID: SID });
   close(viaEnv.out.cost_usd, 2);
   assert.equal(viaEnv.out.files, 1);
+});
+
+test('8: synthetic lines cost nothing and do not make the session unpriced', () => {
+  const fx = fixture();
+  writeFileSync(fx.main, [
+    assistant('m1', 'claude-sonnet-5-5', { input_tokens: 1_000_000 }),
+    assistant('syn', '<synthetic>', { input_tokens: 0, output_tokens: 0 }),
+  ].join(''));
+  const { out } = run(fx);
+  close(out.cost_usd, 2);
+  assert.deepEqual(out.unpriced, []);
+  assert.equal(out.calls, 1);
+});
+
+test('9: a total that drops and comes back is not reported twice', () => {
+  const fx = fixture();
+  const one = (id) => assistant(id, 'claude-sonnet-5-5', { input_tokens: 1_000_000 });
+  writeFileSync(fx.main, one('m1'));
+  const sub = join(fx.project, SID, 'subagents', 'agent-a.jsonl');
+  mkdirSync(dirname(sub), { recursive: true });
+  writeFileSync(sub, one('m2'));
+  const a = run(fx).out;
+  const saved = readFileSync(sub, 'utf8');
+  rmSync(sub);
+  const b = run(fx).out;
+  writeFileSync(sub, saved);
+  const c = run(fx).out;
+  close(a.cost_usd, 4);
+  assert.equal(b.cost_usd, 0);
+  assert.equal(c.cost_usd, 0);
+  close(a.cost_usd + b.cost_usd + c.cost_usd, c.total_usd);
+  close(stateOf(fx).reported_usd, 4);
+});
+
+test('10: cache writes without a 5m field fall back to the total minus the 1h part', () => {
+  const fx = fixture();
+  writeFileSync(fx.main, [
+    assistant('only-total', 'claude-sonnet-5-5', {
+      cache_creation: { ephemeral_1h_input_tokens: 0 }, cache_creation_input_tokens: 1_000_000,
+    }),
+    assistant('split', 'claude-sonnet-5-5', {
+      cache_creation: { ephemeral_1h_input_tokens: 400_000 }, cache_creation_input_tokens: 1_000_000,
+    }),
+    assistant('over', 'claude-sonnet-5-5', {
+      cache_creation: { ephemeral_1h_input_tokens: 1_000_000 }, cache_creation_input_tokens: 500_000,
+    }),
+  ].join(''));
+  const { out } = run(fx);
+  close(out.cost_usd, 2.5 + (0.6 * 2.5 + 0.4 * 4) + 4);
+});
+
+test('11: a dated model id is priced at the base model rates', () => {
+  const fx = fixture();
+  writeFileSync(fx.main, assistant('m1', 'claude-haiku-4-5-20251001', { input_tokens: 1_000_000 }));
+  const { out } = run(fx);
+  close(out.cost_usd, 1);
+  assert.deepEqual(out.unpriced, []);
 });
 
 test('usage error exits 2', () => {
