@@ -16,6 +16,10 @@ This lane watches only codysseydev/codyssey-frontend. Three other lanes watch co
    Never end the run on this step. Exit 0: go on. Exit 3: a live claim lock (any lane) made the install refuse and it wrote nothing; go on with the installed copy. Any other exit: go on with the installed copy, which may be partly updated. In both non-zero cases put the exit code and the first stderr line in the final message.
    The install result, which every final message below carries, is the number of `changed` files and any `skipped` folder from the install JSON, `not_armed`, `refused` (exit 3) or `failed` (any other non-zero exit).
 
+   Then reap. Through ONE `factory-shell` subagent (same fallback), run
+   if [ -f ~/.agents/playbooks/scripts/dev-server.mjs ]; then node ~/.agents/playbooks/scripts/dev-server.mjs reap; else echo dev-server-script-missing; fi
+   and return its JSON and exit code. It kills a dev server on :3000 left by a crashed run whose worktree has no live claim, and leaves any other server alone. If the script is missing (the install did not run), skip it and note that in the final message. Any other failure does not end the run. Put each reaped pid in the final message.
+
 2. Claim. Through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run these two commands and return RUN_ID, the script's JSON output verbatim, and its exit code:
    RUN_ID=$(uuidgen)
    node ~/.agents/playbooks/scripts/pick-up.mjs claim --repo codysseydev/codyssey-frontend --run-id "$RUN_ID"
@@ -34,6 +38,6 @@ This lane watches only codysseydev/codyssey-frontend. Three other lanes watch co
 
 7. Release. Always do this when the claim status was `claimed`, also after a failure, a give-up, or an error: through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run
    node ~/.agents/playbooks/scripts/pick-up.mjs release --repo <repo> --issue <issue> --run-id <RUN_ID>
-   with the same RUN_ID, and return its JSON.
+   with the same RUN_ID, and return its JSON. In the same subagent call, then run the same reap command as after step 1 and return its JSON, so a server a crashed run left behind dies too. Put any reaped pid in the final message.
 
 Final message: first line is the status, repo#issue, action, the stage reached, the release result and the install result. Then each `skipped` entry from the claim JSON (repo, issue, reason), each `stale` entry that names only `lock`, and the owner-count totals the playbook asks for.

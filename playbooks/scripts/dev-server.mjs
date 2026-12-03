@@ -1,0 +1,405 @@
+// Dev server control for factory runs that take UI screenshots: start the run's dev server on a
+// fixed port (default 3000), stop it, or reap one a crashed run left behind.
+//
+// Usage:
+//   node dev-server.mjs start --worktree <path> --evidence <dir> [--port 3000] [--timeout <s>] -- <command...>
+//   node dev-server.mjs stop  --evidence <dir> [--port 3000]
+//   node dev-server.mjs reap  [--port 3000] [--worktrees ~/.factory/worktrees] [--locks ~/.factory/locks]
+//
+// The port is fixed because the backend allows CORS and sets cookies only for
+// http://codyssey.test:3000. `start` takes the port over: it stops whatever node dev server holds
+// it, including one the factory did not start, then starts the run's own. A server the factory
+// did not start is recorded in <evidence>/dev-server-takeover.json and is not restarted.
+//
+// Only node-family processes are killed (node, pnpm, npm, npx, next, next-server, vite, bun).
+// When the listener is anything else (Docker, OrbStack, a browser), the script refuses. Kills go
+// by explicit pid, never by port: `lsof -ti :3000 | xargs kill` also kills Chrome's network helper.
+//
+// Evidence dir files: dev-server.json (the running server), dev-server-takeover.json (an array of
+// killed servers the factory did not start), dev-server.log (server output).
+// One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 1 unexpected error.
+import { execFileSync, spawn } from 'node:child_process';
+import {
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DEFAULT_PORT = 3000;
+export const DEFAULT_TIMEOUT_S = 180;
+export const GRACE_MS = 10_000;
+export const STALE_MS = 4 * 60 * 60 * 1000; // same rule as pick-up.mjs and the frontend pick-up task
+const NODE_FAMILY = new Set(['node', 'pnpm', 'npm', 'npx', 'next', 'next-server', 'vite', 'bun']);
+const NEVER_KILL = /chrome|chromium|safari|firefox|docker|orbstack|com\.docker/i;
+
+export class UsageError extends Error {}
+export class RefusedError extends Error {
+  constructor(reason, detail = {}) {
+    super(reason);
+    this.reason = reason;
+    this.detail = detail;
+  }
+}
+
+// ---------- pure logic ----------
+
+export function parsePs(text) {
+  const rows = [];
+  for (const line of String(text).split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), command: m[3].trim() });
+  }
+  return rows;
+}
+
+// `lsof -F` output with p<pid> lines (and any other field lines) -> unique pids.
+export function parseLsofPids(text) {
+  const pids = [];
+  for (const line of String(text).split('\n')) {
+    const m = /^p(\d+)$/.exec(line);
+    if (m && !pids.includes(Number(m[1]))) pids.push(Number(m[1]));
+  }
+  return pids;
+}
+
+export function parseLsofCwd(text) {
+  for (const line of String(text).split('\n')) if (line.startsWith('n')) return line.slice(1);
+  return undefined;
+}
+
+export const isNeverKill = (command) => NEVER_KILL.test(command);
+
+// First word of the command, without its directory. `next-server (v16.4.5)` -> `next-server`.
+export function isNodeFamily(command) {
+  const first = String(command).trim().split(/\s+/)[0] ?? '';
+  return NODE_FAMILY.has(basename(first)) && !isNeverKill(command);
+}
+
+// Pids to kill for a listener: the listener, its ancestors while they are node-family (never pid 1,
+// a shell or launchd), and all descendants of the topmost kept ancestor. Anything that matches
+// NEVER_KILL is skipped with its subtree. `self` and the processes above it (the caller, often a
+// node process too) are never included, and the ancestor walk stops below them.
+export function killTree(table, listenerPid, self = process.pid) {
+  const byPid = new Map(table.map((r) => [r.pid, r]));
+  const protectedPids = new Set();
+  for (let p = self; p > 1 && byPid.has(p) && !protectedPids.has(p); p = byPid.get(p).ppid) protectedPids.add(p);
+  const kids = new Map();
+  for (const r of table) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r.pid]);
+  let top = listenerPid;
+  for (;;) {
+    const parent = byPid.get(byPid.get(top)?.ppid);
+    if (!parent || parent.pid <= 1 || protectedPids.has(parent.pid) || !isNodeFamily(parent.command)) break;
+    top = parent.pid;
+  }
+  return descendants(byPid, kids, top, protectedPids);
+}
+
+function descendants(byPid, kids, root, protectedPids) {
+  const out = [];
+  const walk = (pid) => {
+    const row = byPid.get(pid);
+    if (!row || protectedPids.has(pid) || isNeverKill(row.command)) return;
+    out.push(pid);
+    for (const k of kids.get(pid) ?? []) walk(k);
+  };
+  walk(root);
+  return out;
+}
+
+// lsof reports real paths (/private/var on macOS), so both sides go through realpath when they exist.
+const real = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+};
+
+export function isInside(path, root) {
+  if (!path) return false;
+  const p = real(path);
+  const r = real(root);
+  return p === r || p.startsWith(r + sep);
+}
+
+// Worktree folder name -> the lock folders that can belong to it. Lock names are
+// <owner>-<repo>-<issue> (pick-up.mjs lockName), worktrees <repo>-<issue>.
+export function lockMatchesWorktree(lock, worktree) {
+  return lock === worktree || lock.endsWith(`-${worktree}`);
+}
+
+export function isLiveClaim(claimedAt, nowMs) {
+  const t = Date.parse(claimedAt);
+  return !Number.isNaN(t) && nowMs - t <= STALE_MS;
+}
+
+// ---------- boundary (lsof, ps, kill, clock, filesystem) ----------
+
+export function makeSys() {
+  const run = (cmd, args) => {
+    try {
+      return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (e) {
+      return e.stdout ? String(e.stdout) : ''; // lsof exits 1 when nothing matches
+    }
+  };
+  return {
+    listeners: (port) => parseLsofPids(run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'])),
+    cwdOf: (pid) => parseLsofCwd(run('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'])),
+    ps: () => parsePs(run('ps', ['-ax', '-o', 'pid=,ppid=,command='])),
+    kill(pid, signal) {
+      try {
+        process.kill(pid, signal);
+      } catch (e) {
+        if (e.code !== 'ESRCH') throw e;
+      }
+    },
+    alive(pid) {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (e) {
+        return e.code === 'EPERM';
+      }
+    },
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    spawnDetached(command, cwd, logPath) {
+      const fd = openSync(logPath, 'a');
+      const child = spawn(command[0], command.slice(1), { cwd, detached: true, stdio: ['ignore', fd, fd] });
+      closeSync(fd);
+      const state = { pid: child.pid, error: undefined };
+      child.on('error', (e) => { state.error = e; });
+      child.unref();
+      return state;
+    },
+    selfPid: process.pid,
+  };
+}
+
+const readJson = (file, fallback) => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+};
+
+async function killPids(sys, pids, graceMs) {
+  for (const p of pids) sys.kill(p, 'SIGTERM');
+  const deadline = sys.now() + graceMs;
+  let left = pids.filter((p) => sys.alive(p));
+  while (left.length && sys.now() < deadline) {
+    await sys.sleep(100);
+    left = left.filter((p) => sys.alive(p));
+  }
+  for (const p of left) sys.kill(p, 'SIGKILL');
+  left = left.filter((p) => sys.alive(p));
+  for (let i = 0; left.length && i < 20; i += 1) {
+    await sys.sleep(100);
+    left = left.filter((p) => sys.alive(p));
+  }
+  if (left.length) throw new Error(`pids survived SIGKILL: ${left.join(' ')}`);
+}
+
+async function confirmPortFree(sys, port) {
+  for (let i = 0; i < 20; i += 1) {
+    if (!sys.listeners(port).length) return;
+    await sys.sleep(100);
+  }
+  throw new Error(`port ${port} still has a listener after the kill`);
+}
+
+// Describe the current listener, or refuse when it is not a node-family process.
+function inspectListener(sys, port, table = sys.ps()) {
+  const pids = sys.listeners(port);
+  if (!pids.length) return undefined;
+  const byPid = new Map(table.map((r) => [r.pid, r]));
+  const entries = pids.map((pid) => ({ pid, command: byPid.get(pid)?.command ?? '' }));
+  const bad = entries.find((e) => !isNodeFamily(e.command));
+  if (bad) {
+    throw new RefusedError('port-held-by-non-node', { port, pid: bad.pid, command: bad.command || 'unknown' });
+  }
+  const [first] = entries;
+  return { pid: first.pid, command: first.command, cwd: sys.cwdOf(first.pid), table, pids: entries.map((e) => e.pid) };
+}
+
+function treeOf(listener, self) {
+  const all = new Set();
+  for (const pid of listener.pids) for (const p of killTree(listener.table, pid, self)) all.add(p);
+  return [...all];
+}
+
+// ---------- commands ----------
+
+export async function cmdStop(sys, o) {
+  const file = join(o.evidence, 'dev-server.json');
+  const rec = readJson(file, undefined);
+  if (!rec) return { ok: true, stopped: [] };
+  const table = sys.ps();
+  const byPid = new Map(table.map((r) => [r.pid, r]));
+  const commands = rec.commands ?? {};
+  // A recorded pid counts only while it still runs the recorded command: pids get reused.
+  const pids = new Set((rec.pids ?? []).filter((p) => byPid.get(p)?.command === commands[p] && !isNeverKill(commands[p])));
+  const listenerPids = sys.listeners(o.port);
+  for (const pid of listenerPids) {
+    const row = byPid.get(pid);
+    if (row && isNodeFamily(row.command) && sys.cwdOf(pid) === rec.cwd) {
+      for (const p of killTree(table, pid, sys.selfPid)) pids.add(p);
+    }
+  }
+  const stopped = [...pids];
+  await killPids(sys, stopped, o.graceMs ?? GRACE_MS);
+  if (stopped.length) await confirmPortFree(sys, o.port);
+  rmSync(file, { force: true });
+  return { ok: true, stopped };
+}
+
+export async function cmdStart(sys, o) {
+  mkdirSync(o.evidence, { recursive: true });
+  const stopResults = await cmdStop(sys, o);
+  const tookOver = [];
+  const killedFactory = [];
+  const listener = inspectListener(sys, o.port);
+  if (listener) {
+    const killed = treeOf(listener, sys.selfPid);
+    const entry = { pid: listener.pid, command: listener.command, cwd: listener.cwd ?? null, killed_at: new Date(sys.now()).toISOString() };
+    await killPids(sys, killed, o.graceMs ?? GRACE_MS);
+    await confirmPortFree(sys, o.port);
+    if (isInside(listener.cwd, o.worktrees)) killedFactory.push(entry);
+    else {
+      const file = join(o.evidence, 'dev-server-takeover.json');
+      writeFileSync(file, `${JSON.stringify([...readJson(file, []), entry], null, 2)}\n`);
+      tookOver.push(entry);
+    }
+  }
+  const startedAt = new Date(sys.now()).toISOString();
+  const spawned = sys.spawnDetached(o.command, o.worktree, join(o.evidence, 'dev-server.log'));
+  const deadline = sys.now() + o.timeoutS * 1000;
+  let found;
+  while (sys.now() < deadline && !spawned.error) {
+    const pids = sys.listeners(o.port);
+    if (pids.length) {
+      found = pids;
+      break;
+    }
+    await sys.sleep(500);
+  }
+  const table = sys.ps();
+  const byPid = new Map(table.map((r) => [r.pid, r]));
+  const tree = new Set();
+  for (const pid of found ?? []) for (const p of killTree(table, pid, sys.selfPid)) tree.add(p);
+  if (spawned.pid) for (const p of killTree(table, spawned.pid, sys.selfPid)) tree.add(p);
+  if (!found) {
+    await killPids(sys, [...tree], o.graceMs ?? GRACE_MS);
+    throw new Error(spawned.error ? `could not start: ${spawned.error.message}` : `port ${o.port} did not listen within ${o.timeoutS}s`);
+  }
+  const pids = [...tree];
+  const rec = {
+    root_pid: spawned.pid,
+    listener_pid: found[0],
+    pids,
+    commands: Object.fromEntries(pids.map((p) => [p, byPid.get(p)?.command ?? ''])),
+    cwd: sys.cwdOf(found[0]) ?? o.worktree,
+    port: o.port,
+    command: o.command.join(' '),
+    started_at: startedAt,
+  };
+  writeFileSync(join(o.evidence, 'dev-server.json'), `${JSON.stringify(rec, null, 2)}\n`);
+  return {
+    ok: true,
+    root_pid: rec.root_pid,
+    listener_pid: rec.listener_pid,
+    pids,
+    port: o.port,
+    took_over: tookOver,
+    killed_factory: killedFactory,
+    stopped_earlier: stopResults.stopped,
+  };
+}
+
+export async function cmdReap(sys, o) {
+  const listener = inspectListener(sys, o.port);
+  if (!listener) return { ok: true, reaped: [], reason: 'nothing-listening' };
+  if (!isInside(listener.cwd, o.worktrees)) return { ok: true, reaped: [], reason: 'not-a-factory-worktree', cwd: listener.cwd ?? null };
+  const worktree = real(listener.cwd).slice(real(o.worktrees).length + 1).split(sep)[0];
+  const nowMs = sys.now();
+  let locks = [];
+  try {
+    locks = readdirSync(o.locks).filter((l) => lockMatchesWorktree(l, worktree));
+  } catch { /* no locks dir: no claims */ }
+  const live = locks.find((l) => isLiveClaim(readJson(join(o.locks, l, 'claim.json'), {}).claimed_at, nowMs));
+  if (live) return { ok: true, reaped: [], reason: 'live-claim', worktree, lock: live };
+  const pids = treeOf(listener, sys.selfPid);
+  await killPids(sys, pids, o.graceMs ?? GRACE_MS);
+  await confirmPortFree(sys, o.port);
+  return { ok: true, reaped: pids, worktree, cwd: listener.cwd, command: listener.command };
+}
+
+// ---------- CLI ----------
+
+export function parseArgs(argv, env = process.env) {
+  const home = env.HOME ?? homedir();
+  const [cmd, ...rest] = argv;
+  if (!['start', 'stop', 'reap'].includes(cmd)) throw new UsageError('first argument must be start, stop or reap');
+  const o = {
+    cmd, port: DEFAULT_PORT, timeoutS: DEFAULT_TIMEOUT_S, command: [],
+    worktrees: join(env.FACTORY_HOME ?? join(home, '.factory'), 'worktrees'),
+    locks: join(env.FACTORY_HOME ?? join(home, '.factory'), 'locks'),
+  };
+  for (let i = 0; i < rest.length; i += 1) {
+    const f = rest[i];
+    if (f === '--') {
+      o.command = rest.slice(i + 1);
+      break;
+    }
+    const v = rest[i + 1];
+    const need = () => {
+      if (v === undefined) throw new UsageError(`${f} needs a value`);
+      i += 1;
+      return v;
+    };
+    if (f === '--worktree') o.worktree = resolve(need());
+    else if (f === '--evidence') o.evidence = resolve(need());
+    else if (f === '--worktrees') o.worktrees = resolve(need());
+    else if (f === '--locks') o.locks = resolve(need());
+    else if (f === '--port' || f === '--timeout') {
+      const n = Number(need());
+      if (!Number.isInteger(n) || n <= 0) throw new UsageError(`${f} must be a positive integer`);
+      if (f === '--port') o.port = n;
+      else o.timeoutS = n;
+    } else throw new UsageError(`unknown flag: ${f}`);
+  }
+  if (cmd !== 'reap' && !o.evidence) throw new UsageError('--evidence is required');
+  if (cmd === 'start') {
+    if (!o.worktree) throw new UsageError('--worktree is required');
+    if (!existsSync(o.worktree)) throw new UsageError(`worktree does not exist: ${o.worktree}`);
+    if (!o.command.length) throw new UsageError('a command is required after --');
+  } else if (o.command.length) throw new UsageError(`${cmd} takes no command`);
+  return o;
+}
+
+export async function main(argv, sys = makeSys(), env = process.env) {
+  const o = parseArgs(argv, env);
+  if (o.cmd === 'start') return cmdStart(sys, o);
+  if (o.cmd === 'stop') return cmdStop(sys, o);
+  return cmdReap(sys, o);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  try {
+    console.log(JSON.stringify(await main(process.argv.slice(2))));
+  } catch (e) {
+    if (e instanceof UsageError) {
+      console.log(JSON.stringify({ ok: false, reason: 'usage', message: e.message }));
+      process.exit(2);
+    }
+    if (e instanceof RefusedError) {
+      console.log(JSON.stringify({ ok: false, reason: e.reason, ...e.detail }));
+      process.exit(2);
+    }
+    console.error(`dev-server failed: ${e?.message || e}`);
+    process.exit(1);
+  }
+}
