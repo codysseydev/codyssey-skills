@@ -259,7 +259,7 @@ export function renderProofConfig({ rules, because }) {
     CENSUS_TAG,
     { never: true },
   );
-  const all = [...rules.map((r) => renderRule(r, because)), ...probes, census].map((r) => `${indent(r, 8)}`);
+  const all = [...rules.map((r) => renderRule(r, because)), ...probes, census].map((r) => indent(r, 8));
   return [
     '<?php',
     '',
@@ -382,7 +382,7 @@ export function setCheckStatus(text, id, status) {
   return text.slice(0, at) + check[1] + status + check[2] + text.slice(at + check[0].length);
 }
 
-function writeStatuses(root, catalog, changes) {
+export function writeStatuses(root, catalog, changes) {
   const byFile = new Map();
   for (const [id, status] of changes) {
     const { file } = catalog.phparkitect.get(id);
@@ -430,7 +430,7 @@ export function proveEntry({ id, entry }, spec, entrySpec, run = runPhparkitect)
   });
 }
 
-function prove(root, { write }, run = runPhparkitect) {
+export function prove(root, { write }, run = runPhparkitect) {
   const catalog = loadCatalog(root);
   const spec = loadSpec(root);
   const problems = checkSpec(spec, catalog);
