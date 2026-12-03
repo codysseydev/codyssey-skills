@@ -931,6 +931,48 @@ test('a held takeover mutex makes the taker poll again; one older than 30 second
   rmSync(h.home, { recursive: true });
 });
 
+test('release waits for a held takeover mutex, so a takeover never deletes a holder taken after the release', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  claim(h, 'run-d', 169);
+  const w = lockWorld();
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  const judged = readHolder(h);
+  // A takeover holds the mutex after judging run-a stale.
+  rmSync(join(h.locks, lockName(REPO, 167)), { recursive: true });
+  mkdirSync(mutexPath(h));
+  const seen = [];
+  w.onSleep = async () => {
+    // While the mutex is held, release has removed nothing and a new run cannot mkdir the port.
+    seen.push(readHolder(h).run_id);
+    assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), true);
+    w.onSleep = undefined;
+    clearMutex(h);
+  };
+  const released = await cmdRelease(w.sys, lockOpts(h, 'run-a'));
+  assert.deepEqual(seen, ['run-a']);
+  assert.equal(released.released, true);
+  assert.equal(existsSync(mutexPath(h)), false);
+  // Run D takes the freed port; the earlier takeover's judgement of run-a no longer matches.
+  await cmdLock(w.sys, lockOpts(h, 'run-d'));
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), true);
+  assert.equal(readHolder(h).run_id, 'run-d');
+  rmSync(h.home, { recursive: true });
+});
+
+test('release clears a takeover mutex older than 30 seconds by renaming it, leaving nothing behind', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const w = lockWorld();
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  mkdirSync(mutexPath(h));
+  const old = new Date(T0 - TAKEOVER_MUTEX_MS - 1000);
+  utimesSync(mutexPath(h), old, old);
+  assert.equal((await cmdRelease(w.sys, lockOpts(h, 'run-a'))).released, true);
+  assert.deepEqual(readdirSync(h.ports), []);
+  rmSync(h.home, { recursive: true });
+});
+
 test('start --run-id releases a lock it newly took when start fails, and keeps one the run already held', async () => {
   const h = lockHome();
   claim(h, 'run-a', 167);

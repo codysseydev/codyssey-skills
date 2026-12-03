@@ -24,8 +24,9 @@
 // One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 3 the port lock stayed held by another
 // run for the whole wait, 1 unexpected error.
 import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync,
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
@@ -363,29 +364,44 @@ function portState(sys, o) {
   return { state: live ? 'live' : 'stale', holder };
 }
 
-// Removes the port folder of a holder judged stale, under a mutex folder so two takers never
-// both remove. Returns false when another run holds the mutex. A mutex over 30 s old (a taker
-// that crashed) is removed, and the caller polls again.
-export function takeOverStale(sys, o, judged) {
-  const mutex = join(o.ports, `.takeover-${o.port}`);
+const mutexPath = (o) => join(o.ports, `.takeover-${o.port}`);
+
+// One mutex folder per port serializes every removal of a port folder (takeover and release),
+// so a re-check and its remove never interleave with another run's remove or mkdir. Returns
+// true when this call made the folder. When it exists, one over 30 s old (an owner that
+// crashed) is renamed to a unique name and deleted; a rename that fails with ENOENT means
+// another waiter cleared it first. Returns false either way and the caller polls again.
+function tryTakeMutex(sys, o) {
+  const mutex = mutexPath(o);
   try {
     mkdirSync(mutex);
+    return true;
   } catch (e) {
     if (e.code !== 'EEXIST') throw e;
-    try {
-      if (sys.now() - statSync(mutex).mtimeMs > TAKEOVER_MUTEX_MS) rmSync(mutex, { recursive: true, force: true });
-    } catch (err) {
-      if (err.code !== 'ENOENT') throw err;
-    }
-    return false;
   }
+  try {
+    if (sys.now() - statSync(mutex).mtimeMs > TAKEOVER_MUTEX_MS) {
+      const gone = `${mutex}.${process.pid}.${randomBytes(4).toString('hex')}`;
+      renameSync(mutex, gone);
+      rmSync(gone, { recursive: true, force: true });
+    }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  return false;
+}
+
+// Removes the port folder of a holder judged stale. Returns false when another run holds the
+// mutex.
+export function takeOverStale(sys, o, judged) {
+  if (!tryTakeMutex(sys, o)) return false;
   try {
     const now = portState(sys, o);
     if (now.state === 'stale' && JSON.stringify(now.holder) === JSON.stringify(judged)) {
       rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
     }
   } finally {
-    rmSync(mutex, { recursive: true, force: true });
+    rmSync(mutexPath(o), { recursive: true, force: true });
   }
   return true;
 }
@@ -443,11 +459,19 @@ export async function cmdLock(sys, o) {
   return { ok: true, port: o.port, taken, holder };
 }
 
+// Takes the same mutex as a takeover, so a takeover's re-check and remove cannot interleave
+// with this remove, and a new holder can only mkdir after the old folder is gone.
 export async function cmdRelease(sys, o) {
-  const holder = readJson(holderFile(o), undefined);
-  if (holder?.run_id !== o.runId) return { ok: true, port: o.port, released: false };
-  rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
-  return { ok: true, port: o.port, released: true };
+  mkdirSync(o.ports, { recursive: true });
+  while (!tryTakeMutex(sys, o)) await sys.sleep(TAKEOVER_POLL_MS);
+  try {
+    const holder = readJson(holderFile(o), undefined);
+    if (holder?.run_id !== o.runId) return { ok: true, port: o.port, released: false };
+    rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
+    return { ok: true, port: o.port, released: true };
+  } finally {
+    rmSync(mutexPath(o), { recursive: true, force: true });
+  }
 }
 
 // ---------- commands ----------
