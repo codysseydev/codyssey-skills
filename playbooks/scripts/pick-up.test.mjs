@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
-  makeDashboard, resolveDashboardUrl, resolveIngestToken, main,
+  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, ownPriority, withPriority,
 } from './pick-up.mjs';
 
 const R = 'o/r';
@@ -179,7 +179,7 @@ test('attemptFromTimeline counts factory-failed additions only', () => {
 test('list reports candidates and skipped', () => {
   const { d } = fake({ issues: { [R]: [issue(5), issue(6, ['factory', 'needs-decision'])] } });
   const out = cmdList(d, { repos: [R] });
-  assert.deepEqual(out.candidates, [{ repo: R, issue: 5, title: 't5', action: 'plan' }]);
+  assert.deepEqual(out.candidates, [{ repo: R, issue: 5, title: 't5', action: 'plan', priority: 'normal', effective_priority: 'normal' }]);
   assert.equal(out.skipped[0].issue, 6);
 });
 
@@ -191,7 +191,7 @@ test('list: a merged PR dependency clears, a PR closed without merging blocks', 
     issue(4, [], { state: 'CLOSED_UNMERGED' }),
   ] } });
   const out = cmdList(d, { repos: [R] });
-  assert.deepEqual(out.candidates, [{ repo: R, issue: 1, title: 't1', action: 'plan' }]);
+  assert.deepEqual(out.candidates, [{ repo: R, issue: 1, title: 't1', action: 'plan', priority: 'normal', effective_priority: 'normal' }]);
   assert.deepEqual(out.skipped, [{ repo: R, issue: 3, reason: 'dependency o/r#4 is a PR closed without merging' }]);
 });
 
@@ -597,18 +597,149 @@ test('makeGh issueState maps the REST issue to a dependency state', () => {
   assert.throws(() => makeGh(() => JSON.stringify({ number: 2, state: 'unknown' })).issueState(R, 2), /unknown/);
 });
 
+// ---------- pick-up order and priority ----------
+
+const P_HIGH = 'priority:high';
+const P_LOW = 'priority:low';
+const claimOrder = async (issues, repos = [R]) => {
+  const { d } = fake({ issues: structuredClone(issues) });
+  const out = [];
+  for (let i = 0; i < 10; i += 1) {
+    const c = await cmdClaim(d, { repos, runId: `r${i}`, dryRun: false });
+    if (c.status !== 'claimed') break;
+    out.push(`${c.repo}#${c.issue}`);
+  }
+  return out;
+};
+const listed = (issues, repos = [R]) => cmdList(fake({ issues }).d, { repos }).candidates;
+
+test('ownPriority: high, low, normal, and both labels count as high', () => {
+  assert.equal(ownPriority(issue(1, ['factory', P_HIGH])), 'high');
+  assert.equal(ownPriority(issue(1, ['factory', P_LOW])), 'low');
+  assert.equal(ownPriority(issue(1)), 'normal');
+  assert.equal(ownPriority(issue(1, ['factory', P_LOW, P_HIGH])), 'high');
+});
+
+test('order: unlabeled issues of one stage keep issue number, then repo order', async () => {
+  const A = 'o/a';
+  const B = 'o/b';
+  const issues = { [B]: [issue(2), issue(7)], [A]: [issue(7), issue(1)] };
+  assert.deepEqual(await claimOrder(issues, [B, A]), ['o/a#1', 'o/b#2', 'o/b#7', 'o/a#7']);
+});
+
+test('order: high beats normal beats low inside a stage', async () => {
+  const issues = { [R]: [issue(1, ['factory', P_LOW]), issue(2), issue(3, ['factory', P_HIGH]), issue(4), issue(5, ['factory', P_LOW, P_HIGH])] };
+  assert.deepEqual(await claimOrder(issues), ['o/r#3', 'o/r#5', 'o/r#2', 'o/r#4', 'o/r#1']);
+});
+
+test('order: an archive and an implement issue each beat a high-priority plan issue', async () => {
+  const issues = { [R]: [
+    issue(1, ['factory', P_HIGH]),
+    issue(2, ['factory', 'plan-approved']),
+    issue(3, ['factory', 'plan-approved'], { state: 'CLOSED' }),
+  ] };
+  assert.deepEqual(await claimOrder(issues), ['o/r#3', 'o/r#2', 'o/r#1']);
+  assert.deepEqual(listed(issues).map((c) => c.action), ['archive', 'implement', 'plan']);
+});
+
+test('order: a low blocker of a high issue inherits high', async () => {
+  const issues = { [R]: [
+    issue(1, ['factory', P_LOW]),
+    issue(2),
+    issue(3, ['factory', P_HIGH], { body: 'Depends on: #1' }),
+  ] };
+  assert.deepEqual(await claimOrder(issues), ['o/r#1', 'o/r#2']);
+});
+
+test('order: priority passes through a two-step chain and names the label holder', () => {
+  const issues = { [R]: [
+    issue(12, ['factory', P_HIGH], { body: 'Depends on: #20' }),
+    issue(20, ['factory'], { body: 'Depends on: #30' }),
+    issue(30, ['factory', P_LOW]),
+    issue(5),
+  ] };
+  const out = listed(issues);
+  assert.deepEqual(out.map((c) => c.issue), [30, 5]);
+  assert.deepEqual(out[0], { repo: R, issue: 30, title: 't30', action: 'plan', priority: 'low', effective_priority: 'high', priority_from: 'o/r#12' });
+  assert.equal(out[1].priority_from, undefined);
+  const rows = withPriority([20, 12, 30].map((n) => ({ repo: R, order: 0, issue: issues[R].find((i) => i.number === n) })));
+  assert.equal(rows.find((r) => r.issue.number === 20).priority_from, 'o/r#12');
+  assert.equal(rows.find((r) => r.issue.number === 12).priority_from, undefined);
+});
+
+test('order: priority crosses repos of the lane, matching repo names case-insensitively', async () => {
+  const A = 'o/a';
+  const B = 'o/b';
+  const issues = { [A]: [issue(9, ['factory', P_HIGH], { body: 'Depends on: O/B#8' })], [B]: [issue(8), issue(1)] };
+  assert.deepEqual(await claimOrder(issues, [A, B]), ['o/b#8', 'o/b#1']);
+  const out = listed(issues, [A, B]);
+  assert.equal(out[0].priority_from, 'o/a#9');
+});
+
+test('order: a closed dependent does not lend its priority', () => {
+  const issues = { [R]: [
+    issue(1, ['factory', P_HIGH, 'plan-approved'], { state: 'CLOSED', body: 'Depends on: #2' }),
+    issue(2),
+  ] };
+  const rows = withPriority(issues[R].map((issue) => ({ repo: R, order: 0, issue })));
+  assert.equal(rows[1].effective_priority, 'normal');
+});
+
+test('order: the first label holder in sort order is named when two give the same level', () => {
+  const issues = [
+    issue(9, ['factory', P_HIGH], { body: 'Depends on: #50' }),
+    issue(4, ['factory', P_HIGH], { body: 'Depends on: #50' }),
+    issue(50),
+  ];
+  const rows = withPriority(issues.map((issue) => ({ repo: R, order: 0, issue })));
+  assert.equal(rows[2].priority_from, 'o/r#4');
+});
+
+test('order: a dependency cycle ends and both issues take the high level', async () => {
+  const issues = { [R]: [
+    issue(1, ['factory'], { body: 'Depends on: #2' }),
+    issue(2, ['factory', P_HIGH], { body: 'Depends on: #1' }),
+    issue(3, ['factory', P_LOW]),
+  ] };
+  const rows = withPriority(issues[R].map((issue) => ({ repo: R, order: 0, issue })));
+  assert.deepEqual(rows.map((r) => r.effective_priority), ['high', 'high', 'low']);
+  assert.equal(rows[0].priority_from, 'o/r#2');
+  assert.equal(rows[1].priority_from, undefined);
+  assert.deepEqual(listed(issues).map((c) => c.issue), [3]);
+});
+
+test('list: shows priority, effective_priority and priority_from only when inherited', () => {
+  const issues = { [R]: [
+    issue(1, ['factory', P_HIGH]),
+    issue(2, ['factory', P_LOW]),
+    issue(3, ['factory', P_HIGH], { body: 'Depends on: #2' }),
+  ] };
+  const out = listed(issues);
+  assert.deepEqual(out.map((c) => [c.issue, c.priority, c.effective_priority, c.priority_from]), [
+    [1, 'high', 'high', undefined],
+    [2, 'low', 'high', 'o/r#3'],
+  ]);
+});
+
+test('claim: --only is unaffected by priority', async () => {
+  const { d } = fake({ issues: { [R]: [issue(1, ['factory', P_HIGH]), issue(2)] } });
+  const out = await cmdClaim(d, { repos: [R], runId: 'a', only: { repo: R, issue: 2 }, dryRun: true });
+  assert.equal(out.issue, 2);
+});
+
 // ---------- factory labels ----------
 
 const OTHER_LABELS = FACTORY_LABELS.filter((l) => l.name !== 'factory');
 
-test('FACTORY_LABELS holds eight unique names and factory-failed is b60205', () => {
+test('FACTORY_LABELS holds ten unique names and factory-failed is b60205', () => {
   const names = FACTORY_LABELS.map((l) => l.name);
-  assert.equal(names.length, 8);
-  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 8);
+  assert.equal(names.length, 10);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 10);
+  assert.deepEqual(FACTORY_LABELS.filter((l) => l.name.startsWith('priority:')).map((l) => [l.name, l.color]), [['priority:high', 'd73a4a'], ['priority:low', 'c5def5']]);
   assert.equal(FACTORY_LABELS.find((l) => l.name === 'factory-failed').color, 'b60205');
 });
 
-test('claim creates the seven missing factory labels with the table values, then none on the next claim', async () => {
+test('claim creates the nine missing factory labels with the table values, then none on the next claim', async () => {
   const { d, calls, labelState } = fake({ issues: { [R]: [issue(1), issue(2)] }, labels: FACTORY_ONLY });
   await cmdClaim(d, { repos: [R], runId: 'a', dryRun: false });
   assert.deepEqual(created(calls), OTHER_LABELS.map((l) => l.name));
@@ -638,14 +769,14 @@ test('claim matches existing label names case-insensitively', async () => {
   const { d, calls } = fake({ issues: { [R]: [issue(1)] }, labels });
   await cmdClaim(d, { repos: [R], runId: 'a', dryRun: false });
   assert.ok(!created(calls).includes('factory-running'));
-  assert.equal(created(calls).length, 6);
+  assert.equal(created(calls).length, 8);
 });
 
 test('dry-run claim still creates labels because it adds factory-running for real', async () => {
   const { d, calls } = fake({ issues: { [R]: [issue(1)] }, labels: FACTORY_ONLY });
   const out = await cmdClaim(d, { repos: [R], runId: 'a', dryRun: true });
   assert.equal(out.status, 'claimed');
-  assert.equal(created(calls).length, 7);
+  assert.equal(created(calls).length, 9);
   assert.ok(calls.some(([n, , , l]) => n === 'addLabel' && l === 'factory-running'));
 });
 
