@@ -77,7 +77,7 @@ Options: `--rev REV` (the commit to prove, default `HEAD`; the evidence `head` i
 
 ## Trusted commands
 
-The gates depend on the recipe, so the recipe is trusted input. A PR that edits `.factory/recipe.yml`, `.factory/playbook.md`, the phpstan, phparkitect, phpunit, rector or PHP CS Fixer (`.php-cs-fixer.dist.php`) configs, composer scripts, `.ai/rules/` or workflow files, which list gate commands, can switch off a gate, so a human reads it carefully before merge. Say so in the PR description when your change touches any of them.
+The gates depend on the recipe, so the recipe is trusted input. A PR that edits `.factory/recipe.yml`, `.factory/playbook.md`, the phpstan, phparkitect, phpunit, rector, PHP CS Fixer (`.php-cs-fixer.dist.php`) or Pint (`pint.json`) configs, composer scripts, `.ai/rules/` or workflow files, which list gate commands, can switch off a gate, so a human reads it carefully before merge. Say so in the PR description when your change touches any of them.
 
 ## Return
 
