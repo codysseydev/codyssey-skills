@@ -47,7 +47,7 @@ A stack pack from `bootstrap` (Laravel or Symfony) writes this file for a fresh 
 4. `## Local setup`: how to prepare the one worktree.
 5. `## Cleanup`: what archive removes.
 6. `## Notes`: anything else run-specific.
-7. `## Post-merge`: the deploy check run name on main commits and the Sentry `org/project`, each `none` when the repo has none. The starter writes a one-sentence explanation and `- Deploy check: none` and `- Sentry: none`.
+7. `## Post-merge`: the deploy check run name on main commits and the Sentry `org/project`, each `none` when the repo has none. The starter writes a one-sentence explanation and `- Deploy check: none`, `- Sentry: none` and a `- Failure simulator:` line saying the failure simulator covers the repo only after an owner change in codysseydev/codyssey-failure-sim.
 
 A section with nothing to say keeps its heading and the line `None yet.`. `## Post-merge` keeps its two `none` lines instead.
 
@@ -73,7 +73,7 @@ If a check fails because the repo itself is broken (the tests fail on a clean cl
 
 `scripts/prove-recipe.py` runs `git clone` of the local repo into a temp directory, so `vendor/`, `.env` and untracked files are gone. It runs the steps with `shell=True` from the clone's root, then prints JSON and writes it to `--out`: repo, head sha, `clean: true`, each step's phase, name, command, exit code, duration and output tail, and an overall `passed`. Exit code 0 only when everything passed, 1 when a step failed, 2 when the recipe is missing, uncommitted or malformed.
 
-Options: `--keep-going`, `--timeout SECONDS` per step (default 1800), `--keep-copy` to leave the clean copy for debugging.
+Options: `--rev REV` (the commit to prove, default `HEAD`; the evidence `head` is the full sha), `--keep-going`, `--timeout SECONDS` per step (default 1800), `--keep-copy` to leave the clean copy for debugging, `--workdir DIR` (parent folder for the temp clone, for when `TMPDIR` is not writable), `--gates-out FILE` (writes `{ head_sha, gates }` in the dashboard evidence shape: one row per step, checks keep their recipe name, setup and teardown rows are `setup:<name>` and `teardown:<name>`, a check that did not run is `not_exercised` with exit code -1). `--gates-out` writes no file when the proof errors before any step. It also accepts a linked worktree path as `REPO`. The source repo's `refs/remotes/origin/*` are copied into the clone, so `origin/main` there is the source's `origin/main`.
 
 ## Trusted commands
 

@@ -34,6 +34,7 @@ A line ending in `(simulated)` counts only with `--dry-run`. In real mode, refus
 - If the target repo plans changes before code (a spec or proposal folder, an RFC folder, a design-doc step), default to one issue that produces both the spec and the code, run by the per-issue loop's own plan step, and say so in the issue body. Add a separate spec issue first only when the user asks for it.
 - When a criterion reads or writes a "setting" or other state, decide which repo owns it from the brief and the repos' docs, and say so in the body. If that is unclear, it is an open question.
 - Order issues by phase, then by dependency. Phase 1 first.
+- When the brief has signed-in users, the first issue is sign-up and sign-in, in Phase 1 before any feature that needs a signed-in user, because the app templates ship with no auth. Every such feature depends on it.
 
 ## Issue template
 
@@ -67,16 +68,17 @@ Rules for the body:
 - The `Depends on:` line has exactly this form: `Depends on: #12, #15` or `Depends on: none`. In a dry run use draft IDs: `Depends on: D3, D5`. It sits on its own line.
 - Each carried open question names who decides it. The issue gets a `Decision:` line, filled in when the plan settles the question, so the question closes on the issue.
 - A question that blocks only an edge case: keep the main criteria and write the edge case as a criterion marked "pending Q<n>". Add `needs-decision` (as well as `factory`) only when the question blocks the main path, meaning no acceptance check can be written for it.
-- Labels: `factory`, plus `needs-decision` when needed. Do not add others.
+- Labels: `factory`, plus `needs-decision` when needed, plus `priority:high` or `priority:low` when the approved breakdown gives the issue that priority. Do not add others.
+- Priority: each issue is high, normal or low, default normal. The user sets it in the breakdown table. Label only the issues the user marks (normal gets no label). Do not copy it onto the issues they depend on: pick-up gives a blocker the highest priority of the open issues whose `Depends on:` line names it.
 
 ## Approve the breakdown first
 
 Before any file or GitHub write, show a table and ask the user to approve it through AskUserQuestion (approve, change, cancel):
 
-| Draft ID | Title | Repo | Depends on | Requirements |
-|---|---|---|---|---|
+| Draft ID | Title | Repo | Depends on | Priority | Requirements |
+|---|---|---|---|---|---|
 
-Apply changes the user asks for and show it again.
+Priority is high, normal or low and starts at normal. Apply changes the user asks for, priority included, and show it again.
 
 ## Checks
 
@@ -96,8 +98,8 @@ Write the file given to `--dry-run`. The caller may have put its own header (tit
 ## Real mode
 
 1. Check `gh auth status`. Stop if it fails.
-2. For each repo, create the label if missing: `gh label create factory --repo <repo> --color 47cbb0`. Create `needs-decision` the same way when any issue needs it: `gh label create needs-decision --repo <repo> --color d93f0b --description "Factory: blocked on a question for the owner"`. The values come from `FACTORY_LABELS` in `playbooks/scripts/pick-up.mjs`; `pick-up.mjs claim` creates the rest.
-3. Create issues in dependency order so `Depends on:` holds real numbers. For each: `gh issue create --repo <repo> --title ... --body-file <tmp> --label factory`. Replace draft IDs with the numbers `gh` returned before creating dependents. Paired issues in one feature get each other's number after both exist (`gh issue edit`).
+2. For each repo, create the label if missing: `gh label create factory --repo <repo> --color 47cbb0`. Create `needs-decision` the same way when any issue needs it: `gh label create needs-decision --repo <repo> --color d93f0b --description "Factory: blocked on a question for the owner"`. Create the priority labels the same way when any issue uses them: `gh label create priority:high --repo <repo> --color d73a4a --description "Factory: pick up before normal issues"` and `gh label create priority:low --repo <repo> --color c5def5 --description "Factory: pick up after normal issues"`. The values come from `FACTORY_LABELS` in `playbooks/scripts/pick-up.mjs`; `pick-up.mjs claim` creates the rest.
+3. Create issues in dependency order so `Depends on:` holds real numbers. For each: `gh issue create --repo <repo> --title ... --body-file <tmp> --label factory`, plus `--label priority:high` or `--label priority:low` for issues with that priority. Replace draft IDs with the numbers `gh` returned before creating dependents. Paired issues in one feature get each other's number after both exist (`gh issue edit`).
 4. Write the issue numbers back into the brief next to each feature ID: `F1.2 (api #14, web #15)`.
 5. Write the brain's `Phases/Backlog.md`. The brain is the vault that holds the brief, normally `Product/Brief.md`, so the note is at `<brain root>/Phases/Backlog.md`. If the brief is not inside a brain (no `Phases/` folder next to its `Product/` folder), skip this step and say so in the Return. Rewrite the whole note on each run:
 
@@ -133,4 +135,4 @@ If a `gh` call fails midway, stop, report which issues exist, and do not retry b
 
 ## Return
 
-The file or issue list, the coverage table, issues labeled `needs-decision` and why, anything the checks flagged, and in real mode whether `Phases/Backlog.md` was written (or skipped because the brief is not in a brain) with the structure checker's result.
+The file or issue list, the coverage table, issues labeled `needs-decision` and why, issues labeled with a priority, anything the checks flagged, and in real mode whether `Phases/Backlog.md` was written (or skipped because the brief is not in a brain) with the structure checker's result.
