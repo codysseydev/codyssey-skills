@@ -3,7 +3,7 @@
 //
 // Usage:
 //   node run-now.mjs tick [--dry-run]
-//   node run-now.mjs run --repo <owner/name> --issue <n> --run-id <id> --action <plan|implement|archive> --attempt <k>
+//   node run-now.mjs run --repo <owner/name> --issue <n> --run-id <id> [--session-id <uuid>] --action <plan|implement|archive> --attempt <k>
 //   node run-now.mjs install-agent [--interval 300] [--dry-run]
 //   node run-now.mjs uninstall-agent [--dry-run]
 //   node run-now.mjs ensure-labels [--dry-run]
@@ -33,7 +33,9 @@
 // install-agent (not --dry-run) runs the same step after loading the agent.
 //
 // The dispatcher's claim is not hand_started (cmdClaim handStarted false), so after a usage limit a lane
-// tick adopts and resumes the run. The wrapper therefore does not release when findLimitStop finds the
+// tick adopts and resumes the run. The session starts after the claim, so the dispatcher pins it: claim.json
+// holds session_id and cwd (the run folder), the wrapper passes --session-id to claude, and findLimitStop
+// reads exactly that transcript. The wrapper therefore does not release when findLimitStop finds the
 // run stopped at the limit: it logs `release: "skipped: usage limit"` with the reset time. It still reaps
 // the frontend dev server: the resumed run's `dev-server.mjs start` takes over :3000, and the frontend
 // lane tick reaps the same way before it claims.
@@ -123,9 +125,10 @@ export function staleText(stale) {
   return stale?.length ? JSON.stringify(stale) : 'none';
 }
 
-export function claudeArgs(prompt) {
+export function claudeArgs(prompt, sessionId) {
   return [
     '-p', prompt,
+    ...(sessionId ? ['--session-id', sessionId] : []),
     '--permission-mode', 'auto',
     '--permission-prompts', 'none',
     '--model', MODEL,
@@ -220,6 +223,10 @@ export function parseArgs(argv) {
       if (!/^\d+$/.test(n)) throw new UsageError(`bad issue number: ${n}`);
       o.issue = Number(n);
     } else if (cmd === 'run' && f === '--run-id') o.runId = val();
+    else if (cmd === 'run' && f === '--session-id') {
+      o.sessionId = val();
+      if (!/^[0-9a-f-]{36}$/i.test(o.sessionId)) throw new UsageError(`bad session id: ${o.sessionId}`);
+    }
     else if (cmd === 'run' && f === '--action') {
       o.action = val();
       if (!ACTIONS.includes(o.action)) throw new UsageError(`bad action: ${o.action}`);
@@ -508,10 +515,14 @@ export async function tick(d, { dryRun = false } = {}) {
     install ??= summarizeInstall(d.runInstall());
     for (const c of candidates) {
       const runId = d.uuid();
+      const sessionId = d.uuid();
       const base = { repo: c.repo, issue: c.issue.number, lane: lane.name };
       let claim;
       try {
-        claim = await cmdClaim(d, { repos: [c.repo], runId, only: { repo: c.repo, issue: c.issue.number }, dryRun: false, handStarted: false });
+        claim = await cmdClaim(d, {
+          repos: [c.repo], runId, only: { repo: c.repo, issue: c.issue.number }, dryRun: false, handStarted: false,
+          session: { id: sessionId, cwd: lane.repos.find((r) => r.repo === c.repo).runFolder },
+        });
       } catch (e) {
         results.push({ ...base, outcome: 'error', step: 'claim', error: errText(e) });
         break;
@@ -526,7 +537,7 @@ export async function tick(d, { dryRun = false } = {}) {
         const pid = d.startWrapper({
           args: [
             join(d.scriptsDir, 'run-now.mjs'), 'run', '--repo', c.repo, '--issue', String(c.issue.number),
-            '--run-id', runId, '--action', claim.action, '--attempt', String(claim.attempt),
+            '--run-id', runId, '--session-id', sessionId, '--action', claim.action, '--attempt', String(claim.attempt),
           ],
           logPath: join(runsDir(d), `${runId}.wrapper.log`),
         });
@@ -554,10 +565,12 @@ export async function tick(d, { dryRun = false } = {}) {
 function limitStop(d, { repo, issue, runId }) {
   const lock = inspectLock(join(locksDir(d), lockName(repo, issue)));
   if (lock.kind !== 'readable' || lock.claim.run_id !== runId) return undefined;
-  return findLimitStop({ projectsDir: d.claudeProjects, runId, claimedAtMs: Date.parse(lock.claim.claimed_at) });
+  return findLimitStop({
+    projectsDir: d.claudeProjects, runId, claimedAtMs: Date.parse(lock.claim.claimed_at), sessionId: lock.claim.session_id, cwd: lock.claim.cwd,
+  });
 }
 
-export async function runWrapper(d, { repo, issue, runId, action, attempt }) {
+export async function runWrapper(d, { repo, issue, runId, action, attempt, sessionId }) {
   const started = d.now();
   const config = readProjectsConfig(d.stateDir);
   const lanes = buildLanes({ codyssey: d.codyssey, projects: config.repos });
@@ -580,7 +593,7 @@ export async function runWrapper(d, { repo, issue, runId, action, attempt }) {
     }, { projects: lane.name === 'projects' });
     claudeResult = await d.runClaude({
       bin: d.claude,
-      args: claudeArgs(prompt),
+      args: claudeArgs(prompt, sessionId),
       cwd: r.runFolder,
       stdoutPath: join(runsDir(d), `${runId}.jsonl`),
       stderrPath: join(runsDir(d), `${runId}.stderr`),

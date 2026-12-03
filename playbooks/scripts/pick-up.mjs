@@ -466,6 +466,7 @@ export function classifyLock(d, lock, nowMs = d.now()) {
     const { claim } = lock;
     const stop = claim.hand_started === true ? undefined : findLimitStop({
       projectsDir: d.claudeProjects, runId: claim.run_id, claimedAtMs: Date.parse(claim.claimed_at),
+      sessionId: claim.session_id, cwd: claim.cwd,
     });
     if (stop) {
       if (nowMs - stop.resetsAtMs > STALE_MS) return { state: 'stale', stop };
@@ -797,8 +798,9 @@ async function adoptResumable(d, { repos, runId, only, dryRun, handStarted }, st
 
 // handStarted marks the claim for an interactive session (never paused or resumed); it defaults to
 // whether --only was given. The Run now dispatcher claims with `only` and handStarted false, so a lane
-// tick can resume its run after a usage limit.
-export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Boolean(only) }) {
+// tick can resume its run after a usage limit. `session` ({id, cwd}) pins the run's session: claim.json
+// then holds session_id and cwd, and findLimitStop reads exactly that transcript.
+export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Boolean(only), session }) {
   if (!only && !existsSync(join(d.stateDir, 'armed'))) return { status: 'not_armed' };
   const stale = await handleStale(d, repos, dryRun);
   const dropped = [];
@@ -845,7 +847,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Bo
     try {
       writeFileSync(
         join(dir, 'claim.json'),
-        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(handStarted ? { hand_started: true } : {}) }, null, 2)
+        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(handStarted ? { hand_started: true } : {}), ...(session ? { session_id: session.id, cwd: session.cwd } : {}) }, null, 2)
       );
       ensureLabels(d.gh, e.repo);
       d.gh.addLabel(e.repo, e.issue.number, RUNNING);

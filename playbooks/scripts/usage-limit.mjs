@@ -11,6 +11,7 @@
 // never read.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { encodeCwd } from './startup-load.mjs';
 
 export const LIMIT_ERROR = 'usage_limit_reached';
 export const REPORT_STAGE_TOOL = 'mcp__report-stage__report_stage';
@@ -112,7 +113,24 @@ export function firstTimestampMs(text) {
 // Among those, the run's is the one that started last. Returns
 // {transcript, resetsAtMs, rateLimitType, lastStage} when that one transcript ends at the usage
 // limit, else undefined (no transcript, or a run that is still going).
-export function findLimitStop({ projectsDir, runId, claimedAtMs, marginMs = CLAIM_MARGIN_MS }) {
+//
+// With sessionId and cwd (a claim that pinned its session, as the Run now dispatcher does) it reads
+// exactly <projectsDir>/<encoded cwd>/<sessionId>.jsonl and skips the search, because that session
+// starts after the claim and the search would not accept it.
+export function findLimitStop({ projectsDir, runId, claimedAtMs, marginMs = CLAIM_MARGIN_MS, sessionId, cwd }) {
+  if (sessionId && cwd) {
+    if (!projectsDir) return undefined;
+    const path = join(projectsDir, encodeCwd(cwd), `${sessionId}.jsonl`);
+    let text;
+    try {
+      text = readFileSync(path, 'utf8');
+    } catch {
+      return undefined;
+    }
+    const a = analyzeTranscript(text);
+    if (!a.stopped || a.resetsAtMs === undefined) return undefined;
+    return { transcript: path, resetsAtMs: a.resetsAtMs, rateLimitType: a.rateLimitType, lastStage: a.lastStage };
+  }
   if (!projectsDir || !runId || Number.isNaN(claimedAtMs)) return undefined;
   const files = listTranscripts(projectsDir).filter((f) => f.mtimeMs >= claimedAtMs - marginMs);
   let best;

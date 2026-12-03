@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lockName, UsageError } from './pick-up.mjs';
+import { lockName, UsageError, classifyLock, inspectLock } from './pick-up.mjs';
+import { findLimitStop } from './usage-limit.mjs';
+import { encodeCwd } from './startup-load.mjs';
 import {
   AGENT_LABEL, agentPlan, buildPlist, checkOwner, claudeArgs, dropComment, fillTemplate, installAgent, latestRunNowEvent,
   makeRunNowGh, ensureLaneLabels, parseArgs, runWrapper, summarizeInstall, tick, uninstallAgent,
@@ -388,7 +390,8 @@ test('a claim removes run-now, passes the run id, action and attempt to the wrap
   assert.ok(!f.issues[BACK][0].labels.some((l) => l.name === 'run-now'));
   assert.ok(f.issues[BACK][0].labels.some((l) => l.name === 'factory-running'));
   const [, spec] = f.calls.find(([n]) => n === 'startWrapper');
-  assert.deepEqual(spec.args, ['/inst/scripts/run-now.mjs', 'run', '--repo', BACK, '--issue', '1', '--run-id', out.results[0].run_id, '--action', 'plan', '--attempt', '1']);
+  assert.deepEqual(spec.args, ['/inst/scripts/run-now.mjs', 'run', '--repo', BACK, '--issue', '1', '--run-id', out.results[0].run_id, '--session-id', spec.args[spec.args.indexOf('--session-id') + 1], '--action', 'plan', '--attempt', '1']);
+  assert.match(spec.args[spec.args.indexOf('--session-id') + 1], /^run-\d+$/);
   const claim = JSON.parse(readFileSync(join(f.stateDir, 'run-now', 'runs', `${out.results[0].run_id}.claim.json`), 'utf8'));
   assert.equal(claim.status, 'claimed');
 });
@@ -638,4 +641,57 @@ test('wrapper releases when the transcript does not end at the limit', async () 
   mkdirSync(join(f.d.claudeProjects, 'p'), { recursive: true });
   writeFileSync(join(f.d.claudeProjects, 'p', 's.jsonl'), JSON.stringify({ type: 'assistant', timestamp: claimedAt, message: { content: 'rid done' } }));
   assert.equal((await runWrapper(f.d, RUN)).release, 'released');
+});
+
+// ---------- pinned session ----------
+
+// A session that started 9 seconds after the claim, at <projects>/<encoded cwd>/<session id>.jsonl.
+function pinnedTranscript(projectsDir, cwd, sessionId, startedAtMs, resetsAtMs) {
+  const dir = join(projectsDir, encodeCwd(cwd));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${sessionId}.jsonl`), [
+    JSON.stringify({ type: 'user', timestamp: new Date(startedAtMs).toISOString(), message: { content: 'no run id in here' } }),
+    JSON.stringify({ type: 'assistant', apiError: 'usage_limit_reached', apiErrorParams: { rate_limit_info: { resetsAt: resetsAtMs / 1000, rateLimitType: 'weekly' } } }),
+  ].join('\n'));
+}
+
+test('the dispatcher pins the session: claim.json holds session_id and cwd, the wrapper gets --session-id, claude gets it too', async () => {
+  const f = fake({ issues: { [SKILLS]: [issue(1)] } });
+  const out = await tick(f.d);
+  const claim = JSON.parse(readFileSync(join(f.stateDir, 'locks', lockName(SKILLS, 1), 'claim.json'), 'utf8'));
+  assert.match(claim.session_id, /^run-\d+$/);
+  assert.equal(claim.cwd, join(f.d.codyssey, 'codyssey-skills'));
+  const [, spec] = f.calls.find(([n]) => n === 'startWrapper');
+  assert.equal(spec.args[spec.args.indexOf('--session-id') + 1], claim.session_id);
+  assert.deepEqual(claudeArgs('P', 'abc').slice(0, 4), ['-p', 'P', '--session-id', 'abc']);
+  assert.ok(!claudeArgs('P').includes('--session-id'));
+  assert.equal(parseArgs(['run', '--repo', 'o/r', '--issue', '1', '--run-id', 'x', '--session-id', '0a1b2c3d-0000-4000-8000-000000000000', '--action', 'plan', '--attempt', '1']).sessionId, '0a1b2c3d-0000-4000-8000-000000000000');
+  assert.equal(out.results[0].outcome, 'claimed');
+});
+
+test('findLimitStop reads the pinned transcript even though its first record is after the claim, and only that one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pin-'));
+  const cwd = '/work/my.repo';
+  const claimedAtMs = T0;
+  pinnedTranscript(dir, cwd, 'sid-1', T0 + 9000, T0 + 2 * H);
+  const stop = findLimitStop({ projectsDir: dir, runId: 'rid', claimedAtMs, sessionId: 'sid-1', cwd });
+  assert.equal(stop.resetsAtMs, T0 + 2 * H);
+  assert.equal(stop.transcript, join(dir, '-work-my-repo', 'sid-1.jsonl'));
+  assert.equal(findLimitStop({ projectsDir: dir, runId: 'rid', claimedAtMs }), undefined, 'the search without a pin rejects a later session');
+  assert.equal(findLimitStop({ projectsDir: dir, runId: 'rid', claimedAtMs, sessionId: 'other', cwd }), undefined);
+  assert.equal(findLimitStop({ projectsDir: dir, runId: 'rid', claimedAtMs, sessionId: 'sid-1', cwd: '/elsewhere' }), undefined);
+});
+
+test('classifyLock sees a pinned session paused, then resumable; wrapper keeps the lock', async () => {
+  const claimedAt = new Date(T0).toISOString();
+  const f = fake({ issues: { [BACK]: [issue(1, ['factory', 'factory-running'])] } });
+  const cwd = join(f.d.codyssey, 'codyssey');
+  claimLock(f.stateDir, BACK, 1, claimedAt, { run_id: 'rid', session_id: 'sid-9', cwd });
+  pinnedTranscript(f.d.claudeProjects, cwd, 'sid-9', T0 + 9000, T0 + 2 * H);
+  const lock = inspectLock(join(f.stateDir, 'locks', lockName(BACK, 1)));
+  assert.equal(classifyLock(f.d, lock).state, 'paused');
+  assert.equal(classifyLock(f.d, lock, T0 + 2 * H + 61 * 1000).state, 'resumable');
+  const out = await runWrapper(f.d, RUN);
+  assert.equal(out.release, 'skipped: usage limit');
+  assert.ok(existsSync(join(f.stateDir, 'locks', lockName(BACK, 1))));
 });
