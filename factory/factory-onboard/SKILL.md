@@ -47,7 +47,7 @@ A stack pack from `bootstrap` (Laravel or Symfony) writes this file for a fresh 
 4. `## Local setup`: how to prepare the one worktree.
 5. `## Cleanup`: what archive removes.
 6. `## Notes`: anything else run-specific.
-7. `## Post-merge`: the deploy check run name on main commits and the Sentry `org/project`, each `none` when the repo has none. The starter writes a one-sentence explanation and `- Deploy check: none`, `- Sentry: none` and a `- Failure simulator:` line saying the failure simulator covers the repo only after an owner change in codysseydev/codyssey-failure-sim.
+7. `## Post-merge`: the deploy check run name on main commits and the Sentry `org/project`, each `none` when the repo has none. The deploy check is never a GitHub Actions job, because the factory never uses GitHub Actions: the archive run ignores check runs from the `github-actions` app and reports a name that only Actions runs carry as not exercised, naming the check and the reason `github-actions` in the archived summary. If the repo's only deploy signal is an Actions workflow, write `none`. The starter writes an explanation, `- Deploy check: none`, `- Sentry: none` and a `- Failure simulator:` line saying the failure simulator covers the repo only after an owner change in codysseydev/codyssey-failure-sim.
 
 A section with nothing to say keeps its heading and the line `None yet.`. `## Post-merge` keeps its two `none` lines instead.
 
