@@ -31,4 +31,6 @@ checks:
     run: node kanon/scripts/catalog.mjs check --base origin/main
   - name: kanon-catalog-tests
     run: node --test kanon/scripts/catalog.test.mjs
+  - name: kanon-pr-audit-tests
+    run: node --test kanon/kanon-pr-audit/scripts/findings.test.mjs
 teardown: []

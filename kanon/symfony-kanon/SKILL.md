@@ -7,7 +7,8 @@ description: >-
   framework-agnostic `php-core.md` and `reliability.md` in the `laravel-kanon`
   skill, which must be installed next to it. Do NOT auto-apply this in a codebase
   with established team standards unless the user explicitly asks for the canon
-  there. There is no Symfony audit yet: laravel-kanon-audit is Laravel-only.
+  there. Symfony code is audited by kanon-pr-audit, which picks the Symfony families
+  from composer.json.
 ---
 
 # Symfony Kanon
@@ -65,6 +66,7 @@ Requests, and so on) do not apply to a Symfony app.
 
 ## Status
 
-- There is no Symfony audit yet; `laravel-kanon-audit` is Laravel-only.
+- Symfony code is audited by `kanon-pr-audit`, which picks the Symfony families from
+  `composer.json`.
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs, security, and performance.
