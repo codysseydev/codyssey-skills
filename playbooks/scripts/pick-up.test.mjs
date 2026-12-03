@@ -474,6 +474,17 @@ test('stale: two claims sweeping one lock comment, label and post once', async (
   assert.deepEqual(events.map((e) => e.event), ['expired']);
 });
 
+test('stale sweep leaves the dev-server port locks under ports/ alone', async () => {
+  const { d, stateDir } = fake({ nowMs: OLD, issues: { [R]: [] } });
+  writeLock(stateDir, R, 4, 'old', ISO0);
+  const holder = join(stateDir, 'ports', '3000', 'holder.json');
+  mkdirSync(join(stateDir, 'ports', '3000'), { recursive: true });
+  writeFileSync(holder, JSON.stringify({ run_id: 'old', repo: R, issue: 4 }));
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.equal(out.stale.length, 1);
+  assert.equal(readFileSync(holder, 'utf8'), JSON.stringify({ run_id: 'old', repo: R, issue: 4 }));
+});
+
 test('stale: a gh error after the take puts the lock back and throws', async () => {
   for (const content of [JSON.stringify({ repo: R, issue: 4, action: 'plan', run_id: 'old', claimed_at: ISO0 }), undefined]) {
     const { d, stateDir } = fake({ nowMs: OLD, issues: { [R]: [] } });

@@ -1,10 +1,14 @@
 // Dev server control for factory runs that take UI screenshots: start the run's dev server on a
-// fixed port (default 3000), stop it, or reap one a crashed run left behind.
+// fixed port (default 3000), stop it, or reap one a crashed run left behind. A per-port lock keeps
+// two runs from sharing a port.
 //
 // Usage:
-//   node dev-server.mjs start --worktree <path> --evidence <dir> [--port 3000] [--timeout <s>] -- <command...>
+//   node dev-server.mjs start --worktree <path> --evidence <dir> [--port 3000] [--timeout <s>]
+//                             [--run-id <id>] [--lane <name>] [--lock-wait <s>] -- <command...>
 //   node dev-server.mjs stop  --evidence <dir> [--port 3000]
 //   node dev-server.mjs reap  [--port 3000] [--worktrees ~/.factory/worktrees] [--locks ~/.factory/locks]
+//   node dev-server.mjs lock    --run-id <id> --port <n> [--lane <name>] [--lock-wait <s>]
+//   node dev-server.mjs release --run-id <id> --port <n>
 //
 // The port is fixed because the backend allows CORS and sets cookies only for
 // http://codyssey.test:3000. `start` takes the port over: it stops whatever node dev server holds
@@ -15,21 +19,34 @@
 // When the listener is anything else (Docker, OrbStack, a browser), the script refuses. Kills go
 // by explicit pid, never by port: `lsof -ti :3000 | xargs kill` also kills Chrome's network helper.
 //
+// Port lock: $FACTORY_HOME/ports/<port>/holder.json ({run_id, lane, repo, issue, pid, taken_at}),
+// taken with an atomic mkdir. `start --run-id` and `lock` take it and wait up to --lock-wait seconds
+// (default 1200) while another run holds it. The lock belongs to the run id, so `stop` never
+// releases it: only `release` does. A holder is stale when its claim lock in $FACTORY_HOME/locks is
+// gone, its claimed_at is over 4 hours old, or its claim.json names another run_id; a stale lock is
+// taken over. `start` without --run-id takes no lock but still waits for a live holder.
+//
 // Evidence dir files: dev-server.json (the running server), dev-server-takeover.json (an array of
 // killed servers the factory did not start), dev-server.log (server output).
-// One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 1 unexpected error.
+// One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 3 the port lock stayed held by another
+// run for the whole wait (read it as: every capture not exercised), 1 unexpected error.
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync,
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lockName } from './pick-up.mjs';
 
 export const DEFAULT_PORT = 3000;
 export const DEFAULT_TIMEOUT_S = 180;
 export const GRACE_MS = 10_000;
 export const STALE_MS = 4 * 60 * 60 * 1000; // same rule as pick-up.mjs and the frontend pick-up task
+export const DEFAULT_LOCK_WAIT_S = 1200;
+export const LOCK_POLL_MS = 5000;
+export const HOLDERLESS_GRACE_MS = 60_000; // a port folder between mkdir and the holder.json write
 const NODE_FAMILY = new Set(['node', 'pnpm', 'npm', 'npx', 'next', 'next-server', 'vite', 'bun']);
 // Matched against the executable's base name and its .app bundle names, never the whole command
 // line, so a path or argument that happens to say "chrome" or "docker" does not count.
@@ -37,6 +54,14 @@ const NEVER_KILL = /chrome|chromium|safari|firefox|brave|microsoft edge|opera|do
 const LAUNCHERS = new Set(['pnpm', 'npm', 'npx', 'next']);
 
 export class UsageError extends Error {}
+export class LockTimeoutError extends Error {
+  constructor(port, holder, waitedS) {
+    super(`port ${port} is locked by another run`);
+    this.port = port;
+    this.holder = holder;
+    this.waitedS = waitedS;
+  }
+}
 export class RefusedError extends Error {
   constructor(reason, detail = {}) {
     super(reason);
@@ -309,6 +334,125 @@ function treeOf(listener, self) {
   return [...all];
 }
 
+// ---------- port lock ----------
+
+const holderFile = (o) => join(o.ports, String(o.port), 'holder.json');
+
+// The claim lock whose claim.json carries this run id: {repo, issue}.
+function findClaim(o) {
+  let names = [];
+  try {
+    names = readdirSync(o.locks);
+  } catch { /* no locks dir: no claims */ }
+  for (const name of names) {
+    const c = readJson(join(o.locks, name, 'claim.json'), {});
+    if (c.run_id === o.runId && typeof c.repo === 'string' && c.issue !== undefined) return { repo: c.repo, issue: c.issue };
+  }
+  return undefined;
+}
+
+// A holder is live while its run's claim lock exists, is under 4 hours old, and does not name another run.
+function holderIsLive(o, holder, nowMs) {
+  if (typeof holder?.repo !== 'string' || holder.issue === undefined) return false;
+  const claim = readJson(join(o.locks, lockName(holder.repo, holder.issue), 'claim.json'), undefined);
+  if (!claim || !isLiveClaim(claim.claimed_at, nowMs)) return false;
+  return claim.run_id === undefined || claim.run_id === holder.run_id;
+}
+
+// {state: 'free'} | {state: 'live' | 'stale', holder}. A folder without a readable holder.json
+// is a take caught between mkdir and the write: live for HOLDERLESS_GRACE_MS from its mtime.
+function portState(sys, o) {
+  let st;
+  try {
+    st = statSync(join(o.ports, String(o.port)));
+  } catch {
+    return { state: 'free' };
+  }
+  const holder = readJson(holderFile(o), undefined);
+  const live = holder ? holderIsLive(o, holder, sys.now()) : sys.now() - st.mtimeMs <= HOLDERLESS_GRACE_MS;
+  return { state: live ? 'live' : 'stale', holder };
+}
+
+// Move a stale folder aside and check it still holds the holder that was judged stale. When another
+// run took the port in between, put the folder back.
+function takeOverStale(o, judged) {
+  const dir = join(o.ports, String(o.port));
+  const aside = join(o.ports, `.stale-${o.port}.${Date.now()}.${randomUUID()}`);
+  try {
+    renameSync(dir, aside);
+  } catch (e) {
+    if (e.code === 'ENOENT') return;
+    throw e;
+  }
+  const moved = readJson(join(aside, 'holder.json'), undefined);
+  if (JSON.stringify(moved) === JSON.stringify(judged)) {
+    rmSync(aside, { recursive: true, force: true });
+    return;
+  }
+  try {
+    renameSync(aside, dir);
+  } catch { /* a newer take already owns the folder; leave the moved one aside */ }
+}
+
+async function waitOrTimeout(sys, o, start, holder) {
+  const remaining = o.lockWaitS * 1000 - (sys.now() - start);
+  if (remaining <= 0) throw new LockTimeoutError(o.port, holder ?? null, o.lockWaitS);
+  await sys.sleep(Math.min(LOCK_POLL_MS, remaining));
+}
+
+async function takeLock(sys, o) {
+  const claim = findClaim(o);
+  if (!claim) throw new RefusedError('no-claim', { run_id: o.runId });
+  mkdirSync(o.ports, { recursive: true });
+  const dir = join(o.ports, String(o.port));
+  const start = sys.now();
+  for (;;) {
+    try {
+      mkdirSync(dir);
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      const { state, holder } = portState(sys, o);
+      if (state === 'free') continue;
+      if (holder?.run_id === o.runId) return { taken: false, holder };
+      if (state === 'stale') takeOverStale(o, holder);
+      else await waitOrTimeout(sys, o, start, holder);
+      continue;
+    }
+    const holder = {
+      run_id: o.runId, lane: o.lane ?? null, repo: claim.repo, issue: claim.issue, pid: process.ppid, taken_at: new Date(sys.now()).toISOString(),
+    };
+    try {
+      writeFileSync(holderFile(o), `${JSON.stringify(holder, null, 2)}\n`);
+    } catch (e) {
+      rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
+    return { taken: true, holder };
+  }
+}
+
+// `start` without a run id takes no lock but never runs over a live holder.
+async function waitForFree(sys, o) {
+  const start = sys.now();
+  for (;;) {
+    const { state, holder } = portState(sys, o);
+    if (state !== 'live') return;
+    await waitOrTimeout(sys, o, start, holder);
+  }
+}
+
+export async function cmdLock(sys, o) {
+  const { taken, holder } = await takeLock(sys, o);
+  return { ok: true, port: o.port, taken, holder };
+}
+
+export async function cmdRelease(sys, o) {
+  const holder = readJson(holderFile(o), undefined);
+  if (holder?.run_id !== o.runId) return { ok: true, port: o.port, released: false };
+  rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
+  return { ok: true, port: o.port, released: true };
+}
+
 // ---------- commands ----------
 
 export async function cmdStop(sys, o) {
@@ -337,6 +481,11 @@ export async function cmdStop(sys, o) {
 }
 
 export async function cmdStart(sys, o) {
+  let lock = null;
+  if (o.runId) {
+    const { taken, holder } = await takeLock(sys, o);
+    lock = { taken, run_id: holder.run_id };
+  } else await waitForFree(sys, o);
   mkdirSync(o.evidence, { recursive: true });
   const stopResults = await cmdStop(sys, o);
   const tookOver = [];
@@ -411,10 +560,13 @@ export async function cmdStart(sys, o) {
     took_over: tookOver,
     killed_factory: killedFactory,
     stopped_earlier: stopResults.stopped,
+    lock,
   };
 }
 
 export async function cmdReap(sys, o) {
+  const { state, holder } = portState(sys, o);
+  if (state === 'live') return { ok: true, reaped: [], reason: 'port-locked', holder: holder ?? null };
   const listener = inspectListener(sys, o.port);
   if (!listener) return { ok: true, reaped: [], reason: 'nothing-listening' };
   if (!isInside(listener.cwd, o.worktrees)) return { ok: true, reaped: [], reason: 'not-a-factory-worktree', cwd: listener.cwd ?? null };
@@ -437,12 +589,15 @@ export async function cmdReap(sys, o) {
 export function parseArgs(argv, env = process.env) {
   const home = env.HOME ?? homedir();
   const [cmd, ...rest] = argv;
-  if (!['start', 'stop', 'reap'].includes(cmd)) throw new UsageError('first argument must be start, stop or reap');
+  if (!['start', 'stop', 'reap', 'lock', 'release'].includes(cmd)) throw new UsageError('first argument must be start, stop, reap, lock or release');
+  const factoryHome = env.FACTORY_HOME ?? join(home, '.factory');
   const o = {
-    cmd, port: DEFAULT_PORT, timeoutS: DEFAULT_TIMEOUT_S, command: [],
-    worktrees: join(env.FACTORY_HOME ?? join(home, '.factory'), 'worktrees'),
-    locks: join(env.FACTORY_HOME ?? join(home, '.factory'), 'locks'),
+    cmd, port: DEFAULT_PORT, timeoutS: DEFAULT_TIMEOUT_S, lockWaitS: DEFAULT_LOCK_WAIT_S, command: [],
+    worktrees: join(factoryHome, 'worktrees'),
+    locks: join(factoryHome, 'locks'),
+    ports: join(factoryHome, 'ports'),
   };
+  const given = new Set();
   for (let i = 0; i < rest.length; i += 1) {
     const f = rest[i];
     if (f === '--') {
@@ -453,20 +608,34 @@ export function parseArgs(argv, env = process.env) {
     const need = () => {
       if (v === undefined) throw new UsageError(`${f} needs a value`);
       i += 1;
+      given.add(f);
       return v;
     };
     if (f === '--worktree') o.worktree = resolve(need());
     else if (f === '--evidence') o.evidence = resolve(need());
     else if (f === '--worktrees') o.worktrees = resolve(need());
     else if (f === '--locks') o.locks = resolve(need());
-    else if (f === '--port' || f === '--timeout') {
+    else if (f === '--run-id') o.runId = need();
+    else if (f === '--lane') o.lane = need();
+    else if (f === '--lock-wait') {
+      const raw = need();
+      if (!/^\d+$/.test(raw)) throw new UsageError('--lock-wait must be an integer of 0 or more');
+      o.lockWaitS = Number(raw);
+    } else if (f === '--port' || f === '--timeout') {
       const n = Number(need());
       if (!Number.isInteger(n) || n <= 0) throw new UsageError(`${f} must be a positive integer`);
       if (f === '--port') o.port = n;
       else o.timeoutS = n;
     } else throw new UsageError(`unknown flag: ${f}`);
   }
-  if (cmd !== 'reap' && !o.evidence) throw new UsageError('--evidence is required');
+  const lockFlags = ['--run-id', '--lane', '--lock-wait'];
+  const accepts = { start: lockFlags, lock: lockFlags, release: ['--run-id'], stop: [], reap: [] }[cmd];
+  for (const f of lockFlags) if (given.has(f) && !accepts.includes(f)) throw new UsageError(`${cmd} does not take ${f}`);
+  if (cmd === 'lock' || cmd === 'release') {
+    if (!o.runId) throw new UsageError('--run-id is required');
+    if (!given.has('--port')) throw new UsageError('--port is required');
+    for (const f of ['--evidence', '--worktree']) if (given.has(f)) throw new UsageError(`${cmd} does not take ${f}`);
+  } else if (cmd !== 'reap' && !o.evidence) throw new UsageError('--evidence is required');
   if (cmd === 'start') {
     if (!o.worktree) throw new UsageError('--worktree is required');
     if (!existsSync(o.worktree)) throw new UsageError(`worktree does not exist: ${o.worktree}`);
@@ -479,6 +648,8 @@ export async function main(argv, sys = makeSys(), env = process.env) {
   const o = parseArgs(argv, env);
   if (o.cmd === 'start') return cmdStart(sys, o);
   if (o.cmd === 'stop') return cmdStop(sys, o);
+  if (o.cmd === 'lock') return cmdLock(sys, o);
+  if (o.cmd === 'release') return cmdRelease(sys, o);
   return cmdReap(sys, o);
 }
 
@@ -489,6 +660,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (e instanceof UsageError) {
       console.log(JSON.stringify({ ok: false, reason: 'usage', message: e.message }));
       process.exit(2);
+    }
+    if (e instanceof LockTimeoutError) {
+      console.log(JSON.stringify({ ok: false, reason: 'port-locked', port: e.port, holder: e.holder, waited_s: e.waitedS }));
+      process.exit(3);
     }
     if (e instanceof RefusedError) {
       console.log(JSON.stringify({ ok: false, reason: e.reason, ...e.detail }));
