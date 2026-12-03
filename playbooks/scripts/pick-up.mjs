@@ -19,9 +19,11 @@
 // `stale`. A stopped run is found by reading session transcripts (usage-limit.mjs). A lock that
 // stopped at the limit is stale only 4 hours after its reset; any other lock is stale 4 hours after
 // claimed_at. `busy` prints {busy: true, lock, claimed_at, state, paused_until?} for the first lock of
-// the given repos that is running or paused, else {busy: false}. claim adopts one resumable lock of
-// its --repo repos (or of --only) instead of claiming a new issue: same issue, action and attempt, new
-// run id, `resumed: true`, and a `released` event for the old run and a `claimed` one for the new.
+// the given repos that is running or paused, else {busy: false}. busy also sends a `paused` event
+// (with paused_until, the limit reset) to the dashboard for every paused lock of its repos, on every
+// call. claim adopts one resumable lock of its --repo repos (or of --only) instead of claiming a new
+// issue: same issue, action and attempt, new run id, `resumed: true`, and a `released` event for the
+// old run and a `claimed` one for the new (it carries `resumed_from`, the old run id).
 // Before it adopts, claim reads the issue. A resumable lock whose issue is gone, lost the factory
 // label, or is closed for a non-archive action is released instead (comment, `released` event) and
 // listed under `dropped` ([{repo, issue, run_id, reason}], present on any claim result when
@@ -37,11 +39,11 @@
 // stderr.
 // Exit 0 for every normal outcome, 1 on an unexpected error, 2 on bad usage.
 //
-// claim, release and the stale sweep also POST run events (claimed, released, expired) to the
-// dashboard's /api/runs. FACTORY_DASHBOARD_URL overrides https://factory.codyssey.dev;
-// FACTORY_INGEST_TOKEN overrides the Keychain item `codyssey-factory-ingest`. A dashboard
-// failure never changes the command result: it shows up as the `dashboard` field and one
-// stderr line.
+// claim, release, busy and the stale sweep also POST run events (claimed, released, expired, paused)
+// to the dashboard's /api/runs. FACTORY_DASHBOARD_URL overrides https://factory.codyssey.dev;
+// FACTORY_INGEST_TOKEN overrides the Keychain item `codyssey-factory-ingest`. A dashboard failure
+// never changes the command result: it shows up as the `dashboard` field and one stderr line. busy
+// has no `dashboard` field, so for busy a failure shows only as the stderr line.
 // FACTORY_CLAUDE_PROJECTS overrides the transcript folder ~/.claude/projects.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -703,7 +705,7 @@ async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
   const dashboard = dryRun
     ? 'skipped: dry run'
     : await sendEvent(d, {
-        run_id: runId, repo, issue_number: issue, event: 'claimed', action: next.action, attempt: next.attempt, occurred_at: adoptedAt,
+        run_id: runId, repo, issue_number: issue, event: 'claimed', action: next.action, attempt: next.attempt, resumed_from: oldRunId, occurred_at: adoptedAt,
       });
   return {
     status: 'claimed',
@@ -896,21 +898,32 @@ export async function cmdRelease(d, { repo, issue, runId }) {
 // stale locks are not busy: claim handles them. A lock folder that matches none of the repos is not
 // this lane's. An unreadable lock (claim.json missing or broken) is not busy either: the lane goes on
 // and claims another issue, and the lock still blocks its own issue until the stale sweep.
-export function cmdBusy(d, { repos }) {
+// Every call also posts a `paused` event for each paused lock of the repos, not only the first; the
+// dashboard ignores a repeat. A dashboard failure does not change the result.
+export async function cmdBusy(d, { repos }) {
+  let busy;
+  const paused = [];
   for (const f of lockFolders(d, repos)) {
     const lock = inspectLock(f.path);
     if (lock.kind !== 'readable') continue;
     const { state, stop } = classifyLock(d, lock);
     if (state !== 'running' && state !== 'paused') continue;
-    return {
+    const pausedUntil = state === 'paused' ? new Date(stop.resetsAtMs).toISOString() : undefined;
+    if (state === 'paused') paused.push({ f, runId: lock.claim.run_id, pausedUntil });
+    busy ??= {
       busy: true,
       lock: f.name,
       claimed_at: lock.claim.claimed_at,
       state,
-      ...(state === 'paused' ? { paused_until: new Date(stop.resetsAtMs).toISOString() } : {}),
+      ...(state === 'paused' ? { paused_until: pausedUntil } : {}),
     };
   }
-  return { busy: false };
+  for (const { f, runId, pausedUntil } of paused) {
+    await sendEvent(d, {
+      run_id: runId, repo: f.repo, issue_number: f.issue, event: 'paused', paused_until: pausedUntil, occurred_at: iso(d),
+    });
+  }
+  return busy ?? { busy: false };
 }
 
 // ---------- CLI ----------
@@ -970,7 +983,7 @@ export function parseArgs(argv) {
 export async function main(argv, d = makeDeps()) {
   const o = parseArgs(argv);
   if (o.cmd === 'list') return cmdList(d, o);
-  if (o.cmd === 'busy') return cmdBusy(d, o);
+  if (o.cmd === 'busy') return await cmdBusy(d, o);
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }

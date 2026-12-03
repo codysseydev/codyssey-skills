@@ -1440,41 +1440,106 @@ test('classify: a weekly limit holds a lock for days, although claimed_at is lon
   assert.equal(classify(f).state, 'paused');
 });
 
-test('busy: reports a running lock, a paused one with paused_until, and nothing for resumable or stale', () => {
+test('busy: reports a running lock, a paused one with paused_until, and nothing for resumable or stale', async () => {
   const f = fake({ nowMs: T0 });
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
   limitLock(f, { n: 1, stoppedAt: T0 - 10 * MINUTE });
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false }, 'resumable');
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false }, 'resumable');
   limitLock(f, { n: 2, transcript: false, claimedAt: T0 - 5 * H });
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false }, 'stale');
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false }, 'stale');
   limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), {
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
     busy: true, lock: 'o-r-3', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'paused', paused_until: new Date(T0 + 2 * H).toISOString(),
   });
   limitLock(f, { n: 4, runId: 'cccccccc-0000-4000-8000-000000000003', transcript: false, claimedAt: T0 - 1 * H });
-  assert.equal(cmdBusy(f.d, { repos: [R] }).lock, 'o-r-3', 'first by folder name');
+  assert.equal((await cmdBusy(f.d, { repos: [R] })).lock, 'o-r-3', 'first by folder name');
   rmSync(join(f.stateDir, 'locks', 'o-r-3'), { recursive: true });
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), {
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
     busy: true, lock: 'o-r-4', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'running',
   });
 });
 
-test('busy: only locks of the given repos count, and a longer repo name does not match a shorter one', () => {
-  const f = fake({ nowMs: T0 });
-  limitLock(f, { repo: 'codysseydev/codyssey-frontend', n: 12, transcript: false });
-  assert.deepEqual(cmdBusy(f.d, { repos: ['codysseydev/codyssey'] }), { busy: false });
-  assert.equal(cmdBusy(f.d, { repos: ['codysseydev/codyssey', 'codysseydev/codyssey-frontend'] }).lock, 'codysseydev-codyssey-frontend-12');
-  assert.equal(cmdBusy(f.d, { repos: ['codysseydev/codyssey-frontend'] }).busy, true);
+const pausedEvent = (n, runId, resetMs) => ({
+  run_id: runId, repo: R, issue_number: n, event: 'paused', paused_until: new Date(resetMs).toISOString(), occurred_at: ISO0,
 });
 
-test('busy: an unreadable lock is not busy, young or old', () => {
+test('busy: a paused lock posts one paused event without an action, and the output is unchanged', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.deepEqual(out, {
+    busy: true, lock: 'o-r-3', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'paused', paused_until: new Date(T0 + 2 * H).toISOString(),
+  });
+  assert.deepEqual(f.events, [pausedEvent(3, NEW_RUN, T0 + 2 * H)]);
+  assert.equal('action' in f.events[0], false);
+});
+
+test('busy: a running lock first and a paused one later: output names the running lock, the paused one is still sent', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 1, runId: 'cccccccc-0000-4000-8000-000000000003', transcript: false, claimedAt: T0 - 1 * H });
+  limitLock(f, { n: 2, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.deepEqual(out, { busy: true, lock: 'o-r-1', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'running' });
+  assert.deepEqual(f.events, [pausedEvent(2, NEW_RUN, T0 + 2 * H)]);
+});
+
+test('busy: two paused locks post two events in folder order', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 7, runId: NEW_RUN, stoppedAt: T0 + 3 * H });
+  limitLock(f, { n: 2, runId: OLD_RUN, stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.equal(out.lock, 'o-r-2');
+  assert.deepEqual(f.events, [pausedEvent(2, OLD_RUN, T0 + 2 * H), pausedEvent(7, NEW_RUN, T0 + 3 * H)]);
+});
+
+test('busy: resumable, stale, running, unreadable, hand-started and other-repo locks send no paused event', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 1, stoppedAt: T0 - 10 * MINUTE });
+  limitLock(f, { n: 2, runId: 'cccccccc-0000-4000-8000-000000000003', transcript: false, claimedAt: T0 - 5 * H });
+  limitLock(f, { n: 3, runId: 'cccccccc-0000-4000-8000-000000000004', transcript: false, claimedAt: T0 - 1 * H });
+  rawLock(f.stateDir, 'o-r-4', '{not json', T0 - 1 * H);
+  handStartedLock(f, { n: 5, runId: 'cccccccc-0000-4000-8000-000000000005' });
+  limitLock(f, { repo: 'o/other', n: 6, runId: 'cccccccc-0000-4000-8000-000000000006', stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.equal(out.state, 'running');
+  assert.deepEqual(f.events, []);
+});
+
+test('busy: a failing dashboard leaves the output unchanged', async () => {
+  for (const mode of ['failed: 503', 'throws']) {
+    const f = fake({ nowMs: T0, dashboardResult: mode });
+    if (mode === 'throws') f.d.dashboard = { post: async () => { throw new Error('boom'); } };
+    limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+    assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
+      busy: true, lock: 'o-r-3', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'paused', paused_until: new Date(T0 + 2 * H).toISOString(),
+    });
+  }
+});
+
+test('busy: calling it twice sends the paused event twice', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  await cmdBusy(f.d, { repos: [R] });
+  await cmdBusy(f.d, { repos: [R] });
+  assert.deepEqual(f.events, [pausedEvent(3, NEW_RUN, T0 + 2 * H), pausedEvent(3, NEW_RUN, T0 + 2 * H)]);
+});
+
+test('busy: only locks of the given repos count, and a longer repo name does not match a shorter one', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { repo: 'codysseydev/codyssey-frontend', n: 12, transcript: false });
+  assert.deepEqual(await cmdBusy(f.d, { repos: ['codysseydev/codyssey'] }), { busy: false });
+  assert.equal((await cmdBusy(f.d, { repos: ['codysseydev/codyssey', 'codysseydev/codyssey-frontend'] })).lock, 'codysseydev-codyssey-frontend-12');
+  assert.equal((await cmdBusy(f.d, { repos: ['codysseydev/codyssey-frontend'] })).busy, true);
+});
+
+test('busy: an unreadable lock is not busy, young or old', async () => {
   const f = fake({ nowMs: Date.now() });
   rawLock(f.stateDir, 'o-r-5', undefined, Date.now() - 1 * H);
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
   rawLock(f.stateDir, 'o-r-6', '{not json', Date.now() - 1 * H);
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
   rawLock(f.stateDir, 'o-r-5', undefined, Date.now() - 5 * H);
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
 });
 
 test('classify: a later-started session that mentions the run id and ends at the limit does not pause the lock', () => {
@@ -1539,7 +1604,7 @@ test('claim adopts a resumable lock: same issue, action and attempt, new run id,
   assert.deepEqual(f.calls.filter(([n]) => n === 'addLabel' || n === 'removeLabel'), [], 'factory-running stays as it is');
   assert.deepEqual(f.events, [
     { run_id: OLD_RUN, repo: R, issue_number: 1, event: 'released', occurred_at: ISO0 },
-    { run_id: NEW_RUN, repo: R, issue_number: 1, event: 'claimed', action: 'implement', attempt: 2, occurred_at: ISO0 },
+    { run_id: NEW_RUN, repo: R, issue_number: 1, event: 'claimed', action: 'implement', attempt: 2, resumed_from: OLD_RUN, occurred_at: ISO0 },
   ]);
   assert.ok(!f.calls.some(([n]) => n === 'listOpen'), 'no new candidate is looked up');
 });
@@ -1784,7 +1849,7 @@ test('hand-started: a lock whose transcript ends at the limit stays running and 
   const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2)] }, labels: allLabels(), nowMs: T0 });
   const dir = handStartedLock(f);
   assert.equal(classify(f).state, 'running');
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }).state, 'running');
+  assert.deepEqual((await cmdBusy(f.d, { repos: [R] })).state, 'running');
   const lane = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
   assert.equal(lane.resumed, undefined);
   assert.equal(lane.issue, 2);
