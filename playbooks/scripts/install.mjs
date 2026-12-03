@@ -1,5 +1,5 @@
 // Install script for the factory's installed copies: sync `playbooks/`, the factory skills,
-// `standards-discovery` and the scheduled task prompts from a commit of this repo into
+// `standards-discovery`, the Kanon skills and the scheduled task prompts from a commit of this repo into
 // ~/.agents/playbooks/, ~/.claude/skills/<name>/ and ~/.claude/scheduled-tasks/<name>/.
 //
 // Usage:
@@ -41,13 +41,15 @@ import { fileURLToPath } from 'node:url';
 import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
-export const KANON_SKILLS = ['standards-discovery'];
+export const KANON_SKILLS = ['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'standards-discovery', 'symfony-kanon'];
 export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'symfony-kanon/references'];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
 // The only place the install list lives: a path prefix in the commit -> its folder on disk.
+// One repo file can match several entries (a Kanon skill's references/ file is in its skill folder and
+// in the standards-discovery snapshot), and it installs to every matching folder.
 export function installMap({ agentsDir, skillsDir, tasksDir, stateDir }) {
   return [
     { prefix: 'playbooks/', dir: join(agentsDir, 'playbooks') },
@@ -131,20 +133,22 @@ export function planInstall(d, { source, sha }) {
     const m = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(rec);
     if (!m) throw new Error(`cannot parse ls-tree entry: ${rec}`);
     const [, mode, type, blob, src] = m;
-    const target = map.find((t) => src.startsWith(t.prefix));
-    if (!target || skipped.includes(target.dir)) continue;
+    const targets = map.filter((t) => src.startsWith(t.prefix) && !skipped.includes(t.dir));
+    if (!targets.length) continue;
     if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) {
       throw new Error(`${src} is a ${type} with mode ${mode}; only regular files install`);
     }
-    const dest = join(target.dir, src.slice(target.prefix.length));
-    const destDir = dirname(dest);
-    if (!checkedDirs.has(destDir)) {
-      if (!isInside(realRoots.get(target.dir), realPathOfNearest(destDir))) {
-        throw new Error(`${destDir} resolves outside ${target.dir} through a symlink; refusing to write through it`);
+    for (const target of targets) {
+      const dest = join(target.dir, src.slice(target.prefix.length));
+      const destDir = dirname(dest);
+      if (!checkedDirs.has(destDir)) {
+        if (!isInside(realRoots.get(target.dir), realPathOfNearest(destDir))) {
+          throw new Error(`${destDir} resolves outside ${target.dir} through a symlink; refusing to write through it`);
+        }
+        checkedDirs.add(destDir);
       }
-      checkedDirs.add(destDir);
+      entries.push({ src, dest, mode, blob });
     }
-    entries.push({ src, dest, mode, blob });
   }
   if (!entries.length) throw new Error(`${sha} has no files to install`);
   return { entries, skipped };
