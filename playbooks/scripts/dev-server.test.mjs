@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
-  RefusedError, UsageError, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
+  RefusedError, UsageError, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
   lockMatchesWorktree, main, makeSys, parseArgs, parseLsofCwd, parseLsofPids, parsePs,
 } from './dev-server.mjs';
 
@@ -42,6 +42,9 @@ function fakeWorld({ table = REAL_TREE, listening = { 3000: [102] }, cwds = { 10
     },
     alive: (pid) => !dead(pid),
     now: () => w.t,
+    probes: 0,
+    probe: async () => { w.sys.probes += 1; return w.sys.probes > (w.probeMisses ?? 0) ? 200 : undefined; },
+    readLog: () => 'boom from the log',
     sleep: async (ms) => { w.t += ms; },
     selfPid,
     spawnDetached(command, cwd) {
@@ -337,6 +340,192 @@ test('parseArgs defaults and usage errors', () => {
   rmSync(wt, { recursive: true });
 });
 
+
+// ---------- review fixes ----------
+
+test('reap: attempt and archive worktrees of a claimed issue are not reaped', async () => {
+  for (const wt of ['codyssey-frontend-1052', 'codyssey-frontend-1052-a2', 'codyssey-frontend-1052-archive', 'codyssey-frontend-1052-a3-archive']) {
+    const locks = tmp();
+    lockDir(locks, 'codysseydev-codyssey-frontend-1052', new Date(T0 - 3600 * 1000).toISOString());
+    const w = fakeWorld({ cwds: { 102: `${WT_ROOT}/${wt}` } });
+    const r = await cmdReap(w.sys, opts({ locks }));
+    assert.equal(r.reason, 'live-claim', wt);
+    assert.deepEqual(w.kills, []);
+    rmSync(locks, { recursive: true });
+  }
+});
+
+test('lockMatchesWorktree handles the real worktree and lock names', () => {
+  assert.equal(lockMatchesWorktree('codysseydev-codyssey-frontend-1030', 'codyssey-frontend-1030-archive'), true);
+  assert.equal(lockMatchesWorktree('codysseydev-codyssey-skills-26', 'codyssey-skills-26-a2'), true);
+  assert.equal(lockMatchesWorktree('codysseydev-codyssey-969', 'codysseydev-codyssey-969'), true);
+  assert.equal(lockMatchesWorktree('codysseydev-codyssey-frontend-1052', 'codyssey-frontend-105'), false);
+  assert.equal(lockMatchesWorktree('codysseydev-codyssey-frontend-1053', 'codyssey-frontend-1052-a2'), false);
+});
+
+test('start fails at once when the spawned command exits, with the log tail', async () => {
+  const w = fakeWorld({ listening: {} });
+  w.sys.spawnDetached = () => ({ pid: 800, error: undefined, exit: { code: 1, signal: null } });
+  const evidence = tmp();
+  await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run', timeoutS: 600 })), /exited at once \(code 1.*boom from the log/);
+  assert.ok(w.t - T0 < 1000, 'did not wait out the timeout');
+  assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+  rmSync(evidence, { recursive: true });
+});
+
+test('start rejects a listener that is not the spawned pid or its descendant', async () => {
+  const w = fakeWorld({ listening: {}, cwds: {} });
+  w.sys.spawnDetached = (command) => {
+    w.table.push({ pid: 800, ppid: 1, command: command.join(' ') });
+    w.table.push({ pid: 801, ppid: 1, command: 'node unrelated-server.js' });
+    w.listening[3000] = [801];
+    return { pid: 800, error: undefined };
+  };
+  const evidence = tmp();
+  await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' })), /held by pid 801, which the run did not spawn/);
+  assert.ok(w.kills.some(([p]) => p === 800));
+  assert.ok(!w.kills.some(([p]) => p === 801));
+  assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+  rmSync(evidence, { recursive: true });
+});
+
+test('start accepts a descendant of the spawned pid as the listener', async () => {
+  const w = fakeWorld({ listening: {}, cwds: {} });
+  w.sys.spawnDetached = (command, cwd) => {
+    w.table.push({ pid: 800, ppid: 1, command: 'node /x/pnpm.cjs dev' }, { pid: 801, ppid: 800, command: 'next-server (v16)' });
+    w.cwds[801] = cwd;
+    w.listening[3000] = [801];
+    return { pid: 800, error: undefined };
+  };
+  const evidence = tmp();
+  const r = await cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' }));
+  assert.equal(r.listener_pid, 801);
+  assert.deepEqual(r.pids.sort(), [800, 801]);
+  rmSync(evidence, { recursive: true });
+});
+
+test('start polls the HTTP probe until any status comes back', async () => {
+  const w = fakeWorld({ listening: {}, cwds: {} });
+  w.probeMisses = 2;
+  const evidence = tmp();
+  await cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' }));
+  assert.equal(w.sys.probes, 3);
+  assert.ok(existsSync(join(evidence, 'dev-server.json')));
+  rmSync(evidence, { recursive: true });
+});
+
+test('start fails and kills the server when the port listens but never answers HTTP', async () => {
+  const w = fakeWorld({ listening: {}, cwds: {} });
+  w.probeMisses = Infinity;
+  const evidence = tmp();
+  await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run', timeoutS: 3 })), /listens but gave no HTTP response/);
+  assert.ok(w.kills.some(([p]) => p === 700));
+  assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+  rmSync(evidence, { recursive: true });
+});
+
+test('stop kills a recorded pid only when it is node-family or descends from the recorded root', async () => {
+  const evidence = tmp();
+  const table = [
+    { pid: 1, ppid: 0, command: '/sbin/launchd' },
+    { pid: 200, ppid: 1, command: 'node /x/pnpm.cjs dev' },
+    { pid: 201, ppid: 200, command: 'workerd serve' },
+    { pid: 300, ppid: 1, command: '/usr/bin/other-thing' },
+    { pid: 301, ppid: 1, command: 'node standalone.js' },
+  ];
+  const w = fakeWorld({ table, listening: {}, cwds: {} });
+  const commands = Object.fromEntries(table.map((r) => [r.pid, r.command]));
+  writeFileSync(join(evidence, 'dev-server.json'), JSON.stringify({ root_pid: 200, pids: [200, 201, 300, 301], commands, cwd: '/wt/run' }));
+  const r = await cmdStop(w.sys, opts({ evidence }));
+  assert.deepEqual(r.stopped.sort(), [200, 201, 301]);
+  assert.ok(!w.kills.some(([p]) => p === 300));
+  rmSync(evidence, { recursive: true });
+});
+
+test('a pid whose command changed since the tree was built is not signalled', async () => {
+  const evidence = tmp();
+  const w = fakeWorld({ cwds: { 102: '/wt/run' } });
+  writeFileSync(join(evidence, 'dev-server.json'), JSON.stringify({ pids: [], commands: {}, cwd: '/wt/run' }));
+  const real = w.sys.ps;
+  let calls = 0;
+  w.sys.ps = () => {
+    calls += 1;
+    return real().map((r) => (calls > 1 && r.pid === 103 ? { ...r, command: 'python3 reused-pid.py' } : r));
+  };
+  await cmdStop(w.sys, opts({ evidence }));
+  assert.ok(!w.kills.some(([p]) => p === 103), 'reused pid left alone');
+  assert.ok(w.kills.some(([p]) => p === 102));
+  rmSync(evidence, { recursive: true });
+});
+
+test('a pid whose command changed before SIGKILL is not killed', async () => {
+  const evidence = tmp();
+  const w = fakeWorld({ cwds: { 102: '/wt/run' }, stubborn: [102] });
+  writeFileSync(join(evidence, 'dev-server.json'), JSON.stringify({ pids: [], commands: {}, cwd: '/wt/run' }));
+  const real = w.sys.ps;
+  let calls = 0;
+  w.sys.ps = () => {
+    calls += 1;
+    return real().map((r) => (calls > 2 && r.pid === 102 ? { ...r, command: 'python3 reused-pid.py' } : r));
+  };
+  await cmdStop(w.sys, opts({ evidence, graceMs: 300 })).catch(() => {});
+  assert.ok(w.kills.some(([p, sig]) => p === 102 && sig === 'SIGTERM'));
+  assert.ok(!w.kills.some(([p, sig]) => p === 102 && sig === 'SIGKILL'));
+  rmSync(evidence, { recursive: true });
+});
+
+test('ancestor walk climbs only through launchers', () => {
+  const table = [
+    { pid: 1, ppid: 0, command: '/sbin/launchd' },
+    { pid: 60, ppid: 1, command: 'node /x/node_modules/concurrently/dist/bin/concurrently.js "next dev" "vite"' },
+    { pid: 61, ppid: 60, command: 'node ./node_modules/.bin/../next/dist/bin/next dev -p 3000' },
+    { pid: 62, ppid: 61, command: 'next-server (v16.4.5)' },
+    { pid: 63, ppid: 60, command: 'node ./node_modules/.bin/vite --port 5173' },
+  ];
+  assert.deepEqual(killTree(table, 62, 9999).sort(), [61, 62]);
+  const turbo = table.map((r) => (r.pid === 60 ? { ...r, command: 'turbo run dev' } : r));
+  assert.deepEqual(killTree(turbo, 62, 9999).sort(), [61, 62]);
+  const supervisor = table.map((r) => (r.pid === 60 ? { ...r, command: 'node supervisor.js' } : r));
+  assert.deepEqual(killTree(supervisor, 62, 9999).sort(), [61, 62]);
+  assert.deepEqual(killTree(REAL_TREE, 102, 9999).sort(), [100, 101, 102, 103]);
+});
+
+test('isLauncher and descendsFrom', () => {
+  for (const c of ['pnpm dev', 'node /opt/pnpm/bin/pnpm.cjs exec next dev', 'node ./next/dist/bin/next dev', 'npx next dev', 'npm run dev']) assert.equal(isLauncher(c), true, c);
+  for (const c of ['node server.js', 'turbo run dev', 'node /x/concurrently.js', '-zsh', 'bun run dev']) assert.equal(isLauncher(c), false, c);
+  const byPid = new Map(REAL_TREE.map((r) => [r.pid, r]));
+  assert.equal(descendsFrom(byPid, 103, 100), true);
+  assert.equal(descendsFrom(byPid, 100, 100), true);
+  assert.equal(descendsFrom(byPid, 500, 100), false);
+});
+
+test('name matching uses the executable, not paths or arguments', () => {
+  // Paths and arguments that mention a browser or Docker do not cause a refusal.
+  assert.equal(isNodeFamily('node /Users/me/chrome-extension/node_modules/.bin/next dev'), true);
+  assert.equal(isNodeFamily('node /Users/me/docker-compose-app/node_modules/.bin/vite --open chrome'), true);
+  assert.equal(isNodeFamily('/Users/me/My Projects/dockerfiles/node_modules/.bin/next dev'), false, 'spaces in the executable path stay a refusal');
+  assert.equal(isNeverKill('node /Users/me/chrome/server.js'), false);
+  assert.equal(isNodeFamily('next-server (v16.4.5)'), true);
+  assert.equal(isNodeFamily('node /opt/pnpm/bin/pnpm.cjs exec next dev'), true);
+  // Browsers and Docker are matched by executable or bundle name.
+  for (const c of [
+    '/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Network).app/Contents/MacOS/Google Chrome Helper (Network) --type=utility',
+    '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    '/Applications/Arc.app/Contents/MacOS/Arc',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/Applications/Opera.app/Contents/MacOS/Opera',
+    '/Applications/Firefox.app/Contents/MacOS/firefox',
+    '/Applications/Safari.app/Contents/MacOS/Safari',
+    '/Applications/OrbStack.app/Contents/MacOS/OrbStack Helper',
+    'com.docker.backend run',
+  ]) {
+    assert.equal(isNeverKill(c), true, c);
+    assert.equal(isNodeFamily(c), false, c);
+  }
+  assert.equal(isNeverKill('node /srv/arc/server.js'), false);
+  assert.equal(isNeverKill('/usr/bin/search-indexer'), false);
+});
+
 // ---------- real processes ----------
 
 const freePort = () => new Promise((res, rej) => {
@@ -366,6 +555,9 @@ test('integration: start, take over, stop and reap against real node processes',
   const worktree = join(root, 'wt');
   const evidence = join(root, 'evidence');
   mkdirSync(worktree);
+  // A script named pnpm.cjs makes the parent node process a launcher, like `node .../pnpm.cjs exec next dev`.
+  const launcher = join(root, 'pnpm.cjs');
+  writeFileSync(launcher, SERVER);
   process.env.PORT = String(port);
   const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
   const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
@@ -379,7 +571,7 @@ test('integration: start, take over, stop and reap against real node processes',
   for (let i = 0; i < 50 && !makeSys().listeners(port).length; i += 1) await new Promise((r) => setTimeout(r, 100));
   assert.ok(alive(outsiderPid), 'outsider server runs');
 
-  const started = cli(['start', ...common, '--', process.execPath, '-e', SERVER]);
+  const started = cli(['start', ...common, '--', process.execPath, launcher]);
   assert.equal(started.code, 0, started.err);
   assert.equal(started.out.took_over.length, 1);
   assert.equal(started.out.took_over[0].pid, outsiderPid);
@@ -413,13 +605,14 @@ test('integration: start, take over, stop and reap against real node processes',
   // 5. Reap kills a leftover inside the factory worktrees root.
   const fwt = join(root, 'factory-worktrees', 'codyssey-frontend-1040');
   mkdirSync(fwt, { recursive: true });
-  const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, '-e', SERVER]);
+  const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher]);
   assert.equal(left.code, 0, left.err);
   const leftPids = left.out.pids;
   const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')]);
   console.log('integration reap output:', JSON.stringify(reaped2.out));
   assert.equal(reaped2.code, 0);
   assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
+  assert.ok(leftPids.length >= 2, 'launcher and listener both reaped');
   for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
   assert.deepEqual(makeSys().listeners(port), []);
 
