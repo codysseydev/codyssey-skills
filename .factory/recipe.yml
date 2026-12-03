@@ -25,6 +25,8 @@ checks:
     run: node --test playbooks/scripts/install.test.mjs
   - name: startup-load-tests
     run: node --test playbooks/scripts/startup-load.test.mjs
+  - name: run-now-tests
+    run: node --test playbooks/scripts/run-now.test.mjs playbooks/scripts/lanes.test.mjs
   - name: run-cost-tests
     run: node --test playbooks/scripts/run-cost.test.mjs
   - name: kanon-catalog-check

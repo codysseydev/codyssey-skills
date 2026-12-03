@@ -72,6 +72,7 @@ const POST_TIMEOUT_MS = 10_000;
 const RETRY_WAITS_MS = [500, 1000]; // 3 attempts in all, same policy as the report_stage MCP tool
 const RUNNING = 'factory-running';
 const FAILED = 'factory-failed';
+const RUN_NOW = 'run-now';
 export const FACTORY_LABELS = [
   { name: 'factory', color: '47cbb0', description: '' },
   { name: RUNNING, color: 'FBCA04', description: 'A factory run holds this issue' },
@@ -83,6 +84,7 @@ export const FACTORY_LABELS = [
   { name: 'post-merge-check', color: '5319e7', description: 'Factory: a post-merge check found new Sentry issues; the archive run reads the answer' },
   { name: 'priority:high', color: 'd73a4a', description: 'Factory: pick up before normal issues' },
   { name: 'priority:low', color: 'c5def5', description: 'Factory: pick up after normal issues' },
+  { name: RUN_NOW, color: '1d76db', description: 'Factory: owner asked to start a run on this issue now' },
 ];
 
 export class UsageError extends Error {}
@@ -844,6 +846,8 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
       );
       ensureLabels(d.gh, e.repo);
       d.gh.addLabel(e.repo, e.issue.number, RUNNING);
+      // A claim answers a Run now request, so the label goes whether a lane tick or the dispatcher claimed.
+      if (labelNames(e.issue).includes(RUN_NOW)) ignoreFailure(() => d.gh.removeLabel(e.repo, e.issue.number, RUN_NOW));
       d.gh.comment(
         e.repo,
         e.issue.number,
