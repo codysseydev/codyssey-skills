@@ -64,7 +64,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\CloseOrder\\CloseOrderCommand;\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
+            "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommand\n{\n    public function __construct(public string $orderId) {}\n}\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
             "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
           },
           "status": "active"
@@ -229,7 +229,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Reporting\\ArchiveReport;\n\nfinal readonly class ArchiveReportCommand\n{\n    public function __construct(public string $reportId) {}\n}",
+            "bad": "namespace App\\Reporting\\ArchiveReport;\n\nuse App\\Reports\\Report;\n\nfinal readonly class ArchiveReportCommand\n{\n    public function __construct(public string $reportId) {}\n}\n\nfinal readonly class ArchiveReportCommandHandler\n{\n    public function __invoke(ArchiveReportCommand $command): void\n    {\n        Report::findOrFail($command->reportId)->archive();\n    }\n}",
             "good": "namespace App\\Reporting\\RevenueByMonth;\n\nfinal readonly class RevenueByMonthQuery\n{\n    public function __construct(public int $year) {}\n}"
           },
           "duplicate_of": "ARCH-003",
