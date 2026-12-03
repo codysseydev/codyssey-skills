@@ -198,3 +198,10 @@ flowchart LR
 - SYM-016 is verified on its naming half (an `#[AsMessageHandler]` class is named `*CommandHandler` or `*QueryHandler`). Its coverage text puts the single public method outside built-in expressions, and the PR names it as not covered.
 - A name suffix that the Kanon's own naming rules fix (`*Gateway`, `*Repository`, `*Listener`, `*Handler`, `*Controller`) identifies that kind of class. A selector on it does what the coverage says and is not a proxy.
 - TEST-001 reads "boots the application" as extending `Illuminate\Foundation\Testing\TestCase` directly instead of `Tests\TestCase`.
+
+## Owner decisions (2026-12-03, after the review)
+
+- `compile.mjs phparkitect` takes a required `--stack laravel|symfony`. Laravel emits laravel, filament, php-core and language-agnostic entries; Symfony emits symfony, php-core and language-agnostic.
+- Every rule in an entry's spec must trip on the bad example. ARCH-003 and ARCH-012 bad examples gain the missing class. SYM-070 goes back to draft until the Symfony example follow-up covers its rules 2 and 3.
+- Selectors narrow only by an exception the Kanon's own rule text gives: SYM-015 skips subclasses of the Console `Command`, SYM-016 skips `*Listener`, SYM-100 rule 2 also allows `{applications}`. `prove` cross-checks every verified rule against the good examples of the other entries in its stack, and a conflict keeps the check draft with the conflicting entry named.
+- `prove --write` refuses on a PHPArkitect crash; the crash message names a missing php or vendor; `buildExample` strips a leading `<?php`; `check` refuses a second PHPArkitect check on an entry and a token inside a longer string; compiled output drops duplicate rules.
