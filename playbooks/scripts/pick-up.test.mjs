@@ -817,7 +817,7 @@ test('ensureLabels returns the created names and creates nothing when all exist'
   assert.deepEqual(ensureLabels(d.gh, R), []);
 });
 
-test('ensureLabels on a factory-only repo returns the other seven names in table order', () => {
+test('ensureLabels on a factory-only repo returns the other nine names in table order', () => {
   const { d } = fake({ labels: FACTORY_ONLY });
   assert.deepEqual(ensureLabels(d.gh, R), FACTORY_LABELS.slice(1).map((l) => l.name));
 });
