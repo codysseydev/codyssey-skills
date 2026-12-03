@@ -55,7 +55,9 @@ const baseFiles = (v) => [
   ['kanon/catalog/families.json', `families ${v}\n`],
   ['kanon/laravel-kanon/references/php-core.md', `php-core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ['kanon/laravel-kanon/SKILL.md', 'not listed\n'],
+  ...['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
+  ['kanon/not-listed/SKILL.md', 'not listed\n'],
   ['factory/event-model/scripts/check.py', `check ${v}\n`],
   ['factory/not-listed/SKILL.md', 'not listed\n'],
   ...FACTORY_TASKS.map((name) => [`scheduled-tasks/${name}/SKILL.md`, `${name} prompt ${v}\n`]),
@@ -135,7 +137,7 @@ const nothingWritten = (f) => {
   assert.ok(!existsSync(join(f.home, 'session')));
 };
 
-test('installs playbooks, the factory skills and standards-discovery from the ref and records the sha', () => {
+test('installs playbooks, the factory skills, the Kanon skills and standards-discovery from the ref and records the sha', () => {
   const f = fixture();
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
   assert.equal(code, 0);
@@ -158,6 +160,30 @@ test('installs playbooks, the factory skills and standards-discovery from the re
     out.changed.length,
     listFiles(f.agentsDir).length + listFiles(f.skillsDir).length + listFiles(f.tasksDir).length + listFiles(f.sessionDir).length,
   );
+});
+
+test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
+  assert.deepEqual([...KANON_SKILLS].sort(), ['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'standards-discovery', 'symfony-kanon']);
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'laravel-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'),
+    ],
+    ['php-core v1\n', 'php-core v1\n'],
+  );
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'symfony-kanon/references/symfony.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'),
+    ],
+    ['symfony v1\n', 'symfony v1\n'],
+  );
+  assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
 });
 
 test('a dirty working tree in the source is not installed', () => {
@@ -332,7 +358,6 @@ test('a folder under factory/, kanon/ or scheduled-tasks/ that is not in the lis
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   assert.ok(!existsSync(join(f.skillsDir, 'not-listed')));
-  assert.ok(!existsSync(join(f.skillsDir, 'laravel-kanon')));
   assert.ok(!existsSync(join(f.agentsDir, 'README.md')));
   assert.deepEqual(readdirSync(f.skillsDir).sort(), [...FACTORY_SKILLS, ...KANON_SKILLS].sort());
   assert.deepEqual(readdirSync(f.tasksDir).sort(), [...FACTORY_TASKS].sort());

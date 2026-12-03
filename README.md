@@ -180,7 +180,8 @@ side by side. Install `symfony-kanon` next to `laravel-kanon` too, because it re
 files from `laravel-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
-`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files) and the
+`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files), the Kanon
+skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`) and the
 scheduled task prompts, run the install script from a checkout of this repo:
 
 ```
@@ -194,10 +195,10 @@ from the commit, not the working tree, so a dirty checkout does not matter. It c
 `playbooks/` into `~/.agents/playbooks/`, each of those skills into `~/.claude/skills/<name>/` and
 each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md` and `factory/session/` into
 `~/.factory/session/.claude/`, writes the commit sha to
-`~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file.
+`~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file. A file that a skill later drops or renames stays installed, so remove it by hand.
 It writes a task prompt only when the task folder exists, which Claude Desktop creates with the
 task, and lists a missing one under `skipped`. It creates the session profile folder itself. It refuses with exit 3 while a claim lock in
-`~/.factory/locks/` is live. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
+`~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
 or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
 `.agents/playbooks/` by hand instead.
 
