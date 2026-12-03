@@ -122,10 +122,11 @@ export function ownPriority(issue) {
 const rowKey = (repo, number) => `${repo.toLowerCase()}#${number}`;
 
 // rows: [{repo, order, issue}]. Returns each row with `priority`, `effective_priority` and, when
-// inherited, `priority_from` (owner/repo#n of the issue that carries the label). Effective priority is
-// the highest of an issue's own and that of every open gathered issue whose `Depends on:` names it,
-// through chains. Levels only go up, so a cycle ends. Ties between label holders go to the first in
-// the sort order (issue number, then repo order).
+// inherited, `priority_from` (owner/repo#n of the issue the effective priority came from: the label
+// holder for a labelled chain). Effective priority is the highest of an issue's own and that of
+// every open gathered issue whose `Depends on:` names it, through chains. Levels only go up, so a
+// cycle ends. Ties between label holders go to the first in the sort order (issue number, then repo
+// order).
 export function withPriority(rows) {
   const sorted = [...rows].sort((a, b) => a.issue.number - b.issue.number || a.order - b.order);
   const index = new Map(sorted.map((r, i) => [rowKey(r.repo, r.issue.number), i]));
