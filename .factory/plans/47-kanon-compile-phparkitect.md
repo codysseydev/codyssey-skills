@@ -192,3 +192,9 @@ flowchart LR
 - Owner decision (2026-12-03): `prove` covers every PHPArkitect check, candidates included. `compile.mjs phparkitect` writes rules only for `active` entries. `php-core.json` joins the files whose status lines may change.
 - The recipe has 15 checks now (#174 and others added `dev-server-tests`, `startup-load-tests`, `run-cost-tests`). With the two new gates the PR runs 17. `setup` is still `[]`.
 - Schema, `catalog.mjs` and the render are unchanged. Open PR #146 (#49) edits `sources` in http-api, models-domain, orchestration-di, performance and php-core JSON.
+
+## Owner decisions (2026-12-03, after the core tool)
+
+- SYM-016 is verified on its naming half (an `#[AsMessageHandler]` class is named `*CommandHandler` or `*QueryHandler`). Its coverage text puts the single public method outside built-in expressions, and the PR names it as not covered.
+- A name suffix that the Kanon's own naming rules fix (`*Gateway`, `*Repository`, `*Listener`, `*Handler`, `*Controller`) identifies that kind of class. A selector on it does what the coverage says and is not a proxy.
+- TEST-001 reads "boots the application" as extending `Illuminate\Foundation\Testing\TestCase` directly instead of `Tests\TestCase`.
