@@ -405,3 +405,14 @@ The owner approved this plan in an interactive session on 2026-11-26.
 - Q5 (b): `install.mjs` adds both `nextjs-kanon` and `nextjs-kanon-audit` to `KANON_SKILLS`, and `install.test.mjs` asserts that both install, `references/` included. README and `.factory/playbook.md` (`## Notes`, the line listing what the install copies) say so too. This replaces the "`install.mjs`: no change" line under "README and other doc changes". The PR flags the edit to `.factory/playbook.md`, a trusted file.
 - Q6 (a): "another HTML sanitizer" is a closed list of five: `react-markdown`, `rehype-sanitize`, `dompurify`, `isomorphic-dompurify`, `sanitize-html`. The audit's `SKILL.md` states the list, and the untrusted-content row of `nextjs-kanon`'s detection table names the same five, so the two never disagree.
 - Q7 (a): the README `kanon/` section and the Companions sentence of `kanon/nextjs-kanon/SKILL.md` ("It is not built yet; #97 builds it.") now point at the built audit.
+
+## Decisions (2026-12-03)
+
+- `playbooks/factory.md`, the pick-up install bullet: the list of what the install copies names `nextjs-kanon` and `nextjs-kanon-audit` with `standards-discovery` (owner answer of 2026-11-26).
+- `kanon/nextjs-kanon/SKILL.md`, detection table: the Turnstile and Plausible rows use `git grep -lE '<pattern>' HEAD -- src app`, the read-only form the audit uses with `<head>`. It exits 1 on no match, also when the repo has no `app/` folder (owner answer of 2026-11-26).
+- Fixes from the acceptance dry run, in `kanon/nextjs-kanon-audit/SKILL.md`:
+  - The report header has a "Checked, not applied" line for the add-ons and overlay whose detection did not match, each with what is missing, next to the line for those that applied.
+  - An applicable rule file with no routed file gets no auditor and is listed in the header as applicable and not audited. "Clean" lists only rule files whose auditor ran and found nothing.
+  - The contract's "Not applied (condition)" list takes only ids whose condition does not hold; an entry whose condition holds is audited as usual.
+  - The contract tells auditors that their routed files and hunks are in the prompt, so they run no command to fetch them.
+- Kept as built (owner confirmed 2026-11-26): a named PR leaves uncommitted changes out and the header says so; a missing `origin/<baseRefName>` stops the audit with the fetch hint; a `reactCompiler` options object counts as on; "Read only" and "Diff scope for every rule" stay `##` sections after the Workflow.
