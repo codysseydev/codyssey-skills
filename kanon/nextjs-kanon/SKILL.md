@@ -93,18 +93,20 @@ The core rules assume this stack, as the Laravel Kanon assumes PHPUnit:
 ## Add-ons and the overlay
 
 An add-on file loads only when the project uses its package or script. Package add-ons
-load when the package is in `package.json`. Turnstile and Plausible load from a script
-tag, not a package, so they are detected by the script origin in the code.
+load when the package is in `package.json`: a key of `dependencies`, `devDependencies`
+or `optionalDependencies`, as the audit reads it. `peerDependencies` alone does not
+count. Turnstile and Plausible load from a script tag, not a package, so they are
+detected by the script origin in the code.
 
 | File | Loads when |
 |---|---|
 | `references/add-ons/untrusted-content.md` | `react-markdown`, `rehype-sanitize`, `dompurify`, `isomorphic-dompurify` or `sanitize-html` is in `package.json` |
 | `references/add-ons/syntax-highlighting.md` | `react-syntax-highlighter` is in `package.json` |
 | `references/add-ons/sentry.md` | `@sentry/nextjs` is in `package.json` |
-| `references/add-ons/turnstile.md` | `git grep -lE 'challenges\.cloudflare\.com/turnstile' HEAD -- src app` prints a file |
+| `references/add-ons/turnstile.md` | `git grep -lE 'challenges\.cloudflare\.com/turnstile' HEAD -- ':(top)src' ':(top)app'` prints a file |
 | `references/add-ons/radix.md` | a `@radix-ui/*` package is in `package.json` |
 | `references/add-ons/heroicons.md` | `@heroicons/react` is in `package.json` |
-| `references/add-ons/plausible.md` | `git grep -lE 'plausible\.io/js' HEAD -- src app` prints a file |
+| `references/add-ons/plausible.md` | `git grep -lE 'plausible\.io/js' HEAD -- ':(top)src' ':(top)app'` prints a file |
 | `references/add-ons/axios.md` | `axios` is in `package.json` |
 | `references/add-ons/cmdk.md` | `cmdk` is in `package.json` |
 | `references/add-ons/mutation-testing.md` | `@stryker-mutator/core` is in `package.json` |

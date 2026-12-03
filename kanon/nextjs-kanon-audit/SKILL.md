@@ -67,7 +67,8 @@ git diff --name-only --diff-filter=d <base>...HEAD -- <ignores>
 git status --porcelain
 ```
 
-- **A named base** replaces `<base>`.
+- **A named base.** `<base>` becomes `git merge-base HEAD <named>`, so the dirty-tree
+  diff below (two dots) never shows the named base's own later changes reversed.
 - **A named PR.** Run `gh pr view <n> --json headRefOid,baseRefName,body`. If
   `git rev-parse HEAD` is not `headRefOid`, stop and tell the user: "PR #<n> is not
   checked out. Run `gh pr checkout <n>` first." Add-on detection and every auditor read
@@ -110,13 +111,13 @@ read-only git calls:
 
 | Rule file | Applies when |
 |---|---|
-| `add-ons/untrusted-content.md` | one of `react-markdown`, `rehype-sanitize`, `dompurify`, `isomorphic-dompurify`, `sanitize-html` is a dependency. This closed list is what "another HTML sanitizer" means. |
+| `add-ons/untrusted-content.md` | one of `react-markdown`, `rehype-sanitize`, `dompurify`, `isomorphic-dompurify`, `sanitize-html` is a dependency. The add-on file's intro names the same closed list of five. |
 | `add-ons/syntax-highlighting.md` | `react-syntax-highlighter` is a dependency |
 | `add-ons/sentry.md` | `@sentry/nextjs` is a dependency |
-| `add-ons/turnstile.md` | `git grep -lE 'challenges\.cloudflare\.com/turnstile' <head> -- src app` prints a file |
+| `add-ons/turnstile.md` | `git grep -lE 'challenges\.cloudflare\.com/turnstile' <head> -- ':(top)src' ':(top)app'` prints a file |
 | `add-ons/radix.md` | a `@radix-ui/*` package is a dependency |
 | `add-ons/heroicons.md` | `@heroicons/react` is a dependency |
-| `add-ons/plausible.md` | `git grep -lE 'plausible\.io/js' <head> -- src app` prints a file |
+| `add-ons/plausible.md` | `git grep -lE 'plausible\.io/js' <head> -- ':(top)src' ':(top)app'` prints a file |
 | `add-ons/axios.md` | `axios` is a dependency |
 | `add-ons/cmdk.md` | `cmdk` is a dependency |
 | `add-ons/mutation-testing.md` | `@stryker-mutator/core` is a dependency |
@@ -125,16 +126,22 @@ read-only git calls:
 - **A dependency** is a key of `dependencies`, `devDependencies` or
   `optionalDependencies` in `git show <head>:package.json`. `peerDependencies` alone
   does not count.
-- **`<head>`** is `HEAD`. With uncommitted changes in scope, read `package.json` and
-  `next.config.*` from the working tree, test `wrangler.jsonc` with
-  `git ls-files --cached --others --exclude-standard -- wrangler.jsonc` (it prints the
-  path when the file exists), and run `git grep` with `--untracked` and without `<head>`.
+- **`<head>`** is `HEAD`. With uncommitted changes in scope, read the repo root's
+  `package.json` and the `next.config.*` file found below from the working tree, test
+  `wrangler.jsonc` with
+  `git ls-files --cached --others --exclude-standard -- ':(top)wrangler.jsonc'` (it
+  prints the path when the file exists), and run `git grep` with `--untracked` and
+  without `<head>`.
+- **Every detection path is anchored to the repo root**, so the audit reads the same
+  files from any subfolder: `:(top)` pathspecs for `git grep` and `git ls-files`, and
+  `<head>:package.json` and `<head>:wrangler.jsonc`, which git resolves from the root.
 - **`git grep` prints a file** on a match and exits 0; it exits 1 on none, and a missing
   `app/` folder is not an error.
 
 Read the two stack facts the `- Condition:` lines need from `next.config.*` at the
-audited head (`git ls-files -- 'next.config.*'` finds it, `git show <head>:<file>` reads
-it, or the working-tree file when uncommitted changes are in scope):
+audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path from
+the current folder, `git show <head>:<path>` reads it, or the working-tree file when
+uncommitted changes are in scope):
 
 - **Cache Components** is on only when `cacheComponents` is set to `true`; otherwise off.
 - **React Compiler** is on only when `reactCompiler` is set (to `true` or an options
