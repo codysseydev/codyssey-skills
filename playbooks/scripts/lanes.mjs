@@ -6,7 +6,7 @@
 // $FACTORY_HOME/projects-lane.json: {"repos": {"<owner>/<name>": {"checkout", "brain", "brain_repo"}}}.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { inspectLock, lockIsStale, locksDir, lockName } from './pick-up.mjs';
+import { classifyLock, inspectLock, locksDir, lockName } from './pick-up.mjs';
 
 const CODYSSEY = 'codysseydev';
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -72,18 +72,27 @@ export function laneForRepo(lanes, repo) {
   return undefined;
 }
 
-// The lane's live lock, or undefined: {name, claimed_at}. Live = a folder in locks/ named for one of
-// the lane's repos that is not stale (4-hour rule of pick-up.mjs). A fresh lock with an unreadable
-// claim.json counts as live, since a claim is between its mkdir and writing claim.json for a moment.
-export function liveLaneLock(lane, { stateDir, nowMs, list = readdirSync, inspect = inspectLock, exists = existsSync }) {
-  const dir = locksDir({ stateDir });
+// The lane's busy lock, or undefined: {name, claimed_at, state, paused_until?}. Busy = a lock of one of
+// the lane's repos that classifyLock (pick-up.mjs) calls running or paused, the same as `pick-up.mjs busy`;
+// resumable and stale locks do not block, a lane tick handles them. A lock younger than 4 hours with no
+// readable claim.json is running, so it is busy: a claim sits in that state between its mkdir and writing
+// claim.json. d: {stateDir, now, claudeProjects} as makeDeps returns.
+export function liveLaneLock(lane, d, { list = readdirSync, inspect = inspectLock, exists = existsSync } = {}) {
+  const dir = locksDir(d);
   if (!exists(dir)) return undefined;
   const regexes = lane.repos.map((r) => lockRegex(r.repo));
   for (const name of list(dir).sort()) {
     if (!regexes.some((re) => re.test(name))) continue;
     const lock = inspect(join(dir, name));
-    if (lock.kind === 'gone' || lockIsStale(lock, nowMs)) continue;
-    return { name, claimed_at: lock.kind === 'readable' ? lock.claim.claimed_at : undefined };
+    if (lock.kind === 'gone') continue;
+    const { state, stop } = classifyLock(d, lock);
+    if (state !== 'running' && state !== 'paused') continue;
+    return {
+      name,
+      state,
+      claimed_at: lock.kind === 'readable' ? lock.claim.claimed_at : undefined,
+      ...(state === 'paused' ? { paused_until: new Date(stop.resetsAtMs).toISOString() } : {}),
+    };
   }
   return undefined;
 }

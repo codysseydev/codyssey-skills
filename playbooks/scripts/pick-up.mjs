@@ -774,7 +774,7 @@ async function dropLock(d, { path, repo, issue, claim, classified: { stop } }, r
 // this run. A resumable lock whose issue is gone, lost its factory label, or is closed for a
 // non-archive action is released instead and pushed to `dropped`. Undefined when none is
 // resumable or each one was taken by another claim first.
-async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped) {
+async function adoptResumable(d, { repos, runId, only, dryRun, handStarted }, stale, dropped) {
   const folders = only
     ? [{ name: lockName(only.repo, only.issue), repo: only.repo, issue: only.issue, path: lockPath(d, only.repo, only.issue) }]
     : lockFolders(d, repos);
@@ -789,18 +789,21 @@ async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped)
       if (await dropLock(d, found, reason, dryRun)) dropped.push({ repo: f.repo, issue: f.issue, run_id: lock.claim.run_id, reason });
       continue;
     }
-    const out = await adoptLock(d, found, { runId, dryRun, stale, handStarted: Boolean(only) });
+    const out = await adoptLock(d, found, { runId, dryRun, stale, handStarted });
     if (out) return out;
   }
   return undefined;
 }
 
-export async function cmdClaim(d, { repos, runId, only, dryRun }) {
+// handStarted marks the claim for an interactive session (never paused or resumed); it defaults to
+// whether --only was given. The Run now dispatcher claims with `only` and handStarted false, so a lane
+// tick can resume its run after a usage limit.
+export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Boolean(only) }) {
   if (!only && !existsSync(join(d.stateDir, 'armed'))) return { status: 'not_armed' };
   const stale = await handleStale(d, repos, dryRun);
   const dropped = [];
   const withDropped = (out) => (dropped.length ? { ...out, dropped } : out);
-  const resumed = await adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped);
+  const resumed = await adoptResumable(d, { repos, runId, only, dryRun, handStarted }, stale, dropped);
   if (resumed) return withDropped(resumed);
 
   let rows;
@@ -842,7 +845,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
     try {
       writeFileSync(
         join(dir, 'claim.json'),
-        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(only ? { hand_started: true } : {}) }, null, 2)
+        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(handStarted ? { hand_started: true } : {}) }, null, 2)
       );
       ensureLabels(d.gh, e.repo);
       d.gh.addLabel(e.repo, e.issue.number, RUNNING);

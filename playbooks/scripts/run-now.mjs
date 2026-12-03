@@ -15,7 +15,8 @@
 //     label is removed and one comment says why;
 //   - pick-up's evaluateIssue must accept the issue, else the label is removed and one comment gives the
 //     reason (`Run now dropped: has label needs-plan-approval.`);
-//   - the issue's lane must hold no live lock (4-hour rule, lane lock regexes of lanes.mjs), else the
+//   - the issue's lane must hold no busy lock (running or paused as pick-up's classifyLock says, the same
+//     as `pick-up.mjs busy`; resumable and stale locks do not block; lane lock regexes of lanes.mjs), else the
 //     label stays and the next tick retries. The first tick that sees a lane busy for an issue logs it.
 // An eligible issue in a free lane is claimed in-process (cmdClaim with `only`, which also removes
 // `run-now`), after one install.mjs run for the tick, and the wrapper `run` is spawned detached. At most
@@ -23,13 +24,19 @@
 //
 // Rerun install-agent after a PATH or node change: the plist freezes both.
 //
-// A fresh lock with an unreadable claim.json counts as a live lane lock. This differs from the lane
-// prompts on purpose: a claim sits in that state between its mkdir and writing claim.json.
+// A lock younger than 4 hours with an unreadable claim.json counts as busy. This differs from the lane
+// prompts and `pick-up.mjs busy` on purpose: a claim sits in that state between its mkdir and writing claim.json.
 //
 // ensure-labels creates the missing factory labels (run-now included) in every repo of every lane,
 // projects-lane.json repos too, because pick-up creates labels only at claim time and `gh issue edit
 // --add-label run-now` fails on a repo without the label. A repo that fails is reported, not fatal.
 // install-agent (not --dry-run) runs the same step after loading the agent.
+//
+// The dispatcher's claim is not hand_started (cmdClaim handStarted false), so after a usage limit a lane
+// tick adopts and resumes the run. The wrapper therefore does not release when findLimitStop finds the
+// run stopped at the limit: it logs `release: "skipped: usage limit"` with the reset time. It still reaps
+// the frontend dev server: the resumed run's `dev-server.mjs start` takes over :3000, and the frontend
+// lane tick reaps the same way before it claims.
 //
 // run is the wrapper: it fills playbooks/run-now.md, runs `claude -p` in the lane's run folder with
 // stdout and stderr in $FACTORY_HOME/run-now/runs/, then releases the claim with the same run id
@@ -49,8 +56,9 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  FACTORY_LABELS, UsageError, byPickUpOrder, cmdClaim, cmdRelease, ensureLabels, evaluateIssue, lockName, makeDeps, makeGh, withPriority,
+  FACTORY_LABELS, UsageError, byPickUpOrder, cmdClaim, cmdRelease, ensureLabels, evaluateIssue, inspectLock, lockName, locksDir, makeDeps, makeGh, withPriority,
 } from './pick-up.mjs';
+import { findLimitStop } from './usage-limit.mjs';
 import { buildLanes, laneForRepo, liveLaneLock, readProjectsConfig } from './lanes.mjs';
 
 export const RUN_NOW = 'run-now';
@@ -485,10 +493,10 @@ export async function tick(d, { dryRun = false } = {}) {
   for (const lane of lanes) {
     const candidates = eligible.filter((e) => e.lane === lane).sort(byPickUpOrder);
     if (!candidates.length) continue;
-    const busy = liveLaneLock(lane, { stateDir: d.stateDir, nowMs: d.now() });
+    const busy = liveLaneLock(lane, d);
     if (busy) {
       for (const c of candidates) {
-        results.push({ repo: c.repo, issue: c.issue.number, outcome: 'busy', lane: lane.name, lock: busy.name, claimed_at: busy.claimed_at });
+        results.push({ repo: c.repo, issue: c.issue.number, outcome: 'busy', lane: lane.name, lock: busy.name, state: busy.state, claimed_at: busy.claimed_at, ...(busy.paused_until ? { paused_until: busy.paused_until } : {}) });
       }
       continue;
     }
@@ -503,7 +511,7 @@ export async function tick(d, { dryRun = false } = {}) {
       const base = { repo: c.repo, issue: c.issue.number, lane: lane.name };
       let claim;
       try {
-        claim = await cmdClaim(d, { repos: [c.repo], runId, only: { repo: c.repo, issue: c.issue.number }, dryRun: false });
+        claim = await cmdClaim(d, { repos: [c.repo], runId, only: { repo: c.repo, issue: c.issue.number }, dryRun: false, handStarted: false });
       } catch (e) {
         results.push({ ...base, outcome: 'error', step: 'claim', error: errText(e) });
         break;
@@ -541,6 +549,14 @@ export async function tick(d, { dryRun = false } = {}) {
 
 // ---------- run wrapper ----------
 
+// The run's usage limit stop, read like classifyLock does, from the claim in the lock. Undefined when
+// the lock is gone or belongs to another run, or the transcript does not end at the limit.
+function limitStop(d, { repo, issue, runId }) {
+  const lock = inspectLock(join(locksDir(d), lockName(repo, issue)));
+  if (lock.kind !== 'readable' || lock.claim.run_id !== runId) return undefined;
+  return findLimitStop({ projectsDir: d.claudeProjects, runId, claimedAtMs: Date.parse(lock.claim.claimed_at) });
+}
+
 export async function runWrapper(d, { repo, issue, runId, action, attempt }) {
   const started = d.now();
   const config = readProjectsConfig(d.stateDir);
@@ -574,10 +590,17 @@ export async function runWrapper(d, { repo, issue, runId, action, attempt }) {
   } catch (e) {
     entry.error = errText(e);
   }
-  try {
-    entry.release = (await cmdRelease(d, { repo, issue, runId })).status;
-  } catch (e) {
-    entry.release = `error: ${errText(e)}`;
+  const stop = limitStop(d, { repo, issue, runId });
+  if (stop) {
+    // The session never got to release. The lock stays so a lane tick resumes the run after the reset.
+    entry.release = 'skipped: usage limit';
+    entry.resets_at = new Date(stop.resetsAtMs).toISOString();
+  } else {
+    try {
+      entry.release = (await cmdRelease(d, { repo, issue, runId })).status;
+    } catch (e) {
+      entry.release = `error: ${errText(e)}`;
+    }
   }
   if (found?.lane.name === 'frontend') {
     try {

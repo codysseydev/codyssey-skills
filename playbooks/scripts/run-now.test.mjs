@@ -23,10 +23,17 @@ const issue = (number, labels = ['factory', 'run-now'], extra = {}) => ({
   author: { login: 'owner' }, authorAssociation: 'OWNER', ...extra,
 });
 const byOwner = (id = OWNER) => [{ event: 'labeled', label: { name: 'run-now' }, actor: { id, login: 'someone' } }];
-const claimLock = (stateDir, repo, n, claimedAt = new Date(T0 - H).toISOString()) => {
+const claimLock = (stateDir, repo, n, claimedAt = new Date(T0 - H).toISOString(), extra = {}) => {
   const dir = join(stateDir, 'locks', lockName(repo, n));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'claim.json'), JSON.stringify({ repo, issue: n, run_id: 'other', claimed_at: claimedAt }));
+  writeFileSync(join(dir, 'claim.json'), JSON.stringify({ repo, issue: n, run_id: 'other', claimed_at: claimedAt, ...extra }));
+};
+const limitTranscript = (dir, runId, claimedAt, resetsAtMs) => {
+  mkdirSync(join(dir, 'p'), { recursive: true });
+  writeFileSync(join(dir, 'p', 's.jsonl'), [
+    JSON.stringify({ type: 'user', timestamp: new Date(Date.parse(claimedAt) - 1000).toISOString(), message: { content: `RUN_ID ${runId}` } }),
+    JSON.stringify({ type: 'assistant', apiError: 'usage_limit_reached', apiErrorParams: { rate_limit_info: { resetsAt: resetsAtMs / 1000, rateLimitType: 'weekly' } } }),
+  ].join('\n'));
 };
 
 function fake({ issues = {}, timelines = {}, ownerId = OWNER, projects, install = { exit: 0, stdout: '{"status":"installed","changed":["a","b"],"skipped":[]}', stderr: '' }, spawnThrows = false } = {}) {
@@ -57,7 +64,7 @@ function fake({ issues = {}, timelines = {}, ownerId = OWNER, projects, install 
   };
   let seq = 0;
   const d = {
-    stateDir, home, codyssey, gh, env: {}, now: () => T0, scriptsDir: '/inst/scripts', claude: '/bin/claude',
+    stateDir, home, codyssey, gh, claudeProjects: join(home, 'claude-projects'), env: {}, now: () => T0, scriptsDir: '/inst/scripts', claude: '/bin/claude',
     dashboard: { post: async () => 'sent' },
     uuid: () => `run-${++seq}`,
     runInstall: rec('install', () => install),
@@ -582,4 +589,53 @@ test('ensure-labels --dry-run lists what is missing and writes nothing; a repo t
   assert.ok(out.repos[2].would_create.includes('run-now'));
   assert.equal(f.calls.filter(([n]) => n === 'createLabel').length, 0);
   assert.equal(parseArgs(['ensure-labels', '--dry-run']).dryRun, true);
+});
+
+// ---------- usage limit ----------
+
+test('tick: a paused lock older than 4 hours blocks the lane, a resumable lock does not', async () => {
+  const claimedAt = new Date(T0 - 30 * H).toISOString();
+  const f = fake({ issues: { [BACK]: [issue(1)] } });
+  claimLock(f.stateDir, BACK, 50, claimedAt, { run_id: 'p50' });
+  limitTranscript(f.d.claudeProjects, 'p50', claimedAt, T0 + 3 * H);
+  const out = await tick(f.d);
+  assert.deepEqual([out.results[0].outcome, out.results[0].state, out.results[0].paused_until], ['busy', 'paused', new Date(T0 + 3 * H).toISOString()]);
+  const g = fake({ issues: { [BACK]: [issue(1)] } });
+  claimLock(g.stateDir, BACK, 50, claimedAt, { run_id: 'p50' });
+  limitTranscript(g.d.claudeProjects, 'p50', claimedAt, T0 - 10 * 60 * 1000);
+  assert.equal((await tick(g.d)).results[0].outcome, 'claimed');
+});
+
+test('dispatcher claim.json has no hand_started, a CLI --only claim and --issue claim still have it', async () => {
+  const f = fake({ issues: { [BACK]: [issue(1)] } });
+  await tick(f.d);
+  const claim = JSON.parse(readFileSync(join(f.stateDir, 'locks', lockName(BACK, 1), 'claim.json'), 'utf8'));
+  assert.equal(claim.hand_started, undefined);
+  const { cmdClaim } = await import('./pick-up.mjs');
+  const g = fake({ issues: { [BACK]: [issue(2, ['factory'])] } });
+  await cmdClaim(g.d, { repos: [BACK], runId: 'x', only: { repo: BACK, issue: 2 }, dryRun: false });
+  assert.equal(JSON.parse(readFileSync(join(g.stateDir, 'locks', lockName(BACK, 2), 'claim.json'), 'utf8')).hand_started, true);
+});
+
+test('wrapper skips the release and logs the reset time when the run stopped at the usage limit, and still reaps the frontend', async () => {
+  const claimedAt = new Date(T0).toISOString();
+  const f = fake({ issues: { [FRONT]: [issue(2, ['factory', 'factory-running'])] } });
+  claimLock(f.stateDir, FRONT, 2, claimedAt, { run_id: 'rid' });
+  limitTranscript(f.d.claudeProjects, 'rid', claimedAt, T0 + 2 * H);
+  const out = await runWrapper(f.d, { ...RUN, repo: FRONT, issue: 2 });
+  assert.equal(out.release, 'skipped: usage limit');
+  assert.equal(out.resets_at, new Date(T0 + 2 * H).toISOString());
+  assert.ok(existsSync(join(f.stateDir, 'locks', lockName(FRONT, 2))), 'the lock stays for the lane tick');
+  assert.ok(!f.calls.some(([n]) => n === 'removeLabel'));
+  assert.equal(f.calls.filter(([n]) => n === 'reap').length, 1);
+  assert.equal(f.log().at(-1).release, 'skipped: usage limit');
+});
+
+test('wrapper releases when the transcript does not end at the limit', async () => {
+  const claimedAt = new Date(T0).toISOString();
+  const f = fake({ issues: { [BACK]: [issue(1, ['factory', 'factory-running'])] } });
+  claimLock(f.stateDir, BACK, 1, claimedAt, { run_id: 'rid' });
+  mkdirSync(join(f.d.claudeProjects, 'p'), { recursive: true });
+  writeFileSync(join(f.d.claudeProjects, 'p', 's.jsonl'), JSON.stringify({ type: 'assistant', timestamp: claimedAt, message: { content: 'rid done' } }));
+  assert.equal((await runWrapper(f.d, RUN)).release, 'released');
 });
