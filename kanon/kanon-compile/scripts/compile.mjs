@@ -3,7 +3,7 @@
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs phparkitect --params <json> --out <php> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
 // `prove` needs PHP 8.5+ and `composer install --working-dir=kanon/kanon-compile`.
@@ -22,6 +22,15 @@ const NEVER = '__kanon_never__';
 const PROBE_TAG = 'kanon-probe';
 const CENSUS_TAG = 'kanon-census';
 const NOT_GENERATED = /pest|arch\(|expect\(/i;
+const RULE_TAG = / \[rule (\d+)\]$/;
+const CROSS_TAG = / \[cross ([A-Za-z0-9-]+)\]$/;
+
+// The catalog scopes each stack takes. php-core and language-agnostic entries belong to both.
+export const STACKS = {
+  laravel: ['laravel', 'filament', 'php-core', 'language-agnostic'],
+  symfony: ['symfony', 'php-core', 'language-agnostic'],
+};
+const stacksOf = (scope) => Object.keys(STACKS).filter((stack) => STACKS[stack].includes(scope));
 
 // The class expressions of PHPArkitect 1.3 in Arkitect\Expression\ForClasses.
 export const EXPRESSIONS = new Set([
@@ -38,23 +47,28 @@ export const EXPRESSIONS = new Set([
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
-// Every catalog entry with a PHPArkitect check: `{ id, file, entry, check }`, plus the IDs of all entries.
+// Every catalog entry with a PHPArkitect check: `{ id, file, entry, check }`, plus the IDs of all entries,
+// the entries themselves and the IDs that carry more than one PHPArkitect check.
 export function loadCatalog(root) {
   const dir = path.join(root, CATALOG_DIR);
   const names = readdirSync(dir).filter((f) => f.endsWith('.json') && !NOT_FAMILY_FILES.has(f)).sort();
   const phparkitect = new Map();
   const ids = new Set();
+  const all = [];
+  const duplicates = new Set();
   for (const name of names) {
     const file = `${CATALOG_DIR}/${name}`;
     for (const section of readJson(path.join(root, file)).sections ?? []) {
       for (const entry of section.entries ?? []) {
         ids.add(entry.id);
-        const check = (entry.checks ?? []).find((c) => c.tool === 'PHPArkitect');
-        if (check) phparkitect.set(entry.id, { id: entry.id, file, entry, check });
+        all.push({ id: entry.id, entry });
+        const checks = (entry.checks ?? []).filter((c) => c.tool === 'PHPArkitect');
+        if (checks.length > 1) duplicates.add(entry.id);
+        if (checks.length > 0) phparkitect.set(entry.id, { id: entry.id, file, entry, check: checks[0] });
       }
     }
   }
-  return { phparkitect, ids };
+  return { phparkitect, ids, all, duplicates };
 }
 
 export const loadSpec = (root) => readJson(path.join(root, SPEC_FILE));
@@ -71,6 +85,15 @@ function tokensIn(value) {
   return [];
 }
 
+// Tokens written inside a longer string. Only a whole element is substituted, except {item}.
+function embeddedTokens(value) {
+  if (typeof value === 'string') {
+    return /^\{[a-z_]+\}$/.test(value) ? [] : [...value.matchAll(TOKEN)].map((m) => m[1]).filter((t) => t !== 'item');
+  }
+  if (Array.isArray(value)) return value.flatMap(embeddedTokens);
+  return [];
+}
+
 const expressionsOf = (list) => (Array.isArray(list) ? list : []).map((item) => {
   const keys = item && typeof item === 'object' && !Array.isArray(item) ? Object.keys(item) : [];
   return keys.length === 1 ? { name: keys[0], args: item[keys[0]] } : undefined;
@@ -84,6 +107,9 @@ export function checkSpec(spec, catalog) {
     if (!catalog.ids.has(id)) problems.push(`${id}: not an ID in the catalog`);
     else if (!catalog.phparkitect.has(id)) problems.push(`${id}: the catalog entry has no PHPArkitect check`);
     else problems.push(...checkEntrySpec(id, value, declared));
+  }
+  for (const id of catalog.duplicates ?? []) {
+    problems.push(`${id}: the catalog entry has two PHPArkitect checks, and kanon-compile reads one`);
   }
   for (const id of catalog.phparkitect.keys()) {
     if (!(id in entries)) problems.push(`${id}: has a PHPArkitect check but no key in ${SPEC_FILE}`);
@@ -116,6 +142,9 @@ function checkEntrySpec(id, value, declared) {
         } else if (!Array.isArray(expression.args)) {
           problems.push(`${label}: ${expression.name} arguments must be a list`);
         } else {
+          for (const token of embeddedTokens(expression.args)) {
+            problems.push(`${label}: {${token}} sits inside a longer string in ${expression.name}; write it as a whole list element`);
+          }
           for (const token of tokensIn(expression.args)) {
             if (PER_TOKENS.has(token)) {
               if (rule.per === undefined) problems.push(`${label}: {${token}} needs "per"`);
@@ -180,10 +209,10 @@ export function expandRule(rule, values) {
 export function expandEntry(entrySpec, values) {
   const rules = [];
   const missing = new Set();
-  for (const rule of entrySpec.rules ?? []) {
+  for (const [n, rule] of (entrySpec.rules ?? []).entries()) {
     const expanded = expandRule(rule, values);
     for (const name of expanded.missing ?? []) missing.add(name);
-    rules.push(...(expanded.rules ?? []));
+    rules.push(...(expanded.rules ?? []).map((r) => ({ ...r, spec: n + 1 })));
   }
   return { rules, missing: [...missing] };
 }
@@ -231,9 +260,9 @@ const expressionNames = (rules, extra = []) => [
 // A PHP file returning the Rule objects of the given checks, grouped and commented by catalog ID.
 export function renderFragment(groups) {
   const all = groups.flatMap((g) => g.rules);
-  const body = groups.map(({ id, because, rules }) => {
+  const body = groups.map(({ id, ids, because, rules }) => {
     const rendered = rules.map((r) => `${indent(renderRule(r, because), 4)},`).join('\n');
-    return `    // ${id}\n${rendered}`;
+    return `    // ${(ids ?? [id]).join(', ')}\n${rendered}`;
   }).join('\n\n');
   return [
     '<?php',
@@ -259,7 +288,8 @@ export function renderProofConfig({ rules, because }) {
     CENSUS_TAG,
     { never: true },
   );
-  const all = [...rules.map((r) => renderRule(r, because)), ...probes, census].map((r) => indent(r, 8));
+  const tagged = (r) => (r.spec ? `${because} [rule ${r.spec}]` : because);
+  const all = [...rules.map((r) => renderRule(r, tagged(r))), ...probes, census].map((r) => indent(r, 8));
   return [
     '<?php',
     '',
@@ -274,6 +304,30 @@ export function renderProofConfig({ rules, because }) {
     "        ClassSet::fromDir(__DIR__.'/src'),",
     `${all.join(',\n')},`,
     '    );',
+    '};',
+    '',
+  ].join('\n');
+}
+
+// A PHPArkitect config that runs one check's rules on the good example of each other entry. Each example sits
+// in its own class set under src/<ID>, and its rules carry the ID, so a violation names the entry it came from.
+export function renderCrossConfig({ rules, because, ids }) {
+  const sets = ids.map((id) => [
+    `        ClassSet::fromDir(__DIR__.'/src/${id}'),`,
+    ...rules.map((r) => `${indent(renderRule(r, `${because} [cross ${id}]`), 8)},`),
+  ].join('\n'));
+  const calls = sets.map((set) => `    $config->add(\n${set}\n    );`);
+  return [
+    '<?php',
+    '',
+    'declare(strict_types=1);',
+    '',
+    'use Arkitect\\ClassSet;',
+    'use Arkitect\\CLI\\Config;',
+    ...useLines(expressionNames(rules)),
+    '',
+    'return static function (Config $config): void {',
+    ...calls,
     '};',
     '',
   ].join('\n');
@@ -295,11 +349,11 @@ function boundNames(code) {
   return names;
 }
 
-// The fragment as a PHP file: `<?php`, its first `namespace` line, `use` lines for the mapped short names it
+// The fragment as a PHP file: `<?php` (a leading one of its own is dropped), its first `namespace` line, `use` lines for the mapped short names it
 // uses but neither imports nor declares, then the rest. Without them a short name resolves into the
 // fragment's own namespace.
 export function buildExample(fragment, imports) {
-  let body = fragment.replace(/\r\n/g, '\n');
+  let body = fragment.replace(/\r\n/g, '\n').replace(/^\s*<\?php[ \t]*\n?/, '');
   const namespace = /^namespace\s+[^;{\n]+;[ \t]*\n?/m.exec(body);
   if (namespace) body = body.replace(namespace[0], '');
   const bound = boundNames(body);
@@ -314,37 +368,65 @@ export function buildExample(fragment, imports) {
 
 // A parse error exits 1 like a violation and still prints `totalViolations: 0` on stdout; only stderr says
 // "found parsing errors". So the exit code is never read.
+const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found|spawnSync php ENOENT/i;
+
+function crashLine({ stdout, stderr }) {
+  const text = `${stderr}\n${stdout}`;
+  if (MISSING_PHP.test(text)) return 'php is missing or not on PATH (PHPArkitect needs PHP 8.5 or newer)';
+  if (/ENOENT/.test(text)) {
+    return 'vendor/bin/phparkitect is missing: run "composer install --working-dir=kanon/kanon-compile"';
+  }
+  const line = text.split('\n').find((l) => l.includes('❌') || /error/i.test(l));
+  return line?.replace('❌', '').trim() ?? 'PHPArkitect printed no report';
+}
+
+// byRule counts violations per spec rule (the proof config tags each), byOther per entry whose good example
+// tripped the rules in the cross-check.
 export function parseRun({ stdout, stderr }) {
   let report;
   try {
     report = JSON.parse(stdout);
   } catch {
-    const line = `${stderr}\n${stdout}`.split('\n').find((l) => l.includes('❌') || /error/i.test(l));
-    return { crashed: line?.replace('❌', '').trim() ?? 'PHPArkitect printed no report' };
+    return { crashed: crashLine({ stdout, stderr }) };
   }
-  const counts = { violations: 0, probe: 0, census: 0 };
+  const counts = { violations: 0, probe: 0, census: 0, byRule: {}, byOther: {} };
+  const bump = (table, key) => { table[key] = (table[key] ?? 0) + 1; };
   const details = Array.isArray(report.details) ? {} : (report.details ?? {});
   for (const messages of Object.values(details)) {
     for (const { error } of messages) {
       if (error.endsWith(` because ${PROBE_TAG}`)) counts.probe += 1;
       else if (error.endsWith(` because ${CENSUS_TAG}`)) counts.census += 1;
-      else counts.violations += 1;
+      else {
+        counts.violations += 1;
+        const rule = RULE_TAG.exec(error);
+        if (rule) bump(counts.byRule, rule[1]);
+        const other = CROSS_TAG.exec(error);
+        if (other) bump(counts.byOther, other[1]);
+      }
     }
   }
   return { parsed: !/found parsing errors/.test(stderr), ...counts };
 }
 
-// bad and good are parseRun results (or undefined when the example is missing).
-export function judge({ bad, good }) {
+const ruleList = (numbers, total) => {
+  const names = numbers.length === 1 ? `Rule ${numbers[0]}` : `Rules ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`;
+  return `${names} of ${total} ${numbers.length === 1 ? 'reports' : 'report'} no violation on the bad example.`;
+};
+
+// bad and good are parseRun results (or undefined when the example is missing). specRules is the number of rules
+// in the entry's spec: each must trip on the bad example.
+export function judge({ bad, good, specRules }) {
   if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
   if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
   const crash = bad.crashed ?? good.crashed;
-  if (crash) return { proven: false, reason: `PHPArkitect could not run the rules: ${crash}` };
+  if (crash) return { proven: false, crashed: true, reason: `PHPArkitect could not run the rules: ${crash}` };
   const fail = (reason) => ({ proven: false, reason });
   if (!bad.parsed) return fail('The bad example does not parse as PHP.');
   if (!good.parsed) return fail('The good example does not parse as PHP.');
   if (bad.census === 0) return fail('The bad example holds no class, so the rules have nothing to trip on.');
   if (bad.violations === 0) return fail(`The bad example holds ${bad.census} class(es) and the rules report no violation.`);
+  const silent = Array.from({ length: specRules ?? 0 }, (_, i) => i + 1).filter((n) => !(bad.byRule?.[n] > 0));
+  if (silent.length > 0) return fail(ruleList(silent, specRules));
   if (good.violations > 0) return fail(`The good example trips the rules (${good.violations} violation(s)).`);
   if (good.probe === 0) return fail('The good example holds no class the rules select, so passing proves nothing.');
   return { proven: true };
@@ -419,15 +501,52 @@ function runExample(configText, fragment, imports, run) {
   }
 }
 
-export function proveEntry({ id, entry }, spec, entrySpec, run = runPhparkitect) {
+// One run of a check's rules over the good example of each of `others` (`{ id, good, imports }`). An example
+// that does not parse or holds no class cannot trip a rule, so it drops out without being singled out.
+function runCross(rules, because, others, run) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-cross-'));
+  try {
+    for (const { id, good, imports } of others) {
+      mkdirSync(path.join(dir, 'src', id), { recursive: true });
+      writeFileSync(path.join(dir, 'src', id, 'Example.php'), buildExample(good, imports));
+    }
+    writeFileSync(path.join(dir, 'config.php'), renderCrossConfig({ rules, because, ids: others.map((o) => o.id) }));
+    return parseRun(run(path.join(dir, 'config.php')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// others: the entries of the same stack, as `{ id, good, imports }`. A check that proves on its own examples
+// must also leave their good examples alone.
+export function proveEntry({ id, entry }, spec, entrySpec, run = runPhparkitect, others = []) {
   const { rules } = expandEntry(entrySpec, entrySpec.proof_params ?? {});
-  const config = renderProofConfig({ rules, because: becauseText(id, entry.rule) });
+  const because = becauseText(id, entry.rule);
+  const config = renderProofConfig({ rules, because });
   const imports = { ...spec.imports, ...entrySpec.imports };
   const { bad, good } = entry.examples ?? {};
-  return judge({
+  const own = judge({
     bad: bad ? runExample(config, bad, imports, run) : undefined,
     good: good ? runExample(config, good, imports, run) : undefined,
+    specRules: entrySpec.rules.length,
   });
+  if (!own.proven || others.length === 0) return own;
+  const cross = runCross(rules, because, others, run);
+  if (cross.crashed) return { proven: false, crashed: true, reason: `PHPArkitect could not run the rules: ${cross.crashed}` };
+  const conflicts = Object.keys(cross.byOther).sort();
+  if (conflicts.length > 0) {
+    return { proven: false, conflicts, reason: `The rules trip on the good example of ${conflicts.join(', ')}.` };
+  }
+  return own;
+}
+
+// The good examples of every other entry that shares a stack with this one.
+function othersOf({ id, entry }, catalog, spec) {
+  const stacks = stacksOf(entry.scope);
+  return catalog.all
+    .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string')
+    .filter((o) => stacksOf(o.entry.scope).some((stack) => stacks.includes(stack)))
+    .map((o) => ({ id: o.id, good: o.entry.examples.good, imports: { ...spec.imports, ...spec.entries[o.id]?.imports } }));
 }
 
 export function prove(root, { write }, run = runPhparkitect) {
@@ -443,9 +562,13 @@ export function prove(root, { write }, run = runPhparkitect) {
   }
   const rows = [...catalog.phparkitect.values()].map((item) => {
     const entrySpec = spec.entries[item.id];
-    const result = entrySpec.rules?.length ? proveEntry(item, spec, entrySpec, run) : undefined;
+    const result = entrySpec.rules?.length ? proveEntry(item, spec, entrySpec, run, othersOf(item, catalog, spec)) : undefined;
     return { id: item.id, status: item.check.status, spec: entrySpec, result };
   });
+  const crashes = rows.filter((r) => r.result?.crashed).map((r) => `${r.id}: ${r.result.reason}`);
+  if (crashes.length > 0) {
+    return { lines: [...crashes, write ? 'PHPArkitect crashed: nothing written.' : 'PHPArkitect crashed: no result to judge.'], code: 1 };
+  }
   const mismatches = reconcile(rows);
   if (!write) {
     const proven = rows.filter((r) => r.status === 'verified').length;
@@ -467,26 +590,42 @@ export function prove(root, { write }, run = runPhparkitect) {
 
 // ---- phparkitect command -----------------------------------------------------------------
 
-export function compileProject(root, params) {
+// Rules of the active entries in the stack whose PHPArkitect check is verified. A rule identical to one already
+// emitted is dropped, and its ID joins the comment of the group that holds it.
+export function compileProject(root, params, stack) {
   const catalog = loadCatalog(root);
   const spec = loadSpec(root);
   const groups = [];
+  const emitted = new Map();
+  const compiled = new Set();
   const skipped = [];
   for (const id of [...catalog.phparkitect.keys()].sort()) {
     const { entry, check } = catalog.phparkitect.get(id);
     const entrySpec = spec.entries[id];
+    if (!STACKS[stack].includes(entry.scope)) continue;
     if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec?.rules) continue;
     for (const rule of entrySpec.rules) {
       const { rules = [], missing = [] } = expandRule(rule, params);
       for (const name of missing) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
-      if (rules.length > 0) {
-        const group = groups.find((g) => g.id === id);
-        if (group) group.rules.push(...rules);
-        else groups.push({ id, because: becauseText(id, entry.rule), rules });
+      for (const r of rules) {
+        compiled.add(id);
+        const key = JSON.stringify([r.that, r.should]);
+        const first = emitted.get(key);
+        if (first) {
+          if (!first.ids.includes(id)) first.ids.push(id);
+          continue;
+        }
+        let group = groups.find((g) => g.id === id);
+        if (!group) {
+          group = { id, ids: [id], because: becauseText(id, entry.rule), rules: [] };
+          groups.push(group);
+        }
+        group.rules.push(r);
+        emitted.set(key, group);
       }
     }
   }
-  return { php: renderFragment(groups), skipped, rules: groups.reduce((n, g) => n + g.rules.length, 0), checks: groups.length };
+  return { php: renderFragment(groups), skipped, rules: groups.reduce((n, g) => n + g.rules.length, 0), checks: compiled.size };
 }
 
 function phparkitectCommand(root, options) {
@@ -495,7 +634,7 @@ function phparkitectCommand(root, options) {
     .filter(([, v]) => !Array.isArray(v) || v.some((x) => typeof x !== 'string'))
     .map(([name]) => `params: "${name}" must be a list of strings`);
   if (problems.length > 0) return { lines: problems, code: 1 };
-  const { php, skipped, rules, checks } = compileProject(root, params);
+  const { php, skipped, rules, checks } = compileProject(root, params, options.stack);
   writeFileSync(path.resolve(options.out), php);
   return { lines: [...skipped, `wrote ${options.out}: ${rules} rule(s) from ${checks} check(s)`], code: 0 };
 }
@@ -505,13 +644,13 @@ function phparkitectCommand(root, options) {
 const USAGE = [
   'usage: compile.mjs check [--root <dir>]',
   '       compile.mjs prove [--write] [--root <dir>]',
-  '       compile.mjs phparkitect --params <json> --out <php> [--root <dir>]',
+  '       compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]',
 ].join('\n');
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const flags = { check: [], prove: ['--write'], phparkitect: [] }[command];
-  const valued = { check: ['--root'], prove: ['--root'], phparkitect: ['--root', '--params', '--out'] }[command];
+  const valued = { check: ['--root'], prove: ['--root'], phparkitect: ['--root', '--params', '--out', '--stack'] }[command];
   if (!flags) return {};
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
   for (let i = 0; i < rest.length; i += 1) {
@@ -519,7 +658,7 @@ function parseArgs(argv) {
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
-  if (command === 'phparkitect' && (!options.params || !options.out)) return {};
+  if (command === 'phparkitect' && (!options.params || !options.out || !Object.hasOwn(STACKS, options.stack))) return {};
   options.root = path.resolve(options.root);
   return { command, options };
 }

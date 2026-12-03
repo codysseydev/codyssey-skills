@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +32,7 @@ const repoRoot = path.resolve(here, '..', '..', '..');
 const script = path.join(here, 'compile.mjs');
 
 function entry(id, tool = 'PHPArkitect', extra = {}) {
-  return { id, rule: `Rule ${id}.`, status: 'active', checks: [{ tool, coverage: 'c', status: 'draft' }], ...extra };
+  return { id, rule: `Rule ${id}.`, scope: 'laravel', status: 'active', checks: [{ tool, coverage: 'c', status: 'draft' }], ...extra };
 }
 
 // A temp root holding a one-section catalog file and the spec, in the layout compile.mjs reads.
@@ -63,11 +63,38 @@ const output = (violating, { census = 1, probe = 0 } = {}) => {
   return JSON.stringify({ totalViolations: violating + probe + census, details });
 };
 
+// A proof run that reports one violation per listed spec rule, tagged the way renderProofConfig tags them.
+const taggedOutput = (specRules, { census = 1, probe = 0 } = {}) => {
+  const details = { Census: [{ error: 'should have a name that matches __kanon_never__ because kanon-census' }] };
+  specRules.forEach((n) => (details[`Rule${n}`] = [{ error: `should not depend because X-001: r [rule ${n}]` }]));
+  for (let i = 0; i < probe; i++) details[`Probe${i}`] = [{ error: 'should have a name that matches __kanon_never__ because kanon-probe' }];
+  return JSON.stringify({ totalViolations: specRules.length + census + probe, details });
+};
+
+// A cross-check run: one violation per example under src/<ID> that holds `Conflict`, tagged with its ID.
+// An example holding `Broken` does not parse.
+const crossRun = (config) => {
+  const src = path.join(path.dirname(config), 'src');
+  const details = {};
+  let broken = false;
+  for (const id of readdirSync(src)) {
+    const text = readFileSync(path.join(src, id, 'Example.php'), 'utf8');
+    if (text.includes('Broken')) broken = true;
+    if (text.includes('Conflict')) details[`Class${id}`] = [{ error: `should not depend because X-001: r [cross ${id}]` }];
+  }
+  return {
+    stdout: JSON.stringify({ totalViolations: Object.keys(details).length, details: broken && Object.keys(details).length === 0 ? [] : details }),
+    stderr: broken ? '❌ found parsing errors in these files:\nSyntax error on line 2 in file: Example.php\n' : '',
+  };
+};
+
 // A PHPArkitect stand-in: the answer depends on whether the example file holds `BadOne`.
 const fakeRun = (config) => {
-  const example = readFileSync(path.join(path.dirname(config), 'src', 'Example.php'), 'utf8');
+  const own = path.join(path.dirname(config), 'src', 'Example.php');
+  if (!existsSync(own)) return crossRun(config);
+  const example = readFileSync(own, 'utf8');
   return example.includes('BadOne')
-    ? { stdout: output(1), stderr: '' }
+    ? { stdout: taggedOutput([1]), stderr: '' }
     : { stdout: output(0, { probe: 1 }), stderr: '' };
 };
 
@@ -243,7 +270,7 @@ test('parse error is not a violation: exit 1 with no violations and a parsing er
   assert.match(verdict.reason, /bad example does not parse/);
 
   const clean = parseRun({ stdout: output(2, { probe: 1, census: 3 }), stderr: '' });
-  assert.deepEqual(clean, { parsed: true, violations: 2, probe: 1, census: 3 });
+  assert.deepEqual(clean, { parsed: true, violations: 2, probe: 1, census: 3, byRule: {}, byOther: {} });
   const crash = parseRun({ stdout: 'PHPArkitect 1.3.1.0\n', stderr: '❌ Call to undefined method Foo::bar()\n' });
   assert.equal(crash.crashed, 'Call to undefined method Foo::bar()');
 });
@@ -279,7 +306,7 @@ test('missing params: phparkitect skips a rule whose param is absent and prints 
   const params = path.join(root, 'params.json');
 
   writeFileSync(params, JSON.stringify({ other: [] }));
-  const skipped = cli('phparkitect', '--params', params, '--out', out, '--root', root);
+  const skipped = cli('phparkitect', '--stack', 'laravel', '--params', params, '--out', out, '--root', root);
   assert.equal(skipped.code, 0);
   assert.match(skipped.out, /X-001: skipped, no value for parameter "modules"/);
   const partial = readFileSync(out, 'utf8');
@@ -287,7 +314,7 @@ test('missing params: phparkitect skips a rule whose param is absent and prints 
   assert.ok(!partial.includes('ResideInOneOfTheseNamespaces'));
 
   writeFileSync(params, JSON.stringify({ modules: ['Billing', 'Orders'] }));
-  const full = cli('phparkitect', '--params', params, '--out', out, '--root', root);
+  const full = cli('phparkitect', '--stack', 'laravel', '--params', params, '--out', out, '--root', root);
   assert.doesNotMatch(full.out, /skipped/);
   assert.match(readFileSync(out, 'utf8'), /ResideInOneOfTheseNamespaces\('Orders'\)/);
 });
@@ -301,7 +328,7 @@ test('phparkitect writes rules only for active entries whose check is verified',
     entry('X-003'),
   ];
   const spec = { entries: { 'X-001': { rules }, 'X-002': { rules }, 'X-003': { rules, draft: 'x' } } };
-  const { php, checks } = compileProject(makeRoot(t, entries, spec), {});
+  const { php, checks } = compileProject(makeRoot(t, entries, spec), {}, 'laravel');
   assert.equal(checks, 1);
   assert.match(php, /\/\/ X-001/);
   assert.ok(!php.includes('X-002') && !php.includes('X-003'));
@@ -396,4 +423,170 @@ test('--write: prove sets statuses to the proof, prints the reasons, and a plain
   const catalog = loadCatalog(root);
   assert.equal(catalog.phparkitect.get('X-001').check.status, 'verified');
   assert.equal(catalog.phparkitect.get('X-003').check.status, 'draft');
+});
+
+const ANY_FINAL = { that: [{ HaveNameMatching: ['*'] }], should: [{ IsFinal: [] }] };
+const verified = [{ tool: 'PHPArkitect', coverage: 'c', status: 'verified' }];
+
+test('stack filter: laravel and symfony take their scopes, and a missing or unknown stack is a usage error', (t) => {
+  const scopes = { 'X-001': 'laravel', 'X-002': 'symfony', 'X-003': 'php-core', 'X-004': 'language-agnostic', 'X-005': 'filament' };
+  const entries = Object.entries(scopes).map(([id, scope]) => entry(id, 'PHPArkitect', { scope, checks: verified }));
+  const spec = { entries: Object.fromEntries(Object.keys(scopes).map((id) => [id, { rules: [{ ...ANY_FINAL, that: [{ HaveNameMatching: [`*${id}`] }] }] }])) };
+  const root = makeRoot(t, entries, spec);
+  const params = path.join(root, 'params.json');
+  const out = path.join(root, 'rules.php');
+  writeFileSync(params, '{}');
+  const ids = (stack) => {
+    const run = cli('phparkitect', '--stack', stack, '--params', params, '--out', out, '--root', root);
+    assert.equal(run.code, 0);
+    return [...readFileSync(out, 'utf8').matchAll(/\/\/ (X-\d+)/g)].map((m) => m[1]);
+  };
+  assert.deepEqual(ids('laravel'), ['X-001', 'X-003', 'X-004', 'X-005']);
+  assert.deepEqual(ids('symfony'), ['X-002', 'X-003', 'X-004']);
+
+  for (const args of [[], ['--stack', 'rails'], ['--stack', 'toString']]) {
+    const run = cli('phparkitect', ...args, '--params', params, '--out', out, '--root', root);
+    assert.equal(run.code, 2);
+    assert.match(run.err, /--stack laravel\|symfony/);
+  }
+});
+
+test('per spec rule: a two-rule entry where only one rule trips is not proven, and the reason names the rule', (t) => {
+  const examples = { bad: 'class BadOne {}', good: 'final class GoodOne {}' };
+  const item = { id: 'X-001', entry: entry('X-001', 'PHPArkitect', { examples }) };
+  const entrySpec = { rules: [ANY_FINAL, { that: [{ HaveNameMatching: ['*Two'] }], should: [{ IsFinal: [] }] }] };
+  const seen = [];
+  const run = (tripped) => (config) => {
+    const example = readFileSync(path.join(path.dirname(config), 'src', 'Example.php'), 'utf8');
+    seen.push(readFileSync(config, 'utf8'));
+    return example.includes('BadOne') ? { stdout: taggedOutput(tripped), stderr: '' } : { stdout: output(0, { probe: 1 }), stderr: '' };
+  };
+
+  const half = proveEntry(item, {}, entrySpec, run([1]));
+  assert.equal(half.proven, false);
+  assert.match(half.reason, /^Rule 2 of 2 reports no violation on the bad example\.$/);
+  assert.match(seen[0], /because\('X-001: Rule X-001\. \[rule 1\]'\)/);
+  assert.match(seen[0], /because\('X-001: Rule X-001\. \[rule 2\]'\)/);
+  assert.match(proveEntry(item, {}, { rules: [ANY_FINAL, ANY_FINAL, ANY_FINAL] }, run([1])).reason, /^Rules 2 and 3 of 3 report no violation/);
+
+  assert.deepEqual(proveEntry(item, {}, entrySpec, run([1, 2])), { proven: true });
+  assert.doesNotMatch(compileProject(makeRoot(t, [{ ...item.entry, checks: verified }], { entries: { 'X-001': entrySpec } }), {}, 'laravel').php, /\[rule/);
+});
+
+test('cross-check: a rule that trips on another entry\'s good example is not proven, and a broken example is skipped', () => {
+  const own = { bad: 'class BadOne {}', good: 'final class GoodOne {}' };
+  const item = { id: 'X-001', entry: entry('X-001', 'PHPArkitect', { examples: own }) };
+  const entrySpec = { rules: [ANY_FINAL] };
+  const others = (...goods) => goods.map((good, i) => ({ id: `Y-00${i + 1}`, good, imports: {} }));
+
+  const clean = proveEntry(item, {}, entrySpec, fakeRun, others('final class Fine {}', 'class Broken {'));
+  assert.deepEqual(clean, { proven: true });
+
+  const conflict = proveEntry(item, {}, entrySpec, fakeRun, others('final class Fine {}', 'class Conflict {}'));
+  assert.equal(conflict.proven, false);
+  assert.deepEqual(conflict.conflicts, ['Y-002']);
+  assert.equal(conflict.reason, 'The rules trip on the good example of Y-002.');
+
+  const own2 = proveEntry(item, {}, entrySpec, fakeRun, []);
+  assert.deepEqual(own2, { proven: true });
+});
+
+test('cross-check: it runs against entries of the same stack only, php-core entries belong to both', (t) => {
+  const good = (word) => ({ bad: 'class BadOne {}', good: `final class ${word} {}` });
+  const entries = [
+    entry('L-001', 'PHPArkitect', { scope: 'laravel', examples: good('GoodL') }),
+    entry('S-001', 'PHPArkitect', { scope: 'symfony', examples: good('Conflict') }),
+    entry('P-001', 'PHPArkitect', { scope: 'php-core', examples: good('GoodP') }),
+  ];
+  const spec = { entries: { 'L-001': { rules: [ANY_FINAL] }, 'S-001': { rules: [ANY_FINAL] }, 'P-001': { rules: [ANY_FINAL] } } };
+  const root = makeRoot(t, entries, spec);
+  const lines = prove(root, { write: true }, fakeRun).lines.join('\n');
+  assert.match(lines, /L-001: status set to verified/);
+  assert.match(lines, /P-001: draft reason: The rules trip on the good example of S-001\./);
+  assert.match(lines, /S-001: status set to verified/);
+  assert.doesNotMatch(lines, /L-001: draft/);
+});
+
+test('--write refuses on a PHPArkitect crash, exits 1 and writes nothing', (t) => {
+  const entries = [
+    entry('X-001', 'PHPArkitect', { examples: { bad: 'class BadOne {}', good: 'final class GoodOne {}' } }),
+    entry('X-002', 'PHPArkitect', { examples: { bad: 'class BadOne {}', good: 'final class GoodOne {}' } }),
+  ];
+  const root = makeRoot(t, entries, { entries: { 'X-001': { rules: [ANY_FINAL] }, 'X-002': { rules: [ANY_FINAL] } } });
+  const file = path.join(root, 'kanon', 'catalog', 'mini.json');
+  const before = readFileSync(file, 'utf8');
+  const crashing = (config) => {
+    const example = readFileSync(path.join(path.dirname(config), 'src', 'Example.php'), 'utf8');
+    return example.includes('GoodOne') ? { stdout: 'PHPArkitect 1.3.1.0\n', stderr: '❌ Call to undefined method Foo::bar()\n' } : fakeRun(config);
+  };
+  const run = prove(root, { write: true }, crashing);
+  assert.equal(run.code, 1);
+  assert.match(run.lines[0], /^X-001: PHPArkitect could not run the rules: Call to undefined method Foo::bar\(\)$/);
+  assert.match(run.lines.at(-1), /nothing written/);
+  assert.equal(readFileSync(file, 'utf8'), before);
+});
+
+test('a missing php or vendor/bin/phparkitect is named in the crash message', () => {
+  const noPhp = parseRun({ stdout: '', stderr: 'env: php: No such file or directory\n' });
+  assert.match(noPhp.crashed, /^php is missing or not on PATH/);
+  const noVendor = parseRun({ stdout: '', stderr: 'spawnSync /repo/kanon/kanon-compile/vendor/bin/phparkitect ENOENT' });
+  assert.match(noVendor.crashed, /vendor\/bin\/phparkitect is missing: run "composer install/);
+  assert.equal(parseRun({ stdout: '', stderr: '' }).crashed, 'PHPArkitect printed no report');
+  assert.match(judge({ bad: noPhp, good: noPhp }).reason, /php is missing/);
+});
+
+test('prelude: a leading <?php of the fragment is dropped, and its declare line stays', () => {
+  const text = buildExample('<?php\ndeclare(strict_types=1);\n\nnamespace A\\B;\n\nclass C {}', {});
+  assert.equal(text.match(/<\?php/g).length, 1);
+  assert.ok(text.startsWith('<?php\nnamespace A\\B;'));
+  assert.ok(text.includes('declare(strict_types=1);'));
+  assert.equal(buildExample('  <?php\nclass C {}', {}).match(/<\?php/g).length, 1);
+});
+
+test('spec check: two PHPArkitect checks on one entry, and a token inside a longer string, are refused', (t) => {
+  const doubled = entry('X-001', 'PHPArkitect', {
+    checks: [{ tool: 'PHPArkitect', coverage: 'a', status: 'draft' }, { tool: 'PHPArkitect', coverage: 'b', status: 'draft' }],
+  });
+  const spec = { params: { modules: 'Modules.' }, entries: { 'X-001': { rules: [ANY_FINAL] } } };
+  const twice = makeRoot(t, [doubled], spec);
+  assert.ok(checkSpec(spec, loadCatalog(twice)).some((p) => /^X-001: .*two PHPArkitect checks/.test(p)));
+  assert.equal(cli('check', '--root', twice).code, 1);
+  assert.match(cli('check', '--root', twice).out, /^X-001: /m);
+
+  const embedded = {
+    params: { modules: 'Modules.' },
+    entries: {
+      'X-001': {
+        rules: [{ that: [{ ResideInOneOfTheseNamespaces: ['App\\{modules}\\Models'] }], should: [{ IsFinal: [] }] }],
+        proof_params: { modules: ['Billing'] },
+      },
+    },
+  };
+  const single = makeRoot(t, [entry('X-001')], embedded);
+  const problems = checkSpec(embedded, loadCatalog(single));
+  assert.ok(problems.some((p) => /^X-001: rule 1: \{modules\} sits inside a longer string/.test(p)), problems.join(' | '));
+  assert.equal(cli('check', '--root', single).code, 1);
+
+  const perItem = {
+    ...embedded,
+    entries: { 'X-001': { rules: [{ per: 'modules', that: [{ ResideInOneOfTheseNamespaces: ['{item}\\Models'] }], should: [{ IsFinal: [] }] }], proof_params: { modules: ['Billing'] } } },
+  };
+  assert.deepEqual(checkSpec(perItem, loadCatalog(single)), []);
+});
+
+test('phparkitect output drops a rule identical to one already emitted, and the comment names both IDs', (t) => {
+  const entries = [
+    entry('X-001', 'PHPArkitect', { checks: verified }),
+    entry('X-002', 'PHPArkitect', { checks: verified }),
+    entry('X-003', 'PHPArkitect', { checks: verified }),
+  ];
+  const other = { that: [{ HaveNameMatching: ['*Other'] }], should: [{ IsFinal: [] }] };
+  const spec = { entries: { 'X-001': { rules: [ANY_FINAL] }, 'X-002': { rules: [ANY_FINAL] }, 'X-003': { rules: [ANY_FINAL, other] } } };
+  const { php, rules, checks } = compileProject(makeRoot(t, entries, spec), {}, 'laravel');
+  assert.equal((php.match(/Rule::allClasses\(\)/g) ?? []).length, 2);
+  assert.equal(rules, 2);
+  assert.equal(checks, 3);
+  assert.match(php, /\/\/ X-001, X-002, X-003\n/);
+  assert.match(php, /HaveNameMatching\('\*Other'\)/);
+  assert.ok(php.includes("because('X-001: Rule X-001.')"));
 });

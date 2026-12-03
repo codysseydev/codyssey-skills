@@ -24,8 +24,11 @@ The first run needs the network. `vendor/` is git-ignored.
 ## Compile rules for a project
 
 ```
-node kanon/kanon-compile/scripts/compile.mjs phparkitect --params <json> --out <php>
+node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel --params <json> --out <php>
+node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack symfony --params <json> --out <php>
 ```
+
+`--stack` is required, and anything but `laravel` or `symfony` is a usage error. `laravel` emits entries whose `scope` is laravel, filament, php-core or language-agnostic. `symfony` emits symfony, php-core or language-agnostic.
 
 `--params` is a JSON object of string lists, one per parameter in `phparkitect.json` under `params`. Each entry there says what to put in. For example:
 
@@ -39,7 +42,7 @@ node kanon/kanon-compile/scripts/compile.mjs phparkitect --params <json> --out <
 }
 ```
 
-Only `active` catalog entries whose PHPArkitect check is `verified` are compiled. A rule that needs a parameter the JSON lacks is skipped, and the command prints `<ID>: skipped, no value for parameter "<name>"`. An empty list is a value: it means "none allowed". The last line is `wrote <php>: N rule(s) from M check(s)`.
+Only `active` catalog entries whose PHPArkitect check is `verified` are compiled. A rule that needs a parameter the JSON lacks is skipped, and the command prints `<ID>: skipped, no value for parameter "<name>"`. An empty list is a value: it means "none allowed". A rule identical to one already emitted is dropped (ARCH-003 and ARCH-012 compile to the same rules), and the group comment names every ID that holds it. The last line is `wrote <php>: N rule(s) from M check(s)`.
 
 The output is a PHP file that returns a list of PHPArkitect `Rule` objects, grouped under a comment per catalog ID. Each rule's `because` text names its rule ID, so a finding links back to the Kanon. Do not edit it; regenerate it.
 
@@ -61,10 +64,11 @@ node kanon/kanon-compile/scripts/compile.mjs prove --write
 node kanon/kanon-compile/scripts/compile.mjs check
 ```
 
-- `prove` runs every PHPArkitect check on its examples and compares the result to the catalog. It exits 0 and prints `prove ok: <n> verified, <m> draft of <total> PHPArkitect checks`, or exits 1 and prints one line per mismatch. It fails with a message if PHP or `vendor/bin/phparkitect` is missing.
+- `prove` runs every PHPArkitect check on its examples and compares the result to the catalog. It exits 0 and prints `prove ok: <n> verified, <m> draft of <total> PHPArkitect checks`, or exits 1 and prints one line per mismatch. It fails with a message if PHP or `vendor/bin/phparkitect` is missing, and when PHPArkitect crashes on any check (`prove --write` then writes nothing).
+- A check is proven only if each rule in the entry's spec (each item of `rules`, before `per` expansion; for a `per` rule, at least one expanded rule) reports a violation on the bad example, the good example has none, and the rules still select a class in the good example. Then the cross-check runs the same rules over the good example of every other entry in the same stack (laravel stack: laravel, filament, php-core, language-agnostic; symfony stack: symfony, php-core, language-agnostic; php-core belongs to both). A violation there keeps the check `draft`, and the reason names that entry's ID. An example that does not parse or holds no class is skipped.
 - A mismatch line reads `<ID>: catalog status is "<status>" but the proof says "<status>" (<reason>)`. Either the example or the spec is wrong, or the status is stale. The reason says which: the bad example trips nothing, the good example trips the rules, an example does not parse, or an example lacks a class the rules select. Fix the example or the spec, never the rule text. A draft check without a `draft` reason in the spec is also a mismatch.
 - `prove --write` sets each check's `status` in the catalog to what the proof says and prints the draft reasons. It edits only the `status` lines.
-- `check` validates `phparkitect.json` against the catalog without PHP: every PHPArkitect check has a key, every parameter is declared, every expression exists.
+- `check` validates `phparkitect.json` against the catalog without PHP: every PHPArkitect check has a key, every parameter is declared, every expression exists, no entry carries two PHPArkitect checks, and no `{param}` sits inside a longer string (only a whole list element is substituted; `{item}` may sit in a string).
 
 ## The spec file
 
