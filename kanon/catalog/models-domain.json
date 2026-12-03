@@ -205,9 +205,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Report production classes that depend on the `DB` facade.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
+            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
+          },
           "lane_note": "Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.",
           "status": "active"
         },
@@ -394,9 +398,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Report event classes whose name ends in `Event`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\RefundOrder;\n\nfinal readonly class OrderRefundedEvent\n{\n    public function __construct(public string $orderId) {}\n}",
+            "good": "namespace App\\Orders\\RefundOrder;\n\nfinal readonly class OrderRefunded\n{\n    public function __construct(public string $orderId) {}\n}"
+          },
           "status": "active"
         },
         {

@@ -49,8 +49,7 @@
           "that": [{"HaveNameMatching": ["*"]}],
           "should": [{"NotResideInTheseNamespaces": ["App\\Services", "App\\Repositories", "App\\Actions"]}]
         }
-      ],
-      "draft": "No examples yet."
+      ]
     },
     "ARCH-003": {
       "rules": [
@@ -63,8 +62,7 @@
           "should": [{"NotHaveNameMatching": ["*CommandHandler"]}]
         }
       ],
-      "proof_params": {"read_only_namespaces": ["App\\Reporting"]},
-      "draft": "No examples yet."
+      "proof_params": {"read_only_namespaces": ["App\\Reporting"]}
     },
     "ARCH-006": {
       "rules": [
@@ -83,8 +81,7 @@
             }
           ]
         }
-      ],
-      "draft": "No examples yet."
+      ]
     },
     "ARCH-012": {
       "rules": [
@@ -97,8 +94,7 @@
           "should": [{"NotHaveNameMatching": ["*CommandHandler"]}]
         }
       ],
-      "proof_params": {"read_only_namespaces": ["App\\Reporting"]},
-      "draft": "No examples yet."
+      "proof_params": {"read_only_namespaces": ["App\\Reporting"]}
     },
     "ARCH-014": {
       "rules": [
@@ -118,8 +114,7 @@
             {"NotHaveNameMatching": ["*Service"]}
           ]
         }
-      ],
-      "draft": "No examples yet."
+      ]
     },
     "FIL-013": {
       "rules": [
@@ -131,8 +126,7 @@
           ]
         }
       ],
-      "proof_params": {"panel_enum_namespaces": ["App\\Filament"]},
-      "draft": "No examples yet."
+      "proof_params": {"panel_enum_namespaces": ["App\\Filament"]}
     },
     "INT-008": {
       "rules": [
@@ -140,8 +134,7 @@
           "that": [{"HaveNameMatching": ["*Gateway"]}, {"IsNotInterface": []}],
           "should": [{"IsFinal": []}, {"IsReadonly": []}]
         }
-      ],
-      "draft": "No examples yet."
+      ]
     },
     "MD-010": {
       "rules": [
@@ -149,12 +142,10 @@
           "that": [{"NotResideInTheseNamespaces": ["Tests"]}],
           "should": [{"NotDependsOnTheseNamespaces": [["Illuminate\\Support\\Facades\\DB"]]}]
         }
-      ],
-      "draft": "No examples yet."
+      ]
     },
     "MD-021": {
-      "rules": [{"that": [{"HaveNameMatching": ["*"]}], "should": [{"NotHaveNameMatching": ["*Event"]}]}],
-      "draft": "No examples yet."
+      "rules": [{"that": [{"HaveNameMatching": ["*"]}], "should": [{"NotHaveNameMatching": ["*Event"]}]}]
     },
     "MD-029": {
       "draft": "Needs each module's base exception class, and the rule names neither the module list nor how a module's base exception is named. A flat parameter list cannot pair a module with its own base exception, and no built-in PHPArkitect expression reads such a pairing."
@@ -169,8 +160,7 @@
           "should": [{"IsFinal": []}]
         }
       ],
-      "proof_params": {"read_model_factory_namespaces": ["Database\\Factories\\ReadModels"]},
-      "draft": "No examples yet."
+      "proof_params": {"read_model_factory_namespaces": ["Database\\Factories\\ReadModels"]}
     },
     "PHP-012": {
       "rules": [
@@ -600,8 +590,7 @@
           "should": [{"HaveNameMatching": ["__kanon_never__"]}],
           "probe_that": [{"Extend": ["Tests\\TestCase", "Illuminate\\Foundation\\Testing\\TestCase"]}]
         }
-      ],
-      "draft": "No examples yet."
+      ]
     }
   }
 }
