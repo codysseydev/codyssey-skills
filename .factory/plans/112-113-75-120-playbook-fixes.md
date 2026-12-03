@@ -204,3 +204,10 @@ Needs the owner:
 
 8. #75, a `closed` row for a PR the run itself closed under stage 8 "Superseded archive PRs". The approved text reports every `closed` row in the final message. That step closes other issues' archive PRs on purpose and already lists them in the `archived` summary, so a babysit on one of them would report its own closure. Chosen (recommended): add to the `closed` sentence "a PR the run closed itself under Superseded archive PRs is already in the archived summary and is not reported again". Alternative: keep the approved text, so the run may report that closure twice.
 9. Plan file name and claim. The claimed issue is #113 (branch `factory/113`), but the plan file starts with 112, and stage 4 reads the plan at `.factory/plans/<issue>-<slug>.md` while stage 8's "Superseded archive PRs" takes the issue number from the file name prefix (112). Chosen (recommended): keep the file name (the approved plan, and `34-42-kanon-conversions.md` is a precedent), and have the implement run name the path in full for the archive commit and in the PR body. Alternative: rename the file to `113-112-75-120-playbook-fixes.md` so the default glob matches the claimed issue. This is a process note, no playbook text changes either way.
+
+## Decided 2026-12-03
+
+The owner decided the two items under "Needs the owner":
+
+8. #75, a `closed` row for a PR the run closed itself under "Superseded archive PRs": decided as recommended. The `closed` sentence gets the exception: a PR the run closed itself under stage 8 "Superseded archive PRs" is already in the `archived` summary and is not reported again.
+9. Plan file name: decided as recommended. The name stays `112-113-75-120-playbook-fixes.md`. The archive commit and the PR body name its full path, `.factory/plans/112-113-75-120-playbook-fixes.md`.
