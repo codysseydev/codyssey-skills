@@ -3,7 +3,8 @@
 //
 // Usage:
 //   node pick-up.mjs list    --repo <owner/name> [--repo ...]
-//   node pick-up.mjs claim   --repo <owner/name> [--repo ...] --run-id <id> [--only <owner/name#n>] [--dry-run]
+//   node pick-up.mjs claim   --repo <owner/name> [--repo ...] --run-id <id> [--only <owner/name#n> | --issue <n>] [--dry-run]
+//     (--issue <n> with one --repo is the hand-started form used by the /factory-run skill; it behaves like --only)
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
@@ -739,7 +740,11 @@ export function parseArgs(argv) {
     throw new UsageError('list takes only --repo');
   }
   if (cmd === 'claim') {
-    if (o.issue !== undefined) throw new UsageError('claim takes no --issue');
+    if (o.issue !== undefined) {
+      if (o.only) throw new UsageError('claim takes --issue or --only, not both');
+      if (o.repos.length !== 1) throw new UsageError('claim --issue takes exactly one --repo');
+      o.only = { repo: o.repos[0], issue: o.issue };
+    }
     if (o.only && !o.repos.includes(o.only.repo)) throw new UsageError('--only repo must also be passed as --repo');
   }
   return o;

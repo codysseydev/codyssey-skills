@@ -114,6 +114,11 @@ generated reference was edited by hand, so edit the catalog and regenerate inste
   `write-playbook.py`, keeping an existing one and changing only drifted facts. Works on
   any repo.
 
+- `factory-run`: the owner types `/factory-run <owner/repo#n>` in an interactive session to
+  start a factory run on one issue right away, instead of waiting for a lane tick. It checks
+  the lane is idle, claims with `pick-up.mjs claim --issue`, and asks the owner in the session
+  at each stop.
+
 Install `brief-writer` and `brief-to-backlog` together. The second reads what the first writes.
 Install `bootstrap` with `factory-onboard` and `event-model`: the script calls both.
 
@@ -139,7 +144,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - `scripts/pick-up.mjs`: `claim`, `release` and `list` for the Desktop scheduled task. A
   claim creates a lock dir in `~/.factory/locks/`, creates any missing factory labels in the
   repo, and labels the issue `factory-running`.
-  `claim` does nothing unless the arm file `~/.factory/armed` exists.
+  `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
+  <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
+  for `/factory-run` whether or not it is armed.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree, so it needs no install of its own. Its test
@@ -170,7 +177,7 @@ side by side. Install `symfony-kanon` next to `laravel-kanon` too, because it re
 files from `laravel-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
-`event-model`, `factory-onboard`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files) and the
+`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files) and the
 scheduled task prompts, run the install script from a checkout of this repo:
 
 ```

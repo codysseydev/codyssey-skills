@@ -134,7 +134,7 @@ const nothingWritten = (f) => {
   assert.ok(!existsSync(join(f.home, 'session')));
 };
 
-test('installs playbooks, the five factory skills and standards-discovery from the ref and records the sha', () => {
+test('installs playbooks, the factory skills and standards-discovery from the ref and records the sha', () => {
   const f = fixture();
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
   assert.equal(code, 0);
