@@ -112,6 +112,37 @@ test('deployFromCheckRuns matches the exact name and takes the newest rerun', ()
   assert.deepEqual(pending, { name: 'Workers Builds: x', state: 'pending', completed_at: null });
 });
 
+const WB = 'Workers Builds: codyssey-frontend';
+const wbRun = (id, slug, conclusion, at, extra = {}) => ({
+  id, name: WB, status: 'completed', conclusion, started_at: at, completed_at: at, ...(slug === undefined ? {} : { app: { slug } }), ...extra,
+});
+const CF = 'cloudflare-workers-and-pages';
+
+test('deployFromCheckRuns keeps a Workers Builds run from cloudflare-workers-and-pages', () => {
+  const at = '2026-01-01T10:03:00Z';
+  assert.deepEqual(deployFromCheckRuns([wbRun(1, CF, 'success', at)], WB), { name: WB, state: 'success', completed_at: at });
+});
+
+test('deployFromCheckRuns ignores a same-named github-actions run', () => {
+  const at = '2026-01-01T10:03:00Z';
+  assert.deepEqual(deployFromCheckRuns([wbRun(1, 'github-actions', 'success', at)], WB), {
+    name: WB, state: 'not_exercised', completed_at: null, reason: 'github-actions',
+  });
+});
+
+test('deployFromCheckRuns counts only the non-Actions run when both share the name', () => {
+  const old = '2026-01-01T10:00:00Z';
+  const recent = '2026-01-01T10:05:00Z';
+  assert.deepEqual(deployFromCheckRuns([wbRun(1, CF, 'success', old), wbRun(2, 'github-actions', 'failure', recent)], WB), { name: WB, state: 'success', completed_at: old });
+  assert.deepEqual(deployFromCheckRuns([wbRun(1, CF, 'failure', old), wbRun(2, 'github-actions', 'success', recent)], WB), { name: WB, state: 'failure', completed_at: old });
+});
+
+test('deployFromCheckRuns keeps a run that has no app object', () => {
+  const at = '2026-01-01T10:03:00Z';
+  assert.deepEqual(deployFromCheckRuns([wbRun(1, undefined, 'success', at)], WB), { name: WB, state: 'success', completed_at: at });
+  assert.deepEqual(deployFromCheckRuns([wbRun(1, undefined, 'failure', at, { app: null })], WB), { name: WB, state: 'failure', completed_at: at });
+});
+
 test('countParents and redact', () => {
   assert.equal(countParents('aaa\n'), 0);
   assert.equal(countParents('aaa bbb\n'), 1);
@@ -256,6 +287,17 @@ test('facts: deploy check states success, failure, not_exercised, pending and no
   assert.deepEqual(read([run({ status: 'in_progress', conclusion: null, completed_at: null })]), { name, state: 'pending', completed_at: null });
   assert.deepEqual(read([]), { name, state: 'none', completed_at: null });
   assert.deepEqual(read([run({ name: 'Workers Builds: other' })]), { name, state: 'none', completed_at: null });
+});
+
+test('facts: a github-actions check run is not the deploy check', () => {
+  const w = world();
+  const head = prBranch(w);
+  const mergeSha = squash(w, head);
+  const done = '2026-01-01T10:03:00Z';
+  const run = (slug) => ({ id: 1, name: WB, app: { slug }, status: 'completed', conclusion: 'success', started_at: '2026-01-01T10:01:00Z', completed_at: done });
+  const read = (runs) => facts(w, head, fakeGh({ mergeSha, head, runs }).gh, WB).deploy;
+  assert.deepEqual(read([run('github-actions')]), { name: WB, state: 'not_exercised', completed_at: null, reason: 'github-actions' });
+  assert.deepEqual(read([run(CF)]), { name: WB, state: 'success', completed_at: done });
 });
 
 test('facts: leaves the checkout branch, HEAD, index and working tree alone', () => {
