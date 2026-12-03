@@ -1229,6 +1229,16 @@ test('expired: dry-run lists a folder whose issue has factory-failed and changes
   assert.deepEqual(events, []);
 });
 
+test('expired: an unreadable folder whose issue has factory-failed and no factory-running is listed with no event and no gh write', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'factory-failed'])] } });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, undefined);
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(out.stale, [{ lock: 'o-r-4', repo: R, issue: 4, reason: 'no claim.json', changed_at: ISO0 }]);
+  assert.equal(existsSync(dir), false);
+  assert.deepEqual(ghWrites(calls), []);
+  assert.deepEqual(events, []);
+});
+
 test('expired: a gh error puts the folder back under its old name and the next tick retries', async () => {
   const { d, stateDir } = fake({ nowMs: LATER, issues: stuck() });
   const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
