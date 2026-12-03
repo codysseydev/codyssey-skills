@@ -1,6 +1,6 @@
 # Plan for #119 and #82, install the Kanon skills and document the install lag
 
-Issues codysseydev/codyssey-skills#119 and codysseydev/codyssey-skills#82. Base origin/main 99bd2e6. Branch `factory/119`. One PR closes both.
+Issues codysseydev/codyssey-skills#119 and codysseydev/codyssey-skills#82. Base origin/main 28afce8 (the plan was approved at 99bd2e6; rechecked and merged on 2026-12-03, see `## Changes since approval (2026-11-26)`). Branch `factory/119`. One PR closes both.
 
 Kind (#119): bug fix
 Kind (#82): feature
@@ -30,7 +30,7 @@ Fix: `planInstall` collects every matching target (`map.filter`) and emits an en
 
 ### `playbooks/scripts/install.mjs`
 
-1. Line 36:
+1. Line 44 (was 36):
 
 ```js
 export const KANON_SKILLS = ['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'standards-discovery', 'symfony-kanon'];
@@ -51,18 +51,18 @@ for (const target of targets) {
 }
 ```
 
-The type check stays before the push loop and runs only for files with at least one live target, as now. Everything else in the function is unchanged. `install()` already reads each blob once per entry; a doubled file is read twice, which is 14 extra `git cat-file` calls and is not worth caching.
+The type check stays before the push loop and runs only for files with at least one live target, as now. Everything else in the function is unchanged. `install()` already reads each blob once per entry; a doubled file is read twice, which is 14 extra `git cat-file` calls (13 Laravel reference files and 1 Symfony reference file on main today) and is not worth caching.
 
-3. Update the header comment (lines 1-3): the list of what is installed names the Kanon skills, and a comment above `KANON_SKILLS` or `installMap` says one repo file can install to several places, so every matching target gets it.
+3. Update the header comment (lines 1-3, unchanged position): the list of what is installed names the Kanon skills, and a comment above `KANON_SKILLS` or `installMap` (lines 44 and 50-51) says one repo file can install to several places, so every matching target gets it.
 
 ### `playbooks/scripts/install.test.mjs`
 
 Fixture and existing tests (they would otherwise break once the list grows):
 
-- `baseFiles`: delete `['kanon/laravel-kanon/SKILL.md', 'not listed\n']`. That line overwrites the `laravel-kanon` SKILL.md that the `KANON_SKILLS` map writes, and `laravel-kanon` is now listed.
+- `baseFiles` (lines 47-63): delete `['kanon/laravel-kanon/SKILL.md', 'not listed\n']` (line 58). That line overwrites the `laravel-kanon` SKILL.md that the `KANON_SKILLS` map writes, and `laravel-kanon` is now listed.
 - `baseFiles`: add explicit fixture files that do not depend on `KANON_SKILLS`: `kanon/laravel-kanon/SKILL.md`, `kanon/laravel-kanon-audit/SKILL.md`, `kanon/symfony-kanon/SKILL.md`, `kanon/nextjs-kanon/SKILL.md` (content `<name> v1`), `kanon/nextjs-kanon/references/nextjs.md`, and `kanon/not-listed/SKILL.md` (content `not listed`).
-- `a folder under factory/, kanon/ or scheduled-tasks/ that is not in the list is not installed`: drop `assert.ok(!existsSync(join(f.skillsDir, 'laravel-kanon')))`, assert `!existsSync(join(f.skillsDir, 'not-listed'))` as now (it now covers `kanon/not-listed/`).
-- `installs playbooks, the five factory skills and standards-discovery ...` (line 132): rename to "installs playbooks, the factory skills, the Kanon skills and standards-discovery ...". Its `out.changed.length` assertion equals the file count on disk, so it still holds with doubled destinations (each dest is distinct).
+- `a folder under factory/, kanon/ or scheduled-tasks/ that is not in the list is not installed` (line 331): drop `assert.ok(!existsSync(join(f.skillsDir, 'laravel-kanon')))`, assert `!existsSync(join(f.skillsDir, 'not-listed'))` as now (it now covers `kanon/not-listed/`).
+- `installs playbooks, the factory skills and standards-discovery from the ref and records the sha` (line 138): rename to "installs playbooks, the factory skills, the Kanon skills and standards-discovery from the ref and records the sha". Its `out.changed.length` assertion equals the file count on disk, so it still holds with doubled destinations (each dest is distinct).
 
 New test, the failing one:
 
@@ -85,32 +85,32 @@ The first build commit is this test and its fixture lines alone, with the subjec
 
 Line 22, first bullet ("Install first"). Replace the list of what it copies and the refusal sentence.
 
-Old: "It copies `playbooks/`, the five factory skills, `standards-discovery` and the lane prompts from `origin/main` into `~/.agents/playbooks/`, `~/.claude/skills/` and `~/.claude/scheduled-tasks/<task>/SKILL.md`, so a merged change reaches the next run."
+Old: "It copies `playbooks/`, the six factory skills, `standards-discovery` and the lane prompts from `origin/main` into `~/.agents/playbooks/`, `~/.claude/skills/` and `~/.claude/scheduled-tasks/<task>/SKILL.md`, and `factory/session/` into `~/.factory/session/.claude/`, so a merged change reaches the next run."
 
-New: "It copies `playbooks/`, the five factory skills, `standards-discovery`, the four Kanon skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon` and `nextjs-kanon`) and the lane prompts from `origin/main` into `~/.agents/playbooks/`, `~/.claude/skills/` and `~/.claude/scheduled-tasks/<task>/SKILL.md`, so a merged change reaches the next run."
+New: "It copies `playbooks/`, the six factory skills, `standards-discovery`, the four Kanon skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon` and `nextjs-kanon`) and the lane prompts from `origin/main` into `~/.agents/playbooks/`, `~/.claude/skills/` and `~/.claude/scheduled-tasks/<task>/SKILL.md`, and `factory/session/` into `~/.factory/session/.claude/`, so a merged change reaches the next run."
 
-Old: "It refuses with exit 3 while a claim lock of any lane is live, because a hand copy in the middle of a run mixes versions."
+Old: "It refuses with exit 3 while a running claim lock of any lane exists (a paused, resumable or stale lock does not block it, because that run no longer uses the scripts), because a hand copy in the middle of a run mixes versions."
 
-New: "It refuses with exit 3 while a claim lock of any lane is live, because a hand copy in the middle of a run mixes versions. The refusal is deliberate (#82). An install can therefore be refused for as long as any lane holds a claim lock, which is hours when a lane runs an implement or a post-merge wait, and many ticks in a row with three lanes. The run goes on with the old copy and its final message reports `refused`, so a merged change reaches the installed copies late, not never."
+New: "It refuses with exit 3 while a running claim lock of any lane exists (a paused, resumable or stale lock does not block it, because that run no longer uses the scripts), because a hand copy in the middle of a run mixes versions. The refusal is deliberate (#82). An install can therefore be refused for as long as any lane holds a running claim lock, which is hours when a lane runs an implement or a post-merge wait, and many ticks in a row with three lanes. The run goes on with the old copy and its final message reports `refused`, so a merged change reaches the installed copies late, not never."
 
 Old: "When the install refuses or fails, the run goes on with the old or partly updated copy and says so in its final message."
 
 Keep, but the new sentences above already say it for refusal. Change it to "When the install fails, the run goes on with the partly updated copy and says so in its final message." to avoid saying the same thing twice.
 
-The build runs `check-playbooks.mjs` (see Tests, row 3), as plan 26 did.
+The build runs `check-playbooks.mjs` (see Tests, row 4), as plan 26 did.
 
 ### `README.md`
 
-"Install" section (lines 158-203).
+"Install" section (lines 172-236 on main 28afce8; the shell command and `factory/session/` paragraphs are already there).
 
-1. The paragraph that starts "For the playbook, the factory skills": add the Kanon skills to the list: "...`standards-discovery` (with a snapshot of the Kanon catalog and reference files), the Kanon skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`) and the scheduled task prompts, run the install script from a checkout of this repo:"
+1. The paragraph that starts "For the playbook, the factory skills" (its list already names `factory-run`): add the Kanon skills: "...`standards-discovery` (with a snapshot of the Kanon catalog and reference files), the Kanon skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`) and the scheduled task prompts, run the install script from a checkout of this repo:"
 2. The paragraph after the command: "each of those skills into `~/.claude/skills/<name>/`" stays. After "and never deletes a file." add: "A file that a skill later drops or renames stays installed, so remove it by hand."
-3. Replace "It refuses with exit 3 while a claim lock in `~/.factory/locks/` is live." with: "It refuses with exit 3 while a claim lock in `~/.factory/locks/` is live. Any lane's lock counts, so an install can be refused for as long as any lane holds one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it."
+3. Replace "It refuses with exit 3 while a claim lock in `~/.factory/locks/` is live." (wrapped over two lines in the file, so match "while a claim lock in" and "is live." separately) with: "It refuses with exit 3 while a claim lock in `~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it."
 4. The first paragraph ("Install `laravel-kanon` and `laravel-kanon-audit` side by side...") is about hand copying and stays.
 
 ### `.factory/playbook.md`
 
-`## Notes`, the bullet on installed copies (line 30). Replace "the five factory skills and `standards-discovery` in `~/.claude/skills/`" with "the five factory skills, `standards-discovery` and the four Kanon skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`) in `~/.claude/skills/`". Add `kanon/<those four skills>` to the list of paths whose merged change waits for the next install. After "The install never deletes, so a file removed from the repo stays installed." add "An install can be refused for as long as any lane holds a claim lock (#82), so a change can lag several ticks."
+`## Notes`, the bullet on installed copies (line 30). Replace "the six factory skills and `standards-discovery` in `~/.claude/skills/`" with "the six factory skills, `standards-discovery` and the four Kanon skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`) in `~/.claude/skills/`". The path list there is "`playbooks/`, `factory/`, `kanon/standards-discovery/` or `scheduled-tasks/`": add `kanon/laravel-kanon/`, `kanon/laravel-kanon-audit/`, `kanon/symfony-kanon/` and `kanon/nextjs-kanon/` to it. After "The install never deletes, so a file removed from the repo stays installed." add "An install can be refused for as long as any lane holds a running claim lock (#82), so a change can lag several ticks."
 
 This file is on the trusted-commands guard list. The PR flags it.
 
