@@ -428,8 +428,7 @@ async function takeLock(sys, o) {
       if (holder?.run_id === o.runId) return { taken: false, holder };
       if (state === 'stale') {
         if (!takeOverStale(sys, o, holder)) await sys.sleep(TAKEOVER_POLL_MS);
-      }
-      else await waitOrTimeout(sys, o, start, holder);
+      } else await waitOrTimeout(sys, o, start, holder);
       continue;
     }
     const holder = {
