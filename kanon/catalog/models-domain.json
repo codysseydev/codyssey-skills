@@ -549,6 +549,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Exceptions;\n\nuse RuntimeException;\n\nfinal class InvoiceAlreadyIssued extends RuntimeException\n{\n}",
+            "good": "namespace App\\Billing\\Exceptions;\n\nuse Illuminate\\Http\\JsonResponse;\nuse RuntimeException;\n\nabstract class BillingException extends RuntimeException\n{\n    protected int $status = 500;\n\n    public function render(): JsonResponse\n    {\n        return new JsonResponse(['message' => $this->getMessage()], $this->status);\n    }\n}\n\nfinal class InvoiceAlreadyIssued extends BillingException\n{\n    protected int $status = 409;\n}"
+          },
           "status": "active"
         },
         {

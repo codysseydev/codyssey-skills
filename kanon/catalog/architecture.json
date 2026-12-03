@@ -33,7 +33,7 @@
           ],
           "examples": {
             "bad": "namespace App\\Services;\n\nfinal readonly class SubscriptionRenewer\n{\n    public function renew(string $subscriptionId): void\n    {\n    }\n}",
-            "good": "namespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\SubscriptionRepository;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function __construct(private SubscriptionRepository $subscriptions) {}\n\n    public function __invoke(RenewSubscriptionCommand $command): void\n    {\n        $this->subscriptions->renew($command->subscriptionId);\n    }\n}"
+            "good": "namespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function __invoke(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findOrFail($command->subscriptionId)->renew();\n    }\n}"
           },
           "status": "active"
         },
@@ -64,7 +64,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\CloseOrder\\CloseOrderCommand;\nuse App\\Orders\\OrderRepository;\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders) {}\n\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        $this->orders->close($command->orderId);\n    }\n}",
+            "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\CloseOrder\\CloseOrderCommand;\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
             "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
           },
           "status": "active"
@@ -147,7 +147,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommandHandler;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
+            "bad": "namespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommandHandler;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
             "good": "namespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}"
           },
           "status": "active"
@@ -288,8 +288,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\InvoiceRepository;\n\nfinal readonly class InvoiceProcessor\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function process(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->issue($command->invoiceId);\n    }\n}",
-            "good": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\InvoiceRepository;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->issue($command->invoiceId);\n    }\n}"
+            "bad": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}",
+            "good": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}"
           },
           "status": "active"
         },
