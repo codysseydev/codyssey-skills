@@ -51,8 +51,9 @@ example) are separate applications, even inside one repository.
   events to reuse its cascades; it replicates the steps it actually needs with its
   own write models.
 - A handler **MUST NOT** be a pass-through whose body only dispatches an event with
-  no preceding mutation; it does real work against a write model or it does not
-  exist.
+  no preceding mutation; it does real work against a write model or through a
+  module-owned contract, or it does not exist. This rule never removes a slice's
+  command or handler: every write slice keeps both (see `architecture.md`).
 - Each application **MUST** authenticate through its own guard; guards and role
   enums are never shared across applications.
 
