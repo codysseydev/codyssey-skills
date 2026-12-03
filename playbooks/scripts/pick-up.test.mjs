@@ -228,6 +228,25 @@ test('claim: takes the oldest eligible, writes lock, label and comment', async (
   assert.ok(calls.some(([n, , , b]) => n === 'comment' && b === `Claimed by factory run run1 at ${new Date(T0).toISOString()}. Action: plan.`));
 });
 
+test('claim removes run-now after adding factory-running, for a --only claim and a lane claim', async () => {
+  for (const only of [true, false]) {
+    const { d, calls } = fake({ issues: { [R]: [issue(1, ['factory', 'run-now'])] } });
+    const out = await cmdClaim(d, { repos: [R], runId: 'a', ...(only ? { only: { repo: R, issue: 1 } } : {}), dryRun: false });
+    assert.equal(out.status, 'claimed');
+    const writes = calls.filter(([n]) => ['addLabel', 'removeLabel'].includes(n)).map(([n, , , l]) => `${n}:${l}`);
+    assert.deepEqual(writes, ['addLabel:factory-running', 'removeLabel:run-now']);
+  }
+});
+
+test('claim: a failing run-now removal does not fail the claim, and no removal happens without the label', async () => {
+  const a = fake({ issues: { [R]: [issue(1, ['factory', 'run-now'])] } });
+  a.d.gh.removeLabel = () => { throw new Error('gh down'); };
+  assert.equal((await cmdClaim(a.d, { repos: [R], runId: 'a', dryRun: false })).status, 'claimed');
+  const b = fake({ issues: { [R]: [issue(1)] } });
+  await cmdClaim(b.d, { repos: [R], runId: 'a', dryRun: false });
+  assert.equal(b.calls.filter(([n]) => n === 'removeLabel').length, 0);
+});
+
 test('claim: atomic lock, a second claim moves to the next issue', async () => {
   const { d } = fake({ issues: { [R]: [issue(1), issue(2)] } });
   const a = await cmdClaim(d, { repos: [R], runId: 'a', dryRun: false });
@@ -759,15 +778,16 @@ test('claim: --only is unaffected by priority', async () => {
 
 const OTHER_LABELS = FACTORY_LABELS.filter((l) => l.name !== 'factory');
 
-test('FACTORY_LABELS holds ten unique names and factory-failed is b60205', () => {
+test('FACTORY_LABELS holds eleven unique names and factory-failed is b60205', () => {
   const names = FACTORY_LABELS.map((l) => l.name);
-  assert.equal(names.length, 10);
-  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 10);
+  assert.equal(names.length, 11);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 11);
+  assert.deepEqual(FACTORY_LABELS.find((l) => l.name === 'run-now'), { name: 'run-now', color: '1d76db', description: 'Factory: owner asked to start a run on this issue now' });
   assert.deepEqual(FACTORY_LABELS.filter((l) => l.name.startsWith('priority:')).map((l) => [l.name, l.color]), [['priority:high', 'd73a4a'], ['priority:low', 'c5def5']]);
   assert.equal(FACTORY_LABELS.find((l) => l.name === 'factory-failed').color, 'b60205');
 });
 
-test('claim creates the nine missing factory labels with the table values, then none on the next claim', async () => {
+test('claim creates the ten missing factory labels with the table values, then none on the next claim', async () => {
   const { d, calls, labelState } = fake({ issues: { [R]: [issue(1), issue(2)] }, labels: FACTORY_ONLY });
   await cmdClaim(d, { repos: [R], runId: 'a', dryRun: false });
   assert.deepEqual(created(calls), OTHER_LABELS.map((l) => l.name));
@@ -797,14 +817,14 @@ test('claim matches existing label names case-insensitively', async () => {
   const { d, calls } = fake({ issues: { [R]: [issue(1)] }, labels });
   await cmdClaim(d, { repos: [R], runId: 'a', dryRun: false });
   assert.ok(!created(calls).includes('factory-running'));
-  assert.equal(created(calls).length, 8);
+  assert.equal(created(calls).length, 9);
 });
 
 test('dry-run claim still creates labels because it adds factory-running for real', async () => {
   const { d, calls } = fake({ issues: { [R]: [issue(1)] }, labels: FACTORY_ONLY });
   const out = await cmdClaim(d, { repos: [R], runId: 'a', dryRun: true });
   assert.equal(out.status, 'claimed');
-  assert.equal(created(calls).length, 9);
+  assert.equal(created(calls).length, 10);
   assert.ok(calls.some(([n, , , l]) => n === 'addLabel' && l === 'factory-running'));
 });
 
@@ -845,7 +865,7 @@ test('ensureLabels returns the created names and creates nothing when all exist'
   assert.deepEqual(ensureLabels(d.gh, R), []);
 });
 
-test('ensureLabels on a factory-only repo returns the other nine names in table order', () => {
+test('ensureLabels on a factory-only repo returns the other ten names in table order', () => {
   const { d } = fake({ labels: FACTORY_ONLY });
   assert.deepEqual(ensureLabels(d.gh, R), FACTORY_LABELS.slice(1).map((l) => l.name));
 });

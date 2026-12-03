@@ -72,6 +72,7 @@ const POST_TIMEOUT_MS = 10_000;
 const RETRY_WAITS_MS = [500, 1000]; // 3 attempts in all, same policy as the report_stage MCP tool
 const RUNNING = 'factory-running';
 const FAILED = 'factory-failed';
+const RUN_NOW = 'run-now';
 export const FACTORY_LABELS = [
   { name: 'factory', color: '47cbb0', description: '' },
   { name: RUNNING, color: 'FBCA04', description: 'A factory run holds this issue' },
@@ -83,6 +84,7 @@ export const FACTORY_LABELS = [
   { name: 'post-merge-check', color: '5319e7', description: 'Factory: a post-merge check found new Sentry issues; the archive run reads the answer' },
   { name: 'priority:high', color: 'd73a4a', description: 'Factory: pick up before normal issues' },
   { name: 'priority:low', color: 'c5def5', description: 'Factory: pick up after normal issues' },
+  { name: RUN_NOW, color: '1d76db', description: 'Factory: owner asked to start a run on this issue now' },
 ];
 
 export class UsageError extends Error {}
@@ -464,6 +466,7 @@ export function classifyLock(d, lock, nowMs = d.now()) {
     const { claim } = lock;
     const stop = claim.hand_started === true ? undefined : findLimitStop({
       projectsDir: d.claudeProjects, runId: claim.run_id, claimedAtMs: Date.parse(claim.claimed_at),
+      sessionId: claim.session_id, cwd: claim.cwd,
     });
     if (stop) {
       if (nowMs - stop.resetsAtMs > STALE_MS) return { state: 'stale', stop };
@@ -772,7 +775,7 @@ async function dropLock(d, { path, repo, issue, claim, classified: { stop } }, r
 // this run. A resumable lock whose issue is gone, lost its factory label, or is closed for a
 // non-archive action is released instead and pushed to `dropped`. Undefined when none is
 // resumable or each one was taken by another claim first.
-async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped) {
+async function adoptResumable(d, { repos, runId, only, dryRun, handStarted }, stale, dropped) {
   const folders = only
     ? [{ name: lockName(only.repo, only.issue), repo: only.repo, issue: only.issue, path: lockPath(d, only.repo, only.issue) }]
     : lockFolders(d, repos);
@@ -787,18 +790,22 @@ async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped)
       if (await dropLock(d, found, reason, dryRun)) dropped.push({ repo: f.repo, issue: f.issue, run_id: lock.claim.run_id, reason });
       continue;
     }
-    const out = await adoptLock(d, found, { runId, dryRun, stale, handStarted: Boolean(only) });
+    const out = await adoptLock(d, found, { runId, dryRun, stale, handStarted });
     if (out) return out;
   }
   return undefined;
 }
 
-export async function cmdClaim(d, { repos, runId, only, dryRun }) {
+// handStarted marks the claim for an interactive session (never paused or resumed); it defaults to
+// whether --only was given. The Run now dispatcher claims with `only` and handStarted false, so a lane
+// tick can resume its run after a usage limit. `session` ({id, cwd}) pins the run's session: claim.json
+// then holds session_id and cwd, and findLimitStop reads exactly that transcript.
+export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Boolean(only), session }) {
   if (!only && !existsSync(join(d.stateDir, 'armed'))) return { status: 'not_armed' };
   const stale = await handleStale(d, repos, dryRun);
   const dropped = [];
   const withDropped = (out) => (dropped.length ? { ...out, dropped } : out);
-  const resumed = await adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped);
+  const resumed = await adoptResumable(d, { repos, runId, only, dryRun, handStarted }, stale, dropped);
   if (resumed) return withDropped(resumed);
 
   let rows;
@@ -840,10 +847,12 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
     try {
       writeFileSync(
         join(dir, 'claim.json'),
-        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(only ? { hand_started: true } : {}) }, null, 2)
+        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(handStarted ? { hand_started: true } : {}), ...(session ? { session_id: session.id, cwd: session.cwd } : {}) }, null, 2)
       );
       ensureLabels(d.gh, e.repo);
       d.gh.addLabel(e.repo, e.issue.number, RUNNING);
+      // A claim answers a Run now request, so the label goes whether a lane tick or the dispatcher claimed.
+      if (labelNames(e.issue).includes(RUN_NOW)) ignoreFailure(() => d.gh.removeLabel(e.repo, e.issue.number, RUN_NOW));
       d.gh.comment(
         e.repo,
         e.issue.number,
