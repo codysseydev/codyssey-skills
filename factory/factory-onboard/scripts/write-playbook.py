@@ -25,7 +25,8 @@ NONE_LINE = "None yet."
 # The failure simulator line is true for any repo and is the owner's step, so it has no `none` form.
 POST_MERGE_BODY = (
     "After the PR merges, the archive run reads the deploy check on the merge commit and looks for new Sentry issues. "
-    "Name the check run and the Sentry project here, or leave `none`.\n"
+    "Name the check run and the Sentry project here, or leave `none`. "
+    "The deploy check is never a GitHub Actions job, so a check run from GitHub Actions counts as not exercised.\n"
     "\n"
     "- Deploy check: none\n"
     "- Sentry: none\n"
