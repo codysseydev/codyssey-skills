@@ -179,6 +179,22 @@ test('agentPlan: PATH holds the binary dirs once plus the system dirs, and the l
   ]);
 });
 
+test('agentPlan copies the host env, dedupes PATH keeping order, skips unset vars and adds missing dirs', () => {
+  const plan = agentPlan({
+    home: '/h', uid: 501, agentsDir: '/h/.agents', stateDir: '/h/.factory',
+    bins: { node: '/n/bin/node', claude: '/h/.local/bin/claude', gh: '/opt/homebrew/bin/gh', git: '/usr/bin/git' },
+    hostEnv: { PATH: '/opt/homebrew/bin:/Applications/OrbStack/bin:/opt/homebrew/bin:/usr/bin', SHELL: '/bin/zsh', USER: 'me', LANG: 'en_US.UTF-8' },
+    extraEnv: [['FACTORY_HOME', '/f']],
+  });
+  assert.deepEqual(plan.env, [
+    ['PATH', '/opt/homebrew/bin:/Applications/OrbStack/bin:/usr/bin:/n/bin:/h/.local/bin:/bin:/usr/sbin:/sbin'],
+    ['SHELL', '/bin/zsh'], ['USER', 'me'], ['LANG', 'en_US.UTF-8'],
+    ['HOME', '/h'], ['FACTORY_RUN_NOW_CLAUDE', '/h/.local/bin/claude'], ['FACTORY_HOME', '/f'],
+  ]);
+  assert.match(plan.plist, /<key>SHELL<\/key>\s*<string>\/bin\/zsh<\/string>/);
+  assert.ok(!plan.plist.includes('LOGNAME') && !plan.plist.includes('TMPDIR'));
+});
+
 test('installAgent --dry-run prints the plist and commands and writes and runs nothing', () => {
   const { d, home } = fake();
   const execs = [];
@@ -189,6 +205,7 @@ test('installAgent --dry-run prints the plist and commands and writes and runs n
   assert.equal(out.dry_run, true);
   assert.match(out.plist, /<string>tick<\/string>/);
   assert.equal(out.commands.length, 2);
+  assert.ok(out.env.includes(`HOME=${home}`) && out.env.some((l) => l.startsWith('PATH=')));
   assert.equal(execs.length, 0);
   assert.ok(!existsSync(join(home, 'Library')));
   assert.equal(uninstallAgent(d, { dryRun: true }).commands.length, 1);

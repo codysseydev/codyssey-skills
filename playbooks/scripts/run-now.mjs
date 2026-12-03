@@ -20,6 +20,11 @@
 // `run-now`), after one install.mjs run for the tick, and the wrapper `run` is spawned detached. At most
 // one claim per lane per tick. It works while the factory is disarmed.
 //
+// Rerun install-agent after a PATH or node change: the plist freezes both.
+//
+// A fresh lock with an unreadable claim.json counts as a live lane lock. This differs from the lane
+// prompts on purpose: a claim sits in that state between its mkdir and writing claim.json.
+//
 // run is the wrapper: it fills playbooks/run-now.md, runs `claude -p` in the lane's run folder with
 // stdout and stderr in $FACTORY_HOME/run-now/runs/, then releases the claim with the same run id
 // (not_claimed when the session already did) and, for the frontend lane, reaps the dev server.
@@ -152,11 +157,16 @@ ${env.map(([k, v]) => `    <key>${xml(k)}</key>\n    <string>${xml(v)}</string>`
 }
 
 // Everything install-agent writes or runs, as data. bins: {node, claude, gh?, git?} absolute paths.
-export function agentPlan({ home, uid, agentsDir, stateDir, bins, interval = DEFAULT_INTERVAL, extraEnv = [] }) {
+// hostEnv is the environment install-agent runs in. PATH, SHELL, USER, LOGNAME, LANG and TMPDIR are
+// copied from it (unset ones skipped), because a run's shell steps need docker, pnpm, php, composer and
+// Homebrew tools, and Claude Code's Bash tool needs SHELL to load the owner's profile. PATH keeps its
+// order without duplicates, then gets the node, gh, claude and git dirs and the system dirs if missing.
+export function agentPlan({ home, uid, agentsDir, stateDir, bins, hostEnv = {}, interval = DEFAULT_INTERVAL, extraEnv = [] }) {
   const plistPath = join(home, 'Library', 'LaunchAgents', `${AGENT_LABEL}.plist`);
-  const dirs = [bins.node, bins.gh, bins.claude, bins.git].filter(Boolean).map((p) => dirname(p));
-  const path = [...new Set([...dirs, '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':');
-  const env = [['PATH', path], ['HOME', home], ['FACTORY_RUN_NOW_CLAUDE', bins.claude], ...extraEnv];
+  const binDirs = [bins.node, bins.gh, bins.claude, bins.git].filter(Boolean).map((p) => dirname(p));
+  const path = [...new Set([...(hostEnv.PATH ?? '').split(':').filter(Boolean), ...binDirs, '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':');
+  const copied = ['SHELL', 'USER', 'LOGNAME', 'LANG', 'TMPDIR'].filter((k) => hostEnv[k]).map((k) => [k, hostEnv[k]]);
+  const env = [['PATH', path], ...copied, ['HOME', home], ['FACTORY_RUN_NOW_CLAUDE', bins.claude], ...extraEnv];
   const plist = buildPlist({
     node: bins.node,
     script: join(agentsDir, 'playbooks', 'scripts', 'run-now.mjs'),
@@ -167,6 +177,7 @@ export function agentPlan({ home, uid, agentsDir, stateDir, bins, interval = DEF
   return {
     plistPath,
     plist,
+    env,
     commands: [
       ['launchctl', 'bootout', `gui/${uid}/${AGENT_LABEL}`],
       ['launchctl', 'bootstrap', `gui/${uid}`, plistPath],
@@ -586,10 +597,11 @@ export function installAgent(d, { interval = DEFAULT_INTERVAL, dryRun = false } 
     agentsDir: d.agentsDir,
     stateDir: d.stateDir,
     bins: { node, claude, gh: d.which('gh'), git: d.which('git') },
+    hostEnv: d.env,
     interval,
     extraEnv: d.env.FACTORY_HOME ? [['FACTORY_HOME', d.env.FACTORY_HOME]] : [],
   });
-  const out = { dry_run: dryRun, plist_path: plan.plistPath, commands: plan.commands.map((c) => c.join(' ')) };
+  const out = { dry_run: dryRun, plist_path: plan.plistPath, commands: plan.commands.map((c) => c.join(' ')), env: plan.env.map(([k, v]) => `${k}=${v}`) };
   if (dryRun) return { ...out, plist: plan.plist };
   mkdirSync(runNowDir(d), { recursive: true });
   mkdirSync(dirname(plan.plistPath), { recursive: true });
