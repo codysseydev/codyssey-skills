@@ -6,6 +6,10 @@
 //   node pick-up.mjs claim   --repo <owner/name> [--repo ...] --run-id <id> [--only <owner/name#n>] [--dry-run]
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //
+// claim and list order candidates by stage (archive, implement, plan), then effective priority
+// (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
+// it), then issue number, then --repo order.
+//
 // claim returns the issue's `attempt`: 1 plus the number of times factory-failed was added to it.
 //
 // State lives in $FACTORY_HOME (default ~/.factory): `armed` (arm file),
@@ -54,6 +58,8 @@ export const FACTORY_LABELS = [
   { name: 'needs-decision', color: 'd93f0b', description: 'Factory: blocked on a question for the owner' },
   { name: 'needs-pr-read', color: 'FBCA04', description: "Factory: the PR waits for the owner's diff read" },
   { name: 'post-merge-check', color: '5319e7', description: 'Factory: a post-merge check found new Sentry issues; the archive run reads the answer' },
+  { name: 'priority:high', color: 'd73a4a', description: 'Factory: pick up before normal issues' },
+  { name: 'priority:low', color: 'c5def5', description: 'Factory: pick up after normal issues' },
 ];
 
 export class UsageError extends Error {}
@@ -101,6 +107,71 @@ export function isStale(claimedAt, nowMs) {
 
 export function labelNames(issue) {
   return (issue.labels ?? []).map((l) => (typeof l === 'string' ? l : l.name));
+}
+
+const PRIORITY_RANK = { high: 0, normal: 1, low: 2 };
+const STAGE_RANK = { archive: 0, implement: 1, plan: 2 };
+
+// An issue's own priority: 'high' (also when both labels are set), 'low', or 'normal'.
+export function ownPriority(issue) {
+  const labels = labelNames(issue);
+  if (labels.includes('priority:high')) return 'high';
+  return labels.includes('priority:low') ? 'low' : 'normal';
+}
+
+const rowKey = (repo, number) => `${repo.toLowerCase()}#${number}`;
+
+// rows: [{repo, order, issue}]. Returns each row with `priority`, `effective_priority` and, when
+// inherited, `priority_from` (owner/repo#n of the issue the effective priority came from: the label
+// holder for a labelled chain). Effective priority is the highest of an issue's own and that of
+// every open gathered issue whose `Depends on:` names it, through chains. Levels only go up, so a
+// cycle ends. Ties between label holders go to the first in the sort order (issue number, then repo
+// order).
+export function withPriority(rows) {
+  const sorted = [...rows].sort((a, b) => a.issue.number - b.issue.number || a.order - b.order);
+  const index = new Map(sorted.map((r, i) => [rowKey(r.repo, r.issue.number), i]));
+  const state = sorted.map((r, i) => ({ row: r, own: ownPriority(r.issue), level: ownPriority(r.issue), from: i }));
+  const edges = state.flatMap((dep) =>
+    String(dep.row.issue.state).toUpperCase() === 'OPEN'
+      ? parseDependsOn(dep.row.issue.body, dep.row.repo).refs.flatMap((ref) => {
+          const t = index.get(rowKey(ref.repo, ref.number));
+          return t === undefined ? [] : [{ dep, target: state[t] }];
+        })
+      : []
+  );
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const { dep, target } of edges) {
+      const higher = PRIORITY_RANK[dep.level] < PRIORITY_RANK[target.level];
+      const inheritedTie = dep.level === target.level
+        && PRIORITY_RANK[target.level] < PRIORITY_RANK[target.own]
+        && dep.from < target.from;
+      if (!higher && !inheritedTie) continue;
+      target.level = dep.level;
+      target.from = dep.from;
+      changed = true;
+    }
+  }
+  const out = new Map(state.map((s) => [s.row, s]));
+  return rows.map((r) => {
+    const s = out.get(r);
+    const inherited = PRIORITY_RANK[s.level] < PRIORITY_RANK[s.own];
+    const holder = sorted[s.from];
+    return {
+      ...r,
+      priority: s.own,
+      effective_priority: s.level,
+      ...(inherited ? { priority_from: `${holder.repo}#${holder.issue.number}` } : {}),
+    };
+  });
+}
+
+// Pick-up order: stage (archive, implement, plan), effective priority, issue number, --repo order.
+export function byPickUpOrder(a, b) {
+  return STAGE_RANK[a.result.action] - STAGE_RANK[b.result.action]
+    || PRIORITY_RANK[a.effective_priority] - PRIORITY_RANK[b.effective_priority]
+    || a.issue.number - b.issue.number
+    || a.order - b.order;
 }
 
 // Returns {eligible: true, action} or {eligible: false, reason}.
@@ -440,11 +511,20 @@ function evaluateRows(d, rows) {
 }
 
 export function cmdList(d, { repos }) {
-  const evaluated = evaluateRows(d, gatherIssues(d, repos));
+  const evaluated = withPriority(evaluateRows(d, gatherIssues(d, repos)));
   return {
     candidates: evaluated
       .filter((e) => e.result.eligible)
-      .map((e) => ({ repo: e.repo, issue: e.issue.number, title: e.issue.title, action: e.result.action })),
+      .sort(byPickUpOrder)
+      .map((e) => ({
+        repo: e.repo,
+        issue: e.issue.number,
+        title: e.issue.title,
+        action: e.result.action,
+        priority: e.priority,
+        effective_priority: e.effective_priority,
+        ...(e.priority_from ? { priority_from: e.priority_from } : {}),
+      })),
     skipped: evaluated
       .filter((e) => !e.result.eligible)
       .map((e) => ({ repo: e.repo, issue: e.issue.number, reason: e.result.reason })),
@@ -533,8 +613,8 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
   } else {
     rows = gatherIssues(d, repos);
   }
-  const evaluated = evaluateRows(d, rows);
-  const eligible = evaluated.filter((e) => e.result.eligible);
+  const evaluated = withPriority(evaluateRows(d, rows));
+  const eligible = evaluated.filter((e) => e.result.eligible).sort(byPickUpOrder);
   if (only && !eligible.length) return { status: 'none', reason: evaluated[0].result.reason, stale };
 
   // An issue whose timeline cannot be read is skipped before its lock, so it stays eligible for
