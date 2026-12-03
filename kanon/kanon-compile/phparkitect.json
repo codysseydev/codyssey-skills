@@ -238,7 +238,8 @@
             {
               "MatchOneOfTheseNames": [["*Controller", "*Handler", "*Listener", "*Command", "*Query", "*Request", "*Resource"]]
             },
-            {"NotHaveAttribute": ["Doctrine\\ORM\\Mapping\\Entity"]}
+            {"NotHaveAttribute": ["Doctrine\\ORM\\Mapping\\Entity"]},
+            {"NotExtend": ["Symfony\\Component\\Console\\Command\\Command"]}
           ],
           "should": [{"IsFinal": []}, {"IsReadonly": []}]
         }
@@ -247,10 +248,14 @@
     "SYM-016": {
       "rules": [
         {
-          "that": [{"HaveAttribute": ["Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler"]}],
+          "that": [
+            {"HaveAttribute": ["Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler"]},
+            {"NotHaveNameMatching": ["*Listener"]}
+          ],
           "should": [{"MatchOneOfTheseNames": [["*CommandHandler", "*QueryHandler"]]}]
         }
-      ]
+      ],
+      "draft": "The rules trip on the good example of SYM-106, an #[AsMessageHandler] class on the event bus that is not named *Listener."
     },
     "SYM-018": {
       "rules": [
@@ -437,7 +442,8 @@
         "read_model_query_namespaces": ["Reporting"],
         "adapter_namespaces": ["Adapter"],
         "vendor_sdk_namespaces": ["Stripe"]
-      }
+      },
+      "draft": "Rules 2 and 3 of 3 report no violation on the bad example. To be fixed with the Symfony example follow-up."
     },
     "SYM-076": {
       "rules": [
@@ -468,7 +474,7 @@
         }
       ],
       "proof_params": {"vendor_sdk_namespaces": ["AcmePay"]},
-      "draft": "The rules select the *Handler, *Listener and *Controller classes, and the good example's only class is a gateway, so the rules reach no class in it and passing proves nothing."
+      "draft": "Rule 2 of 2 reports no violation on the bad example, and the good example's only class is a gateway, so the rules reach no class in it and passing proves nothing."
     },
     "SYM-089": {
       "rules": [
@@ -495,10 +501,11 @@
         },
         {
           "that": [{"HaveNameMatching": ["*"]}],
-          "should": [{"ResideInOneOfTheseNamespaces": ["Framework", "{modules}"]}]
+          "should": [{"ResideInOneOfTheseNamespaces": ["Framework", "{modules}", "{applications}"]}]
         }
       ],
-      "proof_params": {"modules": ["Billing", "Orders"]}
+      "proof_params": {"modules": ["Billing", "Orders"], "applications": ["Admin", "Web"]},
+      "draft": "The rules trip on the good example of 98 other entries in the stack, starting with PHP-009 and SYM-005. 95 of those examples declare no namespace, so rule 2 finds them outside every module; PHP-009, PHP-014 and SYM-009 sit in modules (Booking, Reporting) that proof_params does not list."
     },
     "SYM-101": {
       "rules": [

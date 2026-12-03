@@ -470,7 +470,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Handler classes match `*CommandHandler` or `*QueryHandler` (HaveNameMatching); the single public method needs a custom expression.",
-              "status": "verified"
+              "status": "draft"
             },
             {
               "tool": "PHPStan",
@@ -1906,7 +1906,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Domain and application namespaces must not depend on `Symfony\\Component\\HttpFoundation`, `Symfony\\Component\\HttpKernel` or `Doctrine\\`, except ORM mapping attributes, `Collection`, `#[WithHttpStatus]` and `Doctrine\\DBAL\\Connection` in read-model query classes; vendor SDK namespaces are allowed only in the adapter.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {
@@ -2645,7 +2645,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class in a Service, Repository or Action namespace outside Framework\\, or in a root namespace missing from modules.php.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {
