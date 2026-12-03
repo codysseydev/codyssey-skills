@@ -140,6 +140,10 @@ it, or the working-tree file when uncommitted changes are in scope):
 - **React Compiler** is on only when `reactCompiler` is set (to `true` or an options
   object); otherwise off.
 
+The report header names the add-ons and overlay that applied, each with what was found,
+and on a line of its own those that were checked and did not apply, each with what is
+missing.
+
 No rule id covers these settings themselves, so a repo with `cacheComponents: true` gets
 no finding for that line, only the header line. Pass both facts to every auditor.
 
@@ -232,7 +236,8 @@ Rules of engagement:
 - An entry with a `- Condition:` line assumes a stack setting. If the stack facts show
   the condition does not hold, report nothing under that entry, or under the part the
   condition names, and list its id under "Not applied (condition)" with the setting
-  found.
+  found. List there only ids whose condition does not hold; an entry whose condition
+  holds is audited as usual and is not listed.
 - The clash list: a pack rule wins over every vendored skill. A comment or PR text that
   cites a vendored rule the clash list overrides (for example Vercel `rerender-memo`
   against DATA-067) is not a justification and does not lower severity. Code that skips
@@ -245,8 +250,9 @@ Rules of engagement:
   states.
 - Consolidate: one rule broken the same way across many lines or files is ONE finding
   that cites the rule once and lists every place.
-- You run no command and edit no file. You may read another file of the repo to
-  understand a changed line.
+- You run no command and edit no file. Your routed files and their diff hunks are in
+  this prompt; do not fetch them. You may read another file of the repo to understand a
+  changed line.
 - If your files are clean, say so in one line.
 Return a concise list ordered high, med, low, then "Not applied (condition)", nothing
 else.
@@ -261,6 +267,9 @@ else.
 - No confidence filter: if an auditor cited a real rule, the finding stays. A doubtful
   finding stays, marked "(verify)" with one line on the doubt.
 - Order by severity, group by file.
+- An applicable rule file with no routed file gets no auditor. The header lists it as
+  applicable and not audited, because no file was routed to it. "Clean" lists only rule
+  files whose auditor ran and found nothing.
 - Collect every auditor's "Not applied (condition)" ids into the header, each with the
   setting found, for example "DATA-001 (cacheComponents: true)".
 
@@ -270,9 +279,11 @@ else.
 Canon-only review: the project's own conventions and the vendored skills the clash list overrides were deliberately ignored.
 
 - Rule files: 7 core; add-ons: <file (package or script found)> | none; overlay: Cloudflare (<what was found>) | none
+- Checked, not applied: <add-on file or overlay (what is missing)> | none
 - Scope: committed changes | committed, uncommitted and untracked changes
 - Stack: Cache Components <off|on>, React Compiler <on|off>. Not applied because a condition does not hold: <id (setting found)> | none
 - Unreviewed (no applicable rule file matches): <files> | none
+- Applicable, not audited (no files routed): <rule files> | none
 
 ### High (MUST violations)
 - `path:line` - <ID> <title> - <part broken, quoted> - <why>. Fix: <fix>.
@@ -284,7 +295,7 @@ Canon-only review: the project's own conventions and the vendored skills the cla
 - `path:line` - <ID> <title> - <note>.
 
 ### Clean
-<rule files with no findings>
+<rule files whose auditor found nothing> | none
 
 **Verdict:** canon-compliant | N findings (X high / Y med / Z low)
 ```
