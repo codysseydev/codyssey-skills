@@ -329,6 +329,8 @@ export function severityOf(keyword, justification) {
   return 'low';
 }
 
+const normalizeFile = (file) => file.replace(/^(?:\.\/)+/, '');
+
 // Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number.
 export function readAuditorLines(text, file) {
   const out = [];
@@ -345,7 +347,9 @@ export function readAuditorLines(text, file) {
     for (const key of ['id', 'file', 'why', 'fix']) {
       if (typeof value[key] !== 'string' || value[key] === '') throw new Error(`${where}: "${key}" must be a non-empty string`);
     }
-    if (!Number.isInteger(value.line)) throw new Error(`${where}: "line" must be an integer`);
+    if (!Number.isInteger(value.line) || value.line < 1) throw new Error(`${where}: "line" must be an integer of 1 or more`);
+    value.file = normalizeFile(value.file);
+    if (value.file === '') throw new Error(`${where}: "file" must be a path`);
     if ('justification' in value && typeof value.justification !== 'string') throw new Error(`${where}: "justification" must be a string`);
     out.push(value);
   }
@@ -363,7 +367,8 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
   const findings = [];
   const dropped = [];
   const seen = new Set();
-  for (const line of lines) {
+  for (const raw of lines) {
+    const line = { ...raw, file: normalizeFile(raw.file) };
     const drop = (reason) => dropped.push({ id: line.id, file: line.file, line: line.line, reason });
     const key = `${line.id}\u0000${line.file}\u0000${line.line}`;
     if (seen.has(key)) {
@@ -410,13 +415,14 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
 function groups(items) {
   const byKey = new Map();
   for (const f of items) {
-    const key = `${f.id}\u0000${f.why}\u0000${f.fix}`;
+    const key = `${f.id}\u0000${f.why}\u0000${f.fix}\u0000${f.justification ?? ''}`;
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(f);
   }
   return [...byKey.values()];
 }
 
+const flat = (text) => text.replace(/\s+/g, ' ').trim();
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function renderReport(result, overlay = null) {
@@ -439,8 +445,8 @@ export function renderReport(result, overlay = null) {
   const locations = (g) => g.map((f) => `\`${f.file}:${f.line}\``).join(', ');
   const body = (g) => {
     const f = g[0];
-    let text = `- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${f.why} Fix: ${f.fix}`;
-    if (f.justification) text += ` Justification: "${f.justification}"`;
+    let text = `- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${flat(f.why)} Fix: ${flat(f.fix)}`;
+    if (f.justification) text += ` Justification: "${flat(f.justification)}"`;
     const entry = entries.get(f.id);
     if (f.overlay !== null && f.kind === 'finding') {
       text += ` Overlay entry: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}, still a finding in ${run.mode}.`;
@@ -459,7 +465,7 @@ export function renderReport(result, overlay = null) {
     for (const g of groups(suggestions)) {
       const f = g[0];
       const entry = entries.get(f.id);
-      out.push(`- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${f.why} Project overlay: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}. Kanon fix: ${f.fix}`);
+      out.push(`- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${flat(f.why)} Project overlay: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}. Kanon fix: ${flat(f.fix)}`);
     }
     out.push('');
   }
@@ -482,10 +488,16 @@ export function renderReport(result, overlay = null) {
 function parseArgs(argv) {
   const args = { references: [], notes: [] };
   const flags = new Set(['framework', 'references', 'kanon-yml', 'base', 'head', 'input', 'out-json', 'out-report', 'families', 'note']);
+  const seen = new Set();
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]?.replace(/^--/, '');
     if (!argv[i]?.startsWith('--') || !flags.has(key) || argv[i + 1] === undefined) {
       throw new Error(`bad argument ${JSON.stringify(argv[i])}; see the usage at the top of findings.mjs`);
+    }
+    if (argv[i + 1].startsWith('--')) throw new Error(`--${key} has no value (got ${JSON.stringify(argv[i + 1])})`);
+    if (key !== 'references' && key !== 'note') {
+      if (seen.has(key)) throw new Error(`--${key} given twice`);
+      seen.add(key);
     }
     if (key === 'references') args.references.push(argv[i + 1]);
     else if (key === 'note') args.notes.push(argv[i + 1]);
@@ -495,7 +507,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
   }
   if (args.references.length === 0) throw new Error('missing --references');
-  if (!(args.framework in FRAMEWORK_FAMILIES)) throw new Error('--framework must be laravel or symfony');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel or symfony');
   const known = FRAMEWORK_FAMILIES[args.framework];
   args.familyList = [];
   if (args.families !== 'none') {
@@ -507,20 +519,49 @@ function parseArgs(argv) {
   return args;
 }
 
-// `options.schemaPath` is for tests.
+// A first, lenient pass over argv: the paths named by --out-json, --out-report, --input and --kanon-yml.
+function pathsIn(argv) {
+  const paths = {};
+  for (const [i, arg] of argv.entries()) {
+    const key = arg.replace(/^--/, '');
+    if (arg.startsWith('--') && ['out-json', 'out-report', 'input', 'kanon-yml'].includes(key) && typeof argv[i + 1] === 'string' && !argv[i + 1].startsWith('--')) {
+      paths[key] = path.resolve(argv[i + 1]);
+    }
+  }
+  return paths;
+}
+
+// `options.schemaPath` is for tests. Exit 0 ok, 1 output failed the schema or an unexpected error, 2 bad input.
 export function main(argv, options = {}) {
+  try {
+    return run(argv, options);
+  } catch (error) {
+    console.error(`findings.mjs: unexpected error: ${String(error?.message ?? error).split('\n')[0]}`);
+    return 1;
+  }
+}
+
+function run(argv, options) {
+  const named = pathsIn(argv);
+  const outs = ['out-json', 'out-report'].filter((k) => named[k] !== undefined);
+  const clash = outs.find((k) => ['input', 'kanon-yml', ...outs.filter((o) => o !== k)].some((other) => named[other] === named[k]));
+  if (clash !== undefined) {
+    console.error(`findings.mjs: --${clash} resolves to the same path as another file argument (${named[clash]}); nothing was changed`);
+    return 2;
+  }
+  for (const key of outs) {
+    try {
+      rmSync(named[key], { force: true });
+    } catch (error) {
+      console.error(`findings.mjs: cannot remove the old output ${named[key]}: ${error.message}`);
+      return 2;
+    }
+  }
   let args;
   let result;
   let overlay = null;
   try {
     args = parseArgs(argv);
-    for (const file of [args['out-json'], args['out-report']]) {
-      try {
-        rmSync(file, { force: true });
-      } catch (error) {
-        throw new Error(`cannot remove the old output ${file}: ${error.message}`);
-      }
-    }
     const rules = parseRules(args.references);
     const have = loadedFamilies(rules);
     const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
@@ -528,6 +569,7 @@ export function main(argv, options = {}) {
       throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (laravel-kanon, and symfony-kanon for Symfony)`);
     }
     let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
+    const notes = [...args.notes];
     if (args['kanon-yml'] !== undefined) {
       if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
       const text = readFileSync(args['kanon-yml'], 'utf8');
@@ -538,8 +580,14 @@ export function main(argv, options = {}) {
           : overlay.mode === null
             ? `.ai/kanon.yml at ${args.base} has no mode key, canon-first by default`
             : `.ai/kanon.yml at ${args.base}`;
+      for (const entry of overlay.overlay) {
+        if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
+      }
     }
     const lines = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
+    if (args.familyList.length === 0 && lines.length > 0) {
+      throw new Error(`${args.input} has ${lines.length} finding line(s) while --families is none: no family was audited`);
+    }
     result = buildFindings({
       framework: args.framework,
       rules,
@@ -549,7 +597,7 @@ export function main(argv, options = {}) {
       head: args.head,
       modeSource,
       families: args.familyList,
-      notes: args.notes,
+      notes,
     });
   } catch (error) {
     console.error(`findings.mjs: ${error.message}`);
@@ -564,6 +612,7 @@ export function main(argv, options = {}) {
   const errors = validateFindingsFile(args['out-json'], options.schemaPath);
   if (errors.length > 0) {
     for (const e of errors) console.error(e);
+    rmSync(args['out-json'], { force: true });
     return 1;
   }
   try {

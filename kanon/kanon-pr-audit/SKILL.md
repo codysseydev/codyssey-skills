@@ -94,7 +94,9 @@ Exit codes:
 
 - 0: present the report and keep `findings.json`.
 - 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only. Never hand-edit findings.
-- 1: the output failed the schema. Report it and stop.
+- 1: stop and report the message (a schema failure or an unexpected error).
+
+Auditors are spawned once per run. Re-prompting a single auditor whose output the script refused is allowed; spawning the others again is not.
 
 If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch>/report.md` (requires the GitHub CLI, authenticated).
 

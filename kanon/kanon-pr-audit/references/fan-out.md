@@ -6,6 +6,7 @@ Give each auditor:
 
 - the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read);
 - the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase);
+- the base and head shas, and the instruction to read `git diff <base>...<head> -- <files>` (or `git diff <base> -- <files>` when uncommitted changes are in scope) to see which lines changed. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
 - the contract in `auditor-contract.md`, verbatim.
 
 Reference files live in the `references/` folder of `laravel-kanon` (every family except `symfony`) and of `symfony-kanon` (`symfony.md`). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.

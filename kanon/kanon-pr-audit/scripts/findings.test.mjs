@@ -582,3 +582,122 @@ test('L3: repeats merge only when id, why and fix all match', () => {
   const report = renderReport({ ...result, run: { ...result.run, families_audited: ['orchestration-di'] } }, overlay);
   assert.equal(report.split('\n').filter((l) => l.includes('ORCH-008 (')).length, 2);
 });
+
+// ---- fix round 3 --------------------------------------------------------------------------
+
+test('M2: a failed argument parse still removes last run\'s outputs, and a schema failure removes findings.json', (t) => {
+  const dir = scratch(t);
+  writeFileSync(path.join(dir, 'report.md'), 'stale');
+  writeFileSync(path.join(dir, 'findings.json'), 'stale');
+  const parse = quietly(() => main(base(dir, ['--families', 'orchestration-di', '--bogus', 'x'])));
+  assert.equal(parse.value, 2);
+  assert.equal(existsSync(path.join(dir, 'report.md')), false);
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
+
+  writeFileSync(path.join(dir, 'report.md'), 'stale');
+  const strict = path.join(dir, 'strict.schema.json');
+  writeFileSync(strict, JSON.stringify({ type: 'object', required: ['nope'] }));
+  const schema = quietly(() => cli(base(dir), { schemaPath: strict }));
+  assert.equal(schema.value, 1);
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
+  assert.equal(existsSync(path.join(dir, 'report.md')), false);
+});
+
+test('L1: an output path equal to --input or --kanon-yml is refused before anything is deleted', (t) => {
+  const dir = scratch(t);
+  const input = path.join(dir, 'auditor.jsonl');
+  writeFileSync(input, fixture('auditor-output.jsonl'));
+  const args = base(dir);
+  args[args.indexOf('--input') + 1] = input;
+  args[args.indexOf('--out-report') + 1] = input;
+  const clash = quietly(() => cli(args));
+  assert.equal(clash.value, 2);
+  assert.equal(readFileSync(input, 'utf8'), fixture('auditor-output.jsonl'));
+
+  const yml = path.join(dir, 'kanon.yml');
+  writeFileSync(yml, 'mode: project-first\n');
+  const second = base(dir, ['--kanon-yml', yml]);
+  second[second.indexOf('--out-json') + 1] = path.join(dir, '.', 'kanon.yml');
+  assert.equal(quietly(() => cli(second)).value, 2);
+  assert.equal(readFileSync(yml, 'utf8'), 'mode: project-first\n');
+
+  const same = base(dir);
+  same[same.indexOf('--out-report') + 1] = path.join(dir, 'findings.json');
+  assert.equal(quietly(() => cli(same)).value, 2);
+});
+
+test('L2 and L3: flag values and repeated flags are checked, an inherited framework name is refused', (t) => {
+  const dir = scratch(t);
+  const dashed = quietly(() => cli(base(dir, ['--note', '--families'])));
+  assert.equal(dashed.value, 2);
+  assert.ok(dashed.messages.some((m) => m.includes('--note has no value')));
+  const twice = quietly(() => cli(base(dir, ['--base', 'again'])));
+  assert.equal(twice.value, 2);
+  assert.ok(twice.messages.some((m) => m.includes('--base given twice')));
+  const args = base(dir);
+  args[args.indexOf('--framework') + 1] = 'constructor';
+  const inherited = quietly(() => cli(args));
+  assert.equal(inherited.value, 2);
+  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel or symfony')));
+  assert.equal(cli(base(dir, ['--note', 'a', '--note', 'b', '--references', symfonyRefs])), 0);
+});
+
+test('--families none with a non-empty input is an error', (t) => {
+  const dir = scratch(t);
+  const result = quietly(() => main(base(dir, ['--families', 'none'])));
+  assert.equal(result.value, 2);
+  assert.ok(result.messages.some((m) => m.includes('--families is none')));
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
+});
+
+test('an overlay entry that names no rule adds a note and the run goes on', (t) => {
+  const dir = scratch(t);
+  const yml = path.join(dir, 'kanon.yml');
+  writeFileSync(yml, "mode: project-first\noverlay:\n  - id: ORCH-08\n    effect: adopt\n    evidence:\n      - CLAUDE.md:1\n");
+  assert.equal(cli(base(dir, ['--kanon-yml', yml, '--note', 'first'])), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.deepEqual(result.run.notes, ['first', 'overlay entry ORCH-08 names no rule in the references']);
+  assert.match(readFileSync(path.join(dir, 'report.md'), 'utf8'), /^Note: overlay entry ORCH-08 names no rule in the references$/m);
+});
+
+test('L4: the report collapses whitespace, the JSON keeps the original text', () => {
+  const messy = { id: 'ORCH-008', file: 'app/A/B.php', line: 2, why: 'first\nsecond   third', fix: 'do\n\nthis', justification: 'a\nb' };
+  const { result } = run(null, 'laravel', [messy]);
+  assert.equal(result.findings[0].why, 'first\nsecond   third');
+  const report = renderReport(result);
+  assert.match(report, /first second third Fix: do this/);
+  assert.equal(report.split('\n').filter((l) => l.startsWith('- `')).length, 1);
+});
+
+test('L5: repeats with different justifications are not merged', () => {
+  const should = [...rules].find(([, r]) => r.keyword === 'SHOULD' && r.family === 'architecture')[0];
+  const a = { id: should, file: 'app/A/One.php', line: 3, why: 'same', fix: 'same fix', justification: 'one' };
+  const { result } = run(null, 'laravel', [a, { ...a, file: 'app/A/Two.php', justification: 'two' }]);
+  const report = renderReport({ ...result, run: { ...result.run, families_audited: ['architecture'] } });
+  assert.equal(report.split('\n').filter((l) => l.includes(`${should} (`)).length, 2);
+});
+
+test('L6: line must be 1 or more, and a leading ./ is removed from file for the stored path and the duplicate key', () => {
+  assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":0,"why":"w","fix":"f"}\n', 'x.jsonl'), /x\.jsonl line 1: "line" must be an integer of 1 or more/);
+  assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":-2,"why":"w","fix":"f"}\n', 'x.jsonl'), /"line"/);
+  const parsed = readAuditorLines('{"id":"ORCH-008","file":"./app/A/B.php","line":3,"why":"w","fix":"f"}\n', 'x.jsonl');
+  assert.equal(parsed[0].file, 'app/A/B.php');
+  const input = [
+    { id: 'ORCH-008', file: './app/A/B.php', line: 3, why: 'w', fix: 'f' },
+    { id: 'ORCH-008', file: 'app/A/B.php', line: 3, why: 'w', fix: 'f' },
+  ];
+  const { result } = run(null, 'laravel', input);
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.findings[0].file, 'app/A/B.php');
+  assert.equal(result.findings[0].module, 'A');
+  assert.equal(result.dropped.length, 1);
+});
+
+test('D5: an unexpected error exits 1 with a one-line message', (t) => {
+  const dir = scratch(t);
+  const result = quietly(() => cli(base(dir), { schemaPath: path.join(dir, 'missing.schema.json') }));
+  assert.equal(result.value, 1);
+  assert.equal(result.messages.length, 1);
+  assert.match(result.messages[0], /^findings\.mjs: unexpected error: /);
+  assert.ok(!result.messages[0].includes('\n'));
+});
