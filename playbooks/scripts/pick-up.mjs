@@ -487,14 +487,20 @@ function takeLock(d, from, lock) {
   return taken;
 }
 
-// A folder left in expired/ is still a stuck issue only while the issue keeps factory-running and no
-// claim holds it. Lock, labels, lock again: a claim makes its lock before it adds the label, and a
-// release removes the label before the lock.
-function stillStuck(d, { repo, issue }) {
+// What a re-taken folder's issue looks like now. 'moved': a claim holds it, it has neither label, or it
+// is not an issue. 'stuck': factory-running and no lock, so the sweep finishes it. 'finished':
+// factory-failed, no factory-running and no lock, so a sweep finished it but nobody reported it.
+// Lock, labels, lock again: a claim makes its lock before it adds the label, and a release removes the
+// label before the lock.
+function retakeState(d, { repo, issue }) {
   const held = () => existsSync(lockPath(d, repo, issue));
-  if (held()) return false;
+  if (held()) return 'moved';
   const found = d.gh.getIssue(repo, issue);
-  return Boolean(found) && labelNames(found).includes(RUNNING) && !held();
+  if (!found) return 'moved';
+  const names = labelNames(found);
+  if (held()) return 'moved';
+  if (names.includes(RUNNING)) return 'stuck';
+  return names.includes(FAILED) ? 'finished' : 'moved';
 }
 
 export function ensureLabels(gh, repo) {
@@ -614,15 +620,17 @@ async function handleStale(d, repos, dryRun) {
       taken = takeLock(d, path, name);
       if (!taken) continue;
     }
+    let seen = 'stuck';
     try {
-      if (retake && entry.repo && !stillStuck(d, entry)) {
+      if (retake && entry.repo) seen = retakeState(d, entry);
+      if (seen === 'moved') {
         if (taken) rmSync(taken, { recursive: true, force: true });
         continue;
       }
       stale.push(entry);
       if (dryRun) continue;
-      if (entry.repo) {
-        // factory-running goes last: stillStuck reads it, so a retry after any partial run finishes the issue.
+      if (entry.repo && seen === 'stuck') {
+        // factory-running goes last: retakeState reads it, so a retry after any partial run finishes the issue.
         ensureLabels(d.gh, entry.repo);
         d.gh.addLabel(entry.repo, entry.issue, FAILED);
         d.gh.comment(entry.repo, entry.issue, body);
