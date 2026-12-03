@@ -126,7 +126,7 @@ A client's AI policy record says whether AI may read the repo's code. The check 
 - `needs-pr-read`: the PR waits for the owner's diff read.
 - `post-merge-check`: the post-merge check found new Sentry issues and asked the owner what to do (stage 8). It stays on the open issue until the archive run finishes, and the run removes it at the end.
 - `priority:high`, `priority:low`: pick up before or after issues with no priority label, inside the same stage. A blocker named in a `Depends on:` line takes the highest priority of the open issues that wait on it.
-- `pick-up.mjs` creates every missing factory label from `FACTORY_LABELS` in a repo before it adds a label there, at claim and at the stale sweep, and leaves existing labels as they are. `brief-to-backlog` creates `factory` when it files issues, and `needs-decision` when any issue needs it, with the same values.
+- `pick-up.mjs` creates every missing factory label from `FACTORY_LABELS` in a repo before it adds a label there, at claim and at the stale sweep, and leaves existing labels as they are. `brief-to-backlog` creates `factory` when it files issues, `needs-decision` when any issue needs it, and `priority:high` and `priority:low` when the approved breakdown uses them, with the same values.
 - At archive remove `plan-approved` and `post-merge-check`, and keep `factory`.
 
 #### Stages

@@ -845,12 +845,12 @@ test('makeGh createLabel ignores an already-exists error and throws any other', 
 
 const SKILL_PATH = fileURLToPath(new URL('../../factory/brief-to-backlog/SKILL.md', import.meta.url));
 
-test('brief-to-backlog creates factory and needs-decision with the table values', {
+test('brief-to-backlog creates factory, needs-decision and the priority labels with the table values', {
   skip: existsSync(SKILL_PATH) ? false : `${SKILL_PATH} not found (installed copy)`,
 }, () => {
   const skill = readFileSync(SKILL_PATH, 'utf8');
   const lines = skill.match(/`gh label create [^`]+`/g) ?? [];
-  for (const name of ['factory', 'needs-decision']) {
+  for (const name of ['factory', 'needs-decision', 'priority:high', 'priority:low']) {
     const line = lines.find((l) => l.includes(`gh label create ${name} `));
     assert.ok(line, `no gh label create line for ${name}`);
     const row = FACTORY_LABELS.find((l) => l.name === name);
