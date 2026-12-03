@@ -19,8 +19,11 @@
 // $FACTORY_HOME/session/.claude/ and the install creates that folder. The owner points the three
 // pick-up tasks at $FACTORY_HOME/session once, in the Desktop UI.
 //
-// The install refuses while a live claim lock exists in $FACTORY_HOME/locks (same stale rule as
-// pick-up.mjs): a run's claim and release must not see two versions of the scripts.
+// The install refuses while a running claim lock exists in $FACTORY_HOME/locks (the `running` state
+// of classifyLock in pick-up.mjs): a run's claim and release must not see two versions of the
+// scripts. A lock that is paused or resumable (its run stopped at the Claude usage limit) or stale
+// does not block it, because that run no longer uses the scripts. Transcripts are read from
+// FACTORY_CLAUDE_PROJECTS (default ~/.claude/projects).
 //
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
 // FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_HOME (default ~/.factory; the
@@ -35,7 +38,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UsageError, inspectLock, lockIsStale, locksDir } from './pick-up.mjs';
+import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
 export const KANON_SKILLS = ['standards-discovery'];
@@ -73,18 +76,19 @@ export function makeDeps(env = process.env) {
     tasksDir: env.FACTORY_TASKS_DIR || join(homedir(), '.claude', 'scheduled-tasks'),
     git: defaultGit,
     now: () => Date.now(),
+    claudeProjects: env.FACTORY_CLAUDE_PROJECTS || join(homedir(), '.claude', 'projects'),
   };
 }
 
 // ---------- logic ----------
 
-// Lock folders that are not stale, as paths. Entries that are not folders are ignored.
+// Lock folders of runs that are still working, as paths. Entries that are not folders are ignored.
 export function liveLocks(d) {
   if (!existsSync(locksDir(d))) return [];
   return readdirSync(locksDir(d))
     .filter((name) => {
       const lock = inspectLock(join(locksDir(d), name));
-      return lock.kind !== 'gone' && !lockIsStale(lock, d.now());
+      return lock.kind !== 'gone' && classifyLock(d, lock, d.now()).state === 'running';
     })
     .sort()
     .map((name) => join(locksDir(d), name));
