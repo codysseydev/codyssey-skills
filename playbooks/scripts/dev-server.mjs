@@ -19,17 +19,10 @@
 // When the listener is anything else (Docker, OrbStack, a browser), the script refuses. Kills go
 // by explicit pid, never by port: `lsof -ti :3000 | xargs kill` also kills Chrome's network helper.
 //
-// Port lock: $FACTORY_HOME/ports/<port>/holder.json ({run_id, lane, repo, issue, pid, taken_at}),
-// taken with an atomic mkdir. `start --run-id` and `lock` take it and wait up to --lock-wait seconds
-// (default 1200) while another run holds it. The lock belongs to the run id, so `stop` never
-// releases it: only `release` does. A holder is stale when its claim lock in $FACTORY_HOME/locks is
-// gone, its claimed_at is over 4 hours old, or its claim.json names another run_id; a stale lock is
-// taken over. `start` without --run-id takes no lock but still waits for a live holder.
-//
 // Evidence dir files: dev-server.json (the running server), dev-server-takeover.json (an array of
 // killed servers the factory did not start), dev-server.log (server output).
 // One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 3 the port lock stayed held by another
-// run for the whole wait (read it as: every capture not exercised), 1 unexpected error.
+// run for the whole wait, 1 unexpected error.
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -46,7 +39,7 @@ export const GRACE_MS = 10_000;
 export const STALE_MS = 4 * 60 * 60 * 1000; // same rule as pick-up.mjs and the frontend pick-up task
 export const DEFAULT_LOCK_WAIT_S = 1200;
 export const LOCK_POLL_MS = 5000;
-export const HOLDERLESS_GRACE_MS = 60_000; // a port folder between mkdir and the holder.json write
+export const HOLDERLESS_GRACE_MS = 60_000;
 const NODE_FAMILY = new Set(['node', 'pnpm', 'npm', 'npx', 'next', 'next-server', 'vite', 'bun']);
 // Matched against the executable's base name and its .app bundle names, never the whole command
 // line, so a path or argument that happens to say "chrome" or "docker" does not count.
@@ -334,16 +327,15 @@ function treeOf(listener, self) {
   return [...all];
 }
 
-// ---------- port lock ----------
-
 const holderFile = (o) => join(o.ports, String(o.port), 'holder.json');
 
-// The claim lock whose claim.json carries this run id: {repo, issue}.
 function findClaim(o) {
   let names = [];
   try {
     names = readdirSync(o.locks);
-  } catch { /* no locks dir: no claims */ }
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
   for (const name of names) {
     const c = readJson(join(o.locks, name, 'claim.json'), {});
     if (c.run_id === o.runId && typeof c.repo === 'string' && c.issue !== undefined) return { repo: c.repo, issue: c.issue };
@@ -351,7 +343,6 @@ function findClaim(o) {
   return undefined;
 }
 
-// A holder is live while its run's claim lock exists, is under 4 hours old, and does not name another run.
 function holderIsLive(o, holder, nowMs) {
   if (typeof holder?.repo !== 'string' || holder.issue === undefined) return false;
   const claim = readJson(join(o.locks, lockName(holder.repo, holder.issue), 'claim.json'), undefined);
@@ -359,8 +350,6 @@ function holderIsLive(o, holder, nowMs) {
   return claim.run_id === undefined || claim.run_id === holder.run_id;
 }
 
-// {state: 'free'} | {state: 'live' | 'stale', holder}. A folder without a readable holder.json
-// is a take caught between mkdir and the write: live for HOLDERLESS_GRACE_MS from its mtime.
 function portState(sys, o) {
   let st;
   try {
@@ -373,8 +362,6 @@ function portState(sys, o) {
   return { state: live ? 'live' : 'stale', holder };
 }
 
-// Move a stale folder aside and check it still holds the holder that was judged stale. When another
-// run took the port in between, put the folder back.
 function takeOverStale(o, judged) {
   const dir = join(o.ports, String(o.port));
   const aside = join(o.ports, `.stale-${o.port}.${Date.now()}.${randomUUID()}`);
@@ -391,7 +378,9 @@ function takeOverStale(o, judged) {
   }
   try {
     renameSync(aside, dir);
-  } catch { /* a newer take already owns the folder; leave the moved one aside */ }
+  } catch (e) {
+    if (e.code !== 'ENOTEMPTY' && e.code !== 'EEXIST') throw e;
+  }
 }
 
 async function waitOrTimeout(sys, o, start, holder) {
@@ -431,7 +420,6 @@ async function takeLock(sys, o) {
   }
 }
 
-// `start` without a run id takes no lock but never runs over a live holder.
 async function waitForFree(sys, o) {
   const start = sys.now();
   for (;;) {

@@ -629,13 +629,10 @@ test('main wires the commands through an injected system', async () => {
   rmSync(evidence, { recursive: true });
 });
 
-// ---------- port lock ----------
-
 const REPO = 'codysseydev/codyssey-frontend';
-const PORT = 47311; // never a port a real dev server holds: these tests touch only $FACTORY_HOME/ports
+const UNUSED_PORT = 47311;
 const H = 3600 * 1000;
 
-// A temp FACTORY_HOME with the folders the lock code reads and writes.
 function lockHome() {
   const home = tmp();
   const h = { home, locks: join(home, 'locks'), ports: join(home, 'ports') };
@@ -648,13 +645,12 @@ function claim(h, runId, issue, claimedAt = new Date(T0).toISOString(), extra = 
   writeFileSync(join(dir, 'claim.json'), JSON.stringify({ repo: REPO, issue, action: 'implement', attempt: 1, run_id: runId, claimed_at: claimedAt, ...extra }));
   return dir;
 }
-const lockOpts = (h, runId, over = {}) => opts({ port: PORT, locks: h.locks, ports: h.ports, runId, lockWaitS: 1200, ...over });
-const holderPath = (h) => join(h.ports, String(PORT), 'holder.json');
+const lockOpts = (h, runId, over = {}) => opts({ port: UNUSED_PORT, locks: h.locks, ports: h.ports, runId, lockWaitS: 1200, ...over });
+const holderPath = (h) => join(h.ports, String(UNUSED_PORT), 'holder.json');
 const readHolder = (h) => JSON.parse(readFileSync(holderPath(h), 'utf8'));
-// A sys whose sleep and spawn calls are recorded, with no listener on any port.
 function lockWorld() {
   const w = fakeWorld({ listening: {} });
-  w.port = PORT;
+  w.port = UNUSED_PORT;
   w.sleeps = [];
   const sleep = w.sys.sleep;
   w.sys.sleep = async (ms) => {
@@ -701,7 +697,7 @@ test('lock writes holder.json and spawns, kills and probes nothing', async () =>
   const w = lockWorld();
   const boom = (name) => () => { throw new Error(`${name} must not be called`); };
   Object.assign(w.sys, { spawnDetached: boom('spawnDetached'), kill: boom('kill'), listeners: boom('listeners'), ps: boom('ps'), probe: boom('probe') });
-  const r = await cmdLock(w.sys, lockOpts(h, 'run-a', { port: PORT }));
+  const r = await cmdLock(w.sys, lockOpts(h, 'run-a', { port: UNUSED_PORT }));
   assert.equal(r.taken, true);
   assert.equal(r.holder.run_id, 'run-a');
   assert.equal(existsSync(holderPath(h)), true);
@@ -735,17 +731,17 @@ test('CLI: lock writes holder.json, a second run exits 3 on --lock-wait 1, relea
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: h.home } });
     return { code: r.status, out: r.stdout ? JSON.parse(r.stdout) : undefined };
   };
-  assert.equal(run('lock', '--run-id', 'run-a', '--port', String(PORT)).code, 0);
+  assert.equal(run('lock', '--run-id', 'run-a', '--port', String(UNUSED_PORT)).code, 0);
   assert.equal(existsSync(holderPath(h)), true);
-  const blocked = run('lock', '--run-id', 'run-b', '--port', String(PORT), '--lock-wait', '1');
+  const blocked = run('lock', '--run-id', 'run-b', '--port', String(UNUSED_PORT), '--lock-wait', '1');
   assert.equal(blocked.code, 3);
   assert.deepEqual([blocked.out.reason, blocked.out.holder.run_id, blocked.out.waited_s], ['port-locked', 'run-a', 1]);
-  assert.deepEqual(run('release', '--run-id', 'run-b', '--port', String(PORT)).out, { ok: true, port: PORT, released: false });
+  assert.deepEqual(run('release', '--run-id', 'run-b', '--port', String(UNUSED_PORT)).out, { ok: true, port: UNUSED_PORT, released: false });
   assert.equal(existsSync(holderPath(h)), true);
-  assert.deepEqual(run('release', '--run-id', 'run-a', '--port', String(PORT)).out, { ok: true, port: PORT, released: true });
-  assert.equal(existsSync(join(h.ports, String(PORT))), false);
-  assert.equal(run('release', '--run-id', 'run-a', '--port', String(PORT)).code, 0);
-  assert.equal(run('lock', '--run-id', 'nobody', '--port', String(PORT)).code, 2);
+  assert.deepEqual(run('release', '--run-id', 'run-a', '--port', String(UNUSED_PORT)).out, { ok: true, port: UNUSED_PORT, released: true });
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
+  assert.equal(run('release', '--run-id', 'run-a', '--port', String(UNUSED_PORT)).code, 0);
+  assert.equal(run('lock', '--run-id', 'nobody', '--port', String(UNUSED_PORT)).code, 2);
   rmSync(h.home, { recursive: true });
 });
 
@@ -753,13 +749,13 @@ test('release removes the folder only for the holder run id; a free port or anot
   const h = lockHome();
   claim(h, 'run-a', 167);
   const w = lockWorld();
-  assert.deepEqual(await cmdRelease(w.sys, lockOpts(h, 'run-a')), { ok: true, port: PORT, released: false });
+  assert.deepEqual(await cmdRelease(w.sys, lockOpts(h, 'run-a')), { ok: true, port: UNUSED_PORT, released: false });
   await cmdLock(w.sys, lockOpts(h, 'run-a'));
   const before = readFileSync(holderPath(h), 'utf8');
   assert.equal((await cmdRelease(w.sys, lockOpts(h, 'run-b'))).released, false);
   assert.equal(readFileSync(holderPath(h), 'utf8'), before);
   assert.equal((await cmdRelease(w.sys, lockOpts(h, 'run-a'))).released, true);
-  assert.equal(existsSync(join(h.ports, String(PORT))), false);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
   rmSync(h.home, { recursive: true });
 });
 
@@ -782,10 +778,9 @@ test('a holder with a missing claim lock, an old claimed_at or another run id in
     const r = await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 }));
     assert.equal(r.taken, true, name);
     assert.equal(readHolder(h).run_id, 'run-b', name);
-    assert.deepEqual(readdirSync(h.ports), [String(PORT)], `${name}: nothing left aside`);
+    assert.deepEqual(readdirSync(h.ports), [String(UNUSED_PORT)], `${name}: nothing left aside`);
     rmSync(h.home, { recursive: true });
   }
-  // A claim.json with no run_id skips the run id test and stays live while fresh.
   const h = lockHome();
   const w = lockWorld();
   claim(h, 'run-a', 167);
@@ -800,7 +795,7 @@ test('a port folder without holder.json is held for 60 seconds, then taken over'
   for (const [ageMs, live] of [[10_000, true], [61_000, false]]) {
     const h = lockHome();
     claim(h, 'run-b', 168);
-    const dir = join(h.ports, String(PORT));
+    const dir = join(h.ports, String(UNUSED_PORT));
     mkdirSync(dir, { recursive: true });
     utimesSync(dir, new Date(T0 - ageMs), new Date(T0 - ageMs));
     const w = lockWorld();
@@ -822,7 +817,7 @@ test('start without a run id waits for a live holder and exits 3; with no holder
   const r = await cmdStart(w.sys, lockOpts(h, undefined, { evidence, worktree: evidence }));
   assert.equal(r.lock, null);
   assert.equal(w.spawned.length, 1);
-  assert.equal(existsSync(join(h.ports, String(PORT))), false);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
   rmSync(evidence, { recursive: true });
   rmSync(h.home, { recursive: true });
 });
