@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { lockName, UsageError } from './pick-up.mjs';
 import {
   AGENT_LABEL, agentPlan, buildPlist, checkOwner, claudeArgs, dropComment, fillTemplate, installAgent, latestRunNowEvent,
-  makeRunNowGh, parseArgs, runWrapper, summarizeInstall, tick, uninstallAgent,
+  makeRunNowGh, ensureLaneLabels, parseArgs, runWrapper, summarizeInstall, tick, uninstallAgent,
 } from './run-now.mjs';
 
 const T0 = Date.parse('2026-01-01T12:00:00Z');
@@ -219,7 +219,8 @@ test('installAgent writes the plist, ignores a failing bootout and runs bootstra
     agentsDir: join(home, '.agents'), realpath: (p) => p, which: (n) => `/bin/${n}`, uid: () => 501,
     exec: (...a) => { execs.push(a); if (a[1][0] === 'bootout') throw new Error('not loaded'); },
   });
-  installAgent(d, {});
+  const res = installAgent(d, {});
+  assert.equal(res.labels.repos.length, 5, 'install-agent ensures labels after loading');
   assert.ok(existsSync(join(home, 'Library', 'LaunchAgents', `${AGENT_LABEL}.plist`)));
   assert.deepEqual(execs.map((e) => e[1][0]), ['bootout', 'bootstrap']);
   uninstallAgent(d, {});
@@ -559,4 +560,26 @@ test('wrapper fails for a repo in no lane and when claude cannot start, and stil
   const out2 = await runWrapper(g.d, RUN);
   assert.match(out2.error, /ENOENT/);
   assert.equal(out2.release, 'not_claimed');
+});
+
+// ---------- ensure-labels ----------
+
+test('ensure-labels creates every missing factory label in every lane repo, projects repos included', () => {
+  const f = fake({ projects: PROJ });
+  const out = ensureLaneLabels(f.d);
+  assert.deepEqual(out.repos.map((r) => r.repo), [BACK, FRONT, SKILLS, CLI, 'codysseydev/symfony-template', 'acme/tally']);
+  assert.ok(out.repos.every((r) => r.created.includes('run-now') && r.created.length === 11));
+  assert.equal(f.calls.filter(([n]) => n === 'createLabel').length, 66);
+});
+
+test('ensure-labels --dry-run lists what is missing and writes nothing; a repo that fails is reported and the rest go on', () => {
+  const f = fake();
+  const list = f.d.gh.listLabels;
+  f.d.gh.listLabels = (repo) => { if (repo === FRONT) throw new Error('403'); return repo === BACK ? ['factory', 'RUN-NOW'] : list(repo); };
+  const out = ensureLaneLabels(f.d, { dryRun: true });
+  assert.ok(!out.repos[0].would_create.includes('run-now') && !out.repos[0].would_create.includes('factory'));
+  assert.equal(out.repos[1].error, '403');
+  assert.ok(out.repos[2].would_create.includes('run-now'));
+  assert.equal(f.calls.filter(([n]) => n === 'createLabel').length, 0);
+  assert.equal(parseArgs(['ensure-labels', '--dry-run']).dryRun, true);
 });

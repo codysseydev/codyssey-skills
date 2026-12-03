@@ -6,6 +6,7 @@
 //   node run-now.mjs run --repo <owner/name> --issue <n> --run-id <id> --action <plan|implement|archive> --attempt <k>
 //   node run-now.mjs install-agent [--interval 300] [--dry-run]
 //   node run-now.mjs uninstall-agent [--dry-run]
+//   node run-now.mjs ensure-labels [--dry-run]
 //
 // tick (launchd runs it every 5 minutes) lists open issues labelled `factory,run-now` in every lane's
 // repos. When there is none it writes nothing and makes no other call. Otherwise it reads the owner's
@@ -25,6 +26,11 @@
 // A fresh lock with an unreadable claim.json counts as a live lane lock. This differs from the lane
 // prompts on purpose: a claim sits in that state between its mkdir and writing claim.json.
 //
+// ensure-labels creates the missing factory labels (run-now included) in every repo of every lane,
+// projects-lane.json repos too, because pick-up creates labels only at claim time and `gh issue edit
+// --add-label run-now` fails on a repo without the label. A repo that fails is reported, not fatal.
+// install-agent (not --dry-run) runs the same step after loading the agent.
+//
 // run is the wrapper: it fills playbooks/run-now.md, runs `claude -p` in the lane's run folder with
 // stdout and stderr in $FACTORY_HOME/run-now/runs/, then releases the claim with the same run id
 // (not_claimed when the session already did) and, for the frontend lane, reaps the dev server.
@@ -43,7 +49,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  UsageError, byPickUpOrder, cmdClaim, cmdRelease, evaluateIssue, lockName, makeDeps, makeGh, withPriority,
+  FACTORY_LABELS, UsageError, byPickUpOrder, cmdClaim, cmdRelease, ensureLabels, evaluateIssue, lockName, makeDeps, makeGh, withPriority,
 } from './pick-up.mjs';
 import { buildLanes, laneForRepo, liveLaneLock, readProjectsConfig } from './lanes.mjs';
 
@@ -187,8 +193,8 @@ export function agentPlan({ home, uid, agentsDir, stateDir, bins, hostEnv = {}, 
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['tick', 'run', 'install-agent', 'uninstall-agent'].includes(cmd)) {
-    throw new UsageError('command must be tick, run, install-agent or uninstall-agent');
+  if (!['tick', 'run', 'install-agent', 'uninstall-agent', 'ensure-labels'].includes(cmd)) {
+    throw new UsageError('command must be tick, run, install-agent, uninstall-agent or ensure-labels');
   }
   const o = { cmd, dryRun: false };
   for (let i = 0; i < rest.length; i++) {
@@ -587,6 +593,22 @@ export async function runWrapper(d, { repo, issue, runId, action, attempt }) {
 
 // ---------- launchd agent ----------
 
+// Every repo of every lane. Dry run lists what is missing and creates nothing.
+export function ensureLaneLabels(d, { dryRun = false } = {}) {
+  const config = readProjectsConfig(d.stateDir);
+  const repos = buildLanes({ codyssey: d.codyssey, projects: config.repos }).flatMap((l) => l.repos.map((r) => r.repo));
+  const out = repos.map((repo) => {
+    try {
+      if (!dryRun) return { repo, created: ensureLabels(d.gh, repo) };
+      const have = new Set(d.gh.listLabels(repo).map((n) => n.toLowerCase()));
+      return { repo, would_create: FACTORY_LABELS.map((l) => l.name).filter((n) => !have.has(n.toLowerCase())) };
+    } catch (e) {
+      return { repo, error: errText(e) };
+    }
+  });
+  return { dry_run: dryRun, ...(config.warnings.length ? { warnings: config.warnings } : {}), repos: out };
+}
+
 export function installAgent(d, { interval = DEFAULT_INTERVAL, dryRun = false } = {}) {
   const node = d.realpath(process.execPath);
   const claude = d.env.FACTORY_RUN_NOW_CLAUDE || d.which('claude');
@@ -612,7 +634,7 @@ export function installAgent(d, { interval = DEFAULT_INTERVAL, dryRun = false } 
     /* not loaded yet */
   }
   d.exec(plan.commands[1][0], plan.commands[1].slice(1));
-  return out;
+  return { ...out, labels: ensureLaneLabels(d) };
 }
 
 export function uninstallAgent(d, { dryRun = false } = {}) {
@@ -635,6 +657,7 @@ export async function main(argv, d = makeRunNowDeps()) {
   const o = parseArgs(argv);
   if (o.cmd === 'tick') return tick(d, { dryRun: o.dryRun });
   if (o.cmd === 'run') return runWrapper(d, o);
+  if (o.cmd === 'ensure-labels') return ensureLaneLabels(d, { dryRun: o.dryRun });
   if (o.cmd === 'install-agent') return installAgent(d, { interval: o.interval, dryRun: o.dryRun });
   return uninstallAgent(d, { dryRun: o.dryRun });
 }
