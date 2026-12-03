@@ -118,6 +118,11 @@ generated reference was edited by hand, so edit the catalog and regenerate inste
   `write-playbook.py`, keeping an existing one and changing only drifted facts. Works on
   any repo.
 
+- `factory-run`: the owner types `/factory-run <owner/repo#n>` in an interactive session to
+  start a factory run on one issue right away, instead of waiting for a lane tick. It checks
+  the lane is idle, claims with `pick-up.mjs claim --issue`, and asks the owner in the session
+  at each stop.
+
 Install `brief-writer` and `brief-to-backlog` together. The second reads what the first writes.
 Install `bootstrap` with `factory-onboard` and `event-model`: the script calls both.
 
@@ -143,21 +148,30 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - `scripts/pick-up.mjs`: `claim`, `release` and `list` for the Desktop scheduled task. A
   claim creates a lock dir in `~/.factory/locks/`, creates any missing factory labels in the
   repo, and labels the issue `factory-running`.
-  `claim` does nothing unless the arm file `~/.factory/armed` exists.
+  `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
+  <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
+  for `/factory-run` whether or not it is armed.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree, so it needs no install of its own. Its test
   `scripts/capture-ui.test.mjs` runs in this repo's recipe.
+- `scripts/dev-server.mjs`: `start`, `stop` and `reap` for the frontend dev server on :3000.
+  `start` takes the port over from any node dev server and records one the factory did not
+  start; `stop` is a required step before the plan stop and at clean-up; `reap` kills a
+  leftover server whose worktree has no live claim. Its test `scripts/dev-server.test.mjs`
+  runs in this repo's recipe.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.
 
 ## scheduled-tasks/
 
-The prompts of the three Claude Desktop scheduled tasks that run the factory pick-up, one per
-repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend)
-and `factory-pickup-tools/SKILL.md` (the tool repos). Each prompt's `--repo` flags name the repos
-its lane watches. The install script writes them into the Desktop task folders.
+The prompts of the four Claude Desktop scheduled tasks that run the factory pick-up, one per
+repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend),
+`factory-pickup-tools/SKILL.md` (the tool repos) and `factory-pickup-projects/SKILL.md` (products
+outside Codyssey). Each prompt's `--repo` flags name the repos its lane watches, except the projects
+lane, which reads its repos from `~/.factory/projects-lane.json` on the machine. The install script
+writes them into the Desktop task folders.
 
 ## Install
 
@@ -168,7 +182,7 @@ side by side, and `nextjs-kanon` and `nextjs-kanon-audit` side by side. Install
 `laravel-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
-`event-model`, `factory-onboard`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files),
+`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files),
 `nextjs-kanon` with `nextjs-kanon-audit`, and the scheduled task prompts, run the install
 script from a checkout of this repo:
 
@@ -181,10 +195,11 @@ The first install runs the script from the checkout. Later runs use the installe
 `origin` and installs `origin/main`, or installs `--ref <ref>` without fetching. It reads files
 from the commit, not the working tree, so a dirty checkout does not matter. It copies
 `playbooks/` into `~/.agents/playbooks/`, each of those skills into `~/.claude/skills/<name>/` and
-each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md`, writes the commit sha to
+each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md` and `factory/session/` into
+`~/.factory/session/.claude/`, writes the commit sha to
 `~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file.
 It writes a task prompt only when the task folder exists, which Claude Desktop creates with the
-task, and lists a missing one under `skipped`. It refuses with exit 3 while a claim lock in
+task, and lists a missing one under `skipped`. It creates the session profile folder itself. It refuses with exit 3 while a claim lock in
 `~/.factory/locks/` is live. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
 or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
 `.agents/playbooks/` by hand instead.
@@ -196,11 +211,26 @@ For unattended runs:
 
 - Register the report MCP server once:
   `claude mcp add --scope user report-stage -- sh <dashboard checkout>/mcp/report-stage/run.sh`.
-- Create each lane task once in Claude Desktop: `factory-pickup`, `factory-pickup-frontend` and
-  `factory-pickup-tools`, Hourly, Auto permission mode. The instructions text does not matter.
+- Write `~/.factory/projects-lane.json` for the projects lane (never commit it). It maps each
+  `<owner>/<name>` to its `checkout`, `brain` and `brain_repo`, all absolute paths. The lane ends
+  with `config error` when the file is missing.
+- Create each lane task once in Claude Desktop: `factory-pickup`, `factory-pickup-frontend`,
+  `factory-pickup-tools` and `factory-pickup-projects`, Hourly, Auto permission mode. The instructions text does not matter.
   Then run the install: it writes each prompt from `scheduled-tasks/` over the task's file, and
   each armed tick with no live claim lock reinstalls it (the install refuses while any lane holds
   one). Schedule, folder and permission mode stay in Desktop.
+- Once `~/.factory/session/.claude/settings.json` exists, set each lane task's folder to
+  `~/.factory/session` in the Desktop UI. The folder appears only after an install by the new
+  `install.mjs`: the second armed tick with no live claim lock after the merge (the first tick still
+  runs the old installer), or `node playbooks/scripts/install.mjs --source <checkout>` from a pulled
+  checkout. Check that the file exists before you point the tasks at it. Move one lane's task first and check one real tick in it: `report_stage` is reachable and
+  `node ~/.agents/playbooks/scripts/startup-load.mjs --cwd ~/.factory/session` reports a main-session
+  number. Only then move the other three lanes. The folder holds the lean session profile (`factory/session/` in this repo): its
+  `.claude/settings.json` turns off the plugins no run uses, allows only the MCP servers factory
+  runs call and turns auto memory off, and its `factory-shell` agent runs shell-only steps with
+  Bash and nothing else. A plugin you enable later loads in factory sessions until it is added to
+  `enabledPlugins` as `false` in `factory/session/settings.json`. Measure the effect with
+  `node ~/.agents/playbooks/scripts/startup-load.mjs --cwd ~/.factory/session`.
 - One-time bootstrap after the PR that added `scheduled-tasks/` merges. The live prompts have no
   install step, and the installed `install.mjs` does not know task prompts, so no tick installs
   them. Pull `main` in the codyssey-skills checkout and run

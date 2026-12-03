@@ -1,12 +1,29 @@
 #!/usr/bin/env python3
 """Prove a repository's .factory/recipe.yml from a clean state.
 
-Usage: python3 prove-recipe.py REPO [--out FILE] [--keep-going] [--timeout SECONDS] [--keep-copy]
+Usage: python3 prove-recipe.py REPO [--rev REV] [--out FILE] [--gates-out FILE] [--keep-going]
+                               [--timeout SECONDS] [--keep-copy] [--workdir DIR]
 
-Clones REPO (a local git repository) into a temp directory, so vendor/, .env and untracked
-files are gone. Runs setup steps in order (stops at the first failure), then every check in
-order (stops at the first failure unless --keep-going), and always runs teardown. Prints JSON
-evidence and writes it to --out. Exit code 0 only when every step passed; 2 on bad input.
+Clones REPO (a local git repository, or a linked worktree of one) into a temp directory, so
+vendor/, .env and untracked files are gone, and checks out REV (default HEAD) there. Runs setup
+steps in order (stops at the first failure), then every check in order (stops at the first
+failure unless --keep-going), and always runs teardown. Prints JSON evidence and writes it to
+--out. Exit code 0 only when every step passed; 1 when a step failed; 2 on bad input or an
+error before any step.
+
+Right after the clone, REPO's refs/remotes/origin/* are copied into it, so origin/main in the
+clone is REPO's origin/main (a check like `git diff origin/main` then works).
+
+--rev REV       the commit to prove, resolved in REPO. evidence.head is the full sha it resolved to.
+--workdir DIR   parent folder for the temp clone (created if missing). Use it when TMPDIR is
+                not writable. The environment is not changed.
+--gates-out FILE  write {"head_sha", "gates"} in the dashboard evidence shape: one row per setup
+                step, check and teardown step, each with exactly gate, command, exit_code,
+                result. Checks use their recipe name as the gate. A check that did not run
+                (setup failed, or an earlier check failed without --keep-going) has result
+                "not_exercised" and exit_code -1. The file is NOT written when the proof errors
+                before any step (bad recipe, clone failure), so a missing file never reads as
+                evidence.
 
 The recipe is a fixed, restricted YAML shape (see parse_recipe). Anything else is an error.
 """
@@ -155,26 +172,72 @@ def git(*args, cwd=None):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
 
 
-def prove(repo, keep_going=False, timeout=1800, keep_copy=False):
+def gate_row(gate, command, exit_code, result):
+    return {"gate": gate[:100], "command": command[:1000], "exit_code": exit_code, "result": result}
+
+
+def build_gates(recipe, steps):
+    """Dashboard evidence rows, in recipe order. Checks that did not run are not_exercised."""
+    done = {(s["phase"], s["name"]): s for s in steps}
+    rows = []
+    for phase in SECTIONS:
+        for step in recipe[phase]:
+            r = done.get((phase, step["name"]))
+            if phase == "checks":
+                name = step["name"]
+                if r is None:
+                    rows.append(gate_row(name, step["run"], -1, "not_exercised"))
+                else:
+                    rows.append(gate_row(name, r["command"], r["exit_code"], "pass" if r["passed"] else "fail"))
+            elif r is not None:
+                rows.append(gate_row(f"{phase}:{step['name']}", r["command"], r["exit_code"],
+                                     "pass" if r["passed"] else "fail"))
+    return rows
+
+
+def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", workdir=None):
     repo = os.path.abspath(repo)
-    evidence = {"repo": repo, "head": None, "clean": False, "started": datetime.datetime.now().isoformat(timespec="seconds"),
-                "steps": [], "passed": False, "error": None}
+    evidence = {"repo": repo, "rev": rev, "head": None, "clean": False,
+                "started": datetime.datetime.now().isoformat(timespec="seconds"),
+                "workdir": None, "steps": [], "passed": False, "error": None}
     recipe_path = os.path.join(repo, ".factory", "recipe.yml")
-    head = git("rev-parse", "HEAD", cwd=repo)
+    head = git("rev-parse", "--verify", "--quiet", rev + "^{commit}", cwd=repo)
     if head.returncode != 0:
-        evidence["error"] = f"{repo} is not a git repository with a commit: {head.stderr.strip()}"
+        why = head.stderr.strip() or f"{rev!r} does not name a commit"
+        evidence["error"] = f"{repo} is not a git repository with a commit {rev!r}: {why}"
         return evidence
     evidence["head"] = head.stdout.strip()
-    tmp = tempfile.mkdtemp(prefix="prove-recipe-")
+    parent = os.path.abspath(workdir) if workdir else os.environ.get("TMPDIR") or "/tmp"
+    try:
+        if workdir:
+            os.makedirs(parent, exist_ok=True)
+        else:
+            parent = tempfile.gettempdir()
+        tmp = tempfile.mkdtemp(prefix="prove-recipe-", dir=parent)
+    except OSError as e:
+        evidence["workdir"] = parent
+        evidence["error"] = (f"cannot create a temp folder in {parent}: {e}. "
+                             "Pass --workdir DIR with a writable folder.")
+        return evidence
+    evidence["workdir"] = parent
     copy = os.path.join(tmp, "clean")
     try:
         clone = git("clone", "--quiet", "--no-hardlinks", repo, copy)
         if clone.returncode != 0:
             evidence["error"] = f"git clone failed: {clone.stderr.strip()}"
             return evidence
+        # Make origin/<branch> in the clone mean what it means in the source repo.
+        refs = git("fetch", "--quiet", "--no-tags", repo, "+refs/remotes/origin/*:refs/remotes/origin/*", cwd=copy)
+        if refs.returncode != 0:
+            evidence["error"] = f"copying remote-tracking refs into the clone failed: {refs.stderr.strip()}"
+            return evidence
         co = git("checkout", "--quiet", evidence["head"], cwd=copy)
         if co.returncode != 0:
-            evidence["error"] = f"checkout of HEAD failed: {co.stderr.strip()}"
+            # The commit may not be reachable from a branch or tag (for example a detached HEAD).
+            git("fetch", "--quiet", repo, evidence["head"], cwd=copy)
+            co = git("checkout", "--quiet", evidence["head"], cwd=copy)
+        if co.returncode != 0:
+            evidence["error"] = f"checkout of {rev} ({evidence['head']}) failed: {co.stderr.strip()}"
             return evidence
         evidence["clean"] = True
         evidence["copy"] = copy
@@ -183,8 +246,10 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False):
             with open(recipe_file, encoding="utf-8") as f:
                 recipe = parse_recipe(f.read())
         except FileNotFoundError:
-            evidence["error"] = ".factory/recipe.yml is not committed at HEAD" + (
-                " (it exists in the working tree but is not committed)" if os.path.exists(recipe_path) else "")
+            at = "HEAD" if rev == "HEAD" else f"{rev} ({evidence['head'][:12]})"
+            evidence["error"] = f".factory/recipe.yml is not committed at {at}" + (
+                " (it exists in the working tree but is not committed)"
+                if os.path.exists(recipe_path) and rev == "HEAD" else "")
             return evidence
         except RecipeError as e:
             evidence["error"] = f"recipe.yml: {e}"
@@ -211,6 +276,7 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False):
             if not r["passed"]:
                 ok = False
         evidence["passed"] = ok
+        evidence["_gates"] = build_gates(recipe, evidence["steps"])
         return evidence
     finally:
         if keep_copy:
@@ -223,7 +289,12 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("repo", help="path to a local git repository")
+    ap.add_argument("--rev", default="HEAD", help="commit to prove, resolved in REPO (default HEAD)")
     ap.add_argument("--out", help="write the JSON evidence to this file")
+    ap.add_argument("--gates-out", help="write {head_sha, gates} in the dashboard shape to this file; "
+                    "not written when the proof errors before any step")
+    ap.add_argument("--workdir", help="parent folder for the temp clone (created if missing); "
+                    "use when TMPDIR is not writable")
     ap.add_argument("--keep-going", action="store_true", help="run every check even after one fails")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds allowed per step (default 1800)")
     ap.add_argument("--keep-copy", action="store_true", help="leave the clean copy on disk for debugging")
@@ -231,12 +302,17 @@ def main(argv=None):
     if not os.path.isdir(args.repo):
         print(f"error: {args.repo} is not a directory", file=sys.stderr)
         return 2
-    evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy)
+    evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy, args.rev, args.workdir)
+    gates = evidence.pop("_gates", None)
     text = json.dumps(evidence, indent=2)
     print(text)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(text + "\n")
+    if args.gates_out and gates and evidence["steps"]:
+        with open(args.gates_out, "w", encoding="utf-8") as f:
+            json.dump({"head_sha": evidence["head"], "gates": gates}, f, indent=2)
+            f.write("\n")
     if evidence["error"] and not evidence["steps"]:
         return 2
     return 0 if evidence["passed"] else 1

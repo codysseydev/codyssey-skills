@@ -101,6 +101,21 @@
           "status": "active"
         },
         {
+          "id": "ARCH-016",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A write slice **MUST NOT** drop its command or handler because the work looks like infrastructure (a session, a cache); the infrastructure goes behind a contract the handler calls. Every action folder holding a `*Controller` therefore holds a `*Command` and a `*CommandHandler`, or a `*QueryHandler`.",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "An architecture test (`tests/Architecture/SliceCompletenessTest.php`) fails on an action folder that holds a `*Controller` but neither a `*Command` and `*CommandHandler` pair nor a `*QueryHandler`. It skips `Tests/` folders. Does not check that the handler does real work.",
+              "status": "verified"
+            }
+          ],
+          "status": "active"
+        },
+        {
           "id": "ARCH-006",
           "family": "architecture",
           "scope": "laravel",

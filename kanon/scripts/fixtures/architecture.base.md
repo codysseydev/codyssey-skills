@@ -33,6 +33,10 @@ not re-derive those families' per-line findings.
   - Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`,
     `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria
     listing **MAY** omit the query object.
+- A write slice **MUST NOT** drop its command or handler because the work looks
+  like infrastructure (a session, a cache); the infrastructure goes behind a
+  contract the handler calls. Every action folder holding a `*Controller`
+  therefore holds a `*Command` and a `*CommandHandler`, or a `*QueryHandler`.
 - Slice pieces **MUST** be co-located in that one folder. Code **MUST NOT** be
   scattered across type-named folders (`Controllers/`, `Requests/`, `Resources/`,
   `Enums/`, `Events/`, `Listeners/` inside a module).
