@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { lockName } from './pick-up.mjs';
 import {
   LockTimeoutError, RefusedError, UsageError, cmdLock, cmdRelease, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
-  lockMatchesWorktree, main, makeSys, parseArgs, parseLsofCwd, parseLsofPids, parsePs,
+  lockMatchesWorktree, main, makeSys, parseArgs, parseLsofCwd, parseLsofPids, parsePs, takeOverStale, TAKEOVER_MUTEX_MS, TAKEOVER_POLL_MS,
 } from './dev-server.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./dev-server.mjs', import.meta.url));
@@ -538,8 +538,8 @@ const freePort = () => new Promise((res, rej) => {
   });
 });
 
-const cli = (args) => {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+const cli = (args, factoryHome) => {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: factoryHome } });
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : undefined, err: r.stderr };
 };
 
@@ -572,7 +572,7 @@ test('integration: start, take over, stop and reap against real node processes',
   for (let i = 0; i < 50 && !makeSys().listeners(port).length; i += 1) await new Promise((r) => setTimeout(r, 100));
   assert.ok(alive(outsiderPid), 'outsider server runs');
 
-  const started = cli(['start', ...common, '--', process.execPath, launcher]);
+  const started = cli(['start', ...common, '--', process.execPath, launcher], root);
   assert.equal(started.code, 0, started.err);
   assert.equal(started.out.took_over.length, 1);
   assert.equal(started.out.took_over[0].pid, outsiderPid);
@@ -584,13 +584,13 @@ test('integration: start, take over, stop and reap against real node processes',
   assert.equal(JSON.parse(readFileSync(join(evidence, 'dev-server-takeover.json'), 'utf8'))[0].pid, outsiderPid);
 
   // 2. Reap leaves it alone: its cwd is outside the factory worktrees root.
-  const reaped = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')]);
+  const reaped = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
   assert.equal(reaped.code, 0);
   assert.deepEqual(reaped.out.reaped, []);
   assert.ok(state.pids.every(alive), 'still running after reap');
 
   // 3. Stop kills the whole tree and frees the port.
-  const stopped = cli(['stop', '--evidence', evidence, '--port', String(port)]);
+  const stopped = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
   console.log('integration stop output:', JSON.stringify(stopped.out));
   assert.equal(stopped.code, 0, stopped.err);
   assert.deepEqual(stopped.out.stopped.sort(), [...state.pids].sort());
@@ -599,17 +599,17 @@ test('integration: start, take over, stop and reap against real node processes',
   assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
 
   // 4. Stop again is a no-op.
-  const again = cli(['stop', '--evidence', evidence, '--port', String(port)]);
+  const again = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
   assert.equal(again.code, 0);
   assert.deepEqual(again.out, { ok: true, stopped: [] });
 
   // 5. Reap kills a leftover inside the factory worktrees root.
   const fwt = join(root, 'factory-worktrees', 'codyssey-frontend-1040');
   mkdirSync(fwt, { recursive: true });
-  const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher]);
+  const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher], root);
   assert.equal(left.code, 0, left.err);
   const leftPids = left.out.pids;
-  const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')]);
+  const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
   console.log('integration reap output:', JSON.stringify(reaped2.out));
   assert.equal(reaped2.code, 0);
   assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
@@ -869,5 +869,99 @@ test('parseArgs: lock and release need --run-id and --port and take no --evidenc
     ['stop', '--evidence', '/e', '--run-id', 'r'], ['reap', '--lock-wait', '5']]) {
     assert.throws(() => parseArgs(argv, env), UsageError, argv.join(' '));
   }
+  rmSync(wt, { recursive: true });
+});
+
+const clearMutex = (h) => rmSync(join(h.ports, `.takeover-${UNUSED_PORT}`), { recursive: true, force: true });
+const mutexPath = (h) => join(h.ports, `.takeover-${UNUSED_PORT}`);
+
+test('takeover removes only the holder it judged stale, and always removes its mutex', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const w = lockWorld();
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  const judged = readHolder(h);
+  // Same stale holder: removed.
+  rmSync(join(h.locks, lockName(REPO, 167)), { recursive: true });
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), true);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
+  assert.equal(existsSync(mutexPath(h)), false);
+  // Another run took the port between the judgement and the removal: its live lock stays.
+  claim(h, 'run-a', 167);
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  const staleJudged = { ...judged, run_id: 'run-gone' };
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), staleJudged), true);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  assert.equal(existsSync(mutexPath(h)), false);
+  // The judged holder is the current one but became live again: it stays too.
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), readHolder(h)), true);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  rmSync(h.home, { recursive: true });
+});
+
+test('a held takeover mutex makes the taker poll again; one older than 30 seconds is cleared', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  claim(h, 'run-b', 168);
+  const w = lockWorld();
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  const judged = readHolder(h);
+  rmSync(join(h.locks, lockName(REPO, 167)), { recursive: true });
+  // Fresh mutex: not taken over, port folder untouched, mutex kept, and cmdLock sleeps one short poll.
+  mkdirSync(mutexPath(h));
+  utimesSync(mutexPath(h), new Date(T0 - 5_000), new Date(T0 - 5_000));
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), false);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  assert.equal(existsSync(mutexPath(h)), true);
+  w.onSleep = async () => { clearMutex(h); w.onSleep = undefined; };
+  const got = await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 }));
+  assert.equal(got.taken, true);
+  assert.deepEqual(w.sleeps, [TAKEOVER_POLL_MS]);
+  assert.deepEqual(readdirSync(h.ports), [String(UNUSED_PORT)]);
+  // Old mutex (a crashed taker): removed, and the next try takes the stale port over.
+  rmSync(join(h.locks, lockName(REPO, 168)), { recursive: true });
+  mkdirSync(mutexPath(h));
+  const old = new Date(T0 - TAKEOVER_MUTEX_MS - 1000);
+  utimesSync(mutexPath(h), old, old);
+  claim(h, 'run-c', 169);
+  const taken = await cmdLock(w.sys, lockOpts(h, 'run-c', { lockWaitS: 0 }));
+  assert.equal(taken.taken, true);
+  assert.equal(readHolder(h).run_id, 'run-c');
+  assert.deepEqual(readdirSync(h.ports), [String(UNUSED_PORT)]);
+  rmSync(h.home, { recursive: true });
+});
+
+test('start --run-id releases a lock it newly took when start fails, and keeps one the run already held', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const evidence = tmp();
+  const startOpts = lockOpts(h, 'run-a', { evidence, worktree: evidence });
+  // Non-node listener: refused, lock taken by this call is released.
+  const refusing = fakeWorld({ table: [{ pid: 5, ppid: 1, command: '/usr/bin/other' }], listening: { [UNUSED_PORT]: [5] }, cwds: {} });
+  await assert.rejects(cmdStart(refusing.sys, startOpts), RefusedError);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
+  // The server never listens: abort, lock released.
+  const silent = lockWorld();
+  silent.sys.spawnDetached = () => ({ pid: undefined, error: new Error('nope') });
+  await assert.rejects(cmdStart(silent.sys, startOpts), /could not start/);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
+  // Already held by the same run id: a failing start leaves it held.
+  await cmdLock(silent.sys, lockOpts(h, 'run-a'));
+  await assert.rejects(cmdStart(silent.sys, startOpts), /could not start/);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  rmSync(evidence, { recursive: true });
+  rmSync(h.home, { recursive: true });
+});
+
+test('parseArgs rejects an empty --run-id or --lane and a value that starts with --', () => {
+  const env = { HOME: '/h', FACTORY_HOME: '/fh' };
+  const wt = tmp();
+  for (const flag of ['--run-id', '--lane']) {
+    for (const v of ['', '--port']) {
+      assert.throws(() => parseArgs(['start', '--worktree', wt, '--evidence', '/e', flag, v, '--', 'x'], env), UsageError, `${flag} ${JSON.stringify(v)}`);
+    }
+  }
+  assert.throws(() => parseArgs(['lock', '--run-id', '', '--port', '3000'], env), UsageError);
+  assert.equal(parseArgs(['lock', '--run-id', 'r', '--lane', 'l', '--port', '3000'], env).lane, 'l');
   rmSync(wt, { recursive: true });
 });

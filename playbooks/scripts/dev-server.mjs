@@ -24,9 +24,8 @@
 // One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 3 the port lock stayed held by another
 // run for the whole wait, 1 unexpected error.
 import { execFileSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
@@ -40,6 +39,8 @@ export const STALE_MS = 4 * 60 * 60 * 1000; // same rule as pick-up.mjs and the 
 export const DEFAULT_LOCK_WAIT_S = 1200;
 export const LOCK_POLL_MS = 5000;
 export const HOLDERLESS_GRACE_MS = 60_000;
+export const TAKEOVER_MUTEX_MS = 30_000;
+export const TAKEOVER_POLL_MS = 200;
 const NODE_FAMILY = new Set(['node', 'pnpm', 'npm', 'npx', 'next', 'next-server', 'vite', 'bun']);
 // Matched against the executable's base name and its .app bundle names, never the whole command
 // line, so a path or argument that happens to say "chrome" or "docker" does not count.
@@ -362,25 +363,31 @@ function portState(sys, o) {
   return { state: live ? 'live' : 'stale', holder };
 }
 
-function takeOverStale(o, judged) {
-  const dir = join(o.ports, String(o.port));
-  const aside = join(o.ports, `.stale-${o.port}.${Date.now()}.${randomUUID()}`);
+// Removes the port folder of a holder judged stale, under a mutex folder so two takers never
+// both remove. Returns false when another run holds the mutex. A mutex over 30 s old (a taker
+// that crashed) is removed, and the caller polls again.
+export function takeOverStale(sys, o, judged) {
+  const mutex = join(o.ports, `.takeover-${o.port}`);
   try {
-    renameSync(dir, aside);
+    mkdirSync(mutex);
   } catch (e) {
-    if (e.code === 'ENOENT') return;
-    throw e;
-  }
-  const moved = readJson(join(aside, 'holder.json'), undefined);
-  if (JSON.stringify(moved) === JSON.stringify(judged)) {
-    rmSync(aside, { recursive: true, force: true });
-    return;
+    if (e.code !== 'EEXIST') throw e;
+    try {
+      if (sys.now() - statSync(mutex).mtimeMs > TAKEOVER_MUTEX_MS) rmSync(mutex, { recursive: true, force: true });
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+    }
+    return false;
   }
   try {
-    renameSync(aside, dir);
-  } catch (e) {
-    if (e.code !== 'ENOTEMPTY' && e.code !== 'EEXIST') throw e;
+    const now = portState(sys, o);
+    if (now.state === 'stale' && JSON.stringify(now.holder) === JSON.stringify(judged)) {
+      rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(mutex, { recursive: true, force: true });
   }
+  return true;
 }
 
 async function waitOrTimeout(sys, o, start, holder) {
@@ -403,7 +410,9 @@ async function takeLock(sys, o) {
       const { state, holder } = portState(sys, o);
       if (state === 'free') continue;
       if (holder?.run_id === o.runId) return { taken: false, holder };
-      if (state === 'stale') takeOverStale(o, holder);
+      if (state === 'stale') {
+        if (!takeOverStale(sys, o, holder)) await sys.sleep(TAKEOVER_POLL_MS);
+      }
       else await waitOrTimeout(sys, o, start, holder);
       continue;
     }
@@ -474,6 +483,15 @@ export async function cmdStart(sys, o) {
     const { taken, holder } = await takeLock(sys, o);
     lock = { taken, run_id: holder.run_id };
   } else await waitForFree(sys, o);
+  try {
+    return await startServer(sys, o, lock);
+  } catch (e) {
+    if (lock?.taken) await cmdRelease(sys, o);
+    throw e;
+  }
+}
+
+async function startServer(sys, o, lock) {
   mkdirSync(o.evidence, { recursive: true });
   const stopResults = await cmdStop(sys, o);
   const tookOver = [];
@@ -595,6 +613,7 @@ export function parseArgs(argv, env = process.env) {
     const v = rest[i + 1];
     const need = () => {
       if (v === undefined) throw new UsageError(`${f} needs a value`);
+      if ((f === '--run-id' || f === '--lane') && (v === '' || v.startsWith('--'))) throw new UsageError(`${f} needs a non-empty value that does not start with --`);
       i += 1;
       given.add(f);
       return v;
