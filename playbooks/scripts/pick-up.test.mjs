@@ -1751,3 +1751,54 @@ test('drop --only: the dropped entry shows on the none result', async () => {
   const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
   assert.deepEqual(out, { status: 'none', reason: 'not an issue', dropped: [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }], stale: [] });
 });
+
+const handStartedLock = (f, extra = {}) => {
+  const dir = limitLock(f, { ...resumable(), ...extra });
+  const file = join(dir, 'claim.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), hand_started: true }));
+  return dir;
+};
+
+test('hand-started: a fresh --only claim writes hand_started, a lane claim does not', async () => {
+  const f = fake({ issues: { [R]: [issue(1), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  await cmdClaim(f.d, { repos: [R], runId: OLD_RUN, dryRun: false });
+  const claim = (n) => JSON.parse(readFileSync(join(f.stateDir, 'locks', `o-r-${n}`, 'claim.json'), 'utf8'));
+  assert.equal(claim(1).hand_started, true);
+  assert.equal('hand_started' in claim(2), false);
+});
+
+test('hand-started: an adoption under --only marks the adopted claim, a lane adoption does not', async () => {
+  const mk = () => fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const a = mk();
+  const dirA = limitLock(a, resumable());
+  await cmdClaim(a.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.equal(JSON.parse(readFileSync(join(dirA, 'claim.json'), 'utf8')).hand_started, true);
+  const b = mk();
+  const dirB = limitLock(b, resumable());
+  await cmdClaim(b.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal('hand_started' in JSON.parse(readFileSync(join(dirB, 'claim.json'), 'utf8')), false);
+});
+
+test('hand-started: a lock whose transcript ends at the limit stays running and is not adopted by a lane claim or --only', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  const dir = handStartedLock(f);
+  assert.equal(classify(f).state, 'running');
+  assert.deepEqual(cmdBusy(f.d, { repos: [R] }).state, 'running');
+  const lane = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(lane.resumed, undefined);
+  assert.equal(lane.issue, 2);
+  const only = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.equal(only.status, 'none');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'claim.json'), 'utf8')).run_id, OLD_RUN);
+});
+
+test('hand-started: the lock goes stale at claimed_at + 4 hours, even with a weekly limit in the transcript', () => {
+  const at = (nowMs) => {
+    const f = fake({ nowMs });
+    handStartedLock(f, { claimedAt: T0, stoppedAt: T0 + 3 * 24 * H, type: 'seven_day' });
+    return classify(f).state;
+  };
+  assert.equal(at(T0 + 4 * H), 'running');
+  assert.equal(at(T0 + 4 * H + 1), 'stale');
+});

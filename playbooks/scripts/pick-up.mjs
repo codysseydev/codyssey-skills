@@ -25,7 +25,10 @@
 // Before it adopts, claim reads the issue. A resumable lock whose issue is gone, lost the factory
 // label, or is closed for a non-archive action is released instead (comment, `released` event) and
 // listed under `dropped` ([{repo, issue, run_id, reason}], present on any claim result when
-// non-empty); claim then goes on to the next resumable lock or a normal claim.
+// non-empty); claim then goes on to the next resumable lock or a normal claim. A claim made with
+// --only (hand-started, an interactive session) writes `hand_started: true` into claim.json, also when
+// it adopts a lock. Such a lock is never paused or resumable: classifyLock skips its transcript, so it is
+// running until the 4 hour rule makes it stale, and no tick or --only claim adopts it.
 //
 // State lives in $FACTORY_HOME (default ~/.factory): `armed` (arm file),
 // `locks/<owner>-<repo>-<issue>/claim.json` (it holds the attempt), and
@@ -457,7 +460,7 @@ export function lockIsStale(lock, nowMs) {
 export function classifyLock(d, lock, nowMs = d.now()) {
   if (lock.kind === 'readable') {
     const { claim } = lock;
-    const stop = findLimitStop({
+    const stop = claim.hand_started === true ? undefined : findLimitStop({
       projectsDir: d.claudeProjects, runId: claim.run_id, claimedAtMs: Date.parse(claim.claimed_at),
     });
     if (stop) {
@@ -657,7 +660,7 @@ function lockFolders(d, repos) {
 // Takes over a resumable lock for a new run: {status: 'claimed', resumed: true, ...} or undefined when
 // another claim adopted it first (EEXIST on adopted-<old run id>). Same repo, issue, action and
 // attempt; new run_id and claimed_at; `resumed_from` names the old run.
-async function adoptLock(d, found, { runId, dryRun, stale }) {
+async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
   const { path, repo, issue, claim, classified: { stop } } = found;
   const oldRunId = claim.run_id;
   const adoptedAt = iso(d);
@@ -684,7 +687,7 @@ async function adoptLock(d, found, { runId, dryRun, stale }) {
   };
   if (!dryRun) {
     try {
-      writeClaim({ repo: claim.repo, issue: claim.issue, action: claim.action, attempt: claim.attempt, run_id: runId, claimed_at: adoptedAt, resumed_from: oldRunId });
+      writeClaim({ repo: claim.repo, issue: claim.issue, action: claim.action, attempt: claim.attempt, run_id: runId, claimed_at: adoptedAt, resumed_from: oldRunId, ...(handStarted ? { hand_started: true } : {}) });
       d.gh.comment(
         repo,
         issue,
@@ -782,7 +785,7 @@ async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped)
       if (await dropLock(d, found, reason, dryRun)) dropped.push({ repo: f.repo, issue: f.issue, run_id: lock.claim.run_id, reason });
       continue;
     }
-    const out = await adoptLock(d, found, { runId, dryRun, stale });
+    const out = await adoptLock(d, found, { runId, dryRun, stale, handStarted: Boolean(only) });
     if (out) return out;
   }
   return undefined;
@@ -835,7 +838,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
     try {
       writeFileSync(
         join(dir, 'claim.json'),
-        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt }, null, 2)
+        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(only ? { hand_started: true } : {}) }, null, 2)
       );
       ensureLabels(d.gh, e.repo);
       d.gh.addLabel(e.repo, e.issue.number, RUNNING);
