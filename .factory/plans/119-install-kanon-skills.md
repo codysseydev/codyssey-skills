@@ -9,7 +9,7 @@ Kind (#82): feature
 
 #119: `install.mjs` installs `laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon` and `nextjs-kanon` into `~/.claude/skills/<name>/`, so those installed copies stop lagging `kanon/` on main, and the `standards-discovery` snapshot of the Laravel and Symfony references keeps syncing.
 
-#82: the docs say an install can be refused for as long as any lane holds a claim lock, and that the lane's final message reports `refused`. No code change for #82.
+#82: the docs say an install can be refused for as long as any lane holds a running claim lock, and that the lane's final message reports `refused`. No code change for #82.
 
 ## Decisions already made (owner, 2026-11-26)
 
@@ -123,18 +123,18 @@ No other file changes. `kanon/`, `scheduled-tasks/`, `kanon/standards-discovery/
 | 1 | #119: `laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon` and `nextjs-kanon` install into `~/.claude/skills/<name>/` | New test above, the `laravel-kanon-audit/SKILL.md` and `nextjs-kanon/SKILL.md` assertions and the membership assertion. Command: `node --test --test-name-pattern 'a Kanon skill reference file installs' playbooks/scripts/install.test.mjs` |
 | 2 | #119: a reference file of `laravel-kanon` or `symfony-kanon` installs to both its skill folder and the `standards-discovery` snapshot | Same test, the two `deepEqual` reads for `php-core.md` and `symfony.md`. Fails on main, passes after the fix. |
 | 3 | #119: the other install behaviours are unchanged (no delete, mtimes, locks, symlink refusals, task prompts) | The full `install-tests` recipe check. |
-| 4 | #82: `playbooks/factory.md`, README "Install" and `.factory/playbook.md` say an install can be refused for as long as any lane holds a claim lock, and that the lane's final message reports `refused` | Read the three files after the change. `check-playbooks.mjs` exits 0 with the new `factory.md` installed in a temp HOME, 1 when a quoted anchor changes (see below). |
-| 5 | Tests pass per `.factory/recipe.yml` | The 12 recipe checks at the head commit, clean tree. |
+| 4 | #82: `playbooks/factory.md`, README "Install" and `.factory/playbook.md` say an install can be refused for as long as any lane holds a running claim lock, and that the lane's final message reports `refused` | Read the three files after the change. `check-playbooks.mjs` exits 0 with the new `factory.md` installed in a temp HOME, 1 when a quoted anchor changes (see below). |
+| 5 | Tests pass per `.factory/recipe.yml` | The 15 recipe checks, proven from a clean clone at the pushed head commit (stage 5: `prove-recipe.py`, rows from `proof-gates.json`). |
 
-Row 4 and the `check-playbooks.mjs` run: copy `playbooks/factory.md` to `$T/.agents/playbooks/` under a temp dir `$T` and run `HOME=$T node ~/.claude/plugins/cache/pstack-claude/pstack/<newest version>/skills/poteto-mode/scripts/check-playbooks.mjs $T` (newest at planning time: 0.9.143). Expect exit 0. The edit touches only line 22, which holds no pstack anchor, so no altered-anchor run is needed beyond confirming exit 0. The real `~/.agents`, `~/.claude/skills`, `~/.claude/scheduled-tasks` and `~/.factory` are not touched.
+Row 4 and the `check-playbooks.mjs` run: copy `playbooks/factory.md` to `$T/.agents/playbooks/` under a temp dir `$T` and run `HOME=$T node ~/.claude/plugins/cache/pstack-claude/pstack/<newest version>/skills/poteto-mode/scripts/check-playbooks.mjs $T` (newest on 2026-12-03: 0.9.143, re-run against current main's `factory.md`: exit 0). Expect exit 0. The edit touches only line 22, which holds no pstack anchor, so no altered-anchor run is needed beyond confirming exit 0. The real `~/.agents`, `~/.claude/skills`, `~/.claude/scheduled-tasks` and `~/.factory` are not touched.
 
 Test-first rows: #119 is a `test-first` gate with `--command 'node --test --test-name-pattern "a Kanon skill reference file installs" playbooks/scripts/install.test.mjs'`. #82 is docs only: a `test-first` row with `--none "docs only, no behaviour to test"`, result `not_exercised`, reason under `## Merge assessment`. Since one PR closes both and the PR is a bug fix for #119, the gate runs with the command, and the #82 docs-only reason goes in the merge assessment.
 
 ## Probes against the code
 
-Base 99bd2e6, worktree `.claude/worktrees/agent-a73b5ed0819abb560`.
+Planning probes at base 99bd2e6 (worktree `.claude/worktrees/agent-a73b5ed0819abb560`), rechecked at 28afce8 on 2026-12-03.
 
-- Baseline, all 12 recipe checks pass: pick-up 108, post-merge 23, capture-ui 115, trial-decision 39, test-first 36 tests pass; bootstrap 5, event-model 4, factory-onboard 29 OK; install 30 and kanon-catalog-tests 43 pass; kanon-catalog-check prints `catalog ok: 14 family file(s), 326 entries`; standards-discovery-tests did not finish within 3 minutes at planning time (the suite is slow when other runs share the machine), so its pass count is not recorded here. The build records it at the head commit.
+- Baseline at 99bd2e6, 12 recipe checks pass: pick-up 108, post-merge 23, capture-ui 115, trial-decision 39, test-first 36 tests pass; bootstrap 5, event-model 4, factory-onboard 29 OK; install 30 and kanon-catalog-tests 43 pass; kanon-catalog-check prints `catalog ok: 14 family file(s), 326 entries`; standards-discovery-tests did not finish within 3 minutes. Those counts are stale: main now has 15 recipe checks and more tests (`install.test.mjs` grew with #150, #160, #172 and #174), and the catalog moved (#137, #144, #157). The recheck on 28afce8 did not re-run the suites. The build records the counts at the head commit from the clean-clone proof.
 - The trap, proven with a throwaway script (not committed) that calls `planInstall` on `origin/main` through the real git boundary, before and after pushing the four names onto `KANON_SKILLS`:
 
 ```
@@ -142,18 +142,21 @@ before {"snapshot_laravel_refs":13,"snapshot_symfony_refs":1,"skill_laravel_refs
 after  {"snapshot_laravel_refs":0,"snapshot_symfony_refs":0,"skill_laravel_refs":13,"skill_symfony_refs":1,"skill_laravel_audit":1,"skill_nextjs":20,"total":118}
 ```
 
-Adding the names alone moves all 13 Laravel and 1 Symfony reference files from the snapshot to the skill folder, so `standards-discovery/kanon/*/references/` receives nothing. With the fix the expected total is 118 plus 14 doubled entries.
+Adding the names alone moves all 13 Laravel and 1 Symfony reference files from the snapshot to the skill folder, so `standards-discovery/kanon/*/references/` receives nothing. With the fix the expected total is 118 plus 14 doubled entries, 132 at 99bd2e6. These totals are at 99bd2e6 only: at 28afce8 the same probe (temp target dirs, so no task folder exists and `existingOnly` prompts are skipped) prints `{"snap_laravel":13,"snap_sym":1,"total":106}` before the change, because the session profile, `factory-run` and the new lane prompt added files. The trap still holds at 28afce8: `planInstall` still uses `map.find` (line 134) and `KANON_SNAPSHOT` entries still come after `KANON_SKILLS` entries in `installMap` (lines 55 and 57). The kanon file counts on main are unchanged: 13 files under `kanon/laravel-kanon/references/`, 1 under `kanon/symfony-kanon/references/`, 20 under `kanon/nextjs-kanon/`, 1 under `kanon/laravel-kanon-audit/`.
 - `check-playbooks.mjs` at origin/main `factory.md` in a temp HOME: "Every project playbook matches this pstack's playbooks.", exit 0.
 - Not exercised: a real install into `~/.claude/skills/` (never touched by a run).
 
 ## Gates
 
-From the worktree root, at the head commit, clean tree.
+From the worktree root, at the head commit, clean tree. These runs are for fast iteration. The evidence rows come from the clean-clone proof (stage 5), run last. Gate runs go to a `sonnet` delegate (Models and check tiers).
+
+The 15 checks of `.factory/recipe.yml` at 28afce8, in recipe order (`dev-server-tests`, `startup-load-tests` and `run-cost-tests` are new since planning):
 
 ```sh
 node --test playbooks/scripts/pick-up.test.mjs
 node --test playbooks/scripts/post-merge.test.mjs
 node --test playbooks/scripts/capture-ui.test.mjs
+node --test playbooks/scripts/dev-server.test.mjs
 node --test playbooks/scripts/trial-decision.test.mjs
 node --test playbooks/scripts/test-first.test.mjs
 python3 -m unittest discover -s factory/bootstrap/tests
@@ -161,11 +164,13 @@ python3 -m unittest discover -s factory/event-model/tests
 python3 -m unittest discover -s factory/factory-onboard/tests
 python3 -m unittest discover -s kanon/standards-discovery/tests
 node --test playbooks/scripts/install.test.mjs
+node --test playbooks/scripts/startup-load.test.mjs
+node --test playbooks/scripts/run-cost.test.mjs
 node kanon/scripts/catalog.mjs check --base origin/main
 node --test kanon/scripts/catalog.test.mjs
 ```
 
-Plus the `check-playbooks.mjs` run from row 4, and the `test-first` gate for #119 (and its `--none` row for #82).
+Plus the `check-playbooks.mjs` run from row 4 (a `haiku` delegate), and the `test-first` gate for #119 (and its `--none` row for #82). Then the proof: push, stop the dev server (none was started), run `prove-recipe.py <worktree> --rev <pushed sha> --keep-going --workdir ~/.factory/proofs --out <evidence dir>/proof.json --gates-out <evidence dir>/proof-gates.json`, and take the recipe rows and `head_sha` from `proof-gates.json`. `kanon-catalog-check` needs `origin/main` in the clone. A red proof is a failing gate.
 
 ## Implement
 
@@ -174,12 +179,29 @@ One delegate, one worktree (`factory/119`), no fan-out, in this order:
 1. Commit 1: the fixture lines and the new test only. Run the plan's command, see it fail on an assertion. Subject `test: failing test for #119`.
 2. Commit 2: the `install.mjs` change. The new test and `install-tests` pass.
 3. Commit 3: the three docs (`playbooks/factory.md`, README, `.factory/playbook.md`) for #82 and the Kanon list.
+4. Commit 4, the last commit with changes of its own: `chore(factory): archive the #119 plan`, made with `git rm .factory/plans/119-install-kanon-skills.md` (stage 4, since #154). A fix after it first reverts it, then fixes, then archives again with the same subject. A merge of main may follow it and needs no new archive commit. The PR body links the plan at the plan commit, because the archive commit removes it from the branch tip. Stage 8 then opens no archive PR.
 
-Trusted-commands flag: `.factory/playbook.md` is on the guard list, so the PR flags it (`trusted_commands.flagged: [".factory/playbook.md"]`). `playbooks/factory.md` and `install.mjs` are not on the list. No edit to `.factory/recipe.yml` or `scheduled-tasks/`.
+Tier: the change touches `playbooks/scripts/install.mjs` and its test (not Markdown, not under a tier 1 folder), so it is tier 3, set by `playbooks/scripts/install.mjs`, whatever the docs. Tier 3 checks: gates, trusted-commands guard, one independent diff review on the session's model (the repo's `## Review` is `None yet`, so no fan-out; record the reviewer with `fan_out_complete: true` and say so in the merge assessment), the acceptance run from the issue text as gate rows, no Kanon audit (the repo has no PHP) and no dry run (nothing under `factory/bootstrap/`). Recompute the tier at each new head. Models: implementation, reviews, the acceptance run, the merge assessment and the trial input on the session's model; gate runs, `evidence.json` and the test-first run on `sonnet`; `check-playbooks.mjs`, `git fetch` and label swaps on `haiku`. `trial-decision.mjs` runs with `--recipe .factory/recipe.yml`, `kind` `bug_fix` and `requires_kanon_audit` false.
+
+Trusted-commands flag: `.factory/playbook.md` is on the guard list, so the PR flags it (`trusted_commands.flagged: [".factory/playbook.md"]`). `playbooks/factory.md` and `install.mjs` are not on the list. No edit to `.factory/recipe.yml`, `scheduled-tasks/` or `factory/session/`.
 
 ## Diagrams
 
 No diagrams: no trigger fired.
+
+## Changes since approval (2026-11-26)
+
+Rechecked on 2026-12-03 against origin/main 28afce8 (the plan was approved at 99bd2e6). Nothing of substance changed: #119 and #82 are both still open, the trap is still there, and the approved list of four skill names still matches `kanon/` on main. Every owner decision above stands. What moved is listed so the build does not copy stale text.
+
+No item needs an owner decision.
+
+1. Base and line numbers. `KANON_SKILLS` is at `install.mjs` line 44 (was 36), `KANON_SNAPSHOT` at 45, `installMap` at 51-61, the `map.find` in `planInstall` at 134. Test file: `baseFiles` lines 47-63, the install test at line 138 (was 132), the not-listed test at line 331. `playbooks/factory.md` line 22 and `.factory/playbook.md` line 30 kept their positions, README "Install" is now lines 172-236. The code shape of `planInstall` is unchanged, so the Change snippet applies as written (`realRoots.get(target.dir)` and `checkedDirs` stay keyed per target and per destDir).
+2. Quoted old text. Main now says "the six factory skills" (`factory-run` joined in #172), not five, and the install also copies `factory/session/` into `~/.factory/session/.claude/` (#150). The refusal sentence now reads "a running claim lock of any lane exists (a paused, resumable or stale lock does not block it ...)" (#174). The docs edits above quote this text.
+3. #82 wording. After #174 the install refuses only for a running lock, so "any lane holds a claim lock" became "a running claim lock" in the new docs text. The rule the owner chose (keep the refusal and document the lag) is unchanged. #82 is partly documented on main: the refusal condition is stated, but the lag and the `refused` final message are not stated in `factory.md`, README or `.factory/playbook.md`. The lane prompts already report `refused` (exit 3) as the install result.
+4. Gates: the recipe has 15 checks, not 12 (new: `dev-server-tests` #165, `startup-load-tests` #150, `run-cost-tests` #156). The recorded baseline counts are stale and dropped.
+5. Process: the recipe rows now come from a clean-clone proof (#159), the plan is archived in the implementation PR's last commit (#154), which adds Implement step 4, change tiers set the reviews (#152; this change is tier 3), session layers apply (#154: one session, subagents only), and cheaper models run the gate and fetch steps (#152).
+6. Merge risk, no action now: open PRs #171 (touches `playbooks/factory.md` and README) and #177 (README) may conflict with the docs commit. Merge main again before the gates. Open PR #146 touches only `kanon/catalog/` and its own plan file.
+7. #44 is still open and no `kanon-pr-audit` is on main. `kanon/` holds `laravel-kanon`, `laravel-kanon-audit`, `nextjs-kanon`, `standards-discovery` and `symfony-kanon`, so the Overlap with #44 notes stand.
 
 ## Out of scope
 
