@@ -94,15 +94,28 @@ function listTranscripts(projectsDir) {
   return files;
 }
 
+// Time of the first record that has a string `timestamp`, in ms, or undefined.
+export function firstTimestampMs(text) {
+  for (const line of String(text).split('\n')) {
+    const rec = parseLine(line);
+    if (typeof rec?.timestamp === 'string') {
+      const t = Date.parse(rec.timestamp);
+      return Number.isNaN(t) ? undefined : t;
+    }
+  }
+  return undefined;
+}
+
 // Finds the run's transcript: a top-level *.jsonl with mtime >= claimedAtMs - marginMs whose text
-// holds the run id. When several match, the most recently written one is the run's. Returns
-// {transcript, resetsAtMs, rateLimitType, lastStage} when that transcript ends at the usage limit,
-// else undefined (no transcript, or a run that is still going).
+// holds the run id and whose first record is not later than the claim (the claiming session exists
+// before its claim, so a session that started later and merely mentions the id is not the run).
+// Among those, the run's is the one that started last. Returns
+// {transcript, resetsAtMs, rateLimitType, lastStage} when that one transcript ends at the usage
+// limit, else undefined (no transcript, or a run that is still going).
 export function findLimitStop({ projectsDir, runId, claimedAtMs, marginMs = CLAIM_MARGIN_MS }) {
   if (!projectsDir || !runId || Number.isNaN(claimedAtMs)) return undefined;
-  const files = listTranscripts(projectsDir)
-    .filter((f) => f.mtimeMs >= claimedAtMs - marginMs)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs || (a.path < b.path ? -1 : 1));
+  const files = listTranscripts(projectsDir).filter((f) => f.mtimeMs >= claimedAtMs - marginMs);
+  let best;
   for (const f of files) {
     let text;
     try {
@@ -111,9 +124,14 @@ export function findLimitStop({ projectsDir, runId, claimedAtMs, marginMs = CLAI
       continue;
     }
     if (!text.includes(runId)) continue;
-    const a = analyzeTranscript(text);
-    if (!a.stopped || a.resetsAtMs === undefined) return undefined;
-    return { transcript: f.path, resetsAtMs: a.resetsAtMs, rateLimitType: a.rateLimitType, lastStage: a.lastStage };
+    const startedAt = firstTimestampMs(text);
+    if (startedAt === undefined || startedAt > claimedAtMs) continue;
+    if (!best || startedAt > best.startedAt || (startedAt === best.startedAt && f.path < best.path)) {
+      best = { path: f.path, startedAt, text };
+    }
   }
-  return undefined;
+  if (!best) return undefined;
+  const a = analyzeTranscript(best.text);
+  if (!a.stopped || a.resetsAtMs === undefined) return undefined;
+  return { transcript: best.path, resetsAtMs: a.resetsAtMs, rateLimitType: a.rateLimitType, lastStage: a.lastStage };
 }

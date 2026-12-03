@@ -292,7 +292,7 @@ function limitTranscript(projects, runId, resetsAtMs) {
     apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: Math.floor(resetsAtMs / 1000), rateLimitType: 'five_hour' } },
     message: { content: [{ type: 'text', text: 'limit' }] },
   };
-  writeFileSync(join(dir, 'session.jsonl'), `${JSON.stringify({ type: 'user', message: `RUN_ID ${runId}` })}\n${JSON.stringify(limit)}\n`);
+  writeFileSync(join(dir, 'session.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 2 * H).toISOString(), message: `RUN_ID ${runId}` })}\n${JSON.stringify(limit)}\n`);
 }
 
 test('a paused or resumable lock does not block the install, a running one does', () => {

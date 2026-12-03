@@ -22,6 +22,10 @@
 // the given repos that is running or paused, else {busy: false}. claim adopts one resumable lock of
 // its --repo repos (or of --only) instead of claiming a new issue: same issue, action and attempt, new
 // run id, `resumed: true`, and a `released` event for the old run and a `claimed` one for the new.
+// Before it adopts, claim reads the issue. A resumable lock whose issue is gone, lost the factory
+// label, or is closed for a non-archive action is released instead (comment, `released` event) and
+// listed under `dropped` ([{repo, issue, run_id, reason}], present on any claim result when
+// non-empty); claim then goes on to the next resumable lock or a normal claim.
 //
 // State lives in $FACTORY_HOME (default ~/.factory): `armed` (arm file),
 // `locks/<owner>-<repo>-<issue>/claim.json` (it holds the attempt), and
@@ -720,9 +724,50 @@ async function adoptLock(d, found, { runId, dryRun, stale }) {
   };
 }
 
+// Why a resumable lock must not be resumed, from its issue: 'gone', 'no longer labelled factory' or
+// 'closed' (a closed issue is fine for an archive action). Undefined when it can be resumed. An
+// unreadable issue is not a reason to drop the lock.
+function dropReason(d, { repo, issue }, action) {
+  let found;
+  try {
+    found = d.gh.getIssue(repo, issue);
+  } catch {
+    return undefined;
+  }
+  if (!found) return 'gone';
+  if (!labelNames(found).includes('factory')) return 'no longer labelled factory';
+  if (String(found.state).toUpperCase() === 'CLOSED' && action !== 'archive') return 'closed';
+  return undefined;
+}
+
+// Releases a resumable lock whose issue is not worth resuming, like cmdRelease does for the old run.
+// False when another claim holds the adopted-<old run id> marker.
+async function dropLock(d, { path, repo, issue, claim, classified: { stop } }, reason, dryRun) {
+  if (!dryRun) {
+    try {
+      mkdirSync(join(path, `adopted-${claim.run_id}`));
+    } catch (err) {
+      if (err.code === 'EEXIST') return false;
+      throw err;
+    }
+    const at = iso(d);
+    ignoreFailure(() => d.gh.removeLabel(repo, issue, RUNNING));
+    ignoreFailure(() => d.gh.comment(
+      repo,
+      issue,
+      `Factory run ${claim.run_id} stopped at the Claude usage limit (resets ${new Date(stop.resetsAtMs).toISOString()}). The issue is ${reason}, so it was not resumed. Lock released at ${at}.`
+    ));
+    rmSync(path, { recursive: true, force: true });
+    await sendEvent(d, { run_id: claim.run_id, repo, issue_number: issue, event: 'released', occurred_at: at });
+  }
+  return true;
+}
+
 // The first resumable lock of the --repo repos (only that issue's lock under --only), adopted for
-// this run. Undefined when none is resumable or each one was adopted by another claim first.
-async function adoptResumable(d, { repos, runId, only, dryRun }, stale) {
+// this run. A resumable lock whose issue is gone, lost its factory label, or is closed for a
+// non-archive action is released instead and pushed to `dropped`. Undefined when none is
+// resumable or each one was taken by another claim first.
+async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped) {
   const folders = only
     ? [{ name: lockName(only.repo, only.issue), repo: only.repo, issue: only.issue, path: lockPath(d, only.repo, only.issue) }]
     : lockFolders(d, repos);
@@ -731,7 +776,13 @@ async function adoptResumable(d, { repos, runId, only, dryRun }, stale) {
     if (lock.kind !== 'readable') continue;
     const classified = classifyLock(d, lock);
     if (classified.state !== 'resumable') continue;
-    const out = await adoptLock(d, { ...f, claim: lock.claim, classified }, { runId, dryRun, stale });
+    const found = { ...f, claim: lock.claim, classified };
+    const reason = dropReason(d, f, lock.claim.action);
+    if (reason) {
+      if (await dropLock(d, found, reason, dryRun)) dropped.push({ repo: f.repo, issue: f.issue, run_id: lock.claim.run_id, reason });
+      continue;
+    }
+    const out = await adoptLock(d, found, { runId, dryRun, stale });
     if (out) return out;
   }
   return undefined;
@@ -740,25 +791,27 @@ async function adoptResumable(d, { repos, runId, only, dryRun }, stale) {
 export async function cmdClaim(d, { repos, runId, only, dryRun }) {
   if (!only && !existsSync(join(d.stateDir, 'armed'))) return { status: 'not_armed' };
   const stale = await handleStale(d, repos, dryRun);
-  const resumed = await adoptResumable(d, { repos, runId, only, dryRun }, stale);
-  if (resumed) return resumed;
+  const dropped = [];
+  const withDropped = (out) => (dropped.length ? { ...out, dropped } : out);
+  const resumed = await adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped);
+  if (resumed) return withDropped(resumed);
 
   let rows;
   if (only) {
     const one = d.gh.getIssue(only.repo, only.issue);
-    if (!one) return { status: 'none', reason: 'not an issue', stale };
+    if (!one) return withDropped({ status: 'none', reason: 'not an issue', stale });
     rows = [{ repo: only.repo, order: 0, issue: one }];
   } else {
     rows = gatherIssues(d, repos);
   }
   const evaluated = withPriority(evaluateRows(d, rows));
   const eligible = evaluated.filter((e) => e.result.eligible).sort(byPickUpOrder);
-  if (only && !eligible.length) return { status: 'none', reason: evaluated[0].result.reason, stale };
+  if (only && !eligible.length) return withDropped({ status: 'none', reason: evaluated[0].result.reason, stale });
 
   // An issue whose timeline cannot be read is skipped before its lock, so it stays eligible for
   // the next tick and does not hold back the issues after it.
   const skipped = [];
-  const withSkipped = (out) => (skipped.length ? { ...out, skipped } : out);
+  const withSkipped = (out) => withDropped(skipped.length ? { ...out, skipped } : out);
   mkdirSync(locksDir(d), { recursive: true });
   for (const e of eligible) {
     const dir = lockPath(d, e.repo, e.issue.number);
@@ -767,7 +820,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
       attempt = attemptFromTimeline(d.gh.timeline(e.repo, e.issue.number));
     } catch (err) {
       const reason = `attempt unknown: ${shortError(err)}`;
-      if (only) return { status: 'none', reason, stale };
+      if (only) return withDropped({ status: 'none', reason, stale });
       skipped.push({ repo: e.repo, issue: e.issue.number, reason });
       continue;
     }
@@ -838,17 +891,18 @@ export async function cmdRelease(d, { repo, issue, runId }) {
 
 // The first lock of the given repos that is running or paused, in folder name order. Resumable and
 // stale locks are not busy: claim handles them. A lock folder that matches none of the repos is not
-// this lane's. An unreadable lock that is not stale counts as running, with claimed_at null.
+// this lane's. An unreadable lock (claim.json missing or broken) is not busy either: the lane goes on
+// and claims another issue, and the lock still blocks its own issue until the stale sweep.
 export function cmdBusy(d, { repos }) {
   for (const f of lockFolders(d, repos)) {
     const lock = inspectLock(f.path);
-    if (lock.kind === 'gone') continue;
+    if (lock.kind !== 'readable') continue;
     const { state, stop } = classifyLock(d, lock);
     if (state !== 'running' && state !== 'paused') continue;
     return {
       busy: true,
       lock: f.name,
-      claimed_at: lock.kind === 'readable' ? lock.claim.claimed_at : null,
+      claimed_at: lock.claim.claimed_at,
       state,
       ...(state === 'paused' ? { paused_until: new Date(stop.resetsAtMs).toISOString() } : {}),
     };

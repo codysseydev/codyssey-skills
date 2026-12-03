@@ -1376,7 +1376,7 @@ const MINUTE = 60 * 1000;
 
 // A lock for run `runId` of o/r#n plus, unless `transcript` is false, a session transcript for it.
 // `stoppedAt` is the limit's resetsAt in ms; `transcript: 'working'` ends with a normal assistant turn.
-function limitLock(f, { n = 1, repo = R, runId = OLD_RUN, claimedAt = T0 - 1 * H, stoppedAt, action = 'implement', attempt = 2, stage, transcript = true, type = 'five_hour' } = {}) {
+function limitLock(f, { n = 1, repo = R, runId = OLD_RUN, claimedAt = T0 - 1 * H, stoppedAt, action = 'implement', attempt = 2, stage, transcript = true, type = 'five_hour', startedAt } = {}) {
   const dir = join(f.stateDir, 'locks', lockName(repo, n));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'claim.json'), JSON.stringify({ repo, issue: n, action, attempt, run_id: runId, claimed_at: new Date(claimedAt).toISOString() }));
@@ -1385,7 +1385,7 @@ function limitLock(f, { n = 1, repo = R, runId = OLD_RUN, claimedAt = T0 - 1 * H
     const folder = join(f.d.claudeProjects, '-work-repo');
     mkdirSync(folder, { recursive: true });
     const rec = (o) => JSON.stringify(o);
-    const lines = [rec({ type: 'user', message: { content: `RUN_ID ${runId}` } })];
+    const lines = [rec({ type: 'user', timestamp: new Date(startedAt ?? claimedAt - 10 * MINUTE).toISOString(), message: { content: `RUN_ID ${runId}` } })];
     if (stage) lines.push(rec({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__report-stage__report_stage', input: { stage } }] } }));
     lines.push(transcript === 'working'
       ? rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'still going' }] } })
@@ -1467,12 +1467,36 @@ test('busy: only locks of the given repos count, and a longer repo name does not
   assert.equal(cmdBusy(f.d, { repos: ['codysseydev/codyssey-frontend'] }).busy, true);
 });
 
-test('busy: a young unreadable lock is running with claimed_at null, an old one is not busy', () => {
+test('busy: an unreadable lock is not busy, young or old', () => {
   const f = fake({ nowMs: Date.now() });
   rawLock(f.stateDir, 'o-r-5', undefined, Date.now() - 1 * H);
-  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: true, lock: 'o-r-5', claimed_at: null, state: 'running' });
+  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
+  rawLock(f.stateDir, 'o-r-6', '{not json', Date.now() - 1 * H);
+  assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
   rawLock(f.stateDir, 'o-r-5', undefined, Date.now() - 5 * H);
   assert.deepEqual(cmdBusy(f.d, { repos: [R] }), { busy: false });
+});
+
+test('classify: a later-started session that mentions the run id and ends at the limit does not pause the lock', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { transcript: 'working', startedAt: T0 - 70 * MINUTE });
+  const other = join(f.d.claudeProjects, '-other');
+  mkdirSync(other, { recursive: true });
+  const rec = (o) => JSON.stringify(o);
+  writeFileSync(join(other, 'owner.jsonl'), [
+    rec({ type: 'user', timestamp: new Date(T0 - 10 * MINUTE).toISOString(), message: { content: `cat claim.json ${OLD_RUN}` } }),
+    rec({ type: 'assistant', apiError: 'usage_limit_reached', apiErrorParams: { rate_limit_info: { resetsAt: Math.floor((T0 + 2 * H) / 1000), rateLimitType: 'five_hour' } }, message: { content: [] } }),
+  ].join('\n'));
+  assert.equal(classify(f).state, 'running');
+});
+
+test('classify: an earlier-started unrelated session that mentions the run id does not shadow the real transcript', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { stoppedAt: T0 - 10 * MINUTE, startedAt: T0 - 70 * MINUTE });
+  const other = join(f.d.claudeProjects, '-other');
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, 'earlier.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(T0 - 90 * MINUTE).toISOString(), message: { content: OLD_RUN } })}\n`);
+  assert.equal(classify(f).state, 'resumable');
 });
 
 test('parseArgs and main: busy takes only --repo and prints one object', async () => {
@@ -1652,4 +1676,78 @@ test('stale sweep: a lock paused on a weekly reset is left alone although claime
   const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
   assert.deepEqual(out, { status: 'none', stale: [] });
   assert.ok(existsSync(dir));
+});
+
+const DROP_CASES = [
+  ['gone', [], 'gone', 'implement'],
+  ['no factory label', [issue(1, ['factory-running'])], 'no longer labelled factory', 'implement'],
+  ['closed with a non-archive action', [issue(1, ['factory', 'factory-running'], { state: 'CLOSED' })], 'closed', 'implement'],
+];
+
+for (const [name, issues, reason, action] of DROP_CASES) {
+  test(`drop: a resumable lock whose issue is ${name} is released and listed, not adopted`, async () => {
+    const f = fake({ issues: { [R]: [...issues, issue(2)] }, labels: allLabels(), nowMs: T0 });
+    const dir = limitLock(f, { ...resumable(), action });
+    const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+    assert.deepEqual(out.dropped, [{ repo: R, issue: 1, run_id: OLD_RUN, reason }]);
+    assert.equal(out.resumed, undefined);
+    assert.equal(out.issue, 2, 'a normal claim follows');
+    assert.ok(!existsSync(dir));
+    assert.deepEqual(commentsOf(f)[0], [
+      'comment', R, 1,
+      `Factory run ${OLD_RUN} stopped at the Claude usage limit (resets ${new Date(T0 - 10 * MINUTE).toISOString()}). The issue is ${reason}, so it was not resumed. Lock released at ${ISO0}.`,
+    ]);
+    assert.deepEqual(f.events[0], { run_id: OLD_RUN, repo: R, issue_number: 1, event: 'released', occurred_at: ISO0 });
+  });
+}
+
+test('drop: a closed issue is still resumed for an archive action', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'], { state: 'CLOSED' })] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, { ...resumable(), action: 'archive' });
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.resumed, true);
+  assert.equal(out.dropped, undefined);
+});
+
+test('drop: goes on to the next resumable lock, and dropped shows on a none result', async () => {
+  const f = fake({ issues: { [R]: [issue(2, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, resumable({ n: 1 }));
+  limitLock(f, resumable({ n: 2, runId: 'cccccccc-0000-4000-8000-000000000003' }));
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.resumed, true);
+  assert.equal(out.issue, 2);
+  assert.deepEqual(out.dropped, [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }]);
+  const g = fake({ nowMs: T0 });
+  limitLock(g, resumable());
+  const none = await cmdClaim(g.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.deepEqual(none, { status: 'none', dropped: [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }], stale: [] });
+});
+
+test('drop: the adopted marker makes a second claim skip the release', async () => {
+  const f = fake({ issues: { [R]: [] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  mkdirSync(join(dir, `adopted-${OLD_RUN}`));
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.dropped, undefined);
+  assert.ok(existsSync(dir));
+  assert.deepEqual(commentsOf(f), []);
+  assert.deepEqual(f.events, []);
+});
+
+test('drop --dry-run lists the entry and writes, comments and sends nothing', async () => {
+  const f = fake({ issues: { [R]: [] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: true });
+  assert.deepEqual(out.dropped, [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }]);
+  assert.deepEqual(readdirSync(dir), ['claim.json']);
+  assert.deepEqual(commentsOf(f), []);
+  assert.deepEqual(f.events, []);
+  assert.ok(!f.calls.some(([n]) => n === 'removeLabel'));
+});
+
+test('drop --only: the dropped entry shows on the none result', async () => {
+  const f = fake({ issues: { [R]: [] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, resumable());
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.deepEqual(out, { status: 'none', reason: 'not an issue', dropped: [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }], stale: [] });
 });

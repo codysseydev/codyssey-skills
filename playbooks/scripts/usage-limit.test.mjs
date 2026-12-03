@@ -10,7 +10,7 @@ const RESETS = 1796374800;
 const T0 = Date.parse('2026-12-03T10:00:00Z');
 
 const line = (rec) => JSON.stringify(rec);
-const user = (text) => line({ type: 'user', message: { role: 'user', content: text } });
+const user = (text, timestamp = '2026-12-03T09:00:00Z') => line({ type: 'user', timestamp, message: { role: 'user', content: text } });
 const assistant = (content) => line({ type: 'assistant', message: { role: 'assistant', content } });
 const limit = (resetsAt = RESETS, rateLimitType = 'seven_day') => line({
   type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached',
@@ -111,9 +111,22 @@ test('findLimitStop: subagent transcripts and non-jsonl files are never read', (
   assert.equal(findLimitStop({ projectsDir: p.root, runId: RUN, claimedAtMs: T0 }), undefined);
 });
 
-test('findLimitStop: the most recently written matching transcript decides', () => {
+test('findLimitStop: a session that started after the claim is not the run, even when it ends at the limit', () => {
   const p = projects();
-  p.put('-a', 'old.jsonl', file(user(RUN), limit()), T0);
-  p.put('-b', 'new.jsonl', file(user(RUN), assistant([{ type: 'text', text: 'running' }])), T0 + 1000);
+  p.put('-a', 'run.jsonl', file(user(RUN, '2026-12-03T09:00:00Z'), assistant([{ type: 'text', text: 'running' }])));
+  p.put('-b', 'owner.jsonl', file(user(RUN, '2026-12-03T10:30:00Z'), limit()), T0 + 1000);
+  assert.equal(findLimitStop({ projectsDir: p.root, runId: RUN, claimedAtMs: T0 }), undefined);
+});
+
+test('findLimitStop: an earlier-started session that mentions the id does not shadow the run', () => {
+  const p = projects();
+  const run = p.put('-a', 'run.jsonl', file(user(RUN, '2026-12-03T09:30:00Z'), limit()), T0);
+  p.put('-b', 'earlier.jsonl', file(user(RUN, '2026-12-03T08:00:00Z'), assistant([{ type: 'text', text: 'chat' }])), T0 + 1000);
+  assert.equal(findLimitStop({ projectsDir: p.root, runId: RUN, claimedAtMs: T0 }).transcript, run);
+});
+
+test('findLimitStop: a transcript with no timestamp is not a candidate', () => {
+  const p = projects();
+  p.put('-a', 'run.jsonl', `${line({ type: 'user', message: RUN })}\n${limit().replace(/"timestamp":"[^"]*"/, '')}\n`);
   assert.equal(findLimitStop({ projectsDir: p.root, runId: RUN, claimedAtMs: T0 }), undefined);
 });
