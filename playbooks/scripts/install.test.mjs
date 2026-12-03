@@ -81,12 +81,13 @@ function fixture() {
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
   const home = join(root, 'home');
+  const projects = join(root, 'projects');
   for (const dir of [agentsDir, skillsDir, home]) mkdirSync(dir);
   for (const name of FACTORY_TASKS) mkdirSync(join(tasksDir, name), { recursive: true });
   const runScript = (script, ...args) => {
     const r = spawnSync('node', [script, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir },
+      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir, FACTORY_CLAUDE_PROJECTS: projects },
     });
     let out;
     try {
@@ -98,7 +99,7 @@ function fixture() {
   };
   const run = (...args) => runScript(SCRIPT, ...args);
   const sessionDir = join(home, 'session', '.claude');
-  return { root, bare, seed, source, agentsDir, skillsDir, tasksDir, home, sessionDir, sha1, run, runScript };
+  return { root, bare, seed, source, projects, agentsDir, skillsDir, tasksDir, home, sessionDir, sha1, run, runScript };
 }
 
 const read = (...p) => readFileSync(join(...p), 'utf8');
@@ -280,6 +281,33 @@ test('only stale locks, readable or not, do not block the install', () => {
   assert.equal(code, 0);
   assert.equal(out.status, 'installed');
   assert.equal(read(f.agentsDir, 'playbooks/factory.md'), 'playbook v1\n');
+});
+
+// A session transcript under <projects>/<cwd>/ that holds the run id and ends at the usage limit.
+function limitTranscript(projects, runId, resetsAtMs) {
+  const dir = join(projects, '-work-repo');
+  mkdirSync(dir, { recursive: true });
+  const limit = {
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached',
+    apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: Math.floor(resetsAtMs / 1000), rateLimitType: 'five_hour' } },
+    message: { content: [{ type: 'text', text: 'limit' }] },
+  };
+  writeFileSync(join(dir, 'session.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 2 * H).toISOString(), message: `RUN_ID ${runId}` })}\n${JSON.stringify(limit)}\n`);
+}
+
+test('a paused or resumable lock does not block the install, a running one does', () => {
+  const f = fixture();
+  const lock = writeLock(f.home, 'o-r-1', Date.now() - 1 * H); // run_id 'r'
+  limitTranscript(f.projects, 'r', Date.now() + 2 * H);
+  let r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 0, 'paused');
+  limitTranscript(f.projects, 'r', Date.now() - 5 * 60 * 1000);
+  r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 0, 'resumable');
+  writeFileSync(join(f.projects, '-work-repo', 'session.jsonl'), '{"type":"user","message":"r"}\n');
+  r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 3, 'no limit record: running');
+  assert.deepEqual(r.out.locks, [lock]);
 });
 
 test('a young lock folder with no claim.json refuses', () => {

@@ -6,12 +6,31 @@
 //   node pick-up.mjs claim   --repo <owner/name> [--repo ...] --run-id <id> [--only <owner/name#n> | --issue <n>] [--dry-run]
 //     (--issue <n> with one --repo is the hand-started form used by the /factory-run skill; it behaves like --only)
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
+//   node pick-up.mjs busy    --repo <owner/name> [--repo ...]
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
 // (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
 // it), then issue number, then --repo order.
 //
 // claim returns the issue's `attempt`: 1 plus the number of times factory-failed was added to it.
+//
+// Lock states (classifyLock): `running` (a live run), `paused` (the run stopped at the Claude usage
+// limit and the reset is not reached), `resumable` (stopped at the limit, now >= reset + 1 minute),
+// `stale`. A stopped run is found by reading session transcripts (usage-limit.mjs). A lock that
+// stopped at the limit is stale only 4 hours after its reset; any other lock is stale 4 hours after
+// claimed_at. `busy` prints {busy: true, lock, claimed_at, state, paused_until?} for the first lock of
+// the given repos that is running or paused, else {busy: false}. busy also sends a `paused` event
+// (with paused_until, the limit reset) to the dashboard for every paused lock of its repos, on every
+// call. claim adopts one resumable lock of its --repo repos (or of --only) instead of claiming a new
+// issue: same issue, action and attempt, new run id, `resumed: true`, and a `released` event for the
+// old run and a `claimed` one for the new (it carries `resumed_from`, the old run id).
+// Before it adopts, claim reads the issue. A resumable lock whose issue is gone, lost the factory
+// label, or is closed for a non-archive action is released instead (comment, `released` event) and
+// listed under `dropped` ([{repo, issue, run_id, reason}], present on any claim result when
+// non-empty); claim then goes on to the next resumable lock or a normal claim. A claim made with
+// --only (hand-started, an interactive session) writes `hand_started: true` into claim.json, also when
+// it adopts a lock. Such a lock is never paused or resumable: classifyLock skips its transcript, so it is
+// running until the 4 hour rule makes it stale, and no tick or --only claim adopts it.
 //
 // State lives in $FACTORY_HOME (default ~/.factory): `armed` (arm file),
 // `locks/<owner>-<repo>-<issue>/claim.json` (it holds the attempt), and
@@ -20,11 +39,12 @@
 // stderr.
 // Exit 0 for every normal outcome, 1 on an unexpected error, 2 on bad usage.
 //
-// claim, release and the stale sweep also POST run events (claimed, released, expired) to the
-// dashboard's /api/runs. FACTORY_DASHBOARD_URL overrides https://factory.codyssey.dev;
-// FACTORY_INGEST_TOKEN overrides the Keychain item `codyssey-factory-ingest`. A dashboard
-// failure never changes the command result: it shows up as the `dashboard` field and one
-// stderr line.
+// claim, release, busy and the stale sweep also POST run events (claimed, released, expired, paused)
+// to the dashboard's /api/runs. FACTORY_DASHBOARD_URL overrides https://factory.codyssey.dev;
+// FACTORY_INGEST_TOKEN overrides the Keychain item `codyssey-factory-ingest`. A dashboard failure
+// never changes the command result: it shows up as the `dashboard` field and one stderr line. busy
+// has no `dashboard` field, so for busy a failure shows only as the stderr line.
+// FACTORY_CLAUDE_PROJECTS overrides the transcript folder ~/.claude/projects.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -33,6 +53,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findLimitStop } from './usage-limit.mjs';
 
 export const SKIP_LABELS = [
   'factory-failed',
@@ -44,6 +65,7 @@ export const SKIP_LABELS = [
 export const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const DONE_DEP_STATES = new Set(['CLOSED', 'MERGED']);
 export const STALE_MS = 4 * 60 * 60 * 1000;
+export const RESUME_AFTER_MS = 60 * 1000;
 export const DEFAULT_DASHBOARD_URL = 'https://factory.codyssey.dev';
 export const KEYCHAIN_SERVICE = 'codyssey-factory-ingest';
 const POST_TIMEOUT_MS = 10_000;
@@ -380,6 +402,7 @@ export function makeDeps(env = process.env) {
     gh: makeGh(),
     dashboard: makeDashboard({ env }),
     now: () => Date.now(),
+    claudeProjects: env.FACTORY_CLAUDE_PROJECTS || join(homedir(), '.claude', 'projects'),
   };
 }
 
@@ -429,6 +452,25 @@ export function lockIsStale(lock, nowMs) {
   if (lock.kind === 'readable') return isStale(lock.claim.claimed_at, nowMs);
   if (lock.kind === 'unreadable') return nowMs - lock.mtimeMs > STALE_MS;
   return false;
+}
+
+// Classifies a lock from inspectLock (not `gone`) -> {state, stop?}. `stop` is the usage limit stop
+// read from the run's transcript ({transcript, resetsAtMs, rateLimitType, lastStage}) and is set for
+// paused, resumable and limit-stale locks. A lock whose transcript is missing or does not end at the
+// limit follows lockIsStale: running until 4 hours after claimed_at (or its folder mtime).
+// d.claudeProjects is the transcript folder; without it no transcript is read.
+export function classifyLock(d, lock, nowMs = d.now()) {
+  if (lock.kind === 'readable') {
+    const { claim } = lock;
+    const stop = claim.hand_started === true ? undefined : findLimitStop({
+      projectsDir: d.claudeProjects, runId: claim.run_id, claimedAtMs: Date.parse(claim.claimed_at),
+    });
+    if (stop) {
+      if (nowMs - stop.resetsAtMs > STALE_MS) return { state: 'stale', stop };
+      return { state: nowMs - stop.resetsAtMs >= RESUME_AFTER_MS ? 'resumable' : 'paused', stop };
+    }
+  }
+  return { state: lockIsStale(lock, nowMs) ? 'stale' : 'running' };
 }
 
 // Moves a folder to expired/<lock>.<now>.<uuid> so only one claim handles it. The name carries the
@@ -549,10 +591,16 @@ async function handleStale(d, repos, dryRun) {
     if (lock.kind === 'gone') continue;
     // A folder in locks/ is stale by its claim or mtime; one left in expired/ by its take time.
     const retake = takenAtMs !== undefined;
-    if (retake ? d.now() - takenAtMs <= STALE_MS : !lockIsStale(lock, d.now())) continue;
+    const { state, stop } = classifyLock(d, lock);
+    if (retake ? d.now() - takenAtMs <= STALE_MS : state !== 'stale') continue;
     let entry;
     let body;
-    if (lock.kind === 'readable') {
+    if (lock.kind === 'readable' && stop) {
+      const { claim } = lock;
+      const resetAt = new Date(stop.resetsAtMs).toISOString();
+      entry = { lock: name, repo: claim.repo, issue: claim.issue, run_id: claim.run_id, claimed_at: claim.claimed_at, paused_until: resetAt };
+      body = `Factory run ${claim.run_id} claimed this issue at ${claim.claimed_at}, stopped at the Claude usage limit, reset at ${resetAt}, and was not resumed within 4 hours. Marked factory-failed. Remove the label to retry.`;
+    } else if (lock.kind === 'readable') {
       const { claim } = lock;
       entry = { lock: name, repo: claim.repo, issue: claim.issue, run_id: claim.run_id, claimed_at: claim.claimed_at };
       body = `Factory run ${claim.run_id} claimed this issue at ${claim.claimed_at} and did not release it within 4 hours. Marked factory-failed. Remove the label to retry.`;
@@ -602,26 +650,173 @@ async function handleStale(d, repos, dryRun) {
   return stale;
 }
 
+// Lock folders of the given repos as [{name, repo, issue, path}], sorted by folder name.
+function lockFolders(d, repos) {
+  if (!existsSync(locksDir(d))) return [];
+  return readdirSync(locksDir(d)).sort().flatMap((name) => {
+    const m = matchLockName(name, repos);
+    return m ? [{ name, ...m, path: join(locksDir(d), name) }] : [];
+  });
+}
+
+// Takes over a resumable lock for a new run: {status: 'claimed', resumed: true, ...} or undefined when
+// another claim adopted it first (EEXIST on adopted-<old run id>). Same repo, issue, action and
+// attempt; new run_id and claimed_at; `resumed_from` names the old run.
+async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
+  const { path, repo, issue, claim, classified: { stop } } = found;
+  const oldRunId = claim.run_id;
+  const adoptedAt = iso(d);
+  const resetsAt = new Date(stop.resetsAtMs).toISOString();
+  if (!dryRun) {
+    try {
+      mkdirSync(join(path, `adopted-${oldRunId}`));
+    } catch (err) {
+      if (err.code === 'EEXIST') return undefined;
+      throw err;
+    }
+  }
+  let title;
+  try {
+    title = d.gh.getIssue(repo, issue)?.title;
+  } catch {
+    /* the title is only a convenience */
+  }
+  const next = { ...claim, run_id: runId, claimed_at: adoptedAt, resumed_from: oldRunId };
+  const writeClaim = (value) => {
+    const tmp = join(path, `claim.json.${randomUUID()}.tmp`);
+    writeFileSync(tmp, JSON.stringify(value, null, 2));
+    renameSync(tmp, join(path, 'claim.json'));
+  };
+  if (!dryRun) {
+    try {
+      writeClaim({ repo: claim.repo, issue: claim.issue, action: claim.action, attempt: claim.attempt, run_id: runId, claimed_at: adoptedAt, resumed_from: oldRunId, ...(handStarted ? { hand_started: true } : {}) });
+      d.gh.comment(
+        repo,
+        issue,
+        `Factory run ${oldRunId} stopped at the Claude usage limit (${stop.rateLimitType ?? 'unknown'}, resets ${resetsAt}). Resumed by factory run ${runId} at ${adoptedAt}. Action: ${claim.action}. Last stage reported: ${stop.lastStage ?? 'none'}.`
+      );
+    } catch (err) {
+      writeClaim(claim); // the next tick retries, as before the adoption
+      rmSync(join(path, `adopted-${oldRunId}`), { recursive: true, force: true });
+      throw err;
+    }
+    await sendEvent(d, { run_id: oldRunId, repo, issue_number: issue, event: 'released', occurred_at: adoptedAt });
+  }
+  const dashboard = dryRun
+    ? 'skipped: dry run'
+    : await sendEvent(d, {
+        run_id: runId, repo, issue_number: issue, event: 'claimed', action: next.action, attempt: next.attempt, resumed_from: oldRunId, occurred_at: adoptedAt,
+      });
+  return {
+    status: 'claimed',
+    resumed: true,
+    resumed_from: oldRunId,
+    stopped_at_limit: {
+      resets_at: resetsAt,
+      rate_limit_type: stop.rateLimitType ?? null,
+      transcript: stop.transcript,
+      last_stage: stop.lastStage ?? null,
+    },
+    repo,
+    issue,
+    ...(title === undefined ? {} : { title }),
+    action: next.action,
+    attempt: next.attempt,
+    run_id: runId,
+    dry_run: dryRun,
+    dashboard,
+    stale,
+  };
+}
+
+// Why a resumable lock must not be resumed, from its issue: 'gone', 'no longer labelled factory' or
+// 'closed' (a closed issue is fine for an archive action). Undefined when it can be resumed. An
+// unreadable issue is not a reason to drop the lock.
+function dropReason(d, { repo, issue }, action) {
+  let found;
+  try {
+    found = d.gh.getIssue(repo, issue);
+  } catch {
+    return undefined;
+  }
+  if (!found) return 'gone';
+  if (!labelNames(found).includes('factory')) return 'no longer labelled factory';
+  if (String(found.state).toUpperCase() === 'CLOSED' && action !== 'archive') return 'closed';
+  return undefined;
+}
+
+// Releases a resumable lock whose issue is not worth resuming, like cmdRelease does for the old run.
+// False when another claim holds the adopted-<old run id> marker.
+async function dropLock(d, { path, repo, issue, claim, classified: { stop } }, reason, dryRun) {
+  if (!dryRun) {
+    try {
+      mkdirSync(join(path, `adopted-${claim.run_id}`));
+    } catch (err) {
+      if (err.code === 'EEXIST') return false;
+      throw err;
+    }
+    const at = iso(d);
+    ignoreFailure(() => d.gh.removeLabel(repo, issue, RUNNING));
+    ignoreFailure(() => d.gh.comment(
+      repo,
+      issue,
+      `Factory run ${claim.run_id} stopped at the Claude usage limit (resets ${new Date(stop.resetsAtMs).toISOString()}). The issue is ${reason}, so it was not resumed. Lock released at ${at}.`
+    ));
+    rmSync(path, { recursive: true, force: true });
+    await sendEvent(d, { run_id: claim.run_id, repo, issue_number: issue, event: 'released', occurred_at: at });
+  }
+  return true;
+}
+
+// The first resumable lock of the --repo repos (only that issue's lock under --only), adopted for
+// this run. A resumable lock whose issue is gone, lost its factory label, or is closed for a
+// non-archive action is released instead and pushed to `dropped`. Undefined when none is
+// resumable or each one was taken by another claim first.
+async function adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped) {
+  const folders = only
+    ? [{ name: lockName(only.repo, only.issue), repo: only.repo, issue: only.issue, path: lockPath(d, only.repo, only.issue) }]
+    : lockFolders(d, repos);
+  for (const f of folders) {
+    const lock = inspectLock(f.path);
+    if (lock.kind !== 'readable') continue;
+    const classified = classifyLock(d, lock);
+    if (classified.state !== 'resumable') continue;
+    const found = { ...f, claim: lock.claim, classified };
+    const reason = dropReason(d, f, lock.claim.action);
+    if (reason) {
+      if (await dropLock(d, found, reason, dryRun)) dropped.push({ repo: f.repo, issue: f.issue, run_id: lock.claim.run_id, reason });
+      continue;
+    }
+    const out = await adoptLock(d, found, { runId, dryRun, stale, handStarted: Boolean(only) });
+    if (out) return out;
+  }
+  return undefined;
+}
+
 export async function cmdClaim(d, { repos, runId, only, dryRun }) {
   if (!only && !existsSync(join(d.stateDir, 'armed'))) return { status: 'not_armed' };
   const stale = await handleStale(d, repos, dryRun);
+  const dropped = [];
+  const withDropped = (out) => (dropped.length ? { ...out, dropped } : out);
+  const resumed = await adoptResumable(d, { repos, runId, only, dryRun }, stale, dropped);
+  if (resumed) return withDropped(resumed);
 
   let rows;
   if (only) {
     const one = d.gh.getIssue(only.repo, only.issue);
-    if (!one) return { status: 'none', reason: 'not an issue', stale };
+    if (!one) return withDropped({ status: 'none', reason: 'not an issue', stale });
     rows = [{ repo: only.repo, order: 0, issue: one }];
   } else {
     rows = gatherIssues(d, repos);
   }
   const evaluated = withPriority(evaluateRows(d, rows));
   const eligible = evaluated.filter((e) => e.result.eligible).sort(byPickUpOrder);
-  if (only && !eligible.length) return { status: 'none', reason: evaluated[0].result.reason, stale };
+  if (only && !eligible.length) return withDropped({ status: 'none', reason: evaluated[0].result.reason, stale });
 
   // An issue whose timeline cannot be read is skipped before its lock, so it stays eligible for
   // the next tick and does not hold back the issues after it.
   const skipped = [];
-  const withSkipped = (out) => (skipped.length ? { ...out, skipped } : out);
+  const withSkipped = (out) => withDropped(skipped.length ? { ...out, skipped } : out);
   mkdirSync(locksDir(d), { recursive: true });
   for (const e of eligible) {
     const dir = lockPath(d, e.repo, e.issue.number);
@@ -630,7 +825,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
       attempt = attemptFromTimeline(d.gh.timeline(e.repo, e.issue.number));
     } catch (err) {
       const reason = `attempt unknown: ${shortError(err)}`;
-      if (only) return { status: 'none', reason, stale };
+      if (only) return withDropped({ status: 'none', reason, stale });
       skipped.push({ repo: e.repo, issue: e.issue.number, reason });
       continue;
     }
@@ -645,7 +840,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun }) {
     try {
       writeFileSync(
         join(dir, 'claim.json'),
-        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt }, null, 2)
+        JSON.stringify({ repo: e.repo, issue: e.issue.number, action, attempt, run_id: runId, claimed_at: claimedAt, ...(only ? { hand_started: true } : {}) }, null, 2)
       );
       ensureLabels(d.gh, e.repo);
       d.gh.addLabel(e.repo, e.issue.number, RUNNING);
@@ -699,13 +894,45 @@ export async function cmdRelease(d, { repo, issue, runId }) {
   return { status: 'released', repo, issue, dashboard };
 }
 
+// The first lock of the given repos that is running or paused, in folder name order. Resumable and
+// stale locks are not busy: claim handles them. A lock folder that matches none of the repos is not
+// this lane's. An unreadable lock (claim.json missing or broken) is not busy either: the lane goes on
+// and claims another issue, and the lock still blocks its own issue until the stale sweep.
+// Every call also posts a `paused` event for each paused lock of the repos, not only the first; the
+// dashboard ignores a repeat. A dashboard failure does not change the result.
+export async function cmdBusy(d, { repos }) {
+  let busy;
+  const paused = [];
+  for (const f of lockFolders(d, repos)) {
+    const lock = inspectLock(f.path);
+    if (lock.kind !== 'readable') continue;
+    const { state, stop } = classifyLock(d, lock);
+    if (state !== 'running' && state !== 'paused') continue;
+    const pausedUntil = state === 'paused' ? new Date(stop.resetsAtMs).toISOString() : undefined;
+    if (state === 'paused') paused.push({ f, runId: lock.claim.run_id, pausedUntil });
+    busy ??= {
+      busy: true,
+      lock: f.name,
+      claimed_at: lock.claim.claimed_at,
+      state,
+      ...(state === 'paused' ? { paused_until: pausedUntil } : {}),
+    };
+  }
+  for (const { f, runId, pausedUntil } of paused) {
+    await sendEvent(d, {
+      run_id: runId, repo: f.repo, issue_number: f.issue, event: 'paused', paused_until: pausedUntil, occurred_at: iso(d),
+    });
+  }
+  return busy ?? { busy: false };
+}
+
 // ---------- CLI ----------
 
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release'].includes(cmd)) throw new UsageError('command must be list, claim or release');
+  if (!['list', 'claim', 'release', 'busy'].includes(cmd)) throw new UsageError('command must be list, claim, release or busy');
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
     const f = rest[i];
@@ -730,11 +957,14 @@ export function parseArgs(argv) {
     else throw new UsageError(`unknown flag: ${f}`);
   }
   if (!o.repos.length) throw new UsageError('at least one --repo is required');
-  if (cmd !== 'list' && !o.runId) throw new UsageError('--run-id is required');
+  if (cmd !== 'list' && cmd !== 'busy' && !o.runId) throw new UsageError('--run-id is required');
   if (cmd === 'release') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError('release takes exactly one --repo');
     if (o.only || o.dryRun) throw new UsageError('release takes no --only or --dry-run');
+  }
+  if (cmd === 'busy' && (o.only || o.dryRun || o.runId || o.issue !== undefined)) {
+    throw new UsageError('busy takes only --repo');
   }
   if (cmd === 'list' && (o.only || o.dryRun || o.runId || o.issue !== undefined)) {
     throw new UsageError('list takes only --repo');
@@ -753,6 +983,7 @@ export function parseArgs(argv) {
 export async function main(argv, d = makeDeps()) {
   const o = parseArgs(argv);
   if (o.cmd === 'list') return cmdList(d, o);
+  if (o.cmd === 'busy') return await cmdBusy(d, o);
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }

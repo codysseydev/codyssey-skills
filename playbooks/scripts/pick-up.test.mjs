@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
-  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, ownPriority, withPriority,
+  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
 } from './pick-up.mjs';
 
 const R = 'o/r';
@@ -1366,4 +1366,504 @@ test('expired: a claim that locks the issue during the issue read is not marked 
   assert.equal(JSON.parse(readFileSync(join(stateDir, 'locks', lockName(R, 4), 'claim.json'), 'utf8')).run_id, 'live');
   assert.deepEqual(ghWrites(calls), []);
   assert.deepEqual(events, []);
+});
+
+// ---------- usage limit: classification, busy, adoption ----------
+
+const OLD_RUN = 'aaaaaaaa-0000-4000-8000-000000000001';
+const NEW_RUN = 'bbbbbbbb-0000-4000-8000-000000000002';
+const MINUTE = 60 * 1000;
+
+// A lock for run `runId` of o/r#n plus, unless `transcript` is false, a session transcript for it.
+// `stoppedAt` is the limit's resetsAt in ms; `transcript: 'working'` ends with a normal assistant turn.
+function limitLock(f, { n = 1, repo = R, runId = OLD_RUN, claimedAt = T0 - 1 * H, stoppedAt, action = 'implement', attempt = 2, stage, transcript = true, type = 'five_hour', startedAt } = {}) {
+  const dir = join(f.stateDir, 'locks', lockName(repo, n));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'claim.json'), JSON.stringify({ repo, issue: n, action, attempt, run_id: runId, claimed_at: new Date(claimedAt).toISOString() }));
+  f.d.claudeProjects ??= mkdtempSync(join(tmpdir(), 'projects-'));
+  if (transcript) {
+    const folder = join(f.d.claudeProjects, '-work-repo');
+    mkdirSync(folder, { recursive: true });
+    const rec = (o) => JSON.stringify(o);
+    const lines = [rec({ type: 'user', timestamp: new Date(startedAt ?? claimedAt - 10 * MINUTE).toISOString(), message: { content: `RUN_ID ${runId}` } })];
+    if (stage) lines.push(rec({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__report-stage__report_stage', input: { stage } }] } }));
+    lines.push(transcript === 'working'
+      ? rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'still going' }] } })
+      : rec({
+        type: 'assistant', isApiErrorMessage: true, apiError: 'usage_limit_reached',
+        apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: Math.floor(stoppedAt / 1000), rateLimitType: type } },
+        message: { content: [{ type: 'text', text: 'limit' }] },
+      }));
+    writeFileSync(join(folder, `${runId}.jsonl`), `${lines.join('\n')}\n`);
+  }
+  return dir;
+}
+
+const classify = (f, name = lockName(R, 1)) => classifyLock(f.d, inspectLock(join(f.stateDir, 'locks', name)));
+
+test('classify: no transcript follows the 4 hour rule, running then stale', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { transcript: false, claimedAt: T0 - 1 * H });
+  assert.equal(classify(f).state, 'running');
+  limitLock(f, { transcript: false, claimedAt: T0 - 4 * H });
+  assert.equal(classify(f).state, 'running', 'exactly 4 hours');
+  limitLock(f, { transcript: false, claimedAt: T0 - 4 * H - 1 });
+  assert.equal(classify(f).state, 'stale');
+});
+
+test('classify: a transcript that does not end at the limit is running', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { transcript: 'working' });
+  assert.equal(classify(f).state, 'running');
+});
+
+test('classify: paused before the reset, resumable from reset + 1 minute, stale after reset + 4 hours', () => {
+  const resetsAt = T0 - 30 * MINUTE;
+  const at = (nowMs) => {
+    const f = fake({ nowMs });
+    limitLock(f, { stoppedAt: resetsAt, stage: 'plan' });
+    return classify(f);
+  };
+  assert.equal(at(resetsAt - 1).state, 'paused');
+  assert.equal(at(resetsAt + MINUTE - 1).state, 'paused');
+  const resumable = at(resetsAt + MINUTE);
+  assert.equal(resumable.state, 'resumable');
+  assert.equal(resumable.stop.lastStage, 'plan');
+  assert.equal(resumable.stop.rateLimitType, 'five_hour');
+  assert.equal(at(resetsAt + 4 * H).state, 'resumable', 'exactly 4 hours after the reset');
+  assert.equal(at(resetsAt + 4 * H + 1).state, 'stale');
+});
+
+test('classify: a weekly limit holds a lock for days, although claimed_at is long past 4 hours', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { claimedAt: T0 - 30 * H, stoppedAt: T0 + 3 * 24 * H, type: 'seven_day' });
+  assert.equal(classify(f).state, 'paused');
+});
+
+test('busy: reports a running lock, a paused one with paused_until, and nothing for resumable or stale', async () => {
+  const f = fake({ nowMs: T0 });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
+  limitLock(f, { n: 1, stoppedAt: T0 - 10 * MINUTE });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false }, 'resumable');
+  limitLock(f, { n: 2, transcript: false, claimedAt: T0 - 5 * H });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false }, 'stale');
+  limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
+    busy: true, lock: 'o-r-3', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'paused', paused_until: new Date(T0 + 2 * H).toISOString(),
+  });
+  limitLock(f, { n: 4, runId: 'cccccccc-0000-4000-8000-000000000003', transcript: false, claimedAt: T0 - 1 * H });
+  assert.equal((await cmdBusy(f.d, { repos: [R] })).lock, 'o-r-3', 'first by folder name');
+  rmSync(join(f.stateDir, 'locks', 'o-r-3'), { recursive: true });
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
+    busy: true, lock: 'o-r-4', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'running',
+  });
+});
+
+const pausedEvent = (n, runId, resetMs) => ({
+  run_id: runId, repo: R, issue_number: n, event: 'paused', paused_until: new Date(resetMs).toISOString(), occurred_at: ISO0,
+});
+
+test('busy: a paused lock posts one paused event without an action, and the output is unchanged', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.deepEqual(out, {
+    busy: true, lock: 'o-r-3', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'paused', paused_until: new Date(T0 + 2 * H).toISOString(),
+  });
+  assert.deepEqual(f.events, [pausedEvent(3, NEW_RUN, T0 + 2 * H)]);
+  assert.equal('action' in f.events[0], false);
+});
+
+test('busy: a running lock first and a paused one later: output names the running lock, the paused one is still sent', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 1, runId: 'cccccccc-0000-4000-8000-000000000003', transcript: false, claimedAt: T0 - 1 * H });
+  limitLock(f, { n: 2, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.deepEqual(out, { busy: true, lock: 'o-r-1', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'running' });
+  assert.deepEqual(f.events, [pausedEvent(2, NEW_RUN, T0 + 2 * H)]);
+});
+
+test('busy: two paused locks post two events in folder order', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 7, runId: NEW_RUN, stoppedAt: T0 + 3 * H });
+  limitLock(f, { n: 2, runId: OLD_RUN, stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.equal(out.lock, 'o-r-2');
+  assert.deepEqual(f.events, [pausedEvent(2, OLD_RUN, T0 + 2 * H), pausedEvent(7, NEW_RUN, T0 + 3 * H)]);
+});
+
+test('busy: resumable, stale, running, unreadable, hand-started and other-repo locks send no paused event', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 1, stoppedAt: T0 - 10 * MINUTE });
+  limitLock(f, { n: 2, runId: 'cccccccc-0000-4000-8000-000000000003', transcript: false, claimedAt: T0 - 5 * H });
+  limitLock(f, { n: 3, runId: 'cccccccc-0000-4000-8000-000000000004', transcript: false, claimedAt: T0 - 1 * H });
+  rawLock(f.stateDir, 'o-r-4', '{not json', T0 - 1 * H);
+  handStartedLock(f, { n: 5, runId: 'cccccccc-0000-4000-8000-000000000005' });
+  limitLock(f, { repo: 'o/other', n: 6, runId: 'cccccccc-0000-4000-8000-000000000006', stoppedAt: T0 + 2 * H });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.equal(out.state, 'running');
+  assert.deepEqual(f.events, []);
+});
+
+test('busy: a failing dashboard leaves the output unchanged', async () => {
+  for (const mode of ['failed: 503', 'throws']) {
+    const f = fake({ nowMs: T0, dashboardResult: mode });
+    if (mode === 'throws') f.d.dashboard = { post: async () => { throw new Error('boom'); } };
+    limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+    assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
+      busy: true, lock: 'o-r-3', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'paused', paused_until: new Date(T0 + 2 * H).toISOString(),
+    });
+  }
+});
+
+test('busy: calling it twice sends the paused event twice', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { n: 3, runId: NEW_RUN, stoppedAt: T0 + 2 * H });
+  await cmdBusy(f.d, { repos: [R] });
+  await cmdBusy(f.d, { repos: [R] });
+  assert.deepEqual(f.events, [pausedEvent(3, NEW_RUN, T0 + 2 * H), pausedEvent(3, NEW_RUN, T0 + 2 * H)]);
+});
+
+test('busy: only locks of the given repos count, and a longer repo name does not match a shorter one', async () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { repo: 'codysseydev/codyssey-frontend', n: 12, transcript: false });
+  assert.deepEqual(await cmdBusy(f.d, { repos: ['codysseydev/codyssey'] }), { busy: false });
+  assert.equal((await cmdBusy(f.d, { repos: ['codysseydev/codyssey', 'codysseydev/codyssey-frontend'] })).lock, 'codysseydev-codyssey-frontend-12');
+  assert.equal((await cmdBusy(f.d, { repos: ['codysseydev/codyssey-frontend'] })).busy, true);
+});
+
+test('busy: an unreadable lock is not busy, young or old', async () => {
+  const f = fake({ nowMs: Date.now() });
+  rawLock(f.stateDir, 'o-r-5', undefined, Date.now() - 1 * H);
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
+  rawLock(f.stateDir, 'o-r-6', '{not json', Date.now() - 1 * H);
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
+  rawLock(f.stateDir, 'o-r-5', undefined, Date.now() - 5 * H);
+  assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), { busy: false });
+});
+
+test('classify: a later-started session that mentions the run id and ends at the limit does not pause the lock', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { transcript: 'working', startedAt: T0 - 70 * MINUTE });
+  const other = join(f.d.claudeProjects, '-other');
+  mkdirSync(other, { recursive: true });
+  const rec = (o) => JSON.stringify(o);
+  writeFileSync(join(other, 'owner.jsonl'), [
+    rec({ type: 'user', timestamp: new Date(T0 - 10 * MINUTE).toISOString(), message: { content: `cat claim.json ${OLD_RUN}` } }),
+    rec({ type: 'assistant', apiError: 'usage_limit_reached', apiErrorParams: { rate_limit_info: { resetsAt: Math.floor((T0 + 2 * H) / 1000), rateLimitType: 'five_hour' } }, message: { content: [] } }),
+  ].join('\n'));
+  assert.equal(classify(f).state, 'running');
+});
+
+test('classify: an earlier-started unrelated session that mentions the run id does not shadow the real transcript', () => {
+  const f = fake({ nowMs: T0 });
+  limitLock(f, { stoppedAt: T0 - 10 * MINUTE, startedAt: T0 - 70 * MINUTE });
+  const other = join(f.d.claudeProjects, '-other');
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(other, 'earlier.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(T0 - 90 * MINUTE).toISOString(), message: { content: OLD_RUN } })}\n`);
+  assert.equal(classify(f).state, 'resumable');
+});
+
+test('parseArgs and main: busy takes only --repo and prints one object', async () => {
+  assert.deepEqual(parseArgs(['busy', '--repo', R, '--repo', 'o/s']).repos, [R, 'o/s']);
+  for (const extra of [['--run-id', 'x'], ['--dry-run'], ['--only', 'o/r#1'], ['--issue', '1']]) {
+    assert.throws(() => parseArgs(['busy', '--repo', R, ...extra]), UsageError);
+  }
+  assert.throws(() => parseArgs(['busy']), UsageError);
+  const f = fake({ nowMs: T0 });
+  assert.deepEqual(await main(['busy', '--repo', R], f.d), { busy: false });
+});
+
+const resumable = (extra = {}) => ({ stoppedAt: T0 - 10 * MINUTE, stage: 'implementation', ...extra });
+const commentsOf = (f) => f.calls.filter(([n]) => n === 'comment');
+
+test('claim adopts a resumable lock: same issue, action and attempt, new run id, one comment, two events', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable({ type: 'seven_day' }));
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.deepEqual(out, {
+    status: 'claimed',
+    resumed: true,
+    resumed_from: OLD_RUN,
+    stopped_at_limit: {
+      resets_at: new Date(T0 - 10 * MINUTE).toISOString(),
+      rate_limit_type: 'seven_day',
+      transcript: join(f.d.claudeProjects, '-work-repo', `${OLD_RUN}.jsonl`),
+      last_stage: 'implementation',
+    },
+    repo: R, issue: 1, title: 't1', action: 'implement', attempt: 2, run_id: NEW_RUN, dry_run: false, dashboard: 'sent', stale: [],
+  });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'claim.json'), 'utf8')), {
+    repo: R, issue: 1, action: 'implement', attempt: 2, run_id: NEW_RUN, claimed_at: ISO0, resumed_from: OLD_RUN,
+  });
+  assert.ok(existsSync(join(dir, `adopted-${OLD_RUN}`)));
+  assert.deepEqual(commentsOf(f), [[
+    'comment', R, 1,
+    `Factory run ${OLD_RUN} stopped at the Claude usage limit (seven_day, resets ${new Date(T0 - 10 * MINUTE).toISOString()}). Resumed by factory run ${NEW_RUN} at ${ISO0}. Action: implement. Last stage reported: implementation.`,
+  ]]);
+  assert.deepEqual(f.calls.filter(([n]) => n === 'addLabel' || n === 'removeLabel'), [], 'factory-running stays as it is');
+  assert.deepEqual(f.events, [
+    { run_id: OLD_RUN, repo: R, issue_number: 1, event: 'released', occurred_at: ISO0 },
+    { run_id: NEW_RUN, repo: R, issue_number: 1, event: 'claimed', action: 'implement', attempt: 2, resumed_from: OLD_RUN, occurred_at: ISO0 },
+  ]);
+  assert.ok(!f.calls.some(([n]) => n === 'listOpen'), 'no new candidate is looked up');
+});
+
+test('adopted lock: a second claim sees a running lock, and release by the new run id works', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(classify(f).state, 'running');
+  const again = await cmdClaim(f.d, { repos: [R], runId: 'dddddddd-0000-4000-8000-000000000004', dryRun: false });
+  assert.equal(again.status, 'none');
+  assert.equal((await cmdRelease(f.d, { repo: R, issue: 1, runId: OLD_RUN })).status, 'not_owner');
+  const out = await cmdRelease(f.d, { repo: R, issue: 1, runId: NEW_RUN });
+  assert.equal(out.status, 'released');
+  assert.ok(!existsSync(dir));
+  assert.equal(f.events.at(-1).event, 'released');
+  assert.equal(f.events.at(-1).run_id, NEW_RUN);
+});
+
+test('adopt: a second adopter loses on EEXIST and claims a new issue instead', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  mkdirSync(join(dir, `adopted-${OLD_RUN}`)); // the winner's marker
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.resumed, undefined);
+  assert.equal(out.issue, 2);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'claim.json'), 'utf8')).run_id, OLD_RUN, 'the old lock is untouched');
+  assert.ok(!f.events.some((e) => e.event === 'released'));
+});
+
+test('adopt: two claims at once adopt the lock once', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, resumable());
+  const [a, b] = await Promise.all([
+    cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false }),
+    cmdClaim(f.d, { repos: [R], runId: 'dddddddd-0000-4000-8000-000000000004', dryRun: false }),
+  ]);
+  assert.equal([a, b].filter((x) => x.resumed).length, 1);
+  assert.equal(commentsOf(f).length, 1);
+});
+
+test('adopt: at most one lock per claim, and a lock of another lane is left alone', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, resumable({ n: 1 }));
+  limitLock(f, resumable({ n: 2, runId: 'cccccccc-0000-4000-8000-000000000003' }));
+  limitLock(f, resumable({ n: 3, repo: 'o/other', runId: 'eeeeeeee-0000-4000-8000-000000000005' }));
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.issue, 1);
+  assert.equal(classify(f, 'o-r-2').state, 'resumable');
+  assert.equal(classify(f, 'o-other-3').state, 'resumable');
+});
+
+test('adopt: a paused lock is not adopted and a plain claim carries on', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, { stoppedAt: T0 + 2 * H });
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.resumed, undefined);
+  assert.equal(out.issue, 2);
+  assert.equal(out.status, 'claimed');
+});
+
+test('claim with no lock at all is unchanged: no resumed fields', async () => {
+  const f = fake({ issues: { [R]: [issue(1)] }, labels: allLabels(), nowMs: T0 });
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.deepEqual(Object.keys(out), ['status', 'repo', 'issue', 'title', 'action', 'attempt', 'run_id', 'dry_run', 'dashboard', 'stale']);
+});
+
+test('adopt --only: only that issue, and only when its lock is resumable', async () => {
+  const mk = (stoppedAt) => {
+    const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+    limitLock(f, { n: 1, stoppedAt });
+    limitLock(f, { n: 2, runId: 'cccccccc-0000-4000-8000-000000000003', stoppedAt: T0 - 10 * MINUTE });
+    return f;
+  };
+  const f = mk(T0 - 10 * MINUTE);
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 2 }, dryRun: false });
+  assert.equal(out.resumed, true);
+  assert.equal(out.issue, 2);
+  assert.equal(classify(f, 'o-r-1').state, 'resumable', 'issue 1 was not adopted');
+  const paused = mk(T0 + 2 * H);
+  const none = await cmdClaim(paused.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.deepEqual(none, { status: 'none', reason: 'has label factory-running', stale: [] });
+  const running = fake({ issues: { [R]: [issue(1)] }, nowMs: T0 });
+  limitLock(running, { transcript: 'working' });
+  assert.equal((await cmdClaim(running.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false })).reason, 'locked');
+});
+
+test('adopt --dry-run reports the resume and writes, comments and sends nothing', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  const before = readFileSync(join(dir, 'claim.json'), 'utf8');
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: true });
+  assert.equal(out.resumed, true);
+  assert.equal(out.dry_run, true);
+  assert.equal(out.dashboard, 'skipped: dry run');
+  assert.equal(readFileSync(join(dir, 'claim.json'), 'utf8'), before);
+  assert.deepEqual(readdirSync(dir), ['claim.json']);
+  assert.deepEqual(commentsOf(f), []);
+  assert.deepEqual(f.events, []);
+});
+
+test('adopt: a failing comment restores the old claim and the marker, so the next tick retries', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  f.d.gh.comment = () => {
+    throw new Error('gh down');
+  };
+  await assert.rejects(cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false }), /gh down/);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'claim.json'), 'utf8')).run_id, OLD_RUN);
+  assert.deepEqual(readdirSync(dir), ['claim.json']);
+  assert.equal(classify(f).state, 'resumable');
+});
+
+test('stale sweep: a limit-stopped lock 4 hours past its reset says so and carries paused_until', async () => {
+  const resetsAt = T0 - 4 * H - MINUTE;
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, { claimedAt: T0 - 9 * H, stoppedAt: resetsAt });
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  const resetIso = new Date(resetsAt).toISOString();
+  assert.deepEqual(out.stale, [{
+    lock: 'o-r-1', repo: R, issue: 1, run_id: OLD_RUN, claimed_at: new Date(T0 - 9 * H).toISOString(), paused_until: resetIso, dashboard: 'sent',
+  }]);
+  assert.deepEqual(commentsOf(f)[0], [
+    'comment', R, 1,
+    `Factory run ${OLD_RUN} claimed this issue at ${new Date(T0 - 9 * H).toISOString()}, stopped at the Claude usage limit, reset at ${resetIso}, and was not resumed within 4 hours. Marked factory-failed. Remove the label to retry.`,
+  ]);
+  assert.ok(!existsSync(dir));
+  assert.equal(f.events[0].event, 'expired');
+});
+
+test('stale sweep: a lock paused on a weekly reset is left alone although claimed_at is old', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, { claimedAt: T0 - 30 * H, stoppedAt: T0 + 3 * 24 * H, type: 'seven_day' });
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.deepEqual(out, { status: 'none', stale: [] });
+  assert.ok(existsSync(dir));
+});
+
+const DROP_CASES = [
+  ['gone', [], 'gone', 'implement'],
+  ['no factory label', [issue(1, ['factory-running'])], 'no longer labelled factory', 'implement'],
+  ['closed with a non-archive action', [issue(1, ['factory', 'factory-running'], { state: 'CLOSED' })], 'closed', 'implement'],
+];
+
+for (const [name, issues, reason, action] of DROP_CASES) {
+  test(`drop: a resumable lock whose issue is ${name} is released and listed, not adopted`, async () => {
+    const f = fake({ issues: { [R]: [...issues, issue(2)] }, labels: allLabels(), nowMs: T0 });
+    const dir = limitLock(f, { ...resumable(), action });
+    const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+    assert.deepEqual(out.dropped, [{ repo: R, issue: 1, run_id: OLD_RUN, reason }]);
+    assert.equal(out.resumed, undefined);
+    assert.equal(out.issue, 2, 'a normal claim follows');
+    assert.ok(!existsSync(dir));
+    assert.deepEqual(commentsOf(f)[0], [
+      'comment', R, 1,
+      `Factory run ${OLD_RUN} stopped at the Claude usage limit (resets ${new Date(T0 - 10 * MINUTE).toISOString()}). The issue is ${reason}, so it was not resumed. Lock released at ${ISO0}.`,
+    ]);
+    assert.deepEqual(f.events[0], { run_id: OLD_RUN, repo: R, issue_number: 1, event: 'released', occurred_at: ISO0 });
+  });
+}
+
+test('drop: a closed issue is still resumed for an archive action', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'], { state: 'CLOSED' })] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, { ...resumable(), action: 'archive' });
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.resumed, true);
+  assert.equal(out.dropped, undefined);
+});
+
+test('drop: goes on to the next resumable lock, and dropped shows on a none result', async () => {
+  const f = fake({ issues: { [R]: [issue(2, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, resumable({ n: 1 }));
+  limitLock(f, resumable({ n: 2, runId: 'cccccccc-0000-4000-8000-000000000003' }));
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.resumed, true);
+  assert.equal(out.issue, 2);
+  assert.deepEqual(out.dropped, [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }]);
+  const g = fake({ nowMs: T0 });
+  limitLock(g, resumable());
+  const none = await cmdClaim(g.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.deepEqual(none, { status: 'none', dropped: [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }], stale: [] });
+});
+
+test('drop: the adopted marker makes a second claim skip the release', async () => {
+  const f = fake({ issues: { [R]: [] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  mkdirSync(join(dir, `adopted-${OLD_RUN}`));
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(out.dropped, undefined);
+  assert.ok(existsSync(dir));
+  assert.deepEqual(commentsOf(f), []);
+  assert.deepEqual(f.events, []);
+});
+
+test('drop --dry-run lists the entry and writes, comments and sends nothing', async () => {
+  const f = fake({ issues: { [R]: [] }, labels: allLabels(), nowMs: T0 });
+  const dir = limitLock(f, resumable());
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: true });
+  assert.deepEqual(out.dropped, [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }]);
+  assert.deepEqual(readdirSync(dir), ['claim.json']);
+  assert.deepEqual(commentsOf(f), []);
+  assert.deepEqual(f.events, []);
+  assert.ok(!f.calls.some(([n]) => n === 'removeLabel'));
+});
+
+test('drop --only: the dropped entry shows on the none result', async () => {
+  const f = fake({ issues: { [R]: [] }, labels: allLabels(), nowMs: T0 });
+  limitLock(f, resumable());
+  const out = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.deepEqual(out, { status: 'none', reason: 'not an issue', dropped: [{ repo: R, issue: 1, run_id: OLD_RUN, reason: 'gone' }], stale: [] });
+});
+
+const handStartedLock = (f, extra = {}) => {
+  const dir = limitLock(f, { ...resumable(), ...extra });
+  const file = join(dir, 'claim.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), hand_started: true }));
+  return dir;
+};
+
+test('hand-started: a fresh --only claim writes hand_started, a lane claim does not', async () => {
+  const f = fake({ issues: { [R]: [issue(1), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  await cmdClaim(f.d, { repos: [R], runId: OLD_RUN, dryRun: false });
+  const claim = (n) => JSON.parse(readFileSync(join(f.stateDir, 'locks', `o-r-${n}`, 'claim.json'), 'utf8'));
+  assert.equal(claim(1).hand_started, true);
+  assert.equal('hand_started' in claim(2), false);
+});
+
+test('hand-started: an adoption under --only marks the adopted claim, a lane adoption does not', async () => {
+  const mk = () => fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'])] }, labels: allLabels(), nowMs: T0 });
+  const a = mk();
+  const dirA = limitLock(a, resumable());
+  await cmdClaim(a.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.equal(JSON.parse(readFileSync(join(dirA, 'claim.json'), 'utf8')).hand_started, true);
+  const b = mk();
+  const dirB = limitLock(b, resumable());
+  await cmdClaim(b.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal('hand_started' in JSON.parse(readFileSync(join(dirB, 'claim.json'), 'utf8')), false);
+});
+
+test('hand-started: a lock whose transcript ends at the limit stays running and is not adopted by a lane claim or --only', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved']), issue(2)] }, labels: allLabels(), nowMs: T0 });
+  const dir = handStartedLock(f);
+  assert.equal(classify(f).state, 'running');
+  assert.deepEqual((await cmdBusy(f.d, { repos: [R] })).state, 'running');
+  const lane = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, dryRun: false });
+  assert.equal(lane.resumed, undefined);
+  assert.equal(lane.issue, 2);
+  const only = await cmdClaim(f.d, { repos: [R], runId: NEW_RUN, only: { repo: R, issue: 1 }, dryRun: false });
+  assert.equal(only.status, 'none');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'claim.json'), 'utf8')).run_id, OLD_RUN);
+});
+
+test('hand-started: the lock goes stale at claimed_at + 4 hours, even with a weekly limit in the transcript', () => {
+  const at = (nowMs) => {
+    const f = fake({ nowMs });
+    handStartedLock(f, { claimedAt: T0, stoppedAt: T0 + 3 * 24 * H, type: 'seven_day' });
+    return classify(f).state;
+  };
+  assert.equal(at(T0 + 4 * H), 'running');
+  assert.equal(at(T0 + 4 * H + 1), 'stale');
 });
