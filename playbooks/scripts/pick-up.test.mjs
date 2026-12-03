@@ -544,6 +544,34 @@ test('parseArgs rejects bad usage', () => {
   assert.equal(parseArgs(['claim', '--repo', 'o/r', '--run-id', 'x', '--only', 'o/r#4', '--dry-run']).only.issue, 4);
 });
 
+test('parseArgs: claim --issue is the same as --only for one repo', () => {
+  assert.deepEqual(parseArgs(['claim', '--repo', 'o/r', '--run-id', 'x', '--issue', '4']).only, { repo: 'o/r', issue: 4 });
+  const dry = parseArgs(['claim', '--repo', 'o/r', '--run-id', 'x', '--issue', '4', '--dry-run']);
+  assert.deepEqual(dry.only, { repo: 'o/r', issue: 4 });
+  assert.equal(dry.dryRun, true);
+});
+
+test('parseArgs: claim --issue rejects bad combinations', () => {
+  assert.throws(() => parseArgs(['claim', '--repo', 'o/r', '--repo', 'o/s', '--run-id', 'x', '--issue', '4']), /exactly one --repo/);
+  assert.throws(() => parseArgs(['claim', '--repo', 'o/r', '--run-id', 'x', '--issue', '4', '--only', 'o/r#4']), /not both/);
+  assert.throws(() => parseArgs(['claim', '--repo', 'o/r', '--run-id', 'x', '--issue', 'abc']), /bad issue number/);
+});
+
+test('main: claim --issue bypasses the arm file on an eligible issue', async () => {
+  const { d } = fake({ armed: false, issues: { [R]: [issue(1)] } });
+  const out = await main(['claim', '--repo', R, '--issue', '1', '--run-id', 'a', '--dry-run'], d);
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.issue, 1);
+  assert.equal(out.dry_run, true);
+});
+
+test('main: claim --issue on an ineligible issue prints none with reason', async () => {
+  const { d } = fake({ issues: { [R]: [issue(1, ['factory', 'needs-pr-read'])] } });
+  const out = await main(['claim', '--repo', R, '--issue', '1', '--run-id', 'a'], d);
+  assert.equal(out.status, 'none');
+  assert.match(out.reason, /needs-pr-read/);
+});
+
 test('makeGh flattens paginated REST pages and drops pull requests', () => {
   const rest = (n, extra = {}) => ({
     number: n, title: `t${n}`, state: 'open', labels: [{ name: 'factory' }], body: '',
