@@ -151,11 +151,14 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree, so it needs no install of its own. Its test
   `scripts/capture-ui.test.mjs` runs in this repo's recipe.
-- `scripts/dev-server.mjs`: `start`, `stop` and `reap` for the frontend dev server on :3000.
-  `start` takes the port over from any node dev server and records one the factory did not
-  start; `stop` is a required step before the plan stop and at clean-up; `reap` kills a
-  leftover server whose worktree has no live claim. Its test `scripts/dev-server.test.mjs`
-  runs in this repo's recipe.
+- `scripts/dev-server.mjs`: `start`, `stop`, `reap`, `lock` and `release` for the dev server on
+  :3000 and the backend's :8001. `start` takes the port over from any node dev server and
+  records one the factory did not start; `stop` is a required step before the plan stop and at
+  clean-up; `reap` kills a leftover server whose worktree has no live claim and skips a locked
+  port. `start --run-id` and `lock` take a per-port lock, `$FACTORY_HOME/ports/<port>/holder.json`,
+  so two runs never share a port: another run waits `--lock-wait` seconds (default 1200), then
+  exits 3, and `release` frees it. Its test `scripts/dev-server.test.mjs` runs in this repo's
+  recipe.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.
