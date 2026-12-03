@@ -2,11 +2,11 @@
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
 //   node findings.mjs --framework laravel|symfony --references <dir> [--references <dir>...]
-//     [--kanon-yml <file>] --base <sha> --head <sha> --input <auditor.jsonl>
+//     --families a,b,c|none [--note <text>]... [--kanon-yml <file>] --base <sha> --head <sha> --input <auditor.jsonl>
 //     --out-json <file> --out-report <file>
 //
 // Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -149,14 +149,14 @@ export function validate(schema, value) {
 const pathText = (p) => p.map((k) => (typeof k === 'number' ? `[${k}]` : `.${k}`)).join('').replace(/^\./, '') || '(root)';
 
 // Returns error strings that name the file. An empty list means the file is valid.
-export function validateFindingsFile(file) {
+export function validateFindingsFile(file, schemaPath = SCHEMA_PATH) {
   let value;
   try {
     value = JSON.parse(readFileSync(file, 'utf8'));
   } catch (error) {
     return [`${file}: not readable as JSON: ${error.message}`];
   }
-  const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
+  const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
   return validate(schema, value).map((e) => `${file}: ${pathText(e.path)}: ${e.message}`);
 }
 
@@ -179,95 +179,138 @@ export function parseRules(dirs) {
 }
 
 // ---- .ai/kanon.yml subset ------------------------------------------------------------------
+// Mirrors parse_kanon_yml in kanon/standards-discovery/scripts/check-overlay.py, plus the checks its
+// schema makes (mode and effect values, known keys, no repeated ID).
 
 const YAML_WORDS = new Set(['off', 'on', 'yes', 'no', 'true', 'false', 'y', 'n', 'null', '~']);
-const UNSAFE_CHARS = /[\u0085\u2028\u2029\r\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const ODD_BREAKS = new Map([
+  ['\u0085', 'U+0085'],
+  [' ', 'U+2028'],
+  [' ', 'U+2029'],
+  ['\r', 'a carriage return without a line feed'],
+]);
+const PLAIN = /^[A-Za-z_./][A-Za-z0-9_./+:-]*$/;
+// YAML's c-printable set without the line breaks: tab, printable ASCII, and the printable Unicode ranges.
+const NOT_PRINTABLE = /[^\t\x20-\x7e\x85\xa0-퟿-�\u{10000}-\u{10ffff}]/u;
+// What Python's str.strip removes among the characters that pass NOT_PRINTABLE (JS trim also removes U+FEFF).
+const SPACE = '[\\t\\x20\\xa0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]';
+const pyStrip = (s) => s.replace(new RegExp(`^${SPACE}+|${SPACE}+$`, 'gu'), '');
+const pyLstrip = (s) => s.replace(new RegExp(`^${SPACE}+`, 'u'), '');
+const pyRstrip = (s) => s.replace(new RegExp(`${SPACE}+$`, 'u'), '');
 
 function scalar(raw, n) {
   const fail = (why) => {
     throw new Error(`.ai/kanon.yml line ${n}: ${why}`);
   };
-  const text = raw.trim();
-  if (text === '') fail('missing value');
-  if (text.startsWith("'")) {
-    const m = /^'((?:[^']|'')*)'(?:\s+#.*)?$/.exec(text);
-    if (m === null) fail('bad single-quoted value');
-    return m[1].replaceAll("''", "'");
-  }
+  const text = pyStrip(raw);
   if (text.startsWith('"')) {
-    const m = /^"((?:[^"\\]|\\["\\])*)"(?:\s+#.*)?$/.exec(text);
-    if (m === null) fail('bad double-quoted value (only \\" and \\\\ escapes are allowed)');
-    return m[1].replace(/\\(["\\])/g, '$1');
+    for (const m of text.slice(1, -1).matchAll(/\\(.)/gu)) {
+      if (m[1] !== '"' && m[1] !== '\\') fail('a double-quoted string may only escape \\" and \\\; use a single-quoted string');
+    }
+    let value;
+    try {
+      value = JSON.parse(text);
+    } catch (error) {
+      fail(`bad double-quoted string: ${error.message}`);
+    }
+    if (typeof value !== 'string') fail('not a string');
+    return value;
   }
-  if (/\s|: /.test(text) || text.includes(' #')) fail('a value with a space, ": " or " #" must be quoted');
-  if (/^[[\]{}&*!|>%@`]/.test(text)) fail('unsupported YAML syntax');
-  if (YAML_WORDS.has(text.toLowerCase())) fail(`quote ${JSON.stringify(text)}: some YAML readers read it as a boolean or null`);
+  if (text.startsWith("'")) {
+    if (text.length < 2 || !text.endsWith("'")) fail('unclosed single-quoted string');
+    const inner = text.slice(1, -1);
+    if (inner.replaceAll("''", '').includes("'")) fail('a quote inside a single-quoted string must be doubled');
+    return inner.replaceAll("''", "'");
+  }
+  if (YAML_WORDS.has(text.toLowerCase()) || !PLAIN.test(text) || text.endsWith(':') || /^\.[0-9]/.test(text)) {
+    fail(`quote this value: ${text}`);
+  }
   return text;
 }
 
-// Returns { mode: string | null, overlay: [{ id, effect, rule?, evidence }] }. Throws on anything outside the subset.
+// Returns { mode: string | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
 export function parseKanonYml(text) {
   const out = { mode: null, overlay: [] };
-  let section = null;
+  const seenTop = new Set();
+  const ids = new Map();
+  const starts = [];
+  let top = null;
   let item = null;
   let listKey = null;
-  let seenOverlay = false;
-  for (const [i, line] of text.replace(/\n$/, '').split('\n').entries()) {
+  for (const [i, rawLine] of text.split('\n').entries()) {
     const n = i + 1;
     const fail = (why) => {
       throw new Error(`.ai/kanon.yml line ${n}: ${why}`);
     };
-    if (line.includes('\t')) fail('tabs are not allowed, use spaces');
-    if (UNSAFE_CHARS.test(line)) fail('a character outside the printable set (or a carriage return) is not allowed');
-    if (line.trim() === '' || /^\s*#/.test(line)) continue;
+    let line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    for (const [ch, name] of ODD_BREAKS) {
+      if (line.includes(ch)) fail(`${name} is a line break to some YAML readers and not to others`);
+    }
+    const odd = NOT_PRINTABLE.exec(line);
+    if (odd) fail(`U+${odd[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} is not a printable YAML character`);
+    line = pyRstrip(line);
+    if (pyStrip(line) === '' || pyLstrip(line).startsWith('#')) continue;
+    if (line.slice(0, line.length - pyLstrip(line).length).includes('\t')) fail('tab in the indent, use spaces');
+
+    const setKey = (target, key, value) => {
+      if (key in target) fail(`${key} given twice in one entry`);
+      if (!['id', 'effect', 'rule', 'evidence'].includes(key)) fail(`unknown key "${key}"`);
+      if (value === '') {
+        target[key] = [];
+        listKey = key;
+        if (key !== 'evidence') fail(`${key} needs a value`);
+        return;
+      }
+      listKey = null;
+      const v = scalar(value, n);
+      if (key === 'effect' && !['adopt', 'change', 'off'].includes(v)) fail(`effect must be adopt, change or off (got ${JSON.stringify(v)})`);
+      if (key === 'evidence') fail('evidence is a list');
+      target[key] = v;
+    };
+
     let m;
-    if ((m = /^mode:(?:\s+(.*))?$/.exec(line))) {
-      if (out.mode !== null) fail('mode appears twice');
-      const value = scalar(m[1] ?? '', n);
-      if (value !== 'canon-first' && value !== 'project-first') fail(`mode must be canon-first or project-first (got ${JSON.stringify(value)})`);
-      out.mode = value;
-      section = 'mode';
-    } else if (/^overlay:\s*(#.*)?$/.test(line)) {
-      if (seenOverlay) fail('overlay appears twice');
-      seenOverlay = true;
-      section = 'overlay';
-    } else if (section === 'overlay' && (m = /^ {2}- ([a-z]+):(?:\s+(.*))?$/.exec(line))) {
+    if ((m = /^([a-z_]+):(?: (.*))?$/u.exec(line))) {
+      const key = m[1];
+      const value = pyStrip(m[2] ?? '');
+      if (seenTop.has(key)) fail(`${key} given twice`);
+      seenTop.add(key);
+      item = null;
+      listKey = null;
+      if (key === 'mode') {
+        if (value === '') fail('mode needs a value');
+        const v = scalar(value, n);
+        if (v !== 'canon-first' && v !== 'project-first') fail(`mode must be canon-first or project-first (got ${JSON.stringify(v)})`);
+        out.mode = v;
+        top = null;
+      } else if (key === 'overlay') {
+        if (value !== '') fail('overlay is a list');
+        top = 'overlay';
+      } else {
+        fail(`unknown top-level key "${key}"`);
+      }
+    } else if (top === 'overlay' && (m = /^ {2}- ([a-z_]+):(?: (.*))?$/u.exec(line))) {
       item = {};
       out.overlay.push(item);
-      listKey = null;
-      setKey(item, m[1], m[2], n);
-      if (m[2] === undefined || m[2] === '') listKey = m[1];
-    } else if (section === 'overlay' && item !== null && (m = /^ {4}([a-z]+):(?:\s+(.*))?$/.exec(line))) {
-      listKey = null;
-      setKey(item, m[1], m[2], n);
-      if (m[2] === undefined || m[2] === '') listKey = m[1];
-    } else if (section === 'overlay' && listKey === 'evidence' && (m = /^ {6}- (.*)$/.exec(line))) {
+      starts.push(n);
+      setKey(item, m[1], pyStrip(m[2] ?? ''));
+    } else if (item !== null && (m = /^ {4}([a-z_]+):(?: (.*))?$/u.exec(line))) {
+      setKey(item, m[1], pyStrip(m[2] ?? ''));
+    } else if (item !== null && listKey === 'evidence' && (m = /^ {6}- (.*)$/u.exec(line))) {
       item.evidence.push(scalar(m[1], n));
     } else {
-      fail('not in the supported .ai/kanon.yml subset');
+      fail(`not in the .ai/kanon.yml form: ${pyStrip(line)}`);
     }
   }
   for (const [i, entry] of out.overlay.entries()) {
+    const at = starts[i];
     for (const key of ['id', 'effect']) {
-      if (typeof entry[key] !== 'string') throw new Error(`.ai/kanon.yml overlay item ${i + 1}: missing ${key}`);
+      if (typeof entry[key] !== 'string') throw new Error(`.ai/kanon.yml line ${at}: overlay item is missing ${key}`);
     }
+    if (ids.has(entry.id)) throw new Error(`.ai/kanon.yml line ${at}: ${entry.id} is named twice (first at line ${ids.get(entry.id)})`);
+    ids.set(entry.id, at);
   }
+  if (seenTop.has('overlay') && out.overlay.length === 0) throw new Error('.ai/kanon.yml: overlay has no items');
   return out;
-
-  function setKey(target, key, raw, n) {
-    if (!['id', 'effect', 'rule', 'evidence'].includes(key)) {
-      throw new Error(`.ai/kanon.yml line ${n}: unknown key "${key}"`);
-    }
-    if (key === 'evidence' && (raw === undefined || raw === '')) {
-      target.evidence = [];
-      return;
-    }
-    const value = scalar(raw ?? '', n);
-    if (key === 'effect' && !['adopt', 'change', 'off'].includes(value)) {
-      throw new Error(`.ai/kanon.yml line ${n}: effect must be adopt, change or off (got ${JSON.stringify(value)})`);
-    }
-    target[key] = value;
-  }
 }
 
 // ---- classification ------------------------------------------------------------------------
@@ -309,27 +352,33 @@ export function readAuditorLines(text, file) {
   return out;
 }
 
+// Families present in the loaded references.
+export const loadedFamilies = (rules) => new Set([...rules.values()].map((r) => r.family));
+
 // Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
-export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource }) {
+export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [] }) {
   const mode = overlay?.mode ?? 'canon-first';
   const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
-  const families = new Set(FRAMEWORK_FAMILIES[framework]);
+  const inScope = new Set(FRAMEWORK_FAMILIES[framework]);
   const findings = [];
   const dropped = [];
   const seen = new Set();
   for (const line of lines) {
-    const key = `${line.id}\u0000${line.file}\u0000${line.line}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const drop = (reason) => dropped.push({ id: line.id, file: line.file, line: line.line, reason });
+    const key = `${line.id}\u0000${line.file}\u0000${line.line}`;
+    if (seen.has(key)) {
+      drop(`duplicate of ${line.id} at ${line.file}:${line.line}`);
+      continue;
+    }
     const rule = rules.get(line.id);
     if (rule === undefined) {
       drop('ID is in no reference');
-    } else if (!families.has(rule.family)) {
+    } else if (!inScope.has(rule.family)) {
       drop(`family ${rule.family} is not part of a ${framework} audit`);
     } else if (rule.keyword === null) {
       drop(`rule has no MUST, SHOULD or MAY keyword in ${rule.family}`);
     } else {
+      seen.add(key);
       const entry = effects.get(line.id);
       const effect = entry?.effect ?? null;
       const finding = {
@@ -350,7 +399,7 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
     }
   }
   return {
-    run: { mode, mode_source: modeSource, framework, base, head },
+    run: { mode, mode_source: modeSource, framework, families_audited: families, base, head, notes },
     findings,
     dropped,
   };
@@ -361,12 +410,14 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
 function groups(items) {
   const byKey = new Map();
   for (const f of items) {
-    const key = `${f.id}\u0000${f.why}`;
+    const key = `${f.id}\u0000${f.why}\u0000${f.fix}`;
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(f);
   }
   return [...byKey.values()];
 }
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function renderReport(result, overlay = null) {
   const { run } = result;
@@ -378,9 +429,13 @@ export function renderReport(result, overlay = null) {
   out.push(
     run.mode === 'canon-first'
       ? `${intro} Canon-only review: the project's own conventions were not used as an excuse.`
-      : `${intro} Overlay change and off rules are reported as suggestions, not findings.`,
-    ''
+      : `${intro} Overlay change and off rules are reported as suggestions, not findings.`
   );
+  const nothing = run.families_audited.length === 0;
+  out.push(`Families audited: ${nothing ? 'none' : run.families_audited.join(', ')}.`);
+  if (nothing) out.push('Nothing was in scope for the Kanon: no audit ran.');
+  for (const note of run.notes) out.push(`Note: ${note}`);
+  out.push('');
   const locations = (g) => g.map((f) => `\`${f.file}:${f.line}\``).join(', ');
   const body = (g) => {
     const f = g[0];
@@ -412,42 +467,66 @@ export function renderReport(result, overlay = null) {
     out.push('### Dropped', '', ...result.dropped.map((d) => `- ${d.id} \`${d.file}:${d.line}\` - ${d.reason}`), '');
   }
   const total = real.length;
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const verdict =
-    total === 0
-      ? 'canon-compliant'
-      : `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
-  out.push(`**Verdict:** ${verdict}${suggestions.length > 0 ? `, ${plural(suggestions.length, 'suggestion')}` : ''}`, '');
+  let verdict;
+  if (total > 0) verdict = `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
+  else if (nothing) verdict = 'nothing in scope';
+  else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
+  if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
+  if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
+  out.push(`**Verdict:** ${verdict}`, '');
   return out.join('\n');
 }
 
 // ---- CLI -----------------------------------------------------------------------------------
 
 function parseArgs(argv) {
-  const args = { references: [] };
-  const flags = new Set(['framework', 'references', 'kanon-yml', 'base', 'head', 'input', 'out-json', 'out-report']);
+  const args = { references: [], notes: [] };
+  const flags = new Set(['framework', 'references', 'kanon-yml', 'base', 'head', 'input', 'out-json', 'out-report', 'families', 'note']);
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]?.replace(/^--/, '');
     if (!argv[i]?.startsWith('--') || !flags.has(key) || argv[i + 1] === undefined) {
       throw new Error(`bad argument ${JSON.stringify(argv[i])}; see the usage at the top of findings.mjs`);
     }
     if (key === 'references') args.references.push(argv[i + 1]);
+    else if (key === 'note') args.notes.push(argv[i + 1]);
     else args[key] = argv[i + 1];
   }
-  for (const key of ['framework', 'base', 'head', 'input', 'out-json', 'out-report']) {
+  for (const key of ['framework', 'base', 'head', 'input', 'out-json', 'out-report', 'families']) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
   }
   if (args.references.length === 0) throw new Error('missing --references');
   if (!(args.framework in FRAMEWORK_FAMILIES)) throw new Error('--framework must be laravel or symfony');
+  const known = FRAMEWORK_FAMILIES[args.framework];
+  args.familyList = [];
+  if (args.families !== 'none') {
+    for (const name of args.families.split(',').map((s) => s.trim())) {
+      if (!known.includes(name)) throw new Error(`--families: "${name}" is not a ${args.framework} family (one of ${known.join(', ')}, or none)`);
+      if (!args.familyList.includes(name)) args.familyList.push(name);
+    }
+  }
   return args;
 }
 
-export function main(argv) {
+// `options.schemaPath` is for tests.
+export function main(argv, options = {}) {
   let args;
   let result;
   let overlay = null;
   try {
     args = parseArgs(argv);
+    for (const file of [args['out-json'], args['out-report']]) {
+      try {
+        rmSync(file, { force: true });
+      } catch (error) {
+        throw new Error(`cannot remove the old output ${file}: ${error.message}`);
+      }
+    }
+    const rules = parseRules(args.references);
+    const have = loadedFamilies(rules);
+    const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
+    if (missing.length > 0) {
+      throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (laravel-kanon, and symfony-kanon for Symfony)`);
+    }
     let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
     if (args['kanon-yml'] !== undefined) {
       if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
@@ -463,24 +542,36 @@ export function main(argv) {
     const lines = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
     result = buildFindings({
       framework: args.framework,
-      rules: parseRules(args.references),
+      rules,
       overlay,
       lines,
       base: args.base,
       head: args.head,
       modeSource,
+      families: args.familyList,
+      notes: args.notes,
     });
   } catch (error) {
     console.error(`findings.mjs: ${error.message}`);
     return 2;
   }
-  writeFileSync(args['out-json'], JSON.stringify(result, null, 2) + '\n');
-  const errors = validateFindingsFile(args['out-json']);
+  try {
+    writeFileSync(args['out-json'], JSON.stringify(result, null, 2) + '\n');
+  } catch (error) {
+    console.error(`findings.mjs: cannot write ${args['out-json']}: ${error.message}`);
+    return 2;
+  }
+  const errors = validateFindingsFile(args['out-json'], options.schemaPath);
   if (errors.length > 0) {
     for (const e of errors) console.error(e);
     return 1;
   }
-  writeFileSync(args['out-report'], renderReport(result, overlay));
+  try {
+    writeFileSync(args['out-report'], renderReport(result, overlay));
+  } catch (error) {
+    console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
+    return 2;
+  }
   return 0;
 }
 

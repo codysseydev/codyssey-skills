@@ -42,9 +42,12 @@ Default to the current branch versus its base:
 ```bash
 git merge-base HEAD origin/main   # try origin/main, then main, then master
 git diff --name-only <base>...HEAD
+git rev-parse HEAD
 ```
 
-If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that. Check `git status --porcelain`: if the working tree is dirty, include uncommitted changes in scope (`git diff --name-only <base>` lists committed and working-tree changes together; add `git ls-files --others --exclude-standard` for new untracked files, which it does not list) or state in the report header that they were excluded. Limit to PHP source plus what the Kanon covers (`config/`, migrations, `bootstrap/`, route files, `composer.json` for stack rules). Ignore vendor, node_modules and generated files. If the diff is empty or touches nothing the Kanon covers, say so and stop.
+`<base-sha>` below is the merge-base output (or the PR's base commit), `<head-sha>` is the `git rev-parse HEAD` output. `<scratch>` is a temp directory outside the repo. `<skill>` is this skill's folder, `<skills>` is the folder it is installed in (`.claude/skills` or `~/.claude/skills`).
+
+If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that. Check `git status --porcelain`: if the working tree is dirty, include uncommitted changes in scope (`git diff --name-only <base>` lists committed and working-tree changes together; add `git ls-files --others --exclude-standard` for new untracked files, which it does not list) or exclude them and pass `--note "uncommitted changes excluded"` to the script in step 5, so the report header says so. Limit to PHP source plus what the Kanon covers (`config/`, migrations, `bootstrap/`, route files, `composer.json` for stack rules). Ignore vendor, node_modules and generated files. If the diff is empty or touches nothing the Kanon covers, do not stop: still do steps 2, 3 and 5, with an empty input file and `--families none`. `findings.json` then exists with no findings and no families audited, and the report says nothing was in scope. Skip step 4.
 
 ### 2. Find the framework
 
@@ -63,27 +66,35 @@ Read the overlay at the base ref from step 1, never from the working tree, so a 
 git show <base>:.ai/kanon.yml > <scratch>/kanon.yml
 ```
 
-Check the exit code of `git show`, not the file: the shell redirect creates an empty file even when the command fails. On failure there is no file at the base: delete the scratch file and do not pass `--kanon-yml` below, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If the script cannot parse the file it stops and names the line: report that line and stop. A `--kanon-yml` path that does not exist is an error, so never pass the flag for a file you did not save.
+Check the exit code of `git show`, not the file: the shell redirect creates an empty file even when the command fails. On failure there is no file at the base: delete the scratch file and do not pass `--kanon-yml` below, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If the script cannot parse the file it stops and names the line: report that line and stop. A `--kanon-yml` path that does not exist is an error, so never pass the flag for a file you did not save. A PR that introduces `.ai/kanon.yml` is audited canon-first, because the base has no file.
 
 ### 4. Fan out
 
-Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. Auditors return JSON lines only and never apply the mode.
+Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned: step 5 needs the list.
 
 ### 5. Synthesize
 
-Write all auditors' JSON lines to one file, then run:
+Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (an empty file when every auditor returned nothing), then run:
 
 ```bash
 node <skill>/scripts/findings.mjs --framework laravel|symfony \
   --references <skills>/laravel-kanon/references \
   [--references <skills>/symfony-kanon/references] \
   [--kanon-yml <scratch>/kanon.yml] \
+  --families <family>,<family>|none \
+  [--note "<text>"] \
   --base <base-sha> --head <head-sha> \
   --input <scratch>/auditor.jsonl \
   --out-json <scratch>/findings.json --out-report <scratch>/report.md
 ```
 
-Pass `--references` for `symfony-kanon` too on a Symfony app. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, and the framework. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt.
+`--families` lists the families you spawned auditors for, or `none` when nothing was in scope; each must belong to the framework. Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, the framework, the families audited and any notes. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt in the report text only; `findings.json` stays as the script wrote it.
+
+Exit codes:
+
+- 0: present the report and keep `findings.json`.
+- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only. Never hand-edit findings.
+- 1: the output failed the schema. Report it and stop.
 
 If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch>/report.md` (requires the GitHub CLI, authenticated).
 

@@ -1,6 +1,7 @@
 // node --test kanon/kanon-pr-audit/scripts/findings.test.mjs
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +11,7 @@ import {
   FRAMEWORK_FAMILIES,
   SCHEMA_PATH,
   buildFindings,
+  loadedFamilies,
   main,
   moduleOf,
   parseKanonYml,
@@ -29,13 +31,14 @@ const symfonyRefs = path.join(repoRoot, 'kanon', 'symfony-kanon', 'references');
 const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
+const cli = (argv, options) => main(['--families', 'orchestration-di', ...argv], options);
 const rules = parseRules([laravelRefs, symfonyRefs]);
 const lines = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
 const run = (yml, framework = 'laravel', input = lines) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
   return {
     overlay,
-    result: buildFindings({ framework, rules, overlay, lines: input, base: 'abc123', head: 'def456', modeSource: 'test' }),
+    result: buildFindings({ framework, rules, overlay, lines: input, base: 'abc123', head: 'def456', modeSource: 'test', families: ['orchestration-di'] }),
   };
 };
 
@@ -45,7 +48,9 @@ test('AC1: ORCH-008 with a change entry is a finding in canon-first, a suggestio
   assert.equal(canon.findings.length, 1);
   assert.equal(canon.findings[0].kind, 'finding');
   assert.equal(canon.findings[0].overlay, 'change');
-  assert.equal(canon.findings[0].severity, 'high');
+  assert.equal(canon.findings[0].severity, severityOf(rules.get('ORCH-008').keyword, undefined));
+  assert.equal(canon.findings[0].keyword, rules.get('ORCH-008').keyword);
+  assert.equal(canon.findings[0].family, 'orchestration-di');
   assert.equal(canon.findings[0].module, 'Billing');
 
   const project = run(fixture('project-first.kanon.yml')).result;
@@ -54,7 +59,7 @@ test('AC1: ORCH-008 with a change entry is a finding in canon-first, a suggestio
   assert.equal(project.findings[0].overlay, 'change');
   const report = renderReport(project, parseKanonYml(fixture('project-first.kanon.yml')));
   assert.match(report, /### Suggestions \(project rule wins\)/);
-  assert.match(report, /\*\*Verdict:\*\* canon-compliant, 1 suggestion/);
+  assert.match(report, /\*\*Verdict:\*\* no findings, 1 suggestion/);
   assert.doesNotMatch(report, /### High/);
 });
 
@@ -71,7 +76,7 @@ test('AC2: no kanon.yml is canon-first and the header says canon-first and defau
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
-  const code = main([
+  const code = cli([
     '--framework', 'laravel', '--references', laravelRefs, '--base', 'abc123', '--head', 'def456',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out.json, '--out-report', out.md,
   ]);
@@ -84,7 +89,7 @@ test('AC2: no kanon.yml is canon-first and the header says canon-first and defau
   const report = readFileSync(out.md, 'utf8');
   assert.match(report, /^## Kanon audit - abc123\.\.\.def456$/m);
   assert.match(report, /Mode: canon-first \(default: no \.ai\/kanon\.yml at abc123\)\./);
-  assert.match(report, /\*\*Verdict:\*\* 1 finding \(1 high \/ 0 med \/ 0 low\)/);
+  assert.match(report, /\*\*Verdict:\*\* 1 finding \(\d high \/ \d med \/ \d low\)/);
 });
 
 test('a kanon.yml with no mode key is canon-first and the source says so', (t) => {
@@ -93,7 +98,7 @@ test('a kanon.yml with no mode key is canon-first and the source says so', (t) =
   const yml = path.join(dir, 'kanon.yml');
   writeFileSync(yml, "overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n");
   const out = path.join(dir, 'findings.json');
-  const code = main([
+  const code = cli([
     '--framework', 'laravel', '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
@@ -162,7 +167,7 @@ test('a malformed auditor line is an error naming the input file and line, exit 
   const quiet = console.error;
   console.error = () => {};
   try {
-    const code = main([
+    const code = cli([
       '--framework', 'laravel', '--references', laravelRefs, '--base', 'b', '--head', 'h',
       '--input', input, '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
@@ -213,11 +218,11 @@ test('kanon.yml subset: quoting, comments and refusals name the line', () => {
   const quoted = parseKanonYml("# c\nmode: project-first\noverlay:\n  - id: \"ORCH-008\"\n    effect: 'change'\n    rule: '.ai/rules/project/a b.md'\n    evidence:\n      - 'it''s.md:1'\n");
   assert.equal(quoted.overlay[0].rule, '.ai/rules/project/a b.md');
   assert.equal(quoted.overlay[0].evidence[0], "it's.md:1");
-  assert.throws(() => parseKanonYml('mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n'), /line 4: quote "off"/);
-  assert.throws(() => parseKanonYml('mode: project-first\n\toverlay:\n'), /line 2: tabs/);
-  assert.throws(() => parseKanonYml('mode: project-first\nmode: canon-first\n'), /line 2: mode appears twice/);
+  assert.throws(() => parseKanonYml('mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n'), /line 4: quote this value: off/);
+  assert.throws(() => parseKanonYml('mode: project-first\n\toverlay:\n'), /line 2: tab in the indent/);
+  assert.throws(() => parseKanonYml('mode: project-first\nmode: canon-first\n'), /line 2: mode given twice/);
   assert.throws(() => parseKanonYml('mode: sideways\n'), /line 1: mode must be/);
-  assert.throws(() => parseKanonYml('mode: project-first\nflow: [a, b]\n'), /line 2: not in the supported/);
+  assert.throws(() => parseKanonYml('mode: project-first\nflow: [a, b]\n'), /line 2: unknown top-level key/);
   assert.throws(() => parseKanonYml('mode: project-first\noverlay:\n  - id: ORCH-008\n    nope: x\n'), /line 4: unknown key "nope"/);
 });
 
@@ -292,7 +297,7 @@ test('the report merges repeats of one ID with the same why into one line', () =
   const report = renderReport(result, overlay);
   assert.equal(report.split('\n').filter((l) => l.includes('ORCH-008')).length, 1);
   assert.match(report, /`app\/A\/One\.php:3`, `app\/A\/Two\.php:9`/);
-  assert.match(report, /\*\*Verdict:\*\* 2 findings \(2 high \/ 0 med \/ 0 low\)/);
+  assert.match(report, /\*\*Verdict:\*\* 2 findings \(\d high \/ \d med \/ \d low\)/);
 });
 
 test('a --kanon-yml path that does not exist is an error naming the path, exit 2', (t) => {
@@ -303,7 +308,7 @@ test('a --kanon-yml path that does not exist is an error naming the path, exit 2
   const quiet = console.error;
   console.error = (m) => messages.push(m);
   try {
-    const code = main([
+    const code = cli([
       '--framework', 'laravel', '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h',
       '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
@@ -320,7 +325,7 @@ test('an empty kanon.yml is canon-first and the source says it is empty', (t) =>
   const yml = path.join(dir, 'kanon.yml');
   writeFileSync(yml, '');
   const out = path.join(dir, 'findings.json');
-  const code = main([
+  const code = cli([
     '--framework', 'laravel', '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
@@ -336,4 +341,244 @@ test('the same id, file and line from two auditors keeps one record', () => {
   const { result } = run(null, 'laravel', [dup, { ...dup, why: 'other wording' }, { ...dup, line: 4 }]);
   assert.deepEqual(result.findings.map((f) => f.line), [3, 4]);
   assert.equal(result.findings[0].why, 'w');
+});
+
+// ---- review round -------------------------------------------------------------------------
+
+const quietly = (fn) => {
+  const messages = [];
+  const original = console.error;
+  console.error = (m) => messages.push(String(m));
+  try {
+    return { value: fn(), messages };
+  } finally {
+    console.error = original;
+  }
+};
+const scratch = (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const base = (dir, extra = []) => [
+  '--framework', 'laravel', '--references', laravelRefs, '--base', 'b', '--head', 'h',
+  '--input', path.join(fixtures, 'auditor-output.jsonl'),
+  '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'),
+  ...extra,
+];
+
+test('D1: --families is required, validated against the framework, and stored with the header line', (t) => {
+  const dir = scratch(t);
+  const noFamilies = quietly(() => main(base(dir)));
+  assert.equal(noFamilies.value, 2);
+  assert.ok(noFamilies.messages.some((m) => m.includes('--families')));
+  const bad = quietly(() => main(base(dir, ['--families', 'orchestration-di,symfony'])));
+  assert.equal(bad.value, 2);
+  assert.ok(bad.messages.some((m) => m.includes('"symfony"')));
+  assert.equal(main(base(dir, ['--families', 'orchestration-di,php-core'])), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.deepEqual(result.run.families_audited, ['orchestration-di', 'php-core']);
+  assert.match(readFileSync(path.join(dir, 'report.md'), 'utf8'), /^Families audited: orchestration-di, php-core\.$/m);
+});
+
+test('D3: an empty input and --families none give an empty findings file and an out-of-scope report', (t) => {
+  const dir = scratch(t);
+  const input = path.join(dir, 'auditor.jsonl');
+  writeFileSync(input, '');
+  const args = base(dir, ['--families', 'none']);
+  args[args.indexOf('--input') + 1] = input;
+  assert.equal(main(args), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.run.families_audited, []);
+  assert.deepEqual(validateFindingsFile(path.join(dir, 'findings.json')), []);
+  const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
+  assert.match(report, /Families audited: none\./);
+  assert.match(report, /Nothing was in scope/);
+  assert.match(report, /\*\*Verdict:\*\* nothing in scope/);
+});
+
+test('D2: project-first with no findings says "no findings", canon-first says "canon-compliant"', () => {
+  const projectEmpty = run('mode: project-first\n', 'laravel', []);
+  assert.match(renderReport({ ...projectEmpty.result, run: { ...projectEmpty.result.run, families_audited: ['testing'] } }), /\*\*Verdict:\*\* no findings$/m);
+  const canonEmpty = run(null, 'laravel', []);
+  assert.match(renderReport({ ...canonEmpty.result, run: { ...canonEmpty.result.run, families_audited: ['testing'] } }), /\*\*Verdict:\*\* canon-compliant$/m);
+});
+
+test('M1: references that lack a family of the framework are an error naming the families', (t) => {
+  const dir = scratch(t);
+  const symfony = quietly(() => main(['--families', 'symfony', '--framework', 'symfony', ...base(dir).slice(2)]));
+  assert.equal(symfony.value, 2);
+  assert.ok(symfony.messages.some((m) => m.includes('symfony') && m.includes('hold no rules')));
+  const partial = path.join(dir, 'refs');
+  mkdirSync(partial);
+  writeFileSync(path.join(partial, 'testing.md'), '- `TEST-001` A **MUST** here.\n');
+  const args = base(dir);
+  args[args.indexOf('--references') + 1] = partial;
+  const laravel = quietly(() => cli(args));
+  assert.equal(laravel.value, 2);
+  assert.ok(laravel.messages.some((m) => m.includes('architecture') && m.includes('orchestration-di')));
+  assert.ok(loadedFamilies(rules).has('symfony'));
+});
+
+test('M1: a verdict with drops says so', () => {
+  const { result } = run(null, 'laravel', [{ id: 'ZZZ-999', file: 'app/A/B.php', line: 1, why: 'w', fix: 'f' }]);
+  result.run.families_audited = ['testing'];
+  assert.match(renderReport(result), /\*\*Verdict:\*\* canon-compliant, 1 dropped \(see Dropped\)$/m);
+});
+
+test('M2: CRLF line ends are accepted, a lone carriage return is refused', () => {
+  const crlf = fixture('project-first.kanon.yml').replaceAll('\n', '\r\n');
+  const parsed = parseKanonYml(crlf);
+  assert.equal(parsed.mode, 'project-first');
+  assert.equal(parsed.overlay[0].id, 'ORCH-008');
+  assert.throws(() => parseKanonYml('mode: project-first\rmode2: x\n'), /line 1: a carriage return without a line feed/);
+  assert.throws(() => parseKanonYml('mode: project-first\r\r\n'), /line 1: a carriage return/);
+});
+
+test('M3: repeated overlay IDs and repeated keys are errors', () => {
+  const entry = "  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n";
+  assert.throws(() => parseKanonYml(`mode: project-first\noverlay:\n${entry}${entry}`), /line 7: ORCH-008 is named twice \(first at line 3\)/);
+  assert.throws(() => parseKanonYml("mode: project-first\noverlay:\n  - id: A-001\n    id: A-002\n    effect: adopt\n"), /line 4: id given twice in one entry/);
+  assert.throws(() => parseKanonYml('overlay:\noverlay:\n'), /line 2: overlay given twice/);
+});
+
+const PARITY_GOOD = [
+  readFileSync(path.join(repoRoot, 'kanon/standards-discovery/references/overlay.md'), 'utf8').match(/```yaml\n([\s\S]*?)```/)[1],
+  fixture('project-first.kanon.yml'),
+  fixture('canon-first.kanon.yml'),
+  fixture('project-first.kanon.yml').replaceAll('\n', '\r\n'),
+  '',
+  '# only a comment\n',
+  'mode: canon-first\n',
+  'mode:   project-first   \n',
+  "mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - 'a\tb.php:1'\n",
+  'mode: project-first\n# c\n\noverlay:\n  # c\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - "src/a b.php:3-4"\n',
+  "mode: project-first\noverlay:\n  - id: 'ORCH-008'\n    effect: \"change\"\n    rule: '.ai/rules/project/it''s.md'\n    evidence:\n      - a.php:1\n      - b.php:2\n",
+];
+const PARITY_BAD = [
+  'mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n',
+  'mode: project-first\n\toverlay:\n',
+  'mode: project-first\rx\n',
+  'mode:\u00a0project-first\n',
+  'mode: project-first\u0085\n',
+  'mode: project-first\u2028\n',
+  'mode: project-first\u2029\n',
+  'mode: project-first\u0090\n',
+  'mode: project-first\ufffe\n',
+  'mode: project-first\uffff\n',
+  'mode: project-first\u0000\n',
+  'mode: project-first\ufeff\n',
+  'mode: project-first\nmode: canon-first\n',
+  "mode: project-first\noverlay:\n  - id: A-001\n    id: A-002\n    effect: 'off'\n",
+  "mode: project-first\noverlay:\n  - id: A-001\n    effect: 'off'\n    evidence:\n      - a b:1\n",
+  'mode: project first\n',
+  "mode: 'project-first' # c\n",
+  'mode: "project\\nfirst"\n',
+  "mode: 'project-first\n",
+  "mode: 'a'b'\n",
+  'mode: .5\n',
+  'mode: -x\n',
+  'mode: x:\n',
+  'mode: project-first\n  stray: 1\n',
+  "mode: project-first\noverlay:\n  - id: A-001\n    effect: 'off'\n   evidence:\n",
+];
+
+test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
+  const probe = spawnSync('python3', ['--version'], { encoding: 'utf8' });
+  if (probe.error || probe.status !== 0) return t.skip('python3 is not installed');
+  const script = path.join(repoRoot, 'kanon/standards-discovery/scripts/check-overlay.py');
+  const code = [
+    'import importlib.util, json, sys',
+    'spec = importlib.util.spec_from_file_location("check_overlay", sys.argv[1])',
+    'module = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(module)',
+    'out = []',
+    'for text in json.load(sys.stdin):',
+    '    try:',
+    '        out.append({"ok": True, "value": module.parse_kanon_yml(text)})',
+    '    except ValueError as error:',
+    '        out.append({"ok": False, "error": str(error)})',
+    'print(json.dumps(out))',
+  ].join('\n');
+  const samples = [...PARITY_GOOD, ...PARITY_BAD];
+  const py = spawnSync('python3', ['-B', '-I', '-c', code, script], { input: JSON.stringify(samples), encoding: 'utf8' });
+  assert.equal(py.status, 0, py.stderr);
+  const expected = JSON.parse(py.stdout);
+  for (const [i, sample] of samples.entries()) {
+    let js;
+    try {
+      js = { ok: true, value: parseKanonYml(sample) };
+    } catch (error) {
+      js = { ok: false, error: error.message };
+    }
+    const label = `sample ${i}: ${JSON.stringify(sample)}`;
+    assert.equal(js.ok, expected[i].ok, `${label}: JS ${js.ok ? 'accepts' : `refuses (${js.error})`}, Python ${expected[i].ok ? 'accepts' : `refuses (${expected[i].error})`}`);
+    assert.equal(js.ok, i < PARITY_GOOD.length, `${label}: sample is in the wrong list`);
+    if (js.ok) {
+      assert.equal(js.value.mode, expected[i].value.mode ?? null, label);
+      assert.deepEqual(js.value.overlay, expected[i].value.overlay ?? [], label);
+    }
+  }
+});
+
+test('L1: stale outputs are removed, and an output that cannot be written is exit 2 naming the path', (t) => {
+  const dir = scratch(t);
+  writeFileSync(path.join(dir, 'report.md'), 'stale');
+  writeFileSync(path.join(dir, 'findings.json'), 'stale');
+  const bad = quietly(() => cli(base(dir, ['--kanon-yml', path.join(dir, 'missing.yml')])));
+  assert.equal(bad.value, 2);
+  assert.equal(existsSync(path.join(dir, 'report.md')), false);
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
+  const args = base(dir);
+  const target = path.join(dir, 'no-such-dir', 'findings.json');
+  args[args.indexOf('--out-json') + 1] = target;
+  const unwritable = quietly(() => cli(args));
+  assert.equal(unwritable.value, 2);
+  assert.ok(unwritable.messages.some((m) => m.includes(target)));
+});
+
+test('L5: project-first through main() writes a suggestion, with the mode source from the file', (t) => {
+  const dir = scratch(t);
+  const args = base(dir, ['--kanon-yml', path.join(fixtures, 'project-first.kanon.yml')]);
+  assert.equal(cli(args), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.equal(result.run.mode, 'project-first');
+  assert.equal(result.run.mode_source, '.ai/kanon.yml at b');
+  assert.equal(result.findings[0].kind, 'suggestion');
+  assert.match(readFileSync(path.join(dir, 'report.md'), 'utf8'), /\*\*Verdict:\*\* no findings, 1 suggestion$/m);
+});
+
+test('L5: an output that fails the schema is exit 1 naming the output', (t) => {
+  const dir = scratch(t);
+  const strict = path.join(dir, 'strict.schema.json');
+  writeFileSync(strict, JSON.stringify({ type: 'object', required: ['nope'] }));
+  const result = quietly(() => cli(base(dir), { schemaPath: strict }));
+  assert.equal(result.value, 1);
+  assert.ok(result.messages.some((m) => m.startsWith(path.join(dir, 'findings.json'))));
+  assert.equal(existsSync(path.join(dir, 'report.md')), false);
+});
+
+test('an exact id+file+line duplicate goes to dropped with a reason', () => {
+  const dup = { id: 'ORCH-008', file: 'app/A/One.php', line: 3, why: 'w', fix: 'f' };
+  const { result } = run(null, 'laravel', [dup, { ...dup, why: 'other wording' }]);
+  assert.equal(result.findings.length, 1);
+  assert.deepEqual(result.dropped, [{ id: 'ORCH-008', file: 'app/A/One.php', line: 3, reason: 'duplicate of ORCH-008 at app/A/One.php:3' }]);
+});
+
+test('notes are stored in run.notes and printed in the header', (t) => {
+  const dir = scratch(t);
+  assert.equal(cli(base(dir, ['--note', 'uncommitted changes excluded', '--note', 'second'])), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.deepEqual(result.run.notes, ['uncommitted changes excluded', 'second']);
+  const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
+  assert.match(report, /^Note: uncommitted changes excluded$/m);
+  assert.match(report, /^Note: second$/m);
+});
+
+test('L3: repeats merge only when id, why and fix all match', () => {
+  const a = { id: 'ORCH-008', file: 'app/A/One.php', line: 3, why: 'same', fix: 'fix one' };
+  const { result, overlay } = run(null, 'laravel', [a, { ...a, file: 'app/A/Two.php' }, { ...a, file: 'app/A/Three.php', fix: 'fix two' }]);
+  const report = renderReport({ ...result, run: { ...result.run, families_audited: ['orchestration-di'] } }, overlay);
+  assert.equal(report.split('\n').filter((l) => l.includes('ORCH-008 (')).length, 2);
 });

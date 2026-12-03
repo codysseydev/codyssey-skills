@@ -1,11 +1,11 @@
 # Fan-out
 
-One auditor per applicable family, all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent. Do not isolate them in worktrees: they only read.
+One auditor per applicable family, all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent, once per audit run. Do not isolate them in worktrees: they only read.
 
 Give each auditor:
 
-- the changed-file list relevant to its family (route by the heuristics below; when unsure, hand over the whole list, a clean file costs one read);
-- the full verbatim text of its reference file (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase);
+- the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read);
+- the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase);
 - the contract in `auditor-contract.md`, verbatim.
 
 Reference files live in the `references/` folder of `laravel-kanon` (every family except `symfony`) and of `symfony-kanon` (`symfony.md`). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
@@ -42,7 +42,8 @@ The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symf
 
 - Filament: skip unless the diff touches Filament code.
 - Reliability: skip unless the diff touches batch or bulk processing.
-- A family with no relevant changed file is skipped, and the report does not list it.
+- Skip any other family only when no changed file plausibly matches its row.
+- Pass the families you spawned to `scripts/findings.mjs` as `--families`; the report lists them.
 
 ## Collecting the output
 

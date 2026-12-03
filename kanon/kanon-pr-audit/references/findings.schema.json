@@ -5,14 +5,16 @@
   "properties": {
     "run": {
       "type": "object",
-      "required": ["mode", "mode_source", "framework", "base", "head"],
+      "required": ["mode", "mode_source", "framework", "families_audited", "base", "head", "notes"],
       "additionalProperties": false,
       "properties": {
         "mode": { "enum": ["canon-first", "project-first"] },
         "mode_source": { "type": "string" },
         "framework": { "enum": ["laravel", "symfony"] },
+        "families_audited": { "type": "array", "items": { "type": "string" } },
         "base": { "type": "string" },
-        "head": { "type": "string" }
+        "head": { "type": "string" },
+        "notes": { "type": "array", "items": { "type": "string" } }
       }
     },
     "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },

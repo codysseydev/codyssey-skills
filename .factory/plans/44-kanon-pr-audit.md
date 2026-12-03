@@ -121,3 +121,11 @@ The plan implements option A of each unless the owner picks otherwise.
 4. `install.mjs`.
    - **A. Leave it to #119 (recommended)** and name the overlap there.
    - **B. Add `kanon-pr-audit` here.**
+
+## Decided after approval (2026-11-26)
+
+- The php-core row in `fan-out.md` is generic ("every changed PHP file, production code and tests"), so it stays right whichever of this PR and #137 merges first.
+- D1: `findings.mjs` takes a required `--families a,b,c|none`; the list is stored as `run.families_audited` and printed in the report header.
+- D2: canon-first with no findings says "canon-compliant"; project-first says "no findings".
+- D3: an empty or out-of-scope diff still runs the script with an empty input and `--families none`, so `findings.json` always exists.
+- `findings.json` also carries `dropped` and `run.notes` (for example "uncommitted changes excluded").
