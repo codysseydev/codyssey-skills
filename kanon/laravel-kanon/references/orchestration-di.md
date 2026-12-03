@@ -29,7 +29,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
   - `now()` -> `CarbonImmutable::now()` (explicit import)
   - `Log::` -> `Psr\Log\LoggerInterface`
   - `DB::` -> `Illuminate\Database\ConnectionInterface`
-  - `Auth::` -> `Illuminate\Contracts\Auth\Factory` (controllers and middleware only; handlers never read the authenticated user, see "Controllers and handlers")
+  - `Auth::` -> `Illuminate\Contracts\Auth\Factory` (controllers, middleware, and the adapter behind a module-owned session contract; handlers never read the authenticated user, see "Controllers and handlers")
   - `Cache::` -> `Illuminate\Contracts\Cache\Repository` (decorators only, see below)
   - `response()->json()` -> `new JsonResponse(...)`
   - `app()`, `resolve()`, `collect()`: production classes **MUST NOT** call them. `app()` and `resolve()` are the Laravel form of the no-service-location rule in `php-core.md`.
@@ -50,8 +50,9 @@ Applies to: controllers, command/query handlers, console commands, event listene
 
 - `ORCH-018` Controllers **MUST** be single-action (`__invoke()` only), never multi-action resource controllers.
 - `ORCH-019` A handler **MUST** expose exactly one public `handle(Command|Query): ReturnType`.
-- `ORCH-020` Handlers **MUST** return typed Result DTOs, never associative arrays.
+- `ORCH-020` Handlers **MUST** return typed Result DTOs, never associative arrays. A handler with nothing to return **MAY** return `void`.
 - `ORCH-021` A handler **MUST** receive the acting user as a parameter on its command; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).
+- `ORCH-038` A handler **MAY** check, start or end a session through a module-owned session contract (for example `assertAvailable()`, `start($accountId)`, `end()`), implemented by an adapter that holds the guard and the session. It still **MUST NOT** read the authenticated user, and a command that starts or ends a session only runs from an HTTP request.
 - `ORCH-022` A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.
 - `ORCH-023` Controllers **MUST** return an API Resource or `JsonResponse` with an explicit status, never a bare array.
 - `ORCH-024` Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render themselves (see `models-domain.md`).

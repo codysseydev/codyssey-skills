@@ -34,7 +34,7 @@ The script refuses if `<root>/<slug>-docs` or `<root>/<slug>` exists and is not 
 1. Brain: runs the brain template's `scripts/new-brain.py` into `<root>/<slug>-docs`. The brain has its own `CLAUDE.md`, structure checker and skills.
 2. Event model setup: copies `product.py` and `wb_state.json` from the `event-model` skill's `examples/sample-product/` into `Architecture/event-model-generator/` in the brain and sets the product name. It writes an empty `j01.py` named after the product (`lanes=[]`, `slices=[]`, no hot spots). It adds `.wb/` to the brain's `.gitignore`, runs `wb.py --product <dir> check` and `plan` (both must pass; `plan` skips boards that have no URL yet), reruns the brain's own checker, and commits in the brain.
 3. Code repo: runs the pack's `scripts/new-repo.py --name --slug --pitch --target [--modules] [--date]` into `<root>/<slug>`. Packs are pluggable: the Laravel and Symfony packs keep the same `new-repo.py` contract.
-4. Playbook: runs `factory-onboard`'s `write-playbook.py` on the new repo, then again with `--check`, which fails unless `.factory/playbook.md` has all seven sections. It commits the file as "Add the factory project file". The sections the repo gives nothing for read `None yet.`, and `## Post-merge` reads `none` for the deploy check and for Sentry.
+4. Playbook: runs `factory-onboard`'s `write-playbook.py` on the new repo, then again with `--check`, which fails unless `.factory/playbook.md` has all seven sections. It commits the file as "Add the factory project file". The sections the repo gives nothing for read `None yet.`, and `## Post-merge` reads `none` for the deploy check and for Sentry, plus a line about the failure simulator.
 5. Recipe: runs `factory-onboard`'s `prove-recipe.py` on the new repo, from a clean clone. The pack writes `.factory/recipe.yml`, and this step proves it.
 
 The report lists these as `steps` and carries the playbook script's JSON under `playbook`. The playbook is a starter. Refine it with `factory-onboard`.
@@ -48,7 +48,8 @@ The journey is empty on purpose. Domain design adds the product's lanes, slices 
 ## After the script
 
 - Creating `<slug>-docs` and `<slug>` on GitHub (private) is a separate step. The session does it with `gh`, and only after the user says yes. Push both after that.
-- Each pack's `.ai/rules/` (except `index.md`) are copies of the Kanon references under `kanon/` in codyssey-skills, kept in sync by the pack's `scripts/sync-rules.py` (per the `laravel-template` and `symfony-template` READMEs).
+- A product's `.ai/rules/` files (except `index.md`) are copies of the Kanon references under `kanon/` in codyssey-skills. Laravel and Symfony products both carry `scripts/sync-rules.py`: run `python3 scripts/sync-rules.py` from the product root to rewrite the copies, and `python3 scripts/sync-rules.py --check` to detect drift (exit 1, writes nothing). Rules the product owns go in `.ai/rules/local-*.md`, which the script never reports or touches (per the "Rule copies" section of the `laravel-template` and `symfony-template` READMEs).
+- The failure simulator (codysseydev/codyssey-failure-sim) covers a repo only when its `targets.yml` lists it, and today it can run only the Codyssey backend, so a new product's PRs get the gate result `not-applied`. Covering a product needs an owner change in that repo (an entry, a scenario folder and stack support for that product); see its README "Adding a product". The generated playbook's `## Post-merge` section says the same.
 - Boards are not created here. Create them later, per the `event-model` skill, once the journeys exist.
 - Write the next steps into the brain's `Ideas/Build Log.md` and commit.
 
