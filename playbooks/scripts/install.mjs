@@ -1,5 +1,5 @@
 // Install script for the factory's installed copies: sync `playbooks/`, the factory skills,
-// `standards-discovery` and the scheduled task prompts from a commit of this repo into
+// `standards-discovery`, the Kanon skills and the scheduled task prompts from a commit of this repo into
 // ~/.agents/playbooks/, ~/.claude/skills/<name>/ and ~/.claude/scheduled-tasks/<name>/.
 //
 // Usage:
@@ -15,11 +15,19 @@
 // when the task is created, so the install updates a task and never creates one. A missing task
 // folder is listed under `skipped`.
 //
-// The install refuses while a live claim lock exists in $FACTORY_HOME/locks (same stale rule as
-// pick-up.mjs): a run's claim and release must not see two versions of the scripts.
+// The session profile is the exception: `factory/session/` is written into
+// $FACTORY_HOME/session/.claude/ and the install creates that folder. The owner points the three
+// pick-up tasks at $FACTORY_HOME/session once, in the Desktop UI.
+//
+// The install refuses while a running claim lock exists in $FACTORY_HOME/locks (the `running` state
+// of classifyLock in pick-up.mjs): a run's claim and release must not see two versions of the
+// scripts. A lock that is paused or resumable (its run stopped at the Claude usage limit) or stale
+// does not block it, because that run no longer uses the scripts. Transcripts are read from
+// FACTORY_CLAUDE_PROJECTS (default ~/.claude/projects).
 //
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
-// FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_HOME (default ~/.factory).
+// FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_HOME (default ~/.factory; the
+// session profile goes to its session/.claude/).
 // One JSON object on stdout, errors on stderr.
 // Exit 0 installed (also when nothing changed), 1 unexpected error, 2 bad usage, 3 refused.
 import { execFileSync } from 'node:child_process';
@@ -30,17 +38,19 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { UsageError, inspectLock, lockIsStale, locksDir } from './pick-up.mjs';
+import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
-export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard'];
-export const KANON_SKILLS = ['standards-discovery'];
+export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
+export const KANON_SKILLS = ['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'standards-discovery', 'symfony-kanon'];
 export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'symfony-kanon/references'];
-export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools'];
+export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
 // The only place the install list lives: a path prefix in the commit -> its folder on disk.
-export function installMap({ agentsDir, skillsDir, tasksDir }) {
+// One repo file can match several entries (a Kanon skill's references/ file is in its skill folder and
+// in the standards-discovery snapshot), and it installs to every matching folder.
+export function installMap({ agentsDir, skillsDir, tasksDir, stateDir }) {
   return [
     { prefix: 'playbooks/', dir: join(agentsDir, 'playbooks') },
     ...FACTORY_SKILLS.map((name) => ({ prefix: `factory/${name}/`, dir: join(skillsDir, name) })),
@@ -48,6 +58,7 @@ export function installMap({ agentsDir, skillsDir, tasksDir }) {
     // A snapshot of the Kanon the standards-discovery skill reads, so the paths in families.json resolve from its folder.
     ...KANON_SNAPSHOT.map((path) => ({ prefix: `kanon/${path}/`, dir: join(skillsDir, 'standards-discovery', 'kanon', path) })),
     ...FACTORY_TASKS.map((name) => ({ prefix: `scheduled-tasks/${name}/`, dir: join(tasksDir, name), existingOnly: true })),
+    { prefix: 'factory/session/', dir: join(stateDir, 'session', '.claude') },
   ];
 }
 
@@ -67,18 +78,19 @@ export function makeDeps(env = process.env) {
     tasksDir: env.FACTORY_TASKS_DIR || join(homedir(), '.claude', 'scheduled-tasks'),
     git: defaultGit,
     now: () => Date.now(),
+    claudeProjects: env.FACTORY_CLAUDE_PROJECTS || join(homedir(), '.claude', 'projects'),
   };
 }
 
 // ---------- logic ----------
 
-// Lock folders that are not stale, as paths. Entries that are not folders are ignored.
+// Lock folders of runs that are still working, as paths. Entries that are not folders are ignored.
 export function liveLocks(d) {
   if (!existsSync(locksDir(d))) return [];
   return readdirSync(locksDir(d))
     .filter((name) => {
       const lock = inspectLock(join(locksDir(d), name));
-      return lock.kind !== 'gone' && !lockIsStale(lock, d.now());
+      return lock.kind !== 'gone' && classifyLock(d, lock, d.now()).state === 'running';
     })
     .sort()
     .map((name) => join(locksDir(d), name));
@@ -121,20 +133,22 @@ export function planInstall(d, { source, sha }) {
     const m = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(rec);
     if (!m) throw new Error(`cannot parse ls-tree entry: ${rec}`);
     const [, mode, type, blob, src] = m;
-    const target = map.find((t) => src.startsWith(t.prefix));
-    if (!target || skipped.includes(target.dir)) continue;
+    const targets = map.filter((t) => src.startsWith(t.prefix) && !skipped.includes(t.dir));
+    if (!targets.length) continue;
     if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) {
       throw new Error(`${src} is a ${type} with mode ${mode}; only regular files install`);
     }
-    const dest = join(target.dir, src.slice(target.prefix.length));
-    const destDir = dirname(dest);
-    if (!checkedDirs.has(destDir)) {
-      if (!isInside(realRoots.get(target.dir), realPathOfNearest(destDir))) {
-        throw new Error(`${destDir} resolves outside ${target.dir} through a symlink; refusing to write through it`);
+    for (const target of targets) {
+      const dest = join(target.dir, src.slice(target.prefix.length));
+      const destDir = dirname(dest);
+      if (!checkedDirs.has(destDir)) {
+        if (!isInside(realRoots.get(target.dir), realPathOfNearest(destDir))) {
+          throw new Error(`${destDir} resolves outside ${target.dir} through a symlink; refusing to write through it`);
+        }
+        checkedDirs.add(destDir);
       }
-      checkedDirs.add(destDir);
+      entries.push({ src, dest, mode, blob });
     }
-    entries.push({ src, dest, mode, blob });
   }
   if (!entries.length) throw new Error(`${sha} has no files to install`);
   return { entries, skipped };

@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks code against it (`laravel-kanon-audit`), a Symfony overlay of the Kanon (`symfony-kanon`), the skeleton of a Next.js Kanon (`nextjs-kanon`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), a Symfony overlay of the Kanon (`symfony-kanon`), the skeleton of a Next.js Kanon (`nextjs-kanon`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -20,12 +20,17 @@ Five folders, five different jobs:
   MAY (RFC 2119), split into 13 reference files by what you are writing. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `laravel-kanon-audit`: the audit, run after writing. It checks a branch or diff
-  against the same reference files, one subagent per rule family, and takes each
-  finding's severity from the rule's keyword. Every finding cites the rule's ID.
+- `kanon-pr-audit`: the audit, run after writing, for Laravel and Symfony diffs. It
+  checks a branch or diff against the reference files, one subagent per rule family,
+  and takes each finding's severity from the rule's keyword. Every finding cites the
+  rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch: canon-first
+  reports a project conflict as a finding, project-first as a suggestion. It writes
+  `findings.json`, validated against the schema in its `references/` folder.
+- `laravel-kanon-audit`: now a pointer to `kanon-pr-audit`. It stays so existing
+  installs and project templates that call `/laravel-kanon-audit` keep working.
 - `symfony-kanon`: the Kanon's Symfony rules, on top of the
   `php-core.md` and `reliability.md` files it reads from `laravel-kanon`'s `references/`
-  folder, so install it next to `laravel-kanon`. It has no audit yet.
+  folder, so install it next to `laravel-kanon`. `kanon-pr-audit` audits its code too.
 - `nextjs-kanon`: the Kanon for the Next.js frontend of a product with its own API. Its
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
@@ -43,8 +48,9 @@ Five folders, five different jobs:
   load` then copies the overlay into the working tree and hides it through `.git/info/exclude`.
   The record template is `kanon/standards-discovery/references/policy-record.md`.
 
-Install `laravel-kanon` and `laravel-kanon-audit` together. The audit reads the
-rulebook's `references/` folder, so the two folders must sit next to each other.
+Install `laravel-kanon` and `kanon-pr-audit` together (and `symfony-kanon` for Symfony
+apps). The audit reads the rulebook's `references/` folder, so the folders must sit
+next to each other.
 
 ### Changing a rule
 
@@ -114,6 +120,11 @@ generated reference was edited by hand, so edit the catalog and regenerate inste
   `write-playbook.py`, keeping an existing one and changing only drifted facts. Works on
   any repo.
 
+- `factory-run`: the owner types `/factory-run <owner/repo#n>` in an interactive session to
+  start a factory run on one issue right away, instead of waiting for a lane tick. It checks
+  the lane is idle, claims with `pick-up.mjs claim --issue`, and asks the owner in the session
+  at each stop.
+
 Install `brief-writer` and `brief-to-backlog` together. The second reads what the first writes.
 Install `bootstrap` with `factory-onboard` and `event-model`: the script calls both.
 
@@ -139,31 +150,44 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - `scripts/pick-up.mjs`: `claim`, `release` and `list` for the Desktop scheduled task. A
   claim creates a lock dir in `~/.factory/locks/`, creates any missing factory labels in the
   repo, and labels the issue `factory-running`.
-  `claim` does nothing unless the arm file `~/.factory/armed` exists.
+  `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
+  <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
+  for `/factory-run` whether or not it is armed.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree, so it needs no install of its own. Its test
   `scripts/capture-ui.test.mjs` runs in this repo's recipe.
+- `scripts/dev-server.mjs`: `start`, `stop`, `reap`, `lock` and `release` for the dev server on
+  :3000 and the backend's :8001. `start` takes the port over from any node dev server and
+  records one the factory did not start; `stop` is a required step before the plan stop and at
+  clean-up; `reap` kills a leftover server whose worktree has no live claim and skips a locked
+  port. `start --run-id` and `lock` take a per-port lock, `$FACTORY_HOME/ports/<port>/holder.json`,
+  so two runs never share a port: another run waits `--lock-wait` seconds (default 1200), then
+  exits 3, and `release` frees it. Its test `scripts/dev-server.test.mjs` runs in this repo's
+  recipe.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.
 
 ## scheduled-tasks/
 
-The prompts of the three Claude Desktop scheduled tasks that run the factory pick-up, one per
-repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend)
-and `factory-pickup-tools/SKILL.md` (the tool repos). Each prompt's `--repo` flags name the repos
-its lane watches. The install script writes them into the Desktop task folders.
+The prompts of the four Claude Desktop scheduled tasks that run the factory pick-up, one per
+repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend),
+`factory-pickup-tools/SKILL.md` (the tool repos) and `factory-pickup-projects/SKILL.md` (products
+outside Codyssey). Each prompt's `--repo` flags name the repos its lane watches, except the projects
+lane, which reads its repos from `~/.factory/projects-lane.json` on the machine. The install script
+writes them into the Desktop task folders.
 
 ## Install
 
 Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/`
-to use it in every project. Install `laravel-kanon` and `laravel-kanon-audit`
+to use it in every project. Install `laravel-kanon` and `kanon-pr-audit`
 side by side. Install `symfony-kanon` next to `laravel-kanon` too, because it reads
 files from `laravel-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
-`event-model`, `factory-onboard`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files) and the
+`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files), the Kanon
+skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`) and the
 scheduled task prompts, run the install script from a checkout of this repo:
 
 ```
@@ -175,11 +199,12 @@ The first install runs the script from the checkout. Later runs use the installe
 `origin` and installs `origin/main`, or installs `--ref <ref>` without fetching. It reads files
 from the commit, not the working tree, so a dirty checkout does not matter. It copies
 `playbooks/` into `~/.agents/playbooks/`, each of those skills into `~/.claude/skills/<name>/` and
-each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md`, writes the commit sha to
-`~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file.
+each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md` and `factory/session/` into
+`~/.factory/session/.claude/`, writes the commit sha to
+`~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file. A file that a skill later drops or renames stays installed, so remove it by hand.
 It writes a task prompt only when the task folder exists, which Claude Desktop creates with the
-task, and lists a missing one under `skipped`. It refuses with exit 3 while a claim lock in
-`~/.factory/locks/` is live. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
+task, and lists a missing one under `skipped`. It creates the session profile folder itself. It refuses with exit 3 while a claim lock in
+`~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
 or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
 `.agents/playbooks/` by hand instead.
 
@@ -190,11 +215,26 @@ For unattended runs:
 
 - Register the report MCP server once:
   `claude mcp add --scope user report-stage -- sh <dashboard checkout>/mcp/report-stage/run.sh`.
-- Create each lane task once in Claude Desktop: `factory-pickup`, `factory-pickup-frontend` and
-  `factory-pickup-tools`, Hourly, Auto permission mode. The instructions text does not matter.
+- Write `~/.factory/projects-lane.json` for the projects lane (never commit it). It maps each
+  `<owner>/<name>` to its `checkout`, `brain` and `brain_repo`, all absolute paths. The lane ends
+  with `config error` when the file is missing.
+- Create each lane task once in Claude Desktop: `factory-pickup`, `factory-pickup-frontend`,
+  `factory-pickup-tools` and `factory-pickup-projects`, Hourly, Auto permission mode. The instructions text does not matter.
   Then run the install: it writes each prompt from `scheduled-tasks/` over the task's file, and
   each armed tick with no live claim lock reinstalls it (the install refuses while any lane holds
   one). Schedule, folder and permission mode stay in Desktop.
+- Once `~/.factory/session/.claude/settings.json` exists, set each lane task's folder to
+  `~/.factory/session` in the Desktop UI. The folder appears only after an install by the new
+  `install.mjs`: the second armed tick with no live claim lock after the merge (the first tick still
+  runs the old installer), or `node playbooks/scripts/install.mjs --source <checkout>` from a pulled
+  checkout. Check that the file exists before you point the tasks at it. Move one lane's task first and check one real tick in it: `report_stage` is reachable and
+  `node ~/.agents/playbooks/scripts/startup-load.mjs --cwd ~/.factory/session` reports a main-session
+  number. Only then move the other three lanes. The folder holds the lean session profile (`factory/session/` in this repo): its
+  `.claude/settings.json` turns off the plugins no run uses, allows only the MCP servers factory
+  runs call and turns auto memory off, and its `factory-shell` agent runs shell-only steps with
+  Bash and nothing else. A plugin you enable later loads in factory sessions until it is added to
+  `enabledPlugins` as `false` in `factory/session/settings.json`. Measure the effect with
+  `node ~/.agents/playbooks/scripts/startup-load.mjs --cwd ~/.factory/session`.
 - One-time bootstrap after the PR that added `scheduled-tasks/` merges. The live prompts have no
   install step, and the installed `install.mjs` does not know task prompts, so no tick installs
   them. Pull `main` in the codyssey-skills checkout and run

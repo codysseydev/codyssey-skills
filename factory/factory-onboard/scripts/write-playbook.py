@@ -21,13 +21,18 @@ import argparse, importlib.util, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SECTIONS = ("Checks", "Review", "Scaffolding", "Local setup", "Cleanup", "Notes", "Post-merge")
 NONE_LINE = "None yet."
-# The archive run reads these two lines after a merge. `none` means the signal is not exercised.
+# The archive run reads the first two lines after a merge. `none` means the signal is not exercised.
+# The failure simulator line is true for any repo and is the owner's step, so it has no `none` form.
 POST_MERGE_BODY = (
     "After the PR merges, the archive run reads the deploy check on the merge commit and looks for new Sentry issues. "
-    "Name the check run and the Sentry project here, or leave `none`.\n"
+    "Name the check run and the Sentry project here, or leave `none`. "
+    "The deploy check is never a GitHub Actions job, so a check run from GitHub Actions counts as not exercised.\n"
     "\n"
     "- Deploy check: none\n"
-    "- Sentry: none"
+    "- Sentry: none\n"
+    "- Failure simulator: covers this repo only if `targets.yml` in codysseydev/codyssey-failure-sim lists it. "
+    "Today it runs only the Codyssey backend (codysseydev/codyssey); PRs in other repos get `not-applied`. Covering this repo needs an owner change "
+    "in that repo (entry, scenario folder, stack support), see its README \"Adding a product\"."
 )
 GATE_WORDS = {"lint", "check", "analyse", "analyze", "typecheck", "test", "phpstan", "pint", "arkitect", "rector", "build", "cs"}
 NOT_GATE_WORDS = {"fix", "watch"}

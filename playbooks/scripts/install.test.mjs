@@ -16,6 +16,8 @@ process.env.FACTORY_TASKS_DIR = mkdtempSync(join(tmpdir(), 'install-tasks-'));
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const REPO = join(dirname(SCRIPT), '..', '..');
 const H = 3600 * 1000;
+const PROFILE_FILES = ['factory/session/settings.json', 'factory/session/agents/factory-shell.md'];
+const repoProfile = (path) => readFileSync(join(REPO, path));
 
 const GIT_ENV = {
   ...process.env,
@@ -53,11 +55,14 @@ const baseFiles = (v) => [
   ['kanon/catalog/families.json', `families ${v}\n`],
   ['kanon/laravel-kanon/references/php-core.md', `php-core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ['kanon/laravel-kanon/SKILL.md', 'not listed\n'],
+  ...['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
+  ['kanon/not-listed/SKILL.md', 'not listed\n'],
   ['factory/event-model/scripts/check.py', `check ${v}\n`],
   ['factory/not-listed/SKILL.md', 'not listed\n'],
   ...FACTORY_TASKS.map((name) => [`scheduled-tasks/${name}/SKILL.md`, `${name} prompt ${v}\n`]),
   ['scheduled-tasks/not-listed/SKILL.md', 'not listed\n'],
+  ...PROFILE_FILES.map((path) => [path, repoProfile(path)]),
   ['README.md', `readme ${v}\n`],
 ];
 
@@ -78,12 +83,13 @@ function fixture() {
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
   const home = join(root, 'home');
+  const projects = join(root, 'projects');
   for (const dir of [agentsDir, skillsDir, home]) mkdirSync(dir);
   for (const name of FACTORY_TASKS) mkdirSync(join(tasksDir, name), { recursive: true });
   const runScript = (script, ...args) => {
     const r = spawnSync('node', [script, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir },
+      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir, FACTORY_CLAUDE_PROJECTS: projects },
     });
     let out;
     try {
@@ -94,7 +100,8 @@ function fixture() {
     return { code: r.status, out, stderr: r.stderr };
   };
   const run = (...args) => runScript(SCRIPT, ...args);
-  return { root, bare, seed, source, agentsDir, skillsDir, tasksDir, home, sha1, run, runScript };
+  const sessionDir = join(home, 'session', '.claude');
+  return { root, bare, seed, source, projects, agentsDir, skillsDir, tasksDir, home, sessionDir, sha1, run, runScript };
 }
 
 const read = (...p) => readFileSync(join(...p), 'utf8');
@@ -127,9 +134,10 @@ const nothingWritten = (f) => {
   assert.deepEqual(listFiles(f.skillsDir), []);
   assert.deepEqual(listFiles(f.tasksDir), []);
   assert.deepEqual(readdirSync(f.tasksDir).sort(), [...FACTORY_TASKS].sort());
+  assert.ok(!existsSync(join(f.home, 'session')));
 };
 
-test('installs playbooks, the five factory skills and standards-discovery from the ref and records the sha', () => {
+test('installs playbooks, the factory skills, the Kanon skills and standards-discovery from the ref and records the sha', () => {
   const f = fixture();
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
   assert.equal(code, 0);
@@ -148,7 +156,34 @@ test('installs playbooks, the five factory skills and standards-discovery from t
   assert.equal(statSync(join(f.agentsDir, 'playbooks/factory.md')).mode & 0o111, 0);
   assert.ok(out.changed.includes(join(f.agentsDir, 'playbooks/factory.md')));
   assert.ok(out.changed.includes(join(f.agentsDir, 'playbooks/.installed-sha')));
-  assert.equal(out.changed.length, listFiles(f.agentsDir).length + listFiles(f.skillsDir).length + listFiles(f.tasksDir).length);
+  assert.equal(
+    out.changed.length,
+    listFiles(f.agentsDir).length + listFiles(f.skillsDir).length + listFiles(f.tasksDir).length + listFiles(f.sessionDir).length,
+  );
+});
+
+test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
+  assert.deepEqual([...KANON_SKILLS].sort(), ['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'standards-discovery', 'symfony-kanon']);
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'laravel-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'),
+    ],
+    ['php-core v1\n', 'php-core v1\n'],
+  );
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'symfony-kanon/references/symfony.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'),
+    ],
+    ['symfony v1\n', 'symfony v1\n'],
+  );
+  assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
 });
 
 test('a dirty working tree in the source is not installed', () => {
@@ -196,6 +231,7 @@ test('a second run with nothing new changes no file and no mtime', () => {
     ...listFiles(f.agentsDir).map((p) => join(f.agentsDir, p)),
     ...listFiles(f.skillsDir).map((p) => join(f.skillsDir, p)),
     ...listFiles(f.tasksDir).map((p) => join(f.tasksDir, p)),
+    ...listFiles(f.sessionDir).map((p) => join(f.sessionDir, p)),
   ];
   for (const file of files) utimesSync(file, old, old);
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
@@ -273,6 +309,33 @@ test('only stale locks, readable or not, do not block the install', () => {
   assert.equal(read(f.agentsDir, 'playbooks/factory.md'), 'playbook v1\n');
 });
 
+// A session transcript under <projects>/<cwd>/ that holds the run id and ends at the usage limit.
+function limitTranscript(projects, runId, resetsAtMs) {
+  const dir = join(projects, '-work-repo');
+  mkdirSync(dir, { recursive: true });
+  const limit = {
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached',
+    apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: Math.floor(resetsAtMs / 1000), rateLimitType: 'five_hour' } },
+    message: { content: [{ type: 'text', text: 'limit' }] },
+  };
+  writeFileSync(join(dir, 'session.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 2 * H).toISOString(), message: `RUN_ID ${runId}` })}\n${JSON.stringify(limit)}\n`);
+}
+
+test('a paused or resumable lock does not block the install, a running one does', () => {
+  const f = fixture();
+  const lock = writeLock(f.home, 'o-r-1', Date.now() - 1 * H); // run_id 'r'
+  limitTranscript(f.projects, 'r', Date.now() + 2 * H);
+  let r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 0, 'paused');
+  limitTranscript(f.projects, 'r', Date.now() - 5 * 60 * 1000);
+  r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 0, 'resumable');
+  writeFileSync(join(f.projects, '-work-repo', 'session.jsonl'), '{"type":"user","message":"r"}\n');
+  r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 3, 'no limit record: running');
+  assert.deepEqual(r.out.locks, [lock]);
+});
+
 test('a young lock folder with no claim.json refuses', () => {
   const f = fixture();
   const dir = rawLock(f.home, 'o-r-4', undefined, Date.now() - 1 * H);
@@ -295,7 +358,6 @@ test('a folder under factory/, kanon/ or scheduled-tasks/ that is not in the lis
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   assert.ok(!existsSync(join(f.skillsDir, 'not-listed')));
-  assert.ok(!existsSync(join(f.skillsDir, 'laravel-kanon')));
   assert.ok(!existsSync(join(f.agentsDir, 'README.md')));
   assert.deepEqual(readdirSync(f.skillsDir).sort(), [...FACTORY_SKILLS, ...KANON_SKILLS].sort());
   assert.deepEqual(readdirSync(f.tasksDir).sort(), [...FACTORY_TASKS].sort());
@@ -489,7 +551,78 @@ test('each repo prompt runs the policy check before it reads the project file', 
   }
 });
 
+test('the projects lane is installed, reads its repos from the local config and names no repo', () => {
+  assert.ok(FACTORY_TASKS.includes('factory-pickup-projects'));
+  const text = repoPrompt('factory-pickup-projects').toString('utf8');
+  assert.ok(text.includes('~/.factory/projects-lane.json'));
+  assert.ok(text.includes('--repo <owner/name>'));
+  assert.ok(!/--repo [^<\s]/.test(text), 'a fixed --repo flag');
+});
+
+test('each lane prompt names the other three lanes', () => {
+  const lanes = {
+    'factory-pickup': ['codyssey-frontend', 'codyssey-skills', 'projects lane'],
+    'factory-pickup-frontend': ['codysseydev/codyssey,', 'codyssey-skills', 'projects lane'],
+    'factory-pickup-tools': ['codysseydev/codyssey,', 'codysseydev/codyssey-frontend', 'projects lane'],
+    'factory-pickup-projects': ['codysseydev/codyssey,', 'codysseydev/codyssey-frontend', 'tool repos'],
+  };
+  for (const [name, mentions] of Object.entries(lanes)) {
+    const text = repoPrompt(name).toString('utf8');
+    assert.match(text, /Three other lanes watch/, name);
+    for (const m of mentions) assert.ok(text.includes(m), `${name}: missing ${m}`);
+  }
+});
+
 test('scheduled-tasks/ in the repo holds exactly the listed task folders', () => {
   const folders = readdirSync(join(REPO, 'scheduled-tasks'), { withFileTypes: true }).filter((e) => e.isDirectory());
   assert.deepEqual(folders.map((e) => e.name).sort(), [...FACTORY_TASKS].sort());
+});
+
+test('installs the session profile into FACTORY_HOME/session/.claude, creating the folder', () => {
+  const f = fixture();
+  assert.ok(!existsSync(join(f.home, 'session')));
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual(listFiles(f.sessionDir), ['agents/factory-shell.md', 'settings.json']);
+  for (const path of PROFILE_FILES) {
+    const dest = join(f.sessionDir, path.slice('factory/session/'.length));
+    assert.ok(readFileSync(dest).equals(repoProfile(path)), path);
+    assert.ok(out.changed.includes(dest), path);
+  }
+  assert.deepEqual(out.skipped, []);
+});
+
+test('a rerun leaves the installed profile and its mtime alone', () => {
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  const old = new Date('2020-01-01T00:00:00Z');
+  const files = listFiles(f.sessionDir).map((p) => join(f.sessionDir, p));
+  for (const file of files) utimesSync(file, old, old);
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual(out.changed, []);
+  for (const file of files) assert.equal(statSync(file).mtimeMs, old.getTime(), file);
+});
+
+test('the repo profile keeps pstack, allows report-stage and sentry, and sets only enabledPlugins, allowedMcpServers and autoMemoryEnabled', () => {
+  const settings = JSON.parse(repoProfile('factory/session/settings.json'));
+  const off = Object.entries(settings.enabledPlugins).filter(([, on]) => on !== false);
+  assert.deepEqual(off, [], 'enabledPlugins only turns plugins off');
+  assert.ok(!Object.keys(settings.enabledPlugins).some((name) => name.startsWith('pstack@')), 'pstack stays enabled');
+  const servers = settings.allowedMcpServers.map((s) => s.serverName);
+  assert.ok(servers.includes('report-stage'));
+  assert.ok(servers.includes('sentry'));
+  const allowed = new Set(['enabledPlugins', 'allowedMcpServers', 'autoMemoryEnabled']);
+  for (const key of Object.keys(settings)) assert.ok(allowed.has(key), `unexpected key: ${key}`);
+  assert.notEqual(settings.enabledPlugins['security-guidance@claude-plugins-official'], false, 'security-guidance stays enabled');
+});
+
+test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {
+  const text = repoProfile('factory/session/agents/factory-shell.md').toString('utf8');
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  assert.ok(front, 'no frontmatter');
+  assert.match(front[1], /^name: factory-shell$/m);
+  assert.match(front[1], /^tools: Bash$/m);
+  assert.match(front[1], /^omitClaudeMd: true$/m);
+  assert.doesNotMatch(front[1], /^(hooks|permissionMode|mcpServers):/m);
 });
