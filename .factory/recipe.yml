@@ -1,5 +1,7 @@
 version: 1
-setup: []
+setup:
+  - name: kanon-compile-deps
+    run: composer install --no-interaction --no-progress --working-dir=kanon/kanon-compile
 checks:
   - name: pick-up-tests
     run: node --test playbooks/scripts/pick-up.test.mjs
@@ -33,4 +35,8 @@ checks:
     run: node --test kanon/scripts/catalog.test.mjs
   - name: kanon-pr-audit-tests
     run: node --test kanon/kanon-pr-audit/scripts/findings.test.mjs
+  - name: kanon-compile-tests
+    run: node --test kanon/kanon-compile/scripts/compile.test.mjs
+  - name: kanon-compile-prove
+    run: node kanon/kanon-compile/scripts/compile.mjs prove
 teardown: []
