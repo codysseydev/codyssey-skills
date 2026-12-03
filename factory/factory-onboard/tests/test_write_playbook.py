@@ -84,7 +84,8 @@ class FreshTest(unittest.TestCase):
         self.assertEqual(section(text, "Notes"), "None yet.")
         post = section(text, "Post-merge")
         self.assertIn("archive run", post.splitlines()[0])
-        self.assertEqual(post.splitlines()[-2:], ["- Deploy check: none", "- Sentry: none"])
+        self.assertEqual(post.splitlines()[-3:-1], ["- Deploy check: none", "- Sentry: none"])
+        self.assertIn("- Failure simulator: covers this repo only if `targets.yml` in codysseydev/codyssey-failure-sim", post.splitlines()[-1])
         self.assertEqual(out["unresolved"], [])
         # nothing committed by the script
         self.assertIn("??", subprocess.run(["git", "status", "--short"], cwd=repo, capture_output=True, text=True).stdout)
@@ -219,7 +220,8 @@ class ExistingTest(unittest.TestCase):
         new = read(repo)
         self.assertTrue(new.startswith(EXISTING.split("## Notes")[0].split("## Cleanup")[0]))
         self.assertIn("## Notes\n\nNone yet.\n\n## Post-merge\n\n", new)
-        self.assertTrue(new.endswith("- Deploy check: none\n- Sentry: none\n\n"))
+        self.assertIn("- Deploy check: none\n- Sentry: none\n- Failure simulator: ", new)
+        self.assertTrue(new.endswith("\"Adding a product\".\n\n"))
 
     def test_missing_post_merge_gets_the_stub_not_none_yet(self):
         old = EXISTING.replace("## Cleanup", "## Local setup\n\nx\n\n## Cleanup").split("## Post-merge")[0]
@@ -227,7 +229,8 @@ class ExistingTest(unittest.TestCase):
         code, out, _ = run(repo)
         self.assertEqual((code, out["added_sections"]), (0, ["Post-merge"]))
         post = section(read(repo), "Post-merge")
-        self.assertEqual(post.splitlines()[-2:], ["- Deploy check: none", "- Sentry: none"])
+        self.assertEqual(post.splitlines()[-3:-1], ["- Deploy check: none", "- Sentry: none"])
+        self.assertIn("- Failure simulator: covers this repo only if `targets.yml` in codysseydev/codyssey-failure-sim", post.splitlines()[-1])
         self.assertNotIn("None yet.", post)
         self.assertTrue(read(repo).startswith(old))
 
