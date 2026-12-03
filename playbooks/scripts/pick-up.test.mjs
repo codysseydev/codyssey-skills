@@ -1320,6 +1320,30 @@ for (const [name, setup] of [
 
 const labelNamesOf = (d, n) => d.gh.getIssue(R, n).labels.map((l) => l.name);
 
+test('expired: a confirming read that fails once is reported by the next tick with no gh write', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: stuck(), labels: allLabels() });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
+  const getIssue = d.gh.getIssue;
+  let reads = 0;
+  d.gh.getIssue = (...a) => {
+    reads += 1;
+    if (reads === 2) throw new Error('HTTP 502');
+    return getIssue(...a);
+  };
+  // Tick 1: the re-take read is read 1, the confirming read after the label writes is read 2 and throws.
+  await assert.rejects(cmdClaim(d, { repos: [R], runId: 'new', dryRun: false }), /HTTP 502/);
+  assert.deepEqual(events, []);
+  assert.equal(existsSync(join(dir, 'claim.json')), true);
+  const writes = ghWrites(calls).length;
+  assert.equal(writes, 3);
+  // Tick 2, same clock: factory-failed is on, factory-running is gone, no lock holds the issue.
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(out.stale, [{ lock: 'o-r-4', repo: R, issue: 4, run_id: 'old', claimed_at: ISO0, dashboard: 'sent' }]);
+  assert.equal(ghWrites(calls).length, writes);
+  assert.deepEqual(events.map((e) => [e.event, e.run_id]), [['expired', 'old']]);
+  assert.deepEqual(readdirSync(join(stateDir, 'expired')), []);
+});
+
 test('expired: dry-run neither lists nor removes a folder whose issue moved on', async () => {
   const { d, calls, stateDir } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'needs-plan-approval'])] } });
   const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
