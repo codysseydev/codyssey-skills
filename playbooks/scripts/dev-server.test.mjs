@@ -1,9 +1,10 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { syncBuiltinESMExports } from 'node:module';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { lockName } from './pick-up.mjs';
@@ -874,6 +875,13 @@ test('parseArgs: lock and release need --run-id and --port and take no --evidenc
 
 const clearMutex = (h) => rmSync(join(h.ports, `.takeover-${UNUSED_PORT}`), { recursive: true, force: true });
 const mutexPath = (h) => join(h.ports, `.takeover-${UNUSED_PORT}`);
+// A mutex someone else holds, last touched at `at` (ms). The owner file carries the time the new
+// code reads and the folder the time the old code reads.
+function holdMutex(h, at) {
+  mkdirSync(mutexPath(h));
+  writeFileSync(join(mutexPath(h), 'someone.owner'), '');
+  for (const p of [join(mutexPath(h), 'someone.owner'), mutexPath(h)]) utimesSync(p, new Date(at), new Date(at));
+}
 
 test('takeover removes only the holder it judged stale, and always removes its mutex', async () => {
   const h = lockHome();
@@ -908,8 +916,7 @@ test('a held takeover mutex makes the taker poll again; one older than 30 second
   const judged = readHolder(h);
   rmSync(join(h.locks, lockName(REPO, 167)), { recursive: true });
   // Fresh mutex: not taken over, port folder untouched, mutex kept, and cmdLock sleeps one short poll.
-  mkdirSync(mutexPath(h));
-  utimesSync(mutexPath(h), new Date(T0 - 5_000), new Date(T0 - 5_000));
+  holdMutex(h, T0 - 5_000);
   assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), false);
   assert.equal(readHolder(h).run_id, 'run-a');
   assert.equal(existsSync(mutexPath(h)), true);
@@ -920,9 +927,7 @@ test('a held takeover mutex makes the taker poll again; one older than 30 second
   assert.deepEqual(readdirSync(h.ports), [String(UNUSED_PORT)]);
   // Old mutex (a crashed taker): removed, and the next try takes the stale port over.
   rmSync(join(h.locks, lockName(REPO, 168)), { recursive: true });
-  mkdirSync(mutexPath(h));
-  const old = new Date(T0 - TAKEOVER_MUTEX_MS - 1000);
-  utimesSync(mutexPath(h), old, old);
+  holdMutex(h, T0 - TAKEOVER_MUTEX_MS - 1000);
   claim(h, 'run-c', 169);
   const taken = await cmdLock(w.sys, lockOpts(h, 'run-c', { lockWaitS: 0 }));
   assert.equal(taken.taken, true);
@@ -940,7 +945,7 @@ test('release waits for a held takeover mutex, so a takeover never deletes a hol
   const judged = readHolder(h);
   // A takeover holds the mutex after judging run-a stale.
   rmSync(join(h.locks, lockName(REPO, 167)), { recursive: true });
-  mkdirSync(mutexPath(h));
+  holdMutex(h, T0);
   const seen = [];
   w.onSleep = async () => {
     // While the mutex is held, release has removed nothing and a new run cannot mkdir the port.
@@ -965,9 +970,7 @@ test('release clears a takeover mutex older than 30 seconds by renaming it, leav
   claim(h, 'run-a', 167);
   const w = lockWorld();
   await cmdLock(w.sys, lockOpts(h, 'run-a'));
-  mkdirSync(mutexPath(h));
-  const old = new Date(T0 - TAKEOVER_MUTEX_MS - 1000);
-  utimesSync(mutexPath(h), old, old);
+  holdMutex(h, T0 - TAKEOVER_MUTEX_MS - 1000);
   assert.equal((await cmdRelease(w.sys, lockOpts(h, 'run-a'))).released, true);
   assert.deepEqual(readdirSync(h.ports), []);
   rmSync(h.home, { recursive: true });
@@ -1006,4 +1009,162 @@ test('parseArgs rejects an empty --run-id or --lane and a value that starts with
   assert.throws(() => parseArgs(['lock', '--run-id', '', '--port', '3000'], env), UsageError);
   assert.equal(parseArgs(['lock', '--run-id', 'r', '--lane', 'l', '--port', '3000'], env).lane, 'l');
   rmSync(wt, { recursive: true });
+});
+
+// ---------- #170: owner-checked takeover mutex ----------
+
+// A takeover owner that dies inside its critical section, leaving its mutex behind: a child
+// process that kills itself on the first clock read after it took the mutex.
+function crashedOwner(h, judged, runId = 'run-crash') {
+  const url = new URL('./dev-server.mjs', import.meta.url).href;
+  const code = `import { takeOverStale } from ${JSON.stringify(url)};
+    const sys = { now() { process.kill(process.pid, 'SIGKILL'); for (;;); } };
+    takeOverStale(sys, JSON.parse(process.argv[1]), JSON.parse(process.argv[2]));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, JSON.stringify(lockOpts(h, runId)), JSON.stringify(judged)]);
+  assert.equal(r.signal, 'SIGKILL', String(r.stderr));
+}
+
+// Replaces the next rename or unlink that touches the mutex with `hook`, once. `hook` gets a
+// function that performs the call it replaced. Mocking fs reaches the named imports of
+// dev-server.mjs after syncBuiltinESMExports.
+function interceptNextMutexWrite(mutex, hook) {
+  let armed = true;
+  for (const name of ['renameSync', 'unlinkSync']) {
+    const original = fs[name];
+    mock.method(fs, name, (...args) => {
+      const src = String(args[0]);
+      if (!armed || !(src === mutex || src.startsWith(mutex + sep))) return original(...args);
+      armed = false;
+      return hook(() => original(...args));
+    });
+  }
+  syncBuiltinESMExports();
+}
+function restoreFs() {
+  mock.restoreAll();
+  syncBuiltinESMExports();
+}
+const clockAhead = (w, ms, onFirstRead) => {
+  let fired = false;
+  return { ...w.sys, now: () => {
+    if (onFirstRead && !fired) {
+      fired = true;
+      onFirstRead();
+    }
+    return Date.now() + ms;
+  } };
+};
+
+function staleHolderWorld() {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const w = lockWorld();
+  return cmdLock(w.sys, lockOpts(h, 'run-a')).then(() => {
+    const judged = readHolder(h);
+    rmSync(join(h.locks, lockName(REPO, 167)), { recursive: true });
+    return { h, w, judged };
+  });
+}
+
+test('two waiters that judged one crashed mutex stale cannot let a fourth caller in while a third holds the mutex', async () => {
+  const { h, w, judged } = await staleHolderWorld();
+  crashedOwner(h, judged);
+  const take = (sys, runId) => takeOverStale(sys, lockOpts(h, runId), judged);
+  let w2Error;
+  let w4;
+  // W2 judged M1 stale and is about to remove it. Before it does, W1 clears M1 and W3 takes a
+  // new mutex M2. While W3 is inside M2, W2's remove runs, then W4 tries.
+  interceptNextMutexWrite(mutexPath(h), (w2Remove) => {
+    take(clockAhead(w, 31_000), 'run-w1');
+    take(clockAhead(w, 0, () => {
+      try {
+        w2Remove();
+      } catch (e) {
+        w2Error = e;
+      }
+      w4 = take(clockAhead(w, 0), 'run-w4');
+    }), 'run-w3');
+    if (w2Error) throw w2Error;
+  });
+  try {
+    take(clockAhead(w, 31_000), 'run-w2');
+  } finally {
+    restoreFs();
+  }
+  assert.equal(w4, false, 'W4 got the mutex while W3 held it');
+  rmSync(h.home, { recursive: true });
+});
+
+test('an owner paused past 30 seconds does not delete the mutex of the run that took over', async () => {
+  const { h, w, judged } = await staleHolderWorld();
+  const take = (sys, runId) => takeOverStale(sys, lockOpts(h, runId), judged);
+  // A is in its critical section. B finds A's mutex old and clears it, C takes the path and is
+  // still inside when A's finally runs.
+  const a = clockAhead(w, 0, () => {
+    take(clockAhead(w, 31_000), 'run-b');
+    crashedOwner(h, judged, 'run-c');
+  });
+  assert.equal(take(a, 'run-a'), true);
+  assert.equal(take(clockAhead(w, 0), 'run-d'), false, "A's release deleted C's mutex");
+  rmSync(h.home, { recursive: true });
+});
+
+test('release with no ports folder reports released:false and creates no folder', async () => {
+  const h = lockHome();
+  const w = lockWorld();
+  assert.deepEqual(await cmdRelease(w.sys, lockOpts(h, 'run-a')), { ok: true, port: UNUSED_PORT, released: false });
+  assert.equal(existsSync(h.ports), false);
+  rmSync(h.home, { recursive: true });
+});
+
+test('a start that fails reports its own error when the cleanup release throws', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const evidence = tmp();
+  const w = lockWorld();
+  w.sys.spawnDetached = () => ({ pid: undefined, error: new Error('nope') });
+  const portFolder = join(h.ports, String(UNUSED_PORT));
+  const original = fs.rmSync;
+  mock.method(fs, 'rmSync', (path, ...rest) => {
+    if (String(path) === portFolder) throw new Error('cleanup boom');
+    return original(path, ...rest);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(cmdStart(w.sys, lockOpts(h, 'run-a', { evidence, worktree: evidence })), /could not start: nope/);
+  } finally {
+    restoreFs();
+  }
+  rmSync(evidence, { recursive: true });
+  rmSync(h.home, { recursive: true });
+});
+
+test('parseArgs takes a canonical port from 1 to 65535, and --timeout only on start', () => {
+  const env = { HOME: '/h', FACTORY_HOME: '/fh' };
+  for (const port of ['65536', '99999', '1e3', '03', '0', '-1', '1.5', '0x10', '+3000', ' 3000', '3000 ', '']) {
+    assert.throws(() => parseArgs(['lock', '--run-id', 'r', '--port', port], env), UsageError, `--port ${JSON.stringify(port)}`);
+  }
+  for (const port of ['1', '3000', '65535']) assert.equal(parseArgs(['release', '--run-id', 'r', '--port', port], env).port, Number(port));
+  for (const cmd of ['lock', 'release']) {
+    assert.throws(() => parseArgs([cmd, '--run-id', 'r', '--port', '3000', '--timeout', '5'], env), UsageError, `${cmd} --timeout`);
+  }
+  const wt = tmp();
+  assert.equal(parseArgs(['start', '--worktree', wt, '--evidence', '/e', '--timeout', '30', '--', 'x'], env).timeoutS, 30);
+  rmSync(wt, { recursive: true });
+});
+
+test('CLI: a bad --port, or --timeout on lock or release, exits 2 with a usage error', () => {
+  const h = lockHome();
+  claim(h, 'r', 167, new Date().toISOString());
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: h.home } });
+    return { code: r.status, out: r.stdout ? JSON.parse(r.stdout) : undefined };
+  };
+  for (const args of [['lock', '--port', '65536'], ['lock', '--port', '1e3'], ['lock', '--port', '03'], ['release', '--port', '65536'],
+    ['lock', '--port', String(UNUSED_PORT), '--timeout', '5'], ['release', '--port', String(UNUSED_PORT), '--timeout', '5']]) {
+    const r = run(args[0], '--run-id', 'r', ...args.slice(1));
+    assert.deepEqual([r.code, r.out?.reason], [2, 'usage'], args.join(' '));
+  }
+  assert.equal(existsSync(h.ports), false, 'a rejected lock must not take a port');
+  rmSync(h.home, { recursive: true });
 });
