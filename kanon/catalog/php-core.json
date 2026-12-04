@@ -33,7 +33,10 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency"
+            "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
           ],
           "lane_note": "The Laravel calls (`app()`, `resolve()`, facades, helpers) are owned by `orchestration-di.md`; the plain-PHP file shape is in this family's File shape section. Laravel overlay: ORCH-008 (its `app()`, `resolve()`, `collect()` item).",
           "status": "active"
@@ -57,6 +60,9 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+          ],
           "status": "active"
         },
         {
@@ -66,7 +72,10 @@
           "keyword": "SHOULD NOT",
           "rule": "A class **SHOULD NOT** extend another class only to reuse one of its methods; inject the collaborator instead.",
           "sources": [
-            "https://codyssey.dev/quick-tips/composition-over-inheritance"
+            "https://codyssey.dev/quick-tips/composition-over-inheritance",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
           ],
           "status": "active"
         },
@@ -77,7 +86,9 @@
           "keyword": "MAY",
           "rule": "An optional collaborator **MAY** be replaced with a Null Object implementing the same interface instead of null checks in every method.",
           "sources": [
-            "https://codyssey.dev/quick-tips/replace-null-checks-with-a-null-object"
+            "https://codyssey.dev/quick-tips/replace-null-checks-with-a-null-object",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-null-object-pattern"
           ],
           "status": "active"
         }
@@ -95,7 +106,10 @@
           "keyword": "SHOULD",
           "rule": "Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs.",
           "sources": [
-            "https://codyssey.dev/quick-tips/guard-clauses-beat-nested-ifs"
+            "https://codyssey.dev/quick-tips/guard-clauses-beat-nested-ifs",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-as-a-discipline"
           ],
           "status": "active"
         },
@@ -110,6 +124,119 @@
               "a->b()->c()->d()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-053",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads null and `instanceof` checks against the declared type; PHPStan always-true checks catch most of them.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-054",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "`assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `assert(` calls in production code.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-055",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "MUST NOT",
+          "rule": "A precondition **MUST NOT** be left as a comment (\"caller must ensure\"); a guard or a type enforces it.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags comments containing `caller must` or `must ensure`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-056",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "MUST NOT",
+          "rule": "Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `catch (\\Throwable`, `catch (\\Exception` and empty catch blocks.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-057",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `throw new` inside a `catch` block that does not pass `previous`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-060",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `default =>` arms in `match` expressions.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
           "status": "active"
         }
       ]
@@ -132,7 +259,26 @@
             ]
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/readonly-is-not-immutability"
+            "https://codyssey.dev/quick-tips/readonly-is-not-immutability",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-052",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Date-time values held by domain objects, DTOs and events **MUST** be immutable types (`DateTimeImmutable`, `CarbonImmutable`).",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `Carbon` and `DateTime` type hints on properties and parameters of domain objects, DTOs and events.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
           ],
           "status": "active"
         }
@@ -150,7 +296,48 @@
           "keyword": "SHOULD NOT",
           "rule": "A method **SHOULD NOT** both change state and return data for display. A command **MAY** return the id it created or the outcome or decision of the change (see the handler Result DTO rule in `orchestration-di.md` and the command/query slices in `architecture.md`).",
           "sources": [
-            "https://codyssey.dev/quick-tips/commands-change-state-queries-return-it"
+            "https://codyssey.dev/quick-tips/commands-change-state-queries-return-it",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-064",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A handler **MUST NOT** call another handler; use cases chain through an event.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads handler constructors for other handlers. PHPArkitect rule idea: classes in the handler namespace must not depend on other classes in that namespace.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-065",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
           ],
           "status": "active"
         }
@@ -321,7 +508,8 @@
             "good": "final readonly class NightlyRatePricing\n{\n    public function totalCents(int $nightlyRateCents, int $nights): int\n    {\n        return $nights * $nightlyRateCents;\n    }\n}\n\nfinal readonly class StayQuote\n{\n    public function __construct(private NightlyRatePricing $pricing) {}\n}"
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits"
+            "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
           ],
           "lane_note": "Laravel counterpart: MD-012. Its allowed-trait list (`HasFactory`, `SoftDeletes`, `RefreshDatabase`) is Laravel-only and stays there; php-core allows framework and package traits without naming any. This rule newly binds Symfony: SYM-110 only says the Foundry `ResetDatabase` and `Factories` traits are deprecated.",
           "status": "candidate"
@@ -372,6 +560,60 @@
           },
           "lane_note": "Laravel counterpart: MD-033.",
           "status": "candidate"
+        },
+        {
+          "id": "PHP-049",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A class **MUST** be `final` unless the framework needs a base class or it is built as an extension point.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `^class ` (not `final class`) declarations in app code.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-050",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A method that overrides a parent method **MUST** carry `#[\\Override]`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads overriding methods for the attribute; a PHPStan or PHPCS rule could enforce it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-051",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A class **MUST NOT** extend a vendor class to override its protected internals; use the documented extension point or wrap it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads classes that extend a vendor class and checks they override only documented hooks.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -396,7 +638,8 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
-            "https://codyssey.dev/quick-tips/tell-dont-ask"
+            "https://codyssey.dev/quick-tips/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation"
           ],
           "lane_note": "Laravel counterpart: ORCH-005 and the condition-plus-action half of MD-006. Symfony counterpart: SYM-064. Finders are left out of this entry on purpose: MD-006 puts finders on the model while SYM-064 says \"finders MUST NOT live on the entity\", so each overlay keeps its own finder rule. Logic spanning several aggregates stays in a handler, as in MD-006 and SYM-064. PHP-006 (do not chain through objects) is a different rule.",
           "status": "candidate"
@@ -411,6 +654,9 @@
             "bad": "if ($stay->checkIn < $other->checkOut && $stay->checkOut > $other->checkIn) {\n    throw new RoomAlreadyBooked($room->id);\n}",
             "good": "if ($stay->overlaps($other)) {\n    throw new RoomAlreadyBooked($room->id);\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+          ],
           "lane_note": "Laravel counterpart: ORCH-007, which says \"in an orchestrator\"; this entry says \"in the caller\" so it holds outside the orchestrator pattern. Symfony counterpart: none.",
           "status": "candidate"
         },
@@ -430,7 +676,8 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-pipeline-pattern"
           ],
           "status": "active"
         },
@@ -448,7 +695,10 @@
             "good": "final readonly class Reservation\n{\n    private function __construct(public Guest $guest, public Stay $stay) {}\n\n    public static function book(Guest $guest, Stay $stay): self\n    {\n        return new self($guest, $stay);\n    }\n}\n\n$reservation = Reservation::book($guest, $stay);"
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters"
+            "https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern"
           ],
           "lane_note": "Laravel counterpart: MD-027 (and MD-016 for read models). Carve-out that stays in the framework entries: Eloquent models keep a public constructor because the framework instantiates them, so this entry does not require a private constructor where the framework or ORM instantiates the class. Doctrine entities may use a private constructor. Symfony counterpart: none. Value objects are covered by PHP-026 and PHP-027; their public constructors are not a breach.",
           "status": "candidate"
@@ -546,7 +796,11 @@
             "good": "final readonly class EmailAddress\n{\n    public function __construct(public string $value)\n    {\n        if (!filter_var($value, FILTER_VALIDATE_EMAIL)) {\n            throw new InvalidArgumentException(\"Invalid email: {$value}\");\n        }\n    }\n}\n\npublic function invite(EmailAddress $email): void {}"
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/a-string-is-not-an-email"
+            "https://codyssey.dev/quick-tips/a-string-is-not-an-email",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development"
           ],
           "lane_note": "Laravel counterpart: MD-025. Symfony counterpart: none.",
           "status": "candidate"
@@ -566,7 +820,8 @@
             "good": "final readonly class Stay\n{\n    public function __construct(public DateTimeImmutable $checkIn, public DateTimeImmutable $checkOut)\n    {\n        if ($checkOut <= $checkIn) {\n            throw new InvalidStay($checkIn, $checkOut);\n        }\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern"
           ],
           "lane_note": "Laravel counterpart: MD-026 (which names Form Request, Laravel-only; this entry says \"the request validation layer\"), plus HTTP-014. Symfony counterpart: SYM-045. The field-level rule that stays on the request even when a value object enforces it is HTTP-014 and SYM-045, and stays in those entries.",
           "status": "candidate"
@@ -599,7 +854,9 @@
             "good": "public function book(RoomId $room): BookingResult\n{\n    // returns RoomBooked or RoomUnavailable\n}\n\n$result = $this->bookings->book($room);\n\nreturn match (true) {\n    $result instanceof RoomBooked => $result->reservation,\n    $result instanceof RoomUnavailable => $this->bookNext($result),\n};"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
           "lane_note": "Laravel counterpart: MD-031. Partly covered by PHP-008, which lets a command return the outcome or decision of the change; this entry says when that outcome is a result object and not an exception, and does not restate PHP-008. Symfony counterpart: SYM-017 narrows Symfony command handlers to void (they return nothing, so the caller creates the id), as #62 decision 6 narrowed PHP-008 for Symfony; this entry applies where the deciding method's return value reaches the caller. No Symfony entry changes.",
           "status": "candidate"
@@ -636,10 +893,51 @@
             "good": "final class ReservationAlreadyCancelled extends \\DomainException {}\n\npublic function cancel(): void\n{\n    if ($this->status === ReservationStatus::CANCELLED) {\n        throw new ReservationAlreadyCancelled($this->id);\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one"
+            "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
           ],
           "lane_note": "Laravel counterpart: MD-032, MD-030 and ORCH-006 (a plain id lookup keeps `findOrFail()` and no bespoke not-found exception). Symfony counterpart: SYM-069, and SYM-072, which instead requires a repository method that throws a product exception for a missing row. The two overlays disagree on the plain id lookup, so this entry leaves the not-found case of a plain id lookup to the framework overlay; both MD-032/MD-030 and SYM-072 stay as they are.",
           "status": "candidate"
+        },
+        {
+          "id": "PHP-061",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A service class **MUST** be stateless: no mutable state kept between calls.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads service classes for properties that are assigned after construction.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-062",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A Null Object **MUST NOT** stand in where absence is a real problem (payments, authorization).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads `Null*` classes and the container bindings that select them.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-null-object-pattern"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -655,7 +953,8 @@
           "keyword": "MUST NOT",
           "rule": "Vendor vocabulary **MUST NOT** leak past the integration boundary: the adapter translates the vendor's statuses, codes and payload shapes into the project's own types, and domain code reaches a vendor SDK only through an adapter class the project owns.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
           ],
           "applies_to": [
             "domain classes",
@@ -675,7 +974,9 @@
           "keyword": "SHOULD",
           "rule": "An integration adapter **SHOULD** be fronted by an interface owned by its consumer when more than one module uses it or when tests need a fake.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
           "examples": {
             "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class SendArrivalReminder\n{\n    public function __construct(private SmsVendorAdapter $sms) {}\n}",
@@ -723,6 +1024,9 @@
             "bad": "<?php\n\ndeclare(strict_types=1);\n\ninterface GuestGateway\n{\n    public function notify(Guest $guest): void;\n    public function verifyIdentity(Guest $guest): bool;\n    public function chargeDeposit(Reservation $reservation): void;\n}",
             "good": "<?php\n\ndeclare(strict_types=1);\n\ninterface GuestNotifier\n{\n    public function notify(Guest $guest): void;\n}\n\ninterface IdentityVerifier\n{\n    public function verify(Guest $guest): bool;\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+          ],
           "lane_note": "Laravel counterpart: INT-009. Symfony counterpart: none.",
           "status": "candidate"
         },
@@ -734,7 +1038,10 @@
           "rule": "Domain and application code **MUST NOT** import HTTP or request-scoped types (request, response, session, kernel) or persistence-driver types (database driver, raw connection), except in adapters, controllers, read-model query classes and cross-module readers; the framework overlay names the framework imports that stay allowed.",
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
           "applies_to": [
             "domain classes",
@@ -770,6 +1077,44 @@
           },
           "lane_note": "Laravel counterpart: none. Laravel has no repository layer (MD-006 and ORCH-006 put finders on the model, ARCH-001 bans `app/Repositories` as a dumping ground), so this rule never requires one. Symfony counterpart: SYM-083.",
           "status": "candidate"
+        },
+        {
+          "id": "PHP-058",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads repositories and gateways for untranslated vendor exceptions. PHPArkitect rule idea: classes in the domain and application namespaces must not depend on vendor exception classes.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-059",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads migrations for the unique index and insert sites for the translated duplicate-key exception.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -798,7 +1143,9 @@
           "keyword": "MUST",
           "rule": "Input validation (is the request well-formed) **MUST** stay at the request boundary and invariant validation (is the domain state consistent) **MUST** stay in value objects and entities, with each invariant owned by one domain class; the input layer **MAY** carry an early copy of the same check for field-level errors, but **MUST NOT** re-implement it differently.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "examples": {
             "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class RegisterGuest\n{\n    public function handle(array $input): void\n    {\n        if (!preg_match('/^\\S+@\\S+$/', $input['email'])) {\n            throw new InvalidArgumentException('bad email');\n        }\n        $guest = Guest::register(new EmailAddress($input['email']));\n    }\n}\n\nfinal readonly class EmailAddress\n{\n    public function __construct(public string $value)\n    {\n        if (!filter_var($value, FILTER_VALIDATE_EMAIL)) {\n            throw new InvalidArgumentException('bad email');\n        }\n    }\n}",
@@ -836,6 +1183,12 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/behavior-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies"
+          ],
           "status": "candidate",
           "id": "PHP-041",
           "keyword": "MUST",
@@ -859,9 +1212,6 @@
             "bad": "final readonly class ReservationExpiry\n{\n    public function isExpired(Reservation $reservation): bool\n    {\n        return $reservation->holdUntil < new DateTimeImmutable('now');\n    }\n}",
             "good": "use Psr\\Clock\\ClockInterface;\n\nfinal readonly class ReservationExpiry\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function isExpired(Reservation $reservation): bool\n    {\n        return $reservation->holdUntil < $this->clock->now();\n    }\n}"
           },
-          "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
-          ],
           "lane_note": "Laravel counterpart: none. Related: ORCH-008 allows a static clock call, \"`now()` -> `CarbonImmutable::now()` (explicit import)\"; the clause \"or use the clock call its framework overlay sanctions\" keeps that valid, and a static `CarbonImmutable::now()` call is not on the banned list. Symfony counterpart: SYM-003 (inject `ClockInterface`). Pure value construction from an explicit timestamp or string (`new DateTimeImmutable('2026-03-01')`) is not \"the current time\" and stays allowed."
         }
       ]
@@ -874,6 +1224,10 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+          ],
           "status": "candidate",
           "id": "PHP-042",
           "keyword": "MUST",
@@ -888,10 +1242,25 @@
             "bad": "final readonly class ReservationConfirmedListener\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(ReservationConfirmed $event): void\n    {\n        // business rule inside the listener, and a retry sends a second invoice\n        $total = $event->nights * $event->nightlyRate;\n        if ($event->guestIsMember) {\n            $total = (int) ($total * 0.9);\n        }\n        $this->invoices->save(new Invoice($event->reservationId, $total));\n        $this->mailer->send($event->guestEmail, 'Your invoice');\n    }\n}",
             "good": "final readonly class ReservationConfirmedListener\n{\n    public function __construct(private CommandBus $commands) {}\n\n    public function __invoke(ReservationConfirmed $event): void\n    {\n        // the handler holds the pricing rule and skips an invoice that already exists\n        $this->commands->dispatch(new IssueInvoice($event->reservationId));\n    }\n}\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private Invoices $invoices) {}\n\n    public function __invoke(IssueInvoice $command): void\n    {\n        if ($this->invoices->existsFor($command->reservationId)) {\n            return;\n        }\n        $this->invoices->issueFor($command->reservationId);\n    }\n}"
           },
-          "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
-          ],
           "lane_note": "Laravel counterpart: none. Related, not contradicted: ORCH-027 (\"a dedicated `final readonly` listener records it\") and ORCH-028 (\"sent from a listener via an injected `Mailer`\"); the one-reaction clause keeps a listener that records an audit row or sends a mail valid. Symfony counterparts: SYM-022 and SYM-025 (event bus placement and one handler per listener). MD-023 (\"Decisions about an event belong in its listener.\") is why the rule allows the decision to react."
+        },
+        {
+          "id": "PHP-063",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A listener **MUST NOT** call another listener; ordered or all-or-nothing work stays in the handler.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads listener constructors and bodies for other listeners. PHPArkitect rule idea: classes in the listener namespace must not depend on other classes in that namespace.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -903,6 +1272,9 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/behavior-driven-development"
+          ],
           "status": "candidate",
           "id": "PHP-043",
           "keyword": "MUST",
@@ -929,6 +1301,9 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
+          ],
           "status": "candidate",
           "id": "PHP-044",
           "keyword": "MUST",
@@ -968,6 +1343,11 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "status": "candidate",
           "id": "PHP-047",
           "keyword": "SHOULD",
@@ -983,10 +1363,27 @@
             "bad": "#[Test]\npublic function it_confirms_a_reservation(): void\n{\n    $controller = new ConfirmReservationController($this->realConfirmHandler());\n\n    $response = $controller($id);\n\n    self::assertSame(202, $response->status);\n    // the real handler ran, with its database writes and its payment call\n}",
             "good": "#[Test]\npublic function it_dispatches_the_confirm_command(): void\n{\n    $bus = new InMemoryCommandBus();\n    $controller = new ConfirmReservationController($bus);\n\n    $response = $controller($id);\n\n    self::assertSame(202, $response->status);\n    self::assertEquals(new ConfirmReservation($id), $bus->dispatched()[0]);\n}\n\n// one contract test, run against the fake and the real adapter\nabstract class RoomsContractTest extends TestCase\n{\n    abstract protected function rooms(): Rooms;\n\n    #[Test]\n    public function it_returns_null_for_an_unknown_room(): void\n    {\n        self::assertNull($this->rooms()->find(new RoomId('missing')));\n    }\n}\n\nfinal class InMemoryRoomsTest extends RoomsContractTest\n{\n    protected function rooms(): Rooms { return new InMemoryRooms(); }\n}\n\nfinal class DatabaseRoomsTest extends RoomsContractTest\n{\n    protected function rooms(): Rooms { return new DatabaseRooms(/* test connection */); }\n}"
           },
-          "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
-          ],
           "lane_note": "Laravel counterpart: none. Related, not contradicted: TEST-011 (`Event::fake()` plus `assertDispatched(...)`), TEST-012 (`Bus::assertDispatched`) and TEST-006 (\"Tests MAY use facades and helpers freely\"); the framework fake counts as a recording bus, so Laravel tests do not hand-build one. TEST-011 and TEST-012 are MUST and stay stricter for Laravel. Symfony counterpart: SYM-121 (\"Controller tests SHOULD assert the dispatched command against an in-memory bus\"). The HTTP-client fake is SYM-122 and is not named here."
+        },
+        {
+          "id": "PHP-066",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A test **SHOULD** assert outcomes through a fake or spy, not call counts or private methods; a mock fits only when the call sequence is the contract.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `expects($this->once())` and `shouldReceive` in tests.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+          ],
+          "status": "active"
         }
       ]
     }

@@ -198,6 +198,24 @@
           ],
           "duplicate_of": "AUTH-006",
           "status": "active"
+        },
+        {
+          "id": "HTTP-034",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the register and sign-in actions; a feature test posts a taken and a new email and compares status and body.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -244,6 +262,9 @@
               "sometimes"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -319,6 +340,13 @@
           "keyword": "MUST",
           "rule": "A field rule **MUST** stay in the Form Request even when a value object also enforces it, so form users get a field-level 422 instead of a 500 (the value object's invariants are in `models-domain.md`).",
           "why": "form users get a field-level 422 instead of a 500",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -346,7 +374,9 @@
           "sources": [
             "https://codyssey.dev/quick-tips/dont-spread-validated-into-create",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -452,7 +482,9 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
           "status": "active"
         },
@@ -486,7 +518,8 @@
           },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
           ],
           "status": "active"
         },

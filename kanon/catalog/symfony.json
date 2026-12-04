@@ -30,7 +30,8 @@
           ],
           "sources": [
             "https://codyssey.dev/quick-tips/inject-symfony-services-dont-fetch-them",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
           ],
           "lane_note": "Symfony overlay of PHP-001 (`php-core.md`).",
           "status": "active"
@@ -64,6 +65,11 @@
             "bad": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(LoggerInterface::class)->info('Issuing invoice');\n    }\n}",
             "good": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private LoggerInterface $logger,\n        private ClockInterface $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->logger->info('Issuing invoice', ['at' => $this->clock->now()->format('c')]);\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
+          ],
           "lane_note": "Laravel counterpart: ORCH-008, ORCH-010 (no facades or global helpers, where facades are allowed).",
           "status": "active"
         },
@@ -97,6 +103,9 @@
             "bad": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function charge(int $amount): void\n    {\n        $client = new PaymentClient(getenv('STRIPE_API_KEY'));\n        $client->charge($amount);\n    }\n}",
             "good": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function __construct(private PaymentClient $client) {}\n\n    public function charge(int $amount): void\n    {\n        $this->client->charge($amount);\n    }\n}\n\n// Billing/billing-services.php\n$services->set(PaymentClient::class)->arg('$apiKey', '%env(STRIPE_API_KEY)%');"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+          ],
           "lane_note": "Laravel counterpart: INT-011, PERS-007, ORCH-008 (env half).",
           "status": "active"
         },
@@ -290,6 +299,9 @@
             "bad": "// Billing/Controller/IssueInvoiceController.php\n// Billing/Request/IssueInvoiceRequest.php\n// Billing/Message/IssueInvoiceCommand.php\n// Billing/Handler/IssueInvoiceCommandHandler.php\n// Billing/Resource/IssueInvoiceResource.php",
             "good": "// Billing/IssueInvoice/IssueInvoiceController.php\n// Billing/IssueInvoice/IssueInvoiceRequest.php\n// Billing/IssueInvoice/IssueInvoiceCommand.php\n// Billing/IssueInvoice/IssueInvoiceCommandHandler.php\n// Billing/IssueInvoice/IssueInvoiceResource.php"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "lane_note": "Laravel counterpart: ARCH-005, ARCH-010 (vertical slice, no premature grouping), plus the suffix note.",
           "status": "active"
         },
@@ -411,6 +423,12 @@
             "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    if ($subscription->status === SubscriptionStatus::Cancelled) {\n        throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $subscription->id->toRfc4122()));\n    }\n    $subscription->status = SubscriptionStatus::Cancelled;\n    $subscription->cancelledAt = $this->clock->now();\n}",
             "good": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n\n    $subscription->cancel($this->clock->now());\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "lane_note": "Laravel counterpart: ORCH-001 to ORCH-004 (orchestrator pattern).",
           "status": "active"
         },
@@ -448,6 +466,11 @@
             "bad": "class IssueInvoiceCommand\n{\n    public function __construct(public Uuid $invoiceId) {}\n}\n\nclass IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void { /* ... */ }\n}",
             "good": "final readonly class IssueInvoiceCommand\n{\n    public function __construct(public Uuid $invoiceId) {}\n}\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void { /* ... */ }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
+          ],
           "lane_note": "Laravel counterpart: ORCH-012 (final readonly classes).",
           "status": "active"
         },
@@ -482,6 +505,10 @@
             "bad": "#[AsMessageHandler(bus: 'command.bus', method: 'handle')]\nfinal readonly class CreateInvoiceHandler\n{\n    public function handle(CreateInvoiceCommand $command): void { /* ... */ }\n\n    public function rollback(Uuid $invoiceId): void { /* ... */ }\n}",
             "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "lane_note": "Laravel counterpart: ORCH-019 (one public handler method).",
           "status": "active"
         },
@@ -513,6 +540,11 @@
             "bad": "#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetInvoiceSummaryQueryHandler\n{\n    public function __invoke(GetInvoiceSummaryQuery $query): array { /* ... */ }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): int { /* ... */ }\n}",
             "good": "#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetInvoiceSummaryQueryHandler\n{\n    public function __invoke(GetInvoiceSummaryQuery $query): InvoiceSummaryResult { /* ... */ }\n}\n\n// the caller creates the id: new CreateInvoiceCommand(Uuid::v7(), ...)\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+          ],
           "lane_note": "Laravel counterpart: ORCH-020 (typed Result DTOs).",
           "status": "active"
         },
@@ -544,6 +576,9 @@
             "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    public function cancel(MessageBusInterface $eventBus): void\n    {\n        $this->status = SubscriptionStatus::Cancelled;\n        $eventBus->dispatch(new SubscriptionCancelled($this->id));\n    }\n}",
             "good": "#[ORM\\Entity]\nclass Subscription\n{\n    public function cancel(): void\n    {\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}\n\n// the handler dispatches SubscriptionCancelled on event.bus after calling cancel()"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+          ],
           "lane_note": "Laravel counterpart: ORCH-026 (events from the application layer).",
           "status": "active"
         },
@@ -562,6 +597,9 @@
             "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    $subscription->cancel();\n    $this->auditEntries->add(new AuditEntry($subscription->id, 'cancelled'));\n}",
             "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class SubscriptionCancelledAuditListener\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    // event.bus has no doctrine_transaction, so a command on command.bus persists and flushes\n    public function __invoke(SubscriptionCancelled $event): void\n    {\n        $this->commandBus->dispatch(new RecordAuditEntryCommand(Uuid::v7(), $event->subscriptionId, 'cancelled'));\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+          ],
           "lane_note": "Laravel counterpart: ORCH-027 (audit through a listener).",
           "status": "active"
         },
@@ -592,6 +630,9 @@
             "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send((new Email())->to($command->customerEmail)->subject('Invoice')->text('...'));\n    }\n}",
             "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(InvoiceIssued $event): void\n    {\n        $this->mailer->send((new Email())->to($event->customerEmail)->subject('Invoice')->text('...'));\n    }\n}\n// messenger.yaml routing: 'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+          ],
           "lane_note": "Laravel counterpart: ORCH-028 (mail through a queued listener).",
           "status": "active"
         },
@@ -622,6 +663,11 @@
             "bad": "final readonly class SubscriptionCancelled\n{\n    public function __construct(public Subscription $subscription) {}\n}",
             "good": "final readonly class SubscriptionCancelled\n{\n    public function __construct(public Uuid $subscriptionId) {}\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
           "lane_note": "Laravel counterpart: ORCH-032, MD-022 (jobs and events carry ids, not models).",
           "status": "active"
         },
@@ -652,7 +698,10 @@
             "good": "$subscription->cancel();\n\n// listeners run after the command's transaction commits\n$this->eventBus->dispatch(\n    new SubscriptionCancelled($command->subscriptionId),\n    [new DispatchAfterCurrentBusStamp()],\n);"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
           ],
           "lane_note": "Laravel counterpart: MD-021 (past-tense events, after the state change).",
           "status": "active"
@@ -682,6 +731,11 @@
             "bad": "class InvoiceIssued\n{\n    public function __construct(public Uuid $invoiceId, public int $totalInCents) {}\n\n    public function isLarge(): bool\n    {\n        return $this->totalInCents > 100_000;\n    }\n}",
             "good": "final readonly class InvoiceIssued\n{\n    public function __construct(public Uuid $invoiceId, public int $totalInCents) {}\n}\n\n// the listener decides whether the total is large"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
+          ],
           "lane_note": "Laravel counterpart: MD-023 (events are pure data).",
           "status": "active"
         },
@@ -1049,7 +1103,8 @@
             "good": "final readonly class CreateOrderController\n{\n    public function __construct(private CommandBus $commands) {}\n\n    public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): Response\n    {\n        $this->commands->dispatch(new CreateOrderCommand(Uuid::v7()->toRfc4122(), $request->customerId, $request->quantity));\n\n        return new Response(null, Response::HTTP_CREATED);\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
           ],
           "status": "active"
         }
@@ -1249,6 +1304,11 @@
             "bad": "final readonly class RegisterRequest\n{\n    public function __construct(public string $email) {}\n}\n// new Email($request->email) throws a domain exception, the client sees a 500",
             "good": "final readonly class RegisterRequest\n{\n    public function __construct(#[Assert\\Email] public string $email) {}\n}\n// the Email value object still enforces the invariant"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+          ],
           "lane_note": "Laravel counterpart: HTTP-014 (field rule stays when a value object enforces it).",
           "status": "active"
         },
@@ -1350,6 +1410,9 @@
             "bad": "$data = $this->queries->ask(new GetOrderQuery($id));\n\nreturn new JsonResponse(new OrderResource($data['id'], $data['total']), Response::HTTP_OK);",
             "good": "/** @var OrderResult $result */\n$result = $this->queries->ask(new GetOrderQuery($id));\n\nreturn new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
+          ],
           "lane_note": "Laravel counterpart: HTTP-020 (resource reads typed properties).",
           "status": "active"
         },
@@ -1518,7 +1581,8 @@
             "good": "#[WithHttpStatus(Response::HTTP_UNPROCESSABLE_ENTITY)]\nabstract class CommerceException extends \\DomainException {}\n\n#[WithHttpStatus(Response::HTTP_NOT_FOUND)]\nfinal class OrderNotFoundException extends CommerceException {}\n\n// the controller dispatches the command and does not catch"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
           "lane_note": "Laravel counterpart: ORCH-024, MD-029, AUTH-004 (controllers do not catch, module base exception).",
           "status": "active"
@@ -1733,7 +1797,10 @@
             "good": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
           ],
           "lane_note": "Laravel counterpart: MD-006 (business logic in model methods).",
           "status": "active"
@@ -1815,6 +1882,9 @@
             "bad": "#[ORM\\Entity]\nclass Customer\n{\n    public function orderCount(EntityManagerInterface $entityManager): int\n    {\n        return $entityManager->getRepository(Order::class)->count(['customerId' => $this->id]);\n    }\n}",
             "good": "#[ORM\\Entity]\nclass Customer\n{\n    /** @var Collection<int, Order> */\n    #[ORM\\OneToMany(targetEntity: Order::class, mappedBy: 'customer')]\n    private Collection $orders;\n\n    public function orderCount(): int\n    {\n        return $this->orders->count(); // the repository fetch-joined orders, so no query runs here\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "lane_note": "Laravel counterpart: MD-009 (accessors and casts run no queries).",
           "status": "active"
         },
@@ -1847,6 +1917,11 @@
             "bad": "class SubscriptionSummary\n{\n    public function __construct(public string $id, public string $status)\n    {\n    }\n\n    public function markCancelled(): void\n    {\n        $this->status = 'cancelled';\n    }\n}",
             "good": "final readonly class SubscriptionSummaryResult // DTO built by a query handler\n{\n    public function __construct(public string $id, public SubscriptionStatus $status) {}\n}\n\n#[ORM\\Entity(readOnly: true)] // over a table this module does not write\n#[ORM\\Table(name: 'subscription_summary')]\n#[ORM\\Index(columns: ['status'])]\nclass SubscriptionSummaryRow\n{\n    #[ORM\\Id, ORM\\Column]\n    private string $id;\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "lane_note": "Laravel counterpart: MD-015 (read models read-only).",
           "status": "active"
         },
@@ -1879,7 +1954,10 @@
           },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
           ],
           "lane_note": "Laravel counterpart: MD-032 (no framework or generic exceptions for business rules).",
           "status": "active"
@@ -1915,7 +1993,10 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
           "status": "active",
           "allowed_in": [
@@ -1955,6 +2036,9 @@
             "bad": "$subscription = $this->entityManager->find(Subscription::class, $command->subscriptionId);\n\nif (null === $subscription) {\n    throw new NotFoundHttpException();\n}",
             "good": "$subscription = $this->subscriptions->get($command->subscriptionId);\n\n// In DoctrineSubscriptionRepository:\npublic function get(Uuid $id): Subscription\n{\n    return $this->entityManager->find(Subscription::class, $id)\n        ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n}\n\n#[WithHttpStatus(404)]\nfinal class SubscriptionNotFound extends BillingException {}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "lane_note": "Laravel counterpart: ORCH-006 (lookups throw on missing) and MD-030 (no custom not-found for a plain lookup).",
           "status": "active"
         },
@@ -2024,6 +2108,9 @@
             "bad": "// Admin application reuses the Customer application's write entity\nuse Customer\\Customer;\n\nfinal readonly class ListCustomersQueryHandler\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n}",
             "good": "// Admin application owns a read model over the same table\nnamespace Admin\\ListCustomers;\n\n#[ORM\\Entity(readOnly: true)]\n#[ORM\\Table(name: 'customers_customer')]\nclass CustomerRow\n{\n    #[ORM\\Id]\n    #[ORM\\Column(type: UuidType::NAME)]\n    private Uuid $id;\n\n    #[ORM\\Column]\n    private string $email;\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes"
+          ],
           "lane_note": "Laravel counterpart: ISO-010 (each application owns its read and write models).",
           "status": "active"
         },
@@ -2055,6 +2142,9 @@
             "bad": "foreach ($this->entityManager->getRepository(Order::class)->findBy(['customerId' => $customerId]) as $order) {\n    $total += $order->lines()->count();\n}",
             "good": "public function findWithLines(Uuid $customerId): array\n{\n    return $this->entityManager->createQueryBuilder()\n        ->select('o', 'l')\n        ->from(Order::class, 'o')\n        ->leftJoin('o.lines', 'l')\n        ->where('o.customerId = :customerId')\n        ->setParameter('customerId', $customerId, UuidType::NAME)\n        ->getQuery()\n        ->getResult();\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "lane_note": "Laravel counterpart: MD-010 (queries via the model, eager-load what you iterate).",
           "status": "active"
         },
@@ -2078,6 +2168,10 @@
             "bad": "// In two different handlers\n$query->andWhere('s.status = :active')\n    ->andWhere('s.endsAt > :now');",
             "good": "// In DoctrineSubscriptionRepository, used by both handlers\npublic function findActive(\\DateTimeImmutable $now): array\n{\n    return $this->entityManager->createQueryBuilder()\n        ->select('s')\n        ->from(Subscription::class, 's')\n        ->where('s.status = :active')\n        ->andWhere('s.endsAt > :now')\n        ->setParameter('active', SubscriptionStatus::Active)\n        ->setParameter('now', $now)\n        ->getQuery()\n        ->getResult();\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
+          ],
           "lane_note": "Laravel counterpart: MD-011 (Specification or scope for shared query rules).",
           "status": "active"
         },
@@ -2212,6 +2306,9 @@
             "bad": "#[ORM\\Column]\nprivate bool $isActive = true;",
             "good": "#[ORM\\Entity]\n#[ORM\\Index(columns: ['status'])]\nclass Subscription\n{\n    #[ORM\\Column(length: 20, enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
           "lane_note": "Laravel counterpart: PERS-003 (status string column cast to a backed enum).",
           "status": "active"
         },
@@ -2241,6 +2338,24 @@
             "bad": "final class SubscriptionRepository extends ServiceEntityRepository\n{\n    public function __construct(ManagerRegistry $registry)\n    {\n        parent::__construct($registry, Subscription::class);\n    }\n\n    public function save(Subscription $subscription): void\n    {\n        $this->getEntityManager()->persist($subscription);\n        $this->getEntityManager()->flush();\n    }\n}",
             "good": "final readonly class DoctrineSubscriptionRepository implements SubscriptionRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Subscription\n    {\n        return $this->entityManager->find(Subscription::class, $id)\n            ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n    }\n\n    public function add(Subscription $subscription): void\n    {\n        $this->entityManager->persist($subscription); // the doctrine_transaction middleware flushes\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "SYM-123",
+          "family": "symfony",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A repository **SHOULD** cover one aggregate (root plus children), not one table.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads each repository class and checks that it maps to an aggregate root, not to a single child table.",
+              "status": "draft"
+            }
+          ],
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
@@ -2280,6 +2395,9 @@
             "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private HttpClientInterface $httpClient)\n    {\n    }\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $this->httpClient->request('POST', 'https://api.acme-pay.com/charges', ['json' => ['amount' => $command->amountInCents]]);\n    }\n}",
             "good": "final readonly class AcmePayGateway\n{\n    public function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n    {\n    }\n\n    public function charge(ChargeRequest $request): ChargeResult\n    {\n        $data = $this->client->request('POST', '/charges', ['json' => ['amount' => $request->amountInCents]])->toArray();\n\n        return new ChargeResult($data['id']);\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+          ],
           "lane_note": "Laravel counterpart: INT-001 (gateway per vendor).",
           "status": "active"
         },
@@ -2383,6 +2501,9 @@
             "bad": "public function __construct(private ParameterBagInterface $parameters)\n{\n}\n\npublic function baseUri(): string\n{\n    return $this->parameters->get('acme_pay.base_uri');\n}",
             "good": "public function __construct(\n    #[Autowire(param: 'acme_pay.base_uri')]\n    private string $baseUri,\n) {\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+          ],
           "lane_note": "Laravel counterpart: INT-013 (typed constructor config).",
           "status": "active"
         },
@@ -2452,6 +2573,9 @@
             "bad": "// config/packages/messenger.php\n'routing' => [\n    '*' => 'async', // every message, routed by a catch-all\n],",
             "good": "#[AsMessage('async')]\nfinal readonly class PushMemberToCrmCommand\n{\n    public function __construct(public string $memberId) {}\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
           "lane_note": "Laravel counterpart: ORCH-030 (explicit queue per job).",
           "status": "active"
         },
@@ -2518,7 +2642,8 @@
             "good": "final readonly class SendReminderCommandHandler\n{\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $member = $this->members->get($command->memberId); // fresh on every call\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper"
           ],
           "status": "active"
         }
@@ -2616,6 +2741,9 @@
             "bad": "$totals = [];\nforeach ($this->orders->findAll() as $order) {\n    $totals[$order->customerId()] = ($totals[$order->customerId()] ?? 0) + $order->total();\n}",
             "good": "return $this->entityManager->createQuery(\n    'SELECT NEW Billing\\Report\\CustomerTotal(o.customerId, SUM(o.total))\n     FROM Billing\\Order\\Order o GROUP BY o.customerId',\n)->getResult();"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "lane_note": "Laravel counterpart: PERF-005, PERF-006 (select needed columns, aggregate in one query).",
           "status": "active"
         }
@@ -2652,6 +2780,9 @@
             "bad": "namespace App\\Service; // framework-type folder at the product root\n\nfinal class InvoiceService\n{\n}",
             "good": "namespace Billing\\IssueInvoice; // one module, one slice folder\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "lane_note": "Laravel counterpart: ARCH-001 (modules, not type folders).",
           "status": "active"
         },
@@ -2896,6 +3027,11 @@
             "bad": "final class MoneyTest extends KernelTestCase // boots the kernel for plain arithmetic\n{\n    #[Test]\n    public function it_adds_amounts(): void\n    {\n        self::assertSame(500, (new Money(200))->add(new Money(300))->cents);\n    }\n}",
             "good": "final class MoneyTest extends TestCase\n{\n    #[Test]\n    public function it_adds_amounts(): void\n    {\n        self::assertSame(500, (new Money(200))->add(new Money(300))->cents);\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+          ],
           "lane_note": "Laravel counterpart: TEST-002 (pure domain tests extend the plain TestCase).",
           "status": "active"
         },
@@ -2945,6 +3081,9 @@
             "bad": "$order = new Order($id, 'ORD-1', OrderStatus::Shipped);\n$this->entityManager->persist($order);\n$this->entityManager->flush();",
             "good": "$order = OrderFactory::new()->shipped()->create();"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+          ],
           "lane_note": "Laravel counterpart: TEST-005 (test data from factories).",
           "status": "active"
         },
@@ -2973,6 +3112,9 @@
             "bad": "// no factory: every test builds the entity by hand\n$order = new Order($id, 'ORD-1', OrderStatus::Placed);",
             "good": "final class OrderFactory extends PersistentObjectFactory\n{\n    public static function class(): string { return Order::class; }\n\n    protected function defaults(): array|callable\n    {\n        return ['id' => Uuid::v7(), 'reference' => self::faker()->uuid(), 'status' => OrderStatus::Placed];\n    }\n\n    public function shipped(): static { return $this->with(['status' => OrderStatus::Shipped]); }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+          ],
           "lane_note": "Laravel counterpart: PERS-006 (every model ships a factory).",
           "status": "active"
         },
@@ -3104,6 +3246,9 @@
             "bad": "$client->jsonRequest('POST', '/api/sign-up', ['email' => 'ada@example.com']);\nself::assertResponseStatusCodeSame(201); // the welcome email is never checked",
             "good": "$client->jsonRequest('POST', '/api/sign-up', ['email' => 'ada@example.com']);\nself::assertResponseStatusCodeSame(201);\nself::assertQueuedEmailCount(1); // SendEmailMessage is routed to the async transport"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies"
+          ],
           "lane_note": "Laravel counterpart: TEST-012 (side effects asserted).",
           "status": "active"
         },
@@ -3193,6 +3338,9 @@
             "bad": "use PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\nuse Symfony\\Component\\HttpClient\\HttpClient;\n\nfinal class ShippingRateGatewayTest extends TestCase\n{\n    #[Test]\n    public function it_requests_a_quote(): void\n    {\n        $gateway = new ShippingRateGateway(HttpClient::create(['base_uri' => 'https://rates.example.com']));\n\n        $gateway->quote('SKU-1', 'SE'); // a real request over the network\n    }\n}",
             "good": "use PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\nuse Symfony\\Component\\HttpClient\\MockHttpClient;\nuse Symfony\\Component\\HttpClient\\Response\\JsonMockResponse;\n\nfinal class ShippingRateGatewayTest extends TestCase\n{\n    #[Test]\n    public function it_requests_a_quote(): void\n    {\n        $response = new JsonMockResponse(['quote_id' => 'q_1', 'amount' => 1999]);\n        $client = new MockHttpClient($response, 'https://rates.example.com');\n\n        // the gateway calls $client->request('POST', '/v1/quotes', ['json' => ['sku' => $sku, 'country' => $country]])\n        $quote = (new ShippingRateGateway($client))->quote('SKU-1', 'SE');\n\n        self::assertSame(1999, $quote->amount);\n        self::assertSame(1, $client->getRequestsCount());\n        self::assertSame('POST', $response->getRequestMethod());\n        self::assertSame('https://rates.example.com/v1/quotes', $response->getRequestUrl());\n        self::assertSame(['sku' => 'SKU-1', 'country' => 'SE'], json_decode($response->getRequestOptions()['body'], true));\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "lane_note": "Laravel counterpart: INT-010 (its testing sentence: fake at the Saloon connector with `MockClient` and `MockResponse`). Adapter behind an interface: SYM-070. In-memory bus for controller tests: SYM-121.",
           "status": "active"
         }

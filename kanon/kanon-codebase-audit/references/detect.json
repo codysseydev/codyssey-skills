@@ -595,6 +595,11 @@
       "keyword": "MAY"
     },
     {
+      "id": "HTTP-034",
+      "family": "http-api",
+      "keyword": "MUST NOT"
+    },
+    {
       "id": "INT-001",
       "family": "integrations",
       "keyword": "MUST"
@@ -1230,6 +1235,41 @@
       "keyword": "MUST"
     },
     {
+      "id": "ORCH-040",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-041",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-042",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-043",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-044",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-045",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-046",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
       "id": "PERF-001",
       "family": "performance",
       "keyword": "MUST NOT",
@@ -1423,6 +1463,96 @@
     },
     {
       "id": "PHP-048",
+      "family": "php-core",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "PHP-049",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-050",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-051",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-052",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-053",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-054",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-055",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-056",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-057",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-058",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-059",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-060",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-061",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-062",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-063",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-064",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-065",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-066",
       "family": "php-core",
       "keyword": "SHOULD"
     },
@@ -2560,6 +2690,11 @@
         "HttpClient::create(",
         "getRequestsCount()"
       ]
+    },
+    {
+      "id": "SYM-123",
+      "family": "symfony",
+      "keyword": "SHOULD"
     },
     {
       "id": "TEST-001",
