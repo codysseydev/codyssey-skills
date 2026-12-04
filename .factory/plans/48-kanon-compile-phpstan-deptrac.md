@@ -237,7 +237,7 @@ flowchart LR
 
 Applied at 294e3da:
 
-- SYM-005's good example gets a namespace (other lines verbatim) and the `ServiceLocator` and `AutowireLocator` stubs, so the cross-check catches the `ContainerInterface::get()` over-flag. SYM-001 and PHP-001 go back to draft naming SYM-005.
+- SYM-005's good example gets a namespace (other lines verbatim), the `ServiceLocator` and `AutowireLocator` imports and an `AutowireLocator` stub, so the cross-check catches the `ContainerInterface::get()` over-flag. SYM-001 and PHP-001 go back to draft naming SYM-005.
 - `entity_namespaces` says class name patterns, since spaze's `disallowInInstanceOf` ignores a bare namespace.
 - The AUTH-001 draft reason names its `Request::__get()` sentinel.
 - ISO-001 proves with a non-empty `cross_module_allowed` (`Orders\PlaceOrder\OrderPlaced`).
@@ -247,7 +247,7 @@ Applied after 46cdb6c:
 - T1: SYM-027's ban item adds `{entity_namespaces}` and `{domain_class_names}` to its `disallowInInstanceOf`, next to `*Handler` and `*Controller`, in the same item. Proof values from its own examples: `Billing\Invoice` and `Billing\*`.
 - T2: PHP-001 stays draft, as the proof says. No code change.
 - T3: SYM-063's `proof_params` are `*ListUsersController` and `*CustomerRole`. `classRegex` already turns `*` into `.*` with anchors, and Deptrac matches the regex case-insensitively on the class name without a leading backslash.
-- T4: name probes. `prove` generates one probe per name of every PHPStan item that lists several names, a class in the item's banned context that uses that one name, and runs all of a check's probes in one PHPStan run with the check's own config. A probe that does not trip its own `kanon.<ID>.<n>` tag keeps the check draft, and the reason names the item and the name. An item that bans only some arguments carries a `probe` argument list (SYM-060 `status: 403`, SYM-098 `fetch: 'EAGER'`), which is never emitted.
+- T4: name probes. `prove` generates one probe per name of every PHPStan item that lists several names, a namespaced class in the item's banned context that uses that one name, and runs all of a check's probes in one PHPStan run with the check's own config. A probe that does not trip its own `kanon.<ID>.<n>` tag keeps the check draft, and the reason names the item and the name. An item that bans only some arguments carries a `probe` argument list (SYM-060 `status: 403`, SYM-098 `fetch: 'EAGER'`), which is never emitted.
 
 Follow-ups the owner files:
 
