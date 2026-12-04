@@ -94,7 +94,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `getenv()`, `$_ENV` and `$_SERVER` reads outside `Framework\\`.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {
@@ -789,12 +789,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `flush()`, `wrapInTransaction()`, `beginTransaction()` and `commit()` calls in handlers, controllers, entities and domain services.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(IssueInvoiceCommand $command): void\n{\n    $this->entityManager->wrapInTransaction(function () use ($command): void {\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    });\n}",
-            "good": "public function __invoke(IssueInvoiceCommand $command): void\n{\n    // command.bus runs doctrine_transaction: it flushes and commits after this returns\n    $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n}"
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Billing\\Invoice;\nuse Billing\\InvoiceRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private InvoiceRepository $invoices,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->entityManager->wrapInTransaction(function () use ($command): void {\n            $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n        });\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nuse Billing\\Invoice;\nuse Billing\\InvoiceRepository;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        // command.bus runs doctrine_transaction: it flushes and commits after this returns\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
@@ -1582,11 +1582,11 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule flags EntityRepository::find() called inside a *Handler class. It over-flags handlers that read ownerless data.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(CancelOrderCommand $command): void\n{\n    $order = $this->orders->find($command->orderId);\n    if ($order->ownerId !== $command->actorId) {\n        throw new OrderAccessDeniedException();\n    }\n    $order->cancel();\n}",
+            "bad": "namespace Billing\\CancelOrder;\n\nuse Doctrine\\Persistence\\ObjectRepository;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private ObjectRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->find($command->orderId);\n        if ($order->ownerId !== $command->actorId) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel();\n    }\n}",
             "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
           },
           "lane_note": "Laravel counterpart: AUTH-002, AUTH-003 (actor-scoped lookup, ownership gate).",
@@ -1874,12 +1874,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: a handler or entity throws a generic or framework exception.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n\n    if ($subscription->isCancelled()) {\n        throw new \\RuntimeException('Already cancelled.');\n    }\n}",
-            "good": "// BillingException is the module base: abstract class BillingException extends \\DomainException\n#[WithHttpStatus(409)]\nfinal class SubscriptionAlreadyCancelled extends BillingException\n{\n}\n\n// In the entity:\npublic function cancel(): void\n{\n    if (SubscriptionStatus::Cancelled === $this->status) {\n        throw new SubscriptionAlreadyCancelled('Subscription is already cancelled.');\n    }\n}"
+            "bad": "namespace Billing\\CancelSubscription;\n\nuse Billing\\SubscriptionRepository;\n\nfinal readonly class CancelSubscriptionCommandHandler\n{\n    public function __construct(private SubscriptionRepository $subscriptions) {}\n\n    public function __invoke(CancelSubscriptionCommand $command): void\n    {\n        $subscription = $this->subscriptions->get($command->subscriptionId);\n\n        if ($subscription->isCancelled()) {\n            throw new \\RuntimeException('Already cancelled.');\n        }\n    }\n}",
+            "good": "namespace Billing\\Subscription;\n\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\n\n// BillingException is the module base: abstract class BillingException extends \\DomainException\n#[WithHttpStatus(409)]\nfinal class SubscriptionAlreadyCancelled extends BillingException\n{\n}\n\n// In the entity:\nclass Subscription\n{\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled('Subscription is already cancelled.');\n        }\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
@@ -2549,12 +2549,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags findAll() called on a repository in product code.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "$overdue = array_filter(\n    $this->invoices->findAll(),\n    static fn (Invoice $invoice): bool => $invoice->isOverdue($now),\n);",
-            "good": "return $this->entityManager->createQueryBuilder()\n    ->select('i')->from(Invoice::class, 'i')\n    ->where('i.dueAt < :now')->andWhere('i.paidAt IS NULL')\n    ->setParameter('now', $now)\n    ->getQuery()->getResult();"
+            "bad": "namespace Billing\\ListOverdueInvoices;\n\nuse Billing\\Invoice;\nuse DateTimeImmutable;\nuse Doctrine\\Persistence\\ObjectRepository;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __construct(private ObjectRepository $invoices) {}\n\n    public function __invoke(DateTimeImmutable $now): void\n    {\n        $overdue = array_filter(\n            $this->invoices->findAll(),\n            static fn (Invoice $invoice): bool => $invoice->isOverdue($now),\n        );\n    }\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse DateTimeImmutable;\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class DoctrineInvoiceRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    /**\n     * @return list<Invoice>\n     */\n    public function overdue(DateTimeImmutable $now): array\n    {\n        return $this->entityManager->createQueryBuilder()\n            ->select('i')->from(Invoice::class, 'i')\n            ->where('i.dueAt < :now')->andWhere('i.paidAt IS NULL')\n            ->setParameter('now', $now)\n            ->getQuery()->getResult();\n    }\n}"
           },
           "lane_note": "Laravel counterpart: PERF-001 (filter in the database).",
           "status": "active"
@@ -2733,12 +2733,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "The association target is an import of another module, so the module rules catch it. A cross-module foreign key in a migration is not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\Invoice;\n\nuse Members\\Member\\Member;\n\n#[ORM\\ManyToOne(targetEntity: Member::class)]\nprivate Member $member;",
-            "good": "namespace Billing\\Invoice;\n\n#[ORM\\Column(type: 'ulid')]\nprivate Ulid $memberId; // the other module's id, no association"
+            "bad": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Members\\Member\\Member;\n\nclass Invoice\n{\n    #[ORM\\ManyToOne(targetEntity: Member::class)]\n    private Member $member;\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\Uid\\Ulid;\n\nclass Invoice\n{\n    #[ORM\\Column(type: 'ulid')]\n    private Ulid $memberId; // the other module's id, no association\n}"
           },
           "lane_note": "Laravel counterpart: ISO-005, PERS-004 (cross-module references are plain ids).",
           "status": "active"
@@ -2942,12 +2942,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags persist( in a test class; it over-flags legitimate setup.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "$order = new Order($id, 'ORD-1', OrderStatus::Shipped);\n$this->entityManager->persist($order);\n$this->entityManager->flush();",
-            "good": "$order = OrderFactory::new()->shipped()->create();"
+            "bad": "namespace Billing\\CancelOrder;\n\nuse Billing\\Order;\nuse Billing\\OrderStatus;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    private EntityManagerInterface $entityManager;\n\n    #[Test]\n    public function it_cancels_a_shipped_order(): void\n    {\n        $order = new Order($id, 'ORD-1', OrderStatus::Shipped);\n        $this->entityManager->persist($order);\n        $this->entityManager->flush();\n    }\n}",
+            "good": "namespace Billing\\CancelOrder;\n\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    #[Test]\n    public function it_cancels_a_shipped_order(): void\n    {\n        $order = OrderFactory::new()->shipped()->create();\n    }\n}"
           },
           "lane_note": "Laravel counterpart: TEST-005 (test data from factories).",
           "status": "active"
@@ -3065,8 +3065,8 @@
             }
           ],
           "examples": {
-            "bad": "$order = $this->orders->get($id);\n$this->commandBus->dispatch(new CancelOrderCommand($id));\nself::assertEquals(OrderStatus::Cancelled, $order->status()); // same in-memory object",
-            "good": "$this->commandBus->dispatch(new CancelOrderCommand($id));\n$this->entityManager->clear(); // drop the identity map\n$order = $this->entityManager->find(Order::class, $id);\nself::assertSame(OrderStatus::Cancelled, $order->status());"
+            "bad": "namespace Billing\\CancelOrder;\n\nuse Billing\\OrderStatus;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    #[Test]\n    public function it_cancels_the_order(): void\n    {\n        $order = $this->orders->get($id);\n        $this->commandBus->dispatch(new CancelOrderCommand($id));\n        self::assertEquals(OrderStatus::Cancelled, $order->status()); // same in-memory object\n    }\n}",
+            "good": "namespace Billing\\CancelOrder;\n\nuse Billing\\Order;\nuse Billing\\OrderStatus;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    #[Test]\n    public function it_cancels_the_order(): void\n    {\n        $this->commandBus->dispatch(new CancelOrderCommand($id));\n        $this->entityManager->clear(); // drop the identity map\n        $order = $this->entityManager->find(Order::class, $id);\n        self::assertSame(OrderStatus::Cancelled, $order->status());\n    }\n}"
           },
           "lane_note": "Laravel counterpart: TEST-010 (assert database state, strict comparison).",
           "status": "active"

@@ -264,7 +264,7 @@
           ],
           "examples": {
             "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
-            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
+            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
           },
           "lane_note": "Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.",
           "status": "active"
@@ -747,7 +747,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        if ($order->isCancelled()) {\n            throw new \\RuntimeException('Order already cancelled.');\n        }\n\n        $order->cancel();\n    }\n}",
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order;\nuse Illuminate\\Auth\\Access\\AuthorizationException;\nuse Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        if ($order->isCancelled()) {\n            throw new \\RuntimeException('Order already cancelled.');\n        }\n\n        if ($order->isShipped()) {\n            throw new \\LogicException('Order already shipped.');\n        }\n\n        if ($order->isLocked()) {\n            throw new \\Exception('Order is locked.');\n        }\n\n        if (! $order->belongsTo($command->actorId)) {\n            throw new AuthorizationException('Not your order.');\n        }\n\n        if ($order->isHidden()) {\n            throw new NotFoundHttpException('No such order.');\n        }\n\n        abort_unless($order->isOpen(), 409);\n\n        $order->cancel();\n    }\n}",
             "good": "namespace App\\Orders;\n\nuse DomainException;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class OrderAlreadyCancelled extends DomainException {}\n\nclass Order extends Model\n{\n    public function cancel(): void\n    {\n        if ($this->isCancelled()) {\n            throw new OrderAlreadyCancelled($this->id);\n        }\n\n        $this->status = 'cancelled';\n        $this->save();\n    }\n\n    public function isCancelled(): bool\n    {\n        return $this->status === 'cancelled';\n    }\n}"
           },
           "sources": [
@@ -803,7 +803,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

@@ -73,7 +73,7 @@
           ],
           "examples": {
             "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommand\n{\n    public function __construct(public string $orderId) {}\n}\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
-            "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
+            "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    /**\n     * @return array<string, mixed>\n     */\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
           },
           "status": "active"
         },

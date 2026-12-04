@@ -25,11 +25,11 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a handler or controller that reads `user_id`, `team_id` or `role` from request input. Misses an actor id under another key name.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $orderId): void\n    {\n        // the actor id comes from the request body\n        $this->handler->__invoke(new CancelOrderCommand($orderId, $request->user_id));\n    }\n}",
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $orderId): void\n    {\n        // the actor id comes from the request body\n        $this->handler->__invoke(new CancelOrderCommand($orderId, $request->user_id));\n    }\n\n    public function rename(Request $request, string $orderId): void\n    {\n        // so does the team id\n        $this->handler->__invoke(new CancelOrderCommand($orderId, $request->input('team_id')));\n    }\n}",
             "good": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $orderId): void\n    {\n        // the actor id comes from the authenticated principal\n        $this->handler->__invoke(new CancelOrderCommand($orderId, (string) $request->user()->getKey(), $request->input('reason')));\n    }\n}"
           },
           "sources": [
@@ -169,7 +169,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __invoke(Request $request, string $orderId)\n    {\n        if (! $request->user()->can('cancel', $orderId)) {\n            return response()->json(['message' => 'Forbidden'], 403);\n        }\n\n        return response()->noContent();\n    }\n}",
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\n\nfinal readonly class CancelOrderController\n{\n    public function __invoke(Request $request, string $orderId)\n    {\n        if (! $request->user()->can('cancel', $orderId)) {\n            return response()->json(['message' => 'Forbidden'], 403);\n        }\n\n        return response()->noContent();\n    }\n\n    public function show(Request $request, string $orderId)\n    {\n        abort_unless($request->user()->can('view', $orderId), 403);\n\n        if ($request->user()->isBanned()) {\n            abort(403);\n        }\n\n        if ($request->user()->isSuspended()) {\n            return response('Forbidden', 403);\n        }\n\n        if ($request->user()->isGuest()) {\n            return new JsonResponse(['message' => 'Forbidden'], 403);\n        }\n\n        return response()->noContent(403);\n    }\n}",
             "good": "namespace App\\Orders\\CancelOrder;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(CancelOrderCommand $command)\n    {\n        // the handler's gate throws OrderAccessDenied, which renders itself as 403\n        $this->handler->__invoke($command);\n\n        return response()->noContent();\n    }\n}"
           },
           "sources": [
