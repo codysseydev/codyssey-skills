@@ -448,7 +448,7 @@ async function waitOrTimeout(sys, o, start, holder) {
 async function takeLock(sys, o) {
   const claim = findClaim(o);
   if (!claim) throw new RefusedError('no-claim', { run_id: o.runId });
-  if (!existsSync(join(o.ports, String(o.port)))) return { ok: true, port: o.port, released: false };
+  mkdirSync(o.ports, { recursive: true });
   const dir = join(o.ports, String(o.port));
   const start = sys.now();
   for (;;) {
@@ -689,17 +689,21 @@ export function parseArgs(argv, env = process.env) {
       const raw = need();
       if (!/^\d+$/.test(raw)) throw new UsageError('--lock-wait must be an integer of 0 or more');
       o.lockWaitS = Number(raw);
-    } else if (f === '--port' || f === '--timeout') {
+    } else if (f === '--port') {
+      const raw = need();
+      if (!/^[1-9]\d{0,4}$/.test(raw) || Number(raw) > 65535) throw new UsageError('--port must be a whole number from 1 to 65535');
+      o.port = Number(raw);
+    } else if (f === '--timeout') {
       const n = Number(need());
-      if (!Number.isInteger(n) || n <= 0) throw new UsageError(`${f} must be a positive integer`);
-      if (f === '--port') o.port = n;
-      else o.timeoutS = n;
+      if (!Number.isInteger(n) || n <= 0) throw new UsageError('--timeout must be a positive integer');
+      o.timeoutS = n;
     } else throw new UsageError(`unknown flag: ${f}`);
   }
   const lockFlags = ['--run-id', '--lane', '--lock-wait'];
   const accepts = { start: lockFlags, lock: lockFlags, release: ['--run-id'], stop: [], reap: [] }[cmd];
   for (const f of lockFlags) if (given.has(f) && !accepts.includes(f)) throw new UsageError(`${cmd} does not take ${f}`);
   if (cmd === 'lock' || cmd === 'release') {
+    if (given.has('--timeout')) throw new UsageError(`${cmd} does not take --timeout`);
     if (!o.runId) throw new UsageError('--run-id is required');
     if (!given.has('--port')) throw new UsageError('--port is required');
     for (const f of ['--evidence', '--worktree']) if (given.has(f)) throw new UsageError(`${cmd} does not take ${f}`);
