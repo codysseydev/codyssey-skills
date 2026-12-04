@@ -1,0 +1,587 @@
+// node --test kanon/kanon-codebase-audit/scripts/hotspots.test.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test, { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { classifySignal, globToRegExp, inScope, matchesGlob, monthsBefore } from './hotspots.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const script = path.join(here, 'hotspots.mjs');
+const realDetect = path.join(here, '..', 'references', 'detect.json');
+const realRoutes = path.join(here, '..', 'references', 'family-routes.json');
+
+const scratch = mkdtempSync(path.join(tmpdir(), 'hotspots-test-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+let counter = 0;
+const fresh = (name) => {
+  const dir = path.join(scratch, `${name}-${counter++}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+// ---- fixture repos -----------------------------------------------------------------------
+const git = (dir, args, date) => {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  if (date) Object.assign(env, { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+  const result = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env, encoding: 'utf8' });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout;
+};
+
+const write = (dir, file, content) => {
+  mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  writeFileSync(path.join(dir, file), content);
+};
+
+const commit = (dir, files, date, message = 'c') => {
+  for (const [file, content] of Object.entries(files)) write(dir, file, content);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', message, '--date', date], date);
+};
+
+const initRepo = () => {
+  const dir = fresh('repo');
+  git(dir, ['init', '-q', '-b', 'main']);
+  return dir;
+};
+
+const php = (body) => `<?php\n${body}\n`;
+
+// Window default for HEAD at 2025-06-30 is 2024-06-30.
+function mainFixture() {
+  const dir = initRepo();
+  commit(dir, {
+    'composer.json': '{}\n',
+    'README.md': 'docs\n',
+    'vendor/x/y.php': php('app();'),
+    'routes/web.php': php("Route::get('/');"),
+    'app/Http/HomeController.php': php('class HomeController {}'),
+    'app/Services/Billing.php': php('$x = 1;'),
+    'app/Support/Helper.php': php('class Helper {}'),
+    'app/Billing/Read/Report.php': php("Gate::allows('a');\nGate::allows('b');"),
+    'app/Plain.php': php('class Plain {}'),
+    'app/Jobs/SyncJob.php': php('class SyncJob {}'),
+    'app/Pre.php': php('class Pre {}'),
+  }, '2023-01-01T12:00:00Z', 'initial');
+  commit(dir, {
+    'app/Services/Billing.php': php('$x = app(Foo::class);\n$y = app();'),
+    'app/Http/HomeController.php': php('class HomeController { }'),
+    'app/Support/Helper.php': php('class Helper { }'),
+    'routes/web.php': php("Route::get('/home');"),
+  }, '2024-09-01T12:00:00Z');
+  commit(dir, {
+    'app/Services/Billing.php': php('$x = app(Foo::class);\n$y = app();\n$z = 1;'),
+    'app/Support/Helper.php': php('class Helper { public $a; }'),
+  }, '2024-10-01T12:00:00Z');
+  commit(dir, {
+    'app/Services/Billing.php': php('$x = app(Foo::class);\n$y = app();\n$z = 2;'),
+    'app/Support/Helper.php': php('class Helper { public $b; }'),
+  }, '2024-11-01T12:00:00Z');
+  git(dir, ['mv', 'app/Pre.php', 'app/Moved.php'], '2024-12-01T12:00:00Z');
+  git(dir, ['commit', '-q', '-m', 'rename', '--date', '2024-12-01T12:00:00Z'], '2024-12-01T12:00:00Z');
+  git(dir, ['checkout', '-q', '-b', 'side']);
+  commit(dir, { 'app/Merged.php': php('class Merged {}') }, '2025-01-01T12:00:00Z', 'side');
+  git(dir, ['checkout', '-q', 'main']);
+  commit(dir, { 'app/Other.txt': 'x\n' }, '2025-02-01T12:00:00Z', 'main work');
+  git(dir, ['merge', '-q', '--no-ff', '-m', 'merge side', 'side'], '2025-06-30T12:00:00Z');
+  return dir;
+}
+
+// 40 in-scope files; F30 has 3 commits, F10 and F20 have 2, the rest 1.
+function fillerFixture() {
+  const dir = initRepo();
+  const pad = (n) => String(n).padStart(2, '0');
+  const files = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`app/F${pad(i)}.php`, php(`// ${i}`)]));
+  commit(dir, files, '2025-01-01T12:00:00Z', 'initial');
+  commit(dir, { 'app/F10.php': php('// 10 b'), 'app/F20.php': php('// 20 b'), 'app/F30.php': php('// 30 b') }, '2025-02-01T12:00:00Z');
+  commit(dir, { 'app/F30.php': php('// 30 c') }, '2025-04-01T12:00:00Z');
+  return dir;
+}
+
+const DETECT = {
+  generated: 'test',
+  rules: [
+    { id: 'ORCH-001', family: 'orchestration-di', keyword: 'MUST' },
+    { id: 'SYM-001', family: 'symfony', keyword: 'MUST' },
+    { id: 'CORE-001', family: 'php-core', keyword: 'MUST NOT', signals: ['app()'] },
+    { id: 'HTTP-001', family: 'http-api', keyword: 'MUST', paths: ['routes/**', '{module}-routes.php'] },
+    {
+      id: 'AUTH-001',
+      family: 'authorization',
+      keyword: 'MUST',
+      signals: ['Gate::allows(', '{Action}Command', 'a->b()->c()->d()', 'fetch by id, then check'],
+    },
+    { id: 'PERF-001', family: 'performance', keyword: 'SHOULD', paths: ['*/Read/*'] },
+  ],
+};
+const ROUTES = {
+  laravel: { 'orchestration-di': ['**/*Controller.php', '**/*Job.php'], 'php-core': ['**/*.php'] },
+  symfony: { symfony: ['**/*Controller.php'], 'php-core': ['**/*.php'], reliability: [] },
+};
+
+const writeJson = (name, value) => {
+  const file = path.join(fresh('json'), name);
+  writeFileSync(file, JSON.stringify(value));
+  return file;
+};
+const detectFile = writeJson('detect.json', DETECT);
+const routesFile = writeJson('routes.json', ROUTES);
+
+const cli = (args) => spawnSync('node', [script, ...args], { encoding: 'utf8' });
+
+function plan(repo, extra = [], { framework = 'laravel', detect = detectFile, routes = routesFile } = {}) {
+  const out = path.join(fresh('out'), 'coverage.json');
+  const result = cli(['plan', '--repo', repo, '--framework', framework, '--detect', detect, '--routes', routes, ...extra, '--out', out]);
+  assert.equal(result.status, 0, result.stderr);
+  return { coverage: JSON.parse(readFileSync(out, 'utf8')), out };
+}
+const entry = (coverage, file) => coverage.files.find((f) => f.path === file);
+
+const main = mainFixture();
+const main1 = plan(main);
+
+// ---- criteria 1, 2 and 3 -----------------------------------------------------------------
+test('criterion 1: coverage.json and coverage.md list deep-read and pre-filtered files with reasons', () => {
+  const { coverage, out } = main1;
+  assert.equal(coverage.framework, 'laravel');
+  assert.equal(coverage.dirty, false);
+  assert.equal(coverage.deep_count, 3);
+  assert.deepEqual(coverage.dead_detect, []);
+  assert.deepEqual(coverage.fallback_families, { 'orchestration-di': ['ORCH-001'] });
+
+  const billing = entry(coverage, 'app/Services/Billing.php');
+  assert.equal(billing.decision, 'deep');
+  assert.deepEqual(billing.families, [{ family: 'php-core', reasons: ['detect signal CORE-001'] }]);
+  assert.deepEqual(billing.hits, { 'CORE-001': 2 });
+
+  const controller = entry(coverage, 'app/Http/HomeController.php');
+  assert.equal(controller.decision, 'deep');
+  assert.deepEqual(controller.families, [{ family: 'orchestration-di', reasons: ['family fallback'] }]);
+
+  const routes = entry(coverage, 'routes/web.php');
+  assert.equal(routes.decision, 'deep');
+  assert.deepEqual(routes.families, [{ family: 'http-api', reasons: ['detect paths HTTP-001'] }]);
+  assert.deepEqual(routes.hits, { 'HTTP-001': 1 });
+
+  const report = entry(coverage, 'app/Billing/Read/Report.php');
+  assert.equal(report.hotspot, false);
+  assert.equal(report.decision, 'pre-filtered');
+  assert.deepEqual(report.hits, { 'AUTH-001': 2, 'PERF-001': 1 });
+
+  assert.deepEqual(coverage.families, {
+    'http-api': ['routes/web.php'],
+    'orchestration-di': ['app/Http/HomeController.php'],
+    'php-core': ['app/Services/Billing.php'],
+  });
+
+  const md = path.join(path.dirname(out), 'coverage.md');
+  const result = cli(['report', '--coverage', out, '--out', md]);
+  assert.equal(result.status, 0, result.stderr);
+  const text = readFileSync(md, 'utf8');
+  assert.match(text, /^## Coverage$/m);
+  assert.match(text, /### Deep read \(3\)/);
+  assert.match(text, /`app\/Services\/Billing\.php` \(3 commits\): php-core: detect signal CORE-001/);
+  assert.match(text, /`routes\/web\.php` \(1 commit\): http-api: detect paths HTTP-001/);
+  assert.match(text, /`app\/Http\/HomeController\.php` .*orchestration-di: routed by family fallback, not rule detect/);
+  assert.match(text, /### Family fallback/);
+  assert.match(text, /orchestration-di routes files matching its fallback patterns by fallback because ORCH-001 have no detect/);
+  assert.match(text, /History before a rename is not followed/);
+  assert.match(text, /Not hotspots: 1 file matched only a family fallback, 2 files matched nothing/);
+  assert.match(text, /### No read \(6\)/);
+  assert.match(text, /^- `app\/Plain\.php` \(0 commits\): not a hotspot and no rule detect matched$/m);
+  assert.match(text, /^- `composer\.json` \(0 commits\): not a hotspot and no rule detect matched$/m);
+  assert.match(text, /^- `app\/Jobs\/SyncJob\.php` \(0 commits\): not a hotspot and only a family fallback matched$/m);
+  assert.ok(text.indexOf('app/Merged.php') < text.indexOf('app/Plain.php'));
+  assert.equal(text.split('\n').filter((l) => /^- `.*`.*\(\d+ commits?\): (hotspot|not a hotspot)/.test(l)).length, 6);
+  assert.match(text, /### Files pre-filtered, not verified \(1\)/);
+  assert.match(text, /`app\/Billing\/Read\/Report\.php` .*AUTH-001 x2, PERF-001 x1/);
+  assert.match(text, /app\/Support\/Helper\.php.*hotspot with no route/);
+  assert.match(text, /AUTH-001 signal `\{Action\}Command`: placeholder or glob character/);
+  assert.match(text, /HTTP-001 path `\{module\}-routes\.php`/);
+});
+
+test('criterion 3: a high-churn file matching no detect and no fallback gets decision none', () => {
+  const helper = entry(main1.coverage, 'app/Support/Helper.php');
+  assert.equal(helper.commits, 3);
+  assert.equal(helper.hotspot, true);
+  assert.equal(helper.decision, 'none');
+  assert.deepEqual(helper.families, []);
+  assert.match(helper.reason, /hotspot with no route/);
+  // php-core has detect on every rule in this fixture, so its `**/*.php` route is not a fallback.
+  assert.ok(!Object.hasOwn(main1.coverage.families, 'php-core') || !main1.coverage.families['php-core'].includes('app/Support/Helper.php'));
+});
+
+test('criterion 2 (routing half): a hotspot containing app(Foo::class) is routed to the app() rule family and deep-read', () => {
+  const billing = entry(main1.coverage, 'app/Services/Billing.php');
+  assert.equal(billing.hotspot, true);
+  assert.equal(billing.commits, 3);
+  assert.equal(billing.decision, 'deep');
+  assert.ok(billing.families.some((f) => f.family === 'php-core' && f.reasons.includes('detect signal CORE-001')));
+});
+
+test('non-hotspot files: only a fallback, or no match, is none with a reason', () => {
+  const job = entry(main1.coverage, 'app/Jobs/SyncJob.php');
+  assert.equal(job.decision, 'none');
+  assert.match(job.reason, /only a family fallback/);
+  assert.deepEqual(job.families, [{ family: 'orchestration-di', reasons: ['family fallback'] }]);
+  const plain = entry(main1.coverage, 'app/Plain.php');
+  assert.equal(plain.decision, 'none');
+  assert.match(plain.reason, /no rule detect matched/);
+});
+
+// ---- determinism -------------------------------------------------------------------------
+test('scope is HEAD content: vendor, non-PHP and untracked paths are out; composer.json is in', () => {
+  const names = main1.coverage.files.map((f) => f.path);
+  assert.ok(names.includes('composer.json'));
+  assert.ok(!names.includes('README.md'));
+  assert.ok(!names.includes('vendor/x/y.php'));
+  assert.ok(!names.includes('app/Other.txt'));
+  assert.deepEqual(names, [...names].sort());
+  assert.equal(main1.coverage.in_scope_count, names.length);
+});
+
+test('history before a rename is not followed, and merges do not double count', () => {
+  assert.equal(entry(main1.coverage, 'app/Moved.php').commits, 1);
+  assert.equal(entry(main1.coverage, 'app/Pre.php'), undefined);
+  assert.equal(entry(main1.coverage, 'app/Merged.php').commits, 1);
+});
+
+test('window defaults to 12 months before the HEAD commit date, not the wall clock', () => {
+  assert.equal(main1.coverage.window.since, '2024-06-30');
+  assert.equal(main1.coverage.window.full_history, false);
+  const old = entry(main1.coverage, 'app/Plain.php');
+  assert.equal(old.commits, 0);
+  assert.equal(monthsBefore('2024-02-29', 12), '2023-02-28');
+  assert.equal(monthsBefore('2025-03-31', 1), '2025-02-28');
+});
+
+test('full history is flagged when the repo is younger than the window; --since overrides the window', () => {
+  const dir = fillerFixture();
+  const { coverage } = plan(dir);
+  assert.equal(coverage.window.since, '2024-04-01');
+  assert.equal(coverage.window.full_history, true);
+  const later = plan(dir, ['--since', '2025-03-01']).coverage;
+  assert.equal(later.window.since, '2025-03-01');
+  assert.equal(later.window.full_history, false);
+  assert.equal(later.hotspot_count, 1);
+  assert.equal(entry(later, 'app/F30.php').commits, 1);
+  assert.equal(entry(later, 'app/F00.php').hotspot, false);
+});
+
+test('hotspot cut: ties by path, minimum of 10, --top-percent', () => {
+  const dir = fillerFixture();
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 40);
+  assert.equal(coverage.top_percent, 20);
+  assert.equal(coverage.hotspot_count, 10);
+  const hot = coverage.files.filter((f) => f.hotspot).map((f) => f.path);
+  assert.deepEqual(hot, ['app/F00.php', 'app/F01.php', 'app/F02.php', 'app/F03.php', 'app/F04.php', 'app/F05.php', 'app/F06.php', 'app/F10.php', 'app/F20.php', 'app/F30.php']);
+  assert.equal(entry(coverage, 'app/F30.php').commits, 3);
+  assert.equal(entry(coverage, 'app/F07.php').hotspot, false);
+  assert.equal(plan(dir, ['--top-percent', '50']).coverage.hotspot_count, 20);
+  assert.equal(plan(dir, ['--top-percent', '100']).coverage.hotspot_count, 40);
+  assert.equal(plan(dir, ['--top-percent', '1']).coverage.hotspot_count, 10);
+});
+
+test('a file with no commit in the window is never a hotspot, even under the minimum', () => {
+  assert.equal(entry(main1.coverage, 'app/Plain.php').hotspot, false);
+  assert.equal(main1.coverage.hotspot_count, 6);
+});
+
+test('output is byte-identical across two runs', () => {
+  const again = plan(main);
+  assert.deepEqual(readFileSync(again.out), readFileSync(main1.out));
+  const md1 = path.join(fresh('md'), 'c.md');
+  const md2 = path.join(fresh('md'), 'c.md');
+  cli(['report', '--coverage', main1.out, '--out', md1]);
+  cli(['report', '--coverage', again.out, '--out', md2]);
+  assert.deepEqual(readFileSync(md1), readFileSync(md2));
+});
+
+test('a dirty working tree is flagged and its content is not read', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/Dirty.php': php('class Dirty {}') }, '2025-01-01T12:00:00Z');
+  write(dir, 'app/Dirty.php', php('$x = app();'));
+  const { coverage } = plan(dir);
+  assert.equal(coverage.dirty, true);
+  const dirty = entry(coverage, 'app/Dirty.php');
+  assert.deepEqual(dirty.hits, {});
+  assert.equal(dirty.decision, 'none');
+  const md = path.join(fresh('md'), 'c.md');
+  const { out } = plan(dir);
+  cli(['report', '--coverage', out, '--out', md]);
+  assert.match(readFileSync(md, 'utf8'), /working tree is dirty/);
+});
+
+test('a shallow clone is flagged', () => {
+  const clone = path.join(fresh('clone'), 'c');
+  const result = spawnSync('git', ['clone', '-q', '--depth', '1', `file://${main}`, clone], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const shallow = plan(clone).coverage;
+  assert.equal(shallow.shallow, true);
+  assert.equal(shallow.window.full_history, false);
+  assert.equal(main1.coverage.shallow, false);
+});
+
+test('framework limits the families: symfony ignores laravel-only rules', () => {
+  const { coverage } = plan(main, [], { framework: 'symfony' });
+  const allowed = new Set(FRAMEWORK_FAMILIES.symfony);
+  for (const family of Object.keys(coverage.families)) assert.ok(allowed.has(family), family);
+  assert.equal(entry(coverage, 'app/Http/HomeController.php').decision, 'deep');
+  assert.deepEqual(entry(coverage, 'app/Http/HomeController.php').families, [{ family: 'symfony', reasons: ['family fallback'] }]);
+  assert.equal(entry(coverage, 'routes/web.php').decision, 'none');
+  assert.equal(entry(coverage, 'app/Services/Billing.php').decision, 'deep');
+  assert.equal(coverage.unmatchable.signals.length, 0);
+});
+
+// ---- matching ----------------------------------------------------------------------------
+test('signals: call shapes shrink to the call prefix', () => {
+  assert.deepEqual(classifySignal('app()'), { needle: 'app(' });
+  assert.deepEqual(classifySignal('$this->app->singleton(...)'), { needle: '$this->app->singleton(' });
+  assert.deepEqual(classifySignal('Bus::map(...)'), { needle: 'Bus::map(' });
+  assert.deepEqual(classifySignal('Gate::policy(OrderReadModel::class, OrderPolicy::class)'), { needle: 'Gate::policy(OrderReadModel::class, OrderPolicy::class)' });
+  assert.deepEqual(classifySignal('render(): JsonResponse'), { needle: 'render(): JsonResponse' });
+  assert.deepEqual(classifySignal('app() '), { needle: 'app(' });
+  assert.deepEqual(classifySignal('belongsTo'), { needle: 'belongsTo' });
+  assert.deepEqual(classifySignal('Gate::policy('), { needle: 'Gate::policy(' });
+});
+
+test('signals: broad words count as written', () => {
+  assert.deepEqual(classifySignal('data'), { needle: 'data' });
+  assert.deepEqual(classifySignal('Service'), { needle: 'Service' });
+  assert.deepEqual(classifySignal('201'), { needle: '201' });
+  assert.deepEqual(classifySignal('final readonly class'), { needle: 'final readonly class' });
+  assert.deepEqual(classifySignal('case ACTIVE = \'active\''), { needle: "case ACTIVE = 'active'" });
+});
+
+test('signals: placeholders and globs are unmatchable', () => {
+  for (const s of ['{Action}Command', '*ByAdmin', '*ReadModel', '{module}.{resource}.{action}', '*Command.php', 'Model::create([...])', 'Bus::map([...])']) {
+    assert.equal(classifySignal(s).why, 'placeholder or glob character', s);
+  }
+});
+
+test('signals: brackets and a free-standing * are literal code', () => {
+  for (const s of ['#[Test]', '#[Endpoint]', "->rules(['integer', 'min:1'])", 'SELECT *', '@param list<string>[]']) {
+    assert.deepEqual(classifySignal(s), { needle: s }, s);
+  }
+});
+
+test('signals: a pseudo chain with two or more call parens is unmatchable', () => {
+  for (const s of ['a->b()->c()->d()', 'all()->filter()', 'get()->where()', "Route::prefix('api')->middleware('api')->group(...)"]) {
+    assert.equal(classifySignal(s).why, 'pseudo call chain', s);
+  }
+  assert.equal(classifySignal('->response()->setStatusCode(201)').why, 'pseudo call chain');
+});
+
+test('signals: prose is unmatchable', () => {
+  for (const s of ['fetch by id, then check', 'a controller that builds a 403 response inline', 'an admin panel on the customer app\'s guard']) {
+    assert.equal(classifySignal(s).why, 'prose', s);
+  }
+});
+
+test('globs: ** spans segments, * stays in one, suffix match starts at a segment boundary', () => {
+  const m = (glob, file) => matchesGlob(globToRegExp(glob), file);
+  assert.ok(m('routes/**', 'routes/web.php'));
+  assert.ok(m('routes/**', 'routes/api/v1.php'));
+  assert.ok(m('**/*Controller.php', 'HomeController.php'));
+  assert.ok(m('**/*Controller.php', 'app/Http/HomeController.php'));
+  assert.ok(m('*/Read/*', 'src/Billing/Read/X.php'));
+  assert.ok(m('*/Read/*', 'Billing/Read/X.php'));
+  assert.ok(!m('*/Read/*', 'src/Billing/Read/Deep/X.php'));
+  assert.ok(m('tests/**', 'modules/a/tests/Unit/AThing.php'));
+  assert.ok(!m('routes/**', 'xroutes/web.php'));
+  assert.ok(!m('*Controller.php', 'app/Http/Home.php'));
+  assert.ok(m('app/**/Models/*.php', 'app/Models/User.php'));
+  assert.ok(m('composer.json', 'composer.json'));
+  assert.ok(!m('composer.json', 'composer.json.bak'));
+});
+
+test('a glob with { or } is unmatchable and listed', () => {
+  assert.deepEqual(main1.coverage.unmatchable.paths, [{ id: 'HTTP-001', path: '{module}-routes.php' }]);
+  assert.deepEqual(
+    main1.coverage.unmatchable.signals.map((s) => [s.id, s.signal, s.why]),
+    [
+      ['AUTH-001', 'a->b()->c()->d()', 'pseudo call chain'],
+      ['AUTH-001', 'fetch by id, then check', 'prose'],
+      ['AUTH-001', '{Action}Command', 'placeholder or glob character'],
+    ]
+  );
+});
+
+test('scope: PHP files and the Kanon-covered folders, minus vendor and friends', () => {
+  for (const f of ['app/A.php', 'config/app.php', 'config/sub/x.yaml', 'database/migrations/2025_x.php', 'bootstrap/app.php', 'routes/web.php', 'composer.json']) {
+    assert.ok(inScope(f), f);
+  }
+  for (const f of ['README.md', 'package.json', 'vendor/a/b.php', 'node_modules/a.php', 'storage/x.php', 'public/index.php', 'var/cache/x.php', 'resources/js/a.ts']) {
+    assert.ok(!inScope(f), f);
+  }
+});
+
+// ---- bad input ---------------------------------------------------------------------------
+test('bad input exits 2 with a message naming it', () => {
+  const out = path.join(fresh('bad'), 'o.json');
+  const base = ['plan', '--repo', main, '--framework', 'laravel', '--detect', detectFile, '--routes', routesFile, '--out', out];
+  const without = (flag) => {
+    const i = base.indexOf(flag);
+    return base.filter((_, j) => j !== i && j !== i + 1);
+  };
+  const withValue = (flag, value) => base.map((a, i) => (base[i - 1] === flag ? value : a));
+  const bad = (args, pattern) => {
+    const result = cli(args);
+    assert.equal(result.status, 2, `${args.join(' ')}\n${result.stderr}`);
+    assert.match(result.stderr, pattern);
+    assert.equal(result.stdout, '');
+  };
+  bad([], /plan or report/);
+  bad(['nope'], /plan or report/);
+  for (const flag of ['--repo', '--framework', '--detect', '--routes', '--out']) bad(without(flag), new RegExp(`missing ${flag}`));
+  bad(withValue('--framework', 'rails'), /--framework must be laravel or symfony/);
+  bad(withValue('--detect', path.join(scratch, 'missing.json')), /cannot read detect file .*missing\.json/);
+  bad(withValue('--detect', routesFile.replace('routes.json', 'x')), /cannot read detect file/);
+  bad(withValue('--repo', scratch), /git .* failed/);
+  bad(withValue('--repo', path.join(main, 'app')), /not the top level/);
+  bad([...base, '--since', 'last year'], /--since must be a date/);
+  bad([...base, '--top-percent', '0'], /--top-percent/);
+  bad([...base, '--top-percent', '150'], /--top-percent/);
+  bad([...base, '--bogus', '1'], /bad argument/);
+  bad([...base, '--since', '2025-01-01', '--since', '2025-01-02'], /given twice/);
+  bad(withValue('--out', path.join(scratch, 'no', 'dir', 'o.json')), /cannot write/);
+  bad(['report', '--coverage', path.join(scratch, 'missing.json'), '--out', out], /cannot read coverage file/);
+  bad(['report', '--coverage', detectFile, '--out', out], /not a coverage\.json written by plan/);
+  bad(['report', '--out', out], /missing --coverage/);
+});
+
+test('an invalid detect.json and a missing routes table exit 2', () => {
+  const broken = path.join(fresh('broken'), 'detect.json');
+  writeFileSync(broken, '{ nope');
+  const out = path.join(fresh('bad'), 'o.json');
+  let result = cli(['plan', '--repo', main, '--framework', 'laravel', '--detect', broken, '--routes', routesFile, '--out', out]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /is not valid JSON/);
+  result = cli(['plan', '--repo', main, '--framework', 'laravel', '--detect', writeJson('d.json', { rules: [] }), '--routes', writeJson('r.json', { symfony: {} }), '--out', out]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /no "laravel" table/);
+  result = cli(['plan', '--repo', main, '--framework', 'laravel', '--detect', writeJson('d2.json', {}), '--routes', routesFile, '--out', out]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /no "rules" array/);
+});
+
+test('a rule whose detect is entirely unmatchable turns its family fallback on', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/Filament/Panel.php': php('class Panel {}') }, '2025-01-01T12:00:00Z');
+  const detect = writeJson('dead.json', {
+    rules: [
+      { id: 'FIL-001', family: 'filament', keyword: 'MUST', signals: ['{X}Widget', 'a->b()->c()->d()'] },
+      { id: 'AUTH-001', family: 'authorization', keyword: 'MUST', signals: ['{X}Widget', 'Gate::allows('] },
+    ],
+  });
+  const routes = writeJson('dead-routes.json', { laravel: { filament: ['**/Filament/**'], authorization: ['**/*.php'] } });
+  const { coverage, out } = plan(dir, [], { detect, routes });
+  assert.deepEqual(coverage.dead_detect, ['FIL-001']);
+  assert.deepEqual(coverage.fallback_families, { filament: ['FIL-001'] });
+  const file = entry(coverage, 'app/Filament/Panel.php');
+  assert.equal(file.decision, 'deep');
+  assert.deepEqual(file.families, [{ family: 'filament', reasons: ['family fallback'] }]);
+  const md = path.join(fresh('md'), 'c.md');
+  cli(['report', '--coverage', out, '--out', md]);
+  assert.match(readFileSync(md, 'utf8'), /Detect unmatchable, family routed by fallback: FIL-001/);
+});
+
+test('file names with a backtick or a newline cannot break out of coverage.md', () => {
+  const dir = initRepo();
+  const names = ['app/we`ird.php', 'app/new\nline.php', 'app/cr\rname.php'];
+  commit(dir, Object.fromEntries(names.map((n) => [n, php('$x = app();')])), '2025-01-01T12:00:00Z');
+  const { coverage, out } = plan(dir);
+  for (const n of names) assert.equal(entry(coverage, n).decision, 'deep', JSON.stringify(n));
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  const text = readFileSync(md, 'utf8');
+  assert.ok(!text.includes('app/new\nline'));
+  assert.ok(!text.includes('cr\rname'));
+  assert.ok(!text.includes('we`ird'));
+  assert.ok(text.includes('"app/new\\nline.php"'));
+  assert.ok(text.includes('"app/cr\\rname.php"'));
+  assert.ok(text.includes('app/we\\u0060ird.php'));
+  assert.match(text, /### Unusual file names \(3\)/);
+  assert.ok(!text.split('\n').some((line) => line.startsWith('line.php')));
+});
+
+test('a path with a newline or U+2028 gets the same fallback routes as a plain one', () => {
+  const dir = initRepo();
+  const names = ['app/Plain.php', 'app/New\nline.php', 'app/Sep\u2028arator.php'];
+  commit(dir, Object.fromEntries(names.map((n) => [n, php('class X {}')])), '2025-01-01T12:00:00Z');
+  const detect = writeJson('detect.json', { generated: 'test', rules: [{ id: 'ARCH-001', family: 'architecture', keyword: 'MUST' }, { id: 'ISO-001', family: 'isolation', keyword: 'MUST' }] });
+  const routes = writeJson('routes.json', { laravel: { architecture: ['app/**'], isolation: ['app/**'] } });
+  const { coverage } = plan(dir, [], { detect, routes });
+  const plain = entry(coverage, 'app/Plain.php');
+  assert.deepEqual(plain.families.map((f) => f.family), ['architecture', 'isolation']);
+  for (const n of names) assert.deepEqual(entry(coverage, n).families, plain.families, JSON.stringify(n));
+});
+
+test('bidi controls and other invisible format characters are escaped and listed as unusual', () => {
+  const dir = initRepo();
+  const name = 'app/evil\u202Efdp.php';
+  commit(dir, { [name]: php('$x = app();') }, '2025-01-01T12:00:00Z');
+  const { out } = plan(dir);
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  const text = readFileSync(md, 'utf8');
+  assert.ok(!text.includes('\u202E'));
+  assert.ok(text.includes('app/evil\\u202efdp.php'));
+  assert.match(text, /### Unusual file names \(1\)/);
+});
+
+test('a missing kanon-pr-audit sibling exits 1 naming the skill', () => {
+  const home = fresh('skills');
+  mkdirSync(path.join(home, 'kanon-codebase-audit', 'scripts'), { recursive: true });
+  const copy = path.join(home, 'kanon-codebase-audit', 'scripts', 'hotspots.mjs');
+  writeFileSync(copy, readFileSync(script));
+  const result = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /kanon-pr-audit skill is missing/);
+});
+
+test('a findings.mjs that exists but fails to load is not reported as a missing skill', () => {
+  for (const body of ["throw new Error('boom');\n", "import './nope.mjs';\nexport const FRAMEWORK_FAMILIES = {};\n"]) {
+    const home = fresh('skills');
+    const scripts = path.join(home, 'kanon-codebase-audit', 'scripts');
+    mkdirSync(scripts, { recursive: true });
+    mkdirSync(path.join(home, 'kanon-pr-audit', 'scripts'), { recursive: true });
+    writeFileSync(path.join(home, 'kanon-pr-audit', 'scripts', 'findings.mjs'), body);
+    const copy = path.join(scripts, 'hotspots.mjs');
+    writeFileSync(copy, readFileSync(script));
+    const result = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /skill is missing/);
+  }
+});
+
+// ---- the real data -----------------------------------------------------------------------
+test('the generated detect.json and family-routes.json fit the matcher (skips when absent)', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const detect = JSON.parse(readFileSync(realDetect, 'utf8'));
+  assert.ok(detect.rules.length > 0);
+  for (const rule of detect.rules) {
+    for (const glob of rule.paths ?? []) if (!/[{}]/.test(glob)) globToRegExp(glob);
+    for (const signal of rule.signals ?? []) {
+      const verdict = classifySignal(signal);
+      assert.ok(verdict.needle !== undefined || verdict.why !== undefined);
+    }
+  }
+  const routes = JSON.parse(readFileSync(realRoutes, 'utf8'));
+  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES)) {
+    assert.deepEqual(Object.keys(routes[framework]).sort(), [...families].sort(), framework);
+    for (const globs of Object.values(routes[framework])) for (const glob of globs) globToRegExp(glob);
+  }
+  const out = plan(main, [], { detect: realDetect, routes: realRoutes });
+  assert.equal(out.coverage.dirty, false);
+  const billing = entry(out.coverage, 'app/Services/Billing.php');
+  assert.equal(billing.decision, 'deep');
+  const core = billing.families.find((f) => f.family === 'php-core');
+  assert.ok(core.reasons.includes('detect signal PHP-001'), JSON.stringify(core));
+  assert.ok(out.coverage.fallback_families['php-core'].length > 0);
+});

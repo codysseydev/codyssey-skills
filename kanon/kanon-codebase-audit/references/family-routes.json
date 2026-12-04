@@ -1,0 +1,22 @@
+{
+  "laravel": {
+    "architecture": ["app/**", "src/**", "modules/**", "Modules/**"],
+    "authorization": ["**/*Policy.php", "**/Policies/**", "**/*Request.php", "**/*Controller.php"],
+    "filament": ["**/Filament/**"],
+    "http-api": ["routes/**", "**/Middleware/**", "**/*Resource.php", "**/*Request.php", "**/*Webhook*.php"],
+    "integrations": ["**/*Gateway.php", "**/*Connector.php", "**/*Client.php", "**/Integrations/**", "config/**"],
+    "isolation": ["app/**", "src/**", "modules/**", "Modules/**"],
+    "models-domain": ["**/Models/**", "**/*Observer.php", "**/Enums/**", "**/Events/**", "**/DTO/**", "**/*Dto.php", "**/ValueObjects/**", "**/*Specification.php", "**/Exceptions/**", "**/ReadModels/**"],
+    "orchestration-di": ["**/*Controller.php", "**/*Handler.php", "**/*Job.php", "**/*Listener.php", "**/Console/Commands/**", "**/Middleware/**", "**/*Service.php"],
+    "performance": ["**/*Query.php", "**/*QueryHandler.php", "**/Queries/**", "**/Models/**"],
+    "persistence": ["database/migrations/**", "database/factories/**", "config/**", "**/*ServiceProvider.php", "**/Providers/**"],
+    "php-core": ["**/*.php"],
+    "reliability": ["**/Console/Commands/**", "**/*Import*.php", "**/*Job.php"],
+    "testing": ["tests/**"]
+  },
+  "symfony": {
+    "symfony": ["**/*Controller.php", "**/*Handler.php", "**/*Command.php", "**/Command/**", "config/**"],
+    "php-core": ["**/*.php"],
+    "reliability": ["**/Command/**", "**/*Command.php", "**/*Handler.php", "**/*Import*.php"]
+  }
+}

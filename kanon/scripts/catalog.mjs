@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CATALOG_DIR = 'kanon/catalog';
+const DETECT_FILE = 'kanon/kanon-codebase-audit/references/detect.json';
 const NOT_FAMILY_FILES = new Set(['schema.json', 'families.json']);
 const BOLD_KEYWORD = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/;
 
@@ -144,6 +145,24 @@ const isRule = (e) => typeof e === 'object' && e !== null && 'id' in e;
 // Line 1 of every generated reference. It is followed by a blank line, then the title.
 export const headerLine = (family) =>
   `<!-- Generated from ${CATALOG_DIR}/${family}.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
+
+// The text of DETECT_FILE: one object per active rule, sorted by ID, with `detect` copied verbatim.
+export function renderDetect(catalogs) {
+  const rules = [];
+  for (const { catalog } of catalogs) {
+    for (const { entry } of eachRule(catalog)) {
+      if (entry.status !== 'active') continue;
+      const { id, family, keyword, detect } = entry;
+      const item = { id, family, keyword };
+      if (detect?.paths) item.paths = detect.paths;
+      if (detect?.signals) item.signals = detect.signals;
+      rules.push(item);
+    }
+  }
+  rules.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const generated = `From ${CATALOG_DIR} by kanon/scripts/catalog.mjs generate. Do not edit.`;
+  return JSON.stringify({ generated, rules }, null, 2) + '\n';
+}
 
 // Returns { text, ids } where ids[i] is the entry that line i belongs to (null before the first entry).
 export function render(catalog) {
@@ -381,6 +400,7 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
     }
   }
 
+  const catalogProblems = problems.length;
   if (!skipReferences) {
     for (const { catalog, row } of catalogs) {
       if (!row) continue;
@@ -395,6 +415,16 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
         const near = diff.id ? ` (${diff.id})` : '';
         problems.push(
           `${row.reference}: line ${diff.line}${near} differs from ${CATALOG_DIR}/${row.family}.json; the file is generated, edit the catalog and run "node kanon/scripts/catalog.mjs generate"`
+        );
+      }
+    }
+    if (catalogProblems === 0) {
+      const detectPath = path.join(root, DETECT_FILE);
+      if (!existsSync(detectPath)) {
+        problems.push(`${DETECT_FILE}: missing; run "node kanon/scripts/catalog.mjs generate"`);
+      } else if (readFileSync(detectPath, 'utf8') !== renderDetect(catalogs)) {
+        problems.push(
+          `${DETECT_FILE}: differs from ${CATALOG_DIR}; the file is generated, edit the catalog and run "node kanon/scripts/catalog.mjs generate"`
         );
       }
     }
@@ -425,6 +455,9 @@ function generate(root) {
     writeFileSync(path.join(root, row.reference), render(catalog).text);
     written.push(row.reference);
   }
+  mkdirSync(path.dirname(path.join(root, DETECT_FILE)), { recursive: true });
+  writeFileSync(path.join(root, DETECT_FILE), renderDetect(catalogs));
+  written.push(DETECT_FILE);
   return { problems: [], written };
 }
 
