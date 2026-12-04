@@ -1,0 +1,161 @@
+{
+  "run": {
+    "mode": "canon-first",
+    "mode_source": "default: no .ai/kanon.yml at aaa111",
+    "framework": "laravel",
+    "families_audited": [
+      "architecture",
+      "authorization",
+      "persistence"
+    ],
+    "base": "aaa111",
+    "head": "bbb222",
+    "notes": []
+  },
+  "findings": [
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Http/ShowInvoice.php",
+      "line": 10,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-002.",
+      "fix": "Fix AUTH-002 as the rule says."
+    },
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Http/ListInvoices.php",
+      "line": 20,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-002.",
+      "fix": "Fix AUTH-002 as the rule says."
+    },
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Http/VoidInvoice.php",
+      "line": 30,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-002.",
+      "fix": "Fix AUTH-002 as the rule says."
+    },
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "file": "app/Modules/Orders/Http/ShowOrder.php",
+      "line": 12,
+      "module": "Orders",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-002.",
+      "fix": "Fix AUTH-002 as the rule says."
+    },
+    {
+      "id": "AUTH-003",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Handlers/PayInvoice.php",
+      "line": 5,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-003.",
+      "fix": "Fix AUTH-003 as the rule says."
+    },
+    {
+      "id": "AUTH-003",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Handlers/RefundInvoice.php",
+      "line": 25,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-003.",
+      "fix": "Fix AUTH-003 as the rule says."
+    },
+    {
+      "id": "PERS-004",
+      "family": "persistence",
+      "file": "app/Modules/Billing/Database/Migrations/2026_01_01_add_order_id.php",
+      "line": 15,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of PERS-004.",
+      "fix": "Fix PERS-004 as the rule says."
+    },
+    {
+      "id": "PERS-004",
+      "family": "persistence",
+      "file": "app/Modules/Billing/Database/Migrations/2026_02_01_add_plan_id.php",
+      "line": 40,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of PERS-004.",
+      "fix": "Fix PERS-004 as the rule says."
+    },
+    {
+      "id": "PERS-001",
+      "family": "persistence",
+      "file": "app/Modules/Orders/Database/Migrations/2026_01_05_create_orders.php",
+      "line": 8,
+      "module": "Orders",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of PERS-001.",
+      "fix": "Fix PERS-001 as the rule says."
+    },
+    {
+      "id": "ARCH-004",
+      "family": "architecture",
+      "file": "bootstrap/providers.php",
+      "line": 5,
+      "module": null,
+      "keyword": "SHOULD",
+      "severity": "med",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of ARCH-004.",
+      "fix": "Fix ARCH-004 as the rule says."
+    },
+    {
+      "id": "ARCH-004",
+      "family": "architecture",
+      "file": "bootstrap/app.php",
+      "line": 9,
+      "module": null,
+      "keyword": "SHOULD",
+      "severity": "med",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of ARCH-004.",
+      "fix": "Fix ARCH-004 as the rule says."
+    }
+  ],
+  "dropped": []
+}

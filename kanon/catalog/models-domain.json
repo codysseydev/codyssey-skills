@@ -259,9 +259,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Report production classes that depend on the `DB` facade.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
+            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
+          },
           "lane_note": "Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.",
           "status": "active"
         },
@@ -484,9 +488,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Report event classes whose name ends in `Event`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\RefundOrder;\n\nfinal readonly class OrderRefundedEvent\n{\n    public function __construct(public string $orderId) {}\n}",
+            "good": "namespace App\\Orders\\RefundOrder;\n\nfinal readonly class OrderRefunded\n{\n    public function __construct(public string $orderId) {}\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -673,6 +681,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Exceptions;\n\nuse RuntimeException;\n\nfinal class InvoiceAlreadyIssued extends RuntimeException\n{\n}",
+            "good": "namespace App\\Billing\\Exceptions;\n\nuse Illuminate\\Http\\JsonResponse;\nuse RuntimeException;\n\nabstract class BillingException extends RuntimeException\n{\n    protected int $status = 500;\n\n    public function render(): JsonResponse\n    {\n        return new JsonResponse(['message' => $this->getMessage()], $this->status);\n    }\n}\n\nfinal class InvoiceAlreadyIssued extends BillingException\n{\n    protected int $status = 409;\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",

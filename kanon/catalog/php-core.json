@@ -231,7 +231,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails on a class name ending in one of the listed terms. Does not cover method or parameter names, whether a domain term exists, or names a framework contract fixes (allow-list those).",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

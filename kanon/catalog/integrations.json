@@ -107,9 +107,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a gateway implementation class that is not declared final readonly.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Stripe;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal class StripeGateway implements PaymentGateway\n{\n    public function __construct(private StripeConnector $connector) {}\n\n    public function charge(int $amount): void\n    {\n        $this->connector->send('charges', ['amount' => $amount]);\n    }\n}",
+            "good": "namespace App\\Billing\\Stripe;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal readonly class StripeGateway implements PaymentGateway\n{\n    public function __construct(private StripeConnector $connector) {}\n\n    public function charge(int $amount): void\n    {\n        $this->connector->send('charges', ['amount' => $amount]);\n    }\n}"
+          },
           "status": "active"
         },
         {
