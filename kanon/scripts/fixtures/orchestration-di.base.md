@@ -133,6 +133,10 @@ jobs, application services, middleware.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small
   DTO with the values the job needs. Same rule as events (see `models-domain.md`):
   a serialized model goes stale and drags its loaded state into the queue payload.
+- Queued notifications and queued listeners **MUST** follow the queued-job rules: the
+  queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which
+  Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when
+  they reach an external system, and they carry ids instead of models.
 
 ## Caching and logging
 
