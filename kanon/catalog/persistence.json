@@ -248,7 +248,8 @@
           "keyword": "MAY",
           "rule": "Facades and helpers **MAY** be used in providers.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
           ],
           "duplicate_of": "ORCH-010",
           "status": "active"
@@ -267,7 +268,8 @@
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
           "status": "active"
         }

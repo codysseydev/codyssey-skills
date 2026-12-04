@@ -20,6 +20,9 @@
           "applies_to": [
             "batch imports"
           ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
+          ],
           "status": "active"
         }
       ]

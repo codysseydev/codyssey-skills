@@ -27,6 +27,9 @@
               "Route::prefix('api')->middleware('api')->group(...)"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+          ],
           "status": "active"
         },
         {
@@ -37,6 +40,7 @@
           "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body. One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "why": "One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
             "https://codyssey.dev/quick-tips/give-each-intent-its-own-endpoint"
           ],
           "status": "active"
@@ -244,7 +248,9 @@
           ],
           "sources": [
             "https://codyssey.dev/quick-tips/one-form-request-per-write-action",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -263,7 +269,8 @@
             ]
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -291,6 +298,9 @@
               "prohibited"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -309,7 +319,8 @@
           },
           "sources": [
             "https://codyssey.dev/quick-tips/the-date-rule-accepts-dates-your-query-doesnt",
-            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -328,10 +339,29 @@
             ]
           },
           "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough",
             "https://codyssey.dev/quick-tips/allowlist-sort-columns-with-an-enum"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
+        },
+        {
+          "id": "HTTP-035",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A controller **MUST** convert an enum-validated field into its enum case (`$request->enum()`) before it builds the command or query; a handler **MUST NOT** receive a raw wire string for a field that has an enum type.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep `Rule::enum(` in a Form Request whose controller passes the raw input into a command or query; review string-typed properties where an enum exists",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
+          ],
+          "status": "candidate"
         },
         {
           "id": "HTTP-014",
@@ -346,7 +376,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -377,7 +408,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -485,7 +517,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
           ],
           "status": "active"
         },
