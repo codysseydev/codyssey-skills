@@ -203,7 +203,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A controller, console command or job **MUST NOT** open a transaction around a handler call; the handler opens its own transaction through the injected `ConnectionInterface`.",
+          "rule": "A controller, console command or job **MUST NOT** open a transaction around a handler call; a transaction, where MD-036 requires one, is opened inside the handler.",
           "checks": [
             {
               "tool": "grep",
@@ -214,7 +214,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-008",

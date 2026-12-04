@@ -133,3 +133,30 @@ Every check in `.factory/recipe.yml` on main at PR time, run in the worktree and
 - The departures themselves (follow-up issue 1).
 - Any change to `kanon/kanon-compile/` (#48).
 - The Laravel Best Practices course, insights and project briefs (#53 to #57).
+
+## Owner decisions on candidates (2026-12-04)
+
+The owner gave these decisions in the Claude session. All 16 candidates are settled: 14 are now `active`, 2 are rejected and removed. Rejected IDs are not reused.
+
+| ID | Decision | Final keyword |
+| --- | --- | --- |
+| PHP-067 | approved as drafted | MUST NOT |
+| PHP-068 | edited (row id only, no "other environment-specific literal") | MUST NOT |
+| ORCH-047 | edited (command or query; no "to a handler") | MUST |
+| PHP-069 | rejected | removed |
+| TEST-017 | rejected | removed |
+| ISO-017 | approved as drafted | MUST NOT |
+| ISO-018 | approved as drafted | MUST NOT |
+| INT-016 | edited (interface a handler depends on; vendor names stay on classes behind it) | MUST |
+| PHP-070 | edited (beyond a field's own `unique` or `exists` rule) | MUST NOT |
+| ORCH-048 | edited (dispatches the same command or query the controller uses) | MUST NOT |
+| MD-038 | edited (transaction opened inside the handler, where MD-036 requires one) | MUST NOT |
+| PHP-071 | approved as SHOULD (each bold MUST became SHOULD) | SHOULD |
+| PHP-072 | approved as drafted | MUST |
+| PHP-073 | edited (tied to ISO-001 and ISO-002, PHPArkitect or Deptrac) | MUST |
+| PHP-074 | approved as SHOULD (each bold MUST became SHOULD) | SHOULD |
+| PHP-075 | approved as drafted | MUST |
+
+PHP-069 folded into #208; TEST-017's lesson linked on PHP-047 (`testing-across-the-boundary` appended to its `sources`).
+
+The coverage sentences of PHP-070, ORCH-047 and ORCH-048 were aligned to the new rule text. The references, `detect.json` and the base fixtures were regenerated.

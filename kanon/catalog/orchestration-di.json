@@ -519,36 +519,36 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A controller **MUST** only turn the validated request into a command, dispatch it to a handler and build the response. It **MUST NOT** hold business rules or construct or call domain entities or models itself.",
+          "rule": "A controller **MUST** only turn the validated request into a command or query, dispatch it and build the response; it **MUST NOT** hold business rules or construct or call domain entities or models.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Static check: a class in a controller namespace imports a domain entity or model, or calls a method on one. Review check: controller body longer than build command, dispatch, return response.",
+              "coverage": "Static check: a class in a controller namespace imports a domain entity or model, or calls a method on one. Review check: controller body longer than build command or query, dispatch, return response.",
               "status": "draft"
             }
           ],
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "ORCH-048",
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A controller, console command or queued job **MUST NOT** call or inject another entry point and **MUST NOT** duplicate use-case logic; shared work **MUST** move into a handler that every entry point calls.",
+          "rule": "A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "review: two entry points that contain the same sequence of domain calls; a console command or job that calls a model or repository directly while a handler for the same action exists",
+              "coverage": "review: a console command or queued job that calls a model or repository directly while a handler for the same action exists, or that dispatches a different command, query or handler than the controller does; two entry points that contain the same sequence of domain calls",
               "status": "draft"
             }
           ],
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

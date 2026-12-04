@@ -111,7 +111,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "ISO-018",
@@ -129,7 +129,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

@@ -17,6 +17,11 @@ expensive mistakes to unwind later; every MUST here is critical.
   of any value object it needs rather than importing another module's. Only a
   dedicated shared-infrastructure namespace (`Framework\`, `Shared\`) holding pure
   infrastructure **MAY** be used from anywhere.
+- A dispatched event **MUST NOT** be used to obtain a result from another
+  module; when a module needs an answer it asks through an interface it defines.
+- A test in a module's `Tests/` folder **MUST NOT** import another module's
+  classes; a test that runs two modules together **MUST** live in the root
+  `tests/Feature/` folder.
 
 ## Cross-module data
 

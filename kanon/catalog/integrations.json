@@ -64,7 +64,7 @@
           "family": "integrations",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "The interface fronting an integration **MUST** be named for the domain role (`Mailer`, `Payments`); the vendor name **MUST** appear only on the adapter class that implements it.",
+          "rule": "The interface a handler depends on for an integration **MUST** be named for the domain role (`Mailer`, `Payments`), never for the vendor; vendor names stay on the classes behind it (adapter, connector, requests).",
           "checks": [
             {
               "tool": "grep",
@@ -75,7 +75,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
