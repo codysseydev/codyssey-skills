@@ -319,7 +319,8 @@
       "level": 6,
       "identifiers": [
         "missingType.iterableValue"
-      ]
+      ],
+      "draft": "At level 6 the missingType.iterableValue identifier also fires on the good examples of ARCH-003, MD-010 and PERS-006, which type their arrays without a PHPDoc shape."
     },
     "PHP-022": {
       "draft": "Needs a custom PHPStan rule."

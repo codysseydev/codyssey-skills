@@ -1014,6 +1014,25 @@ test('phpstan proof: a violation on another entry\'s good example is a conflict 
   assert.match(result.reason, /good example of Y-002/);
 });
 
+test('phpstan proof: a cross-check file that does not parse is no verdict, and a class-less fragment is left out', () => {
+  // Real PHPStan reports only the unparseable file and analyses none of the others, so a parse error must not read as "no conflict".
+  const onlyBroken = (config) => {
+    const parsed = fakePhpstan(config);
+    const report = JSON.parse(parsed.stdout);
+    const broken = Object.entries(report.files).filter(([, v]) => v.messages.some((m) => m.identifier === 'phpstan.parse'));
+    return broken.length > 0 ? { stdout: JSON.stringify({ ...report, files: Object.fromEntries(broken) }), stderr: '' } : parsed;
+  };
+  const run = (others) => proveToolEntry('phpstan', toolItem({ bad: 'class BadOne {}', good: 'class GoodOne {}' }), NO_IMPORTS, PS_SPEC, onlyBroken, others);
+  const clash = { id: 'Y-002', good: 'class BadElsewhere {}', imports: {} };
+  const fragment = { id: 'Y-004', good: 'private int $Broken;', imports: {} };
+  const unparseable = { id: 'Y-005', good: 'class Broken {', imports: {} };
+  assert.deepEqual(run([fragment, clash]).conflicts, ['Y-002']);
+  const result = run([unparseable, clash]);
+  assert.equal(result.crashed, true);
+  assert.equal(result.proven, false);
+  assert.match(result.reason, /could not parse a good example of the other checks/);
+});
+
 test('deptrac proof: a good example with no allowed dependency is not proven, one with an allowed dependency is', () => {
   const prove1 = (examples, others) => proveToolEntry('deptrac', toolItem(examples), NO_IMPORTS, DT_SPEC, fakeDeptrac, others);
   assert.deepEqual(prove1({ bad: 'class BadOne {}', good: 'class UsesOne {}' }), { proven: true });

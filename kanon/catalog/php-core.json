@@ -367,7 +367,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {

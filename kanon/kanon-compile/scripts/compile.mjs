@@ -1057,9 +1057,16 @@ export function proveToolEntry(key, { id, entry }, shared, entrySpec, run = DRIV
     vacuous: setup.vacuous,
   });
   if (!own.proven || others.length === 0) return own;
-  const files = others.map((o) => ({ rel: `${o.id}/Example.php`, text: buildExample(o.good, o.imports) }));
+  // A good example that holds no class is a fragment (a lone property or method): it is not analysable as a file and
+  // PHPStan stops reporting on the rest of the run when one file does not parse. It is left out, as for PHPArkitect.
+  const files = others.map((o) => ({ rel: `${o.id}/Example.php`, text: buildExample(o.good, o.imports) }))
+    .filter(({ text }) => classCount(text) > 0);
   const cross = runConfig(setup, files, run);
   if (cross.crashed) return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not run the rules: ${cross.crashed}` };
+  // A file that does not parse was not analysed, and PHPStan then drops the others too: no verdict, never "no conflict".
+  if (cross.parsed === false) {
+    return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not parse a good example of the other checks, so it analysed none of them` };
+  }
   const conflicts = [...new Set(Object.entries(cross.byFile).filter(([, n]) => n > 0)
     .map(([file]) => /[\\/]src[\\/]([^\\/]+)[\\/]Example\.php$/.exec(file)?.[1]).filter(Boolean))].sort();
   if (conflicts.length > 0) return { proven: false, conflicts, reason: `The rules trip on the good example of ${conflicts.join(', ')}.` };
