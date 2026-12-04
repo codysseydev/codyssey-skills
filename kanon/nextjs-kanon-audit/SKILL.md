@@ -60,9 +60,11 @@ file's keyword; the bold keyword in the rule file decides.
 ### 1. Determine the review scope
 
 Run every `git` and `gh` command of the audit from the repo root,
-`git rev-parse --show-toplevel`. From a subfolder, `git ls-files --others` lists only
-that subfolder, and `git diff <base> -- <file>` with the root-relative names that
-`--name-only` prints shows nothing.
+`git rev-parse --show-toplevel`. Open each shell call of the audit with
+`cd "$(git rev-parse --show-toplevel)"`, because a `cd` does not carry to the next call.
+From a subfolder, `git ls-files --others` lists only that subfolder, and
+`git diff <base> -- <file>` with the root-relative names that `--name-only` prints shows
+nothing.
 
 Default to the current branch against its base:
 
@@ -101,9 +103,18 @@ git status --porcelain
   Drop as well any file whose first lines say it is generated.
 - **Deleted and renamed files.** A deleted file has no added lines and is not routed
   (`--diff-filter=d`). A renamed file routes by its new path.
-- **Hunks per file.** `git diff <base>...HEAD -- <file>`, or `git diff <base> -- <file>`
-  with uncommitted changes in scope. An untracked file is all added lines:
-  `git diff --no-index /dev/null <file>`, which exits 1 when it prints a diff.
+- **Hunks per file.** `<file>` is a path from the repo root, as `--name-only` and
+  `git ls-files` print it after the `cd`. Use `git diff <base>...HEAD -- <file>`, or
+  `git diff <base> -- <file>` with uncommitted changes in scope. An untracked file is all
+  added lines: `git diff --no-index /dev/null <file>`, which exits 1 when it prints a
+  diff.
+
+  ```bash
+  cd "$(git rev-parse --show-toplevel)"
+  git diff <base>...HEAD -- <file>        # committed changes only
+  git diff <base> -- <file>               # with uncommitted changes in scope
+  git diff --no-index /dev/null <file>    # an untracked file
+  ```
 - **An empty diff**, after the ignores, stops the audit with one line: "Nothing to
   audit: <base>...HEAD changes no file outside the ignored paths."
 
@@ -145,8 +156,9 @@ read-only git calls:
   `app/` folder is not an error.
 
 Read the two stack facts the `- Condition:` lines need from `next.config.*` at the
-audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path from
-the repo root, `git show <head>:<path>` reads it, or the working-tree file when
+audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path
+relative to the current folder, which is the repo root only because the call opens with
+the `cd`; `git show <head>:<path>` reads it, or the working-tree file when
 uncommitted changes are in scope):
 
 - **Cache Components** is on only when `cacheComponents` is set to `true`; otherwise off.
@@ -167,6 +179,7 @@ with git pathspecs, one call per applicable rule file, the globs copied from its
 frontmatter. For `design-principles.md`:
 
 ```bash
+cd "$(git rev-parse --show-toplevel)"
 git diff --name-only --diff-filter=d <base>...HEAD -- ':(top,glob)src/**' ':(top,glob)app/**' <ignores>
 git ls-files --others --exclude-standard -- ':(top,glob)src/**' ':(top,glob)app/**' <ignores>
 ```
