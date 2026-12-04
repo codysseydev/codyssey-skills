@@ -127,3 +127,11 @@ Tier 3, set by `kanon/kanon-drift/scripts/drift.mjs` and `.factory/recipe.yml`. 
 6. Validation: import `validateFindingsFile` from `kanon-pr-audit`.
 7. Install: follow-up issue, `install.mjs` unchanged.
 8. `catalog.test.mjs` skill list: unchanged.
+
+## Decided after review (2026-12-04)
+
+- `--out` is never touched on a failure. A success writes a temp file in the same folder and renames it into place. `--out` is refused when it is the same file as an input (device and inode match), which covers links and case variants.
+- Labels: an empty label or one with a line break exits 2 and names the flag. A `|` is escaped as `\|` in every table cell, headers included.
+- Equal labels, after defaults, exit 2 and ask for `--previous-label` and `--current-label`.
+- Cells are keyed on the stored module. Null becomes `(no module)` only when rendering and sorting, so a real module named `(no module)` is a separate row.
+- Implementation choices the plan left open: the wording of the `Warning:` lines, and a `| --- |` separator row in each table.

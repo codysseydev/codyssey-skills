@@ -32,7 +32,7 @@ node <skill>/scripts/drift.mjs \
   --out drift.md
 ```
 
-`<skill>` is this skill's folder. The labels default to each file's base name. Present `drift.md` to the user.
+`<skill>` is this skill's folder. The labels default to each file's base name. A label must not be empty or contain a line break, and the two labels must differ: when both files share a base name, pass `--previous-label` and `--current-label`. A `|` in a label is escaped in the tables. Present `drift.md` to the user.
 
 ## What the counts mean
 
@@ -40,7 +40,7 @@ node <skill>/scripts/drift.mjs \
 - Per rule and module: still open is the smaller of the two counts, new is the rest of this month's count, fixed is the rest of last month's. The By rule and By module tables add up to the same totals.
 - A rule that appears in only one month is all new or all fixed.
 - Only `kind: "finding"` entries are counted. Suggestions are shown in the header and are not counted. `dropped` entries are ignored.
-- `(no module)` holds findings in files outside a folder under `app/` or `src/` (tests, config, routes, migrations, files directly in `app/`).
+- `(no module)` holds findings in files outside a folder under `app/` or `src/`: tests, config, routes, files directly in `app/`, and migrations outside `app/` and `src/`.
 - Rows sort by New, highest first, then by rule ID or module name.
 
 ## Warnings
@@ -56,7 +56,7 @@ Say these warnings when you present the report. A drop in findings after one of 
 ## Exit codes
 
 - 0: the report is written.
-- 2: bad input. Nothing was written. The message names the problem: a bad or missing argument, an unreadable file, a file that fails the schema, runs for two different frameworks, or `--out` equal to an input path. Fix it and run again. Never hand-edit a findings file.
+- 2: bad input. Nothing was written, and an existing `--out` file is never changed on a failed run. The message names the problem: a bad or missing argument, an empty or multi-line label, equal labels, an unreadable file, a file that fails the schema, runs for two different frameworks, or `--out` being the same file as an input (a link or a case variant of the path counts). Fix it and run again. Never hand-edit a findings file.
 - 1: an unexpected error. Stop and report the message.
 
 ## Notes
