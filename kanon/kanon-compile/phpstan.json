@@ -729,8 +729,7 @@
             ]
           }
         ]
-      },
-      "draft": "The examples are property fragments with no class around them, so PHPStan cannot parse them."
+      }
     },
     "SYM-108": {
       "draft": "Needs a custom PHPStan rule."

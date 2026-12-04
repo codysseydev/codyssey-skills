@@ -2594,12 +2594,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags fetch: 'EAGER' in #[ORM\\OneToMany], #[ORM\\ManyToOne], #[ORM\\OneToOne] and #[ORM\\ManyToMany] arguments. PHPArkitect cannot read attribute arguments.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "#[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\nprivate Collection $lines; // loaded on every query, read or not",
-            "good": "#[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\nprivate Collection $lines;\n\n// the repository joins them for the one query that reads them\n$this->entityManager->createQuery(\n    'SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l WHERE o.id = :id',\n);"
+            "bad": "namespace Billing\\Order;\n\nuse Doctrine\\Common\\Collections\\Collection;\nuse Doctrine\\ORM\\Mapping as ORM;\n\nclass Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\n    private Collection $lines; // loaded on every query, read or not\n}",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\Common\\Collections\\Collection;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Doctrine\\ORM\\Mapping as ORM;\n\nclass Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\n    private Collection $lines;\n}\n\nfinal readonly class DoctrineOrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function withLines(): void\n    {\n        // the repository joins them for the one query that reads them\n        $this->entityManager->createQuery(\n            'SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l WHERE o.id = :id',\n        );\n    }\n}"
           },
           "lane_note": "Laravel counterpart: PERF-003 (no `$with` default).",
           "status": "active"
