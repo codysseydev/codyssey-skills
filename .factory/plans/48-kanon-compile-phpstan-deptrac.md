@@ -253,3 +253,10 @@ Follow-ups the owner files:
 
 - Per-stack status for php-core checks.
 - Colliding names in a compiled project neon: spaze keys ban items by name, so two items with one name replace each other.
+
+## Owner decisions (2026-12-04, fourth round)
+
+1. Probe every context. An item keeps one probe per name in its first `disallowInInstanceOf` context and gets one probe per later context, with its first name. All in the check's one PHPStan run. A plain class context follows the existing rule: the probe class extends it. A silent context keeps the check draft and the reason names the item and the resolved context, for example `item 1 context Billing\Invoice`.
+2. Wildcard ban names stay probed with the made-up `...\KanonProbe` class.
+3. Fail-closed stays: an unsupported multi-name item makes its check draft.
+4. SYM-027's proof values stay `entity_namespaces: ["Billing\\Invoice"]` and `domain_class_names: ["Billing\\*"]`.
