@@ -26,7 +26,7 @@ Scratchpad prototype, not committed. PHP 8.6.0, Composer 2.11.3, `config.platfor
 
 2026-12-04, before the plan:
 
-1. Scope: config targets only. This PR ships the PHPStan and Deptrac emitters and the prove harness. Every check that needs a custom PHPStan `Rule` class stays `draft` with the reason "Needs a custom PHPStan rule." and one follow-up issue lists them.
+1. Scope: config targets only. This PR ships the PHPStan and Deptrac emitters and the prove runner. Every check that needs a custom PHPStan `Rule` class stays `draft` with the reason "Needs a custom PHPStan rule." and one follow-up issue lists them.
 2. Examples: the run drafts bad and good examples only for entries whose check this PR can generate and that have none. The owner approves each in a PR table. No rule text, keyword, `coverage` or `sources` change. Other checks without examples stay `draft` with "No examples yet."
 3. Framework classes: small hand-written stub files in `kanon/kanon-compile/stubs/`, loaded by `scanFiles` in proof runs only.
 4. Deptrac: the generated config turns on the `use` emitter (`analyser.types: [class, function, use]`), so an import of another module's class counts, as ISO-001's coverage says ("Covers imports and `::class` references").
