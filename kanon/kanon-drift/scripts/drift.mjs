@@ -49,7 +49,7 @@ export function compareFindings(previous, current) {
   });
 
   const described = new Map();
-  for (const f of [...previous.findings, ...current.findings].reverse()) described.set(f.id, { family: f.family, keyword: f.keyword });
+  for (const f of [...previous.findings, ...current.findings]) described.set(f.id, { family: f.family, keyword: f.keyword });
 
   const group = (keyOf) => {
     const groups = new Map();
