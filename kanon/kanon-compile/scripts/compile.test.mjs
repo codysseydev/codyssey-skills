@@ -1129,7 +1129,7 @@ const probesFor = (disallowed, values = {}) => nameProbes(expandDisallowed(disal
 
 test('name probes: one PHP file per name of a multi-name item, the use written per section', () => {
   const texts = (section, item) => probesFor({ [section]: [item] }).map(renderNameProbe);
-  const method = (statement, param = '') => ['<?php', '', 'class KanonProbe1', '{', `    public function probe(${param}): void`, '    {', `        ${statement}`, '    }', '}', ''].join('\n');
+  const method = (statement, param = '') => ['namespace KanonProbe;', '', 'class KanonProbe1', '{', `    public function probe(${param}): void`, '    {', `        ${statement}`, '    }', '}'].join('\n');
   assert.deepEqual(texts('disallowedFunctionCalls', { function: ['a()', 'b()'] }).map((t) => t.split('\n')[6]), ['        \\a();', '        \\b();']);
   assert.equal(texts('disallowedMethodCalls', { method: ['A\\Repo::find()', 'A\\Repo::findAll()'] })[0], method('$target->find();', '\\A\\Repo $target'));
   assert.equal(texts('disallowedMethodCalls', { method: ['A\\Response::__construct()', 'A\\Json::__construct()'] })[0], method('new \\A\\Response();'));
@@ -1137,19 +1137,21 @@ test('name probes: one PHP file per name of a multi-name item, the use written p
   assert.equal(texts('disallowedClasses', { class: ['Exception', 'Error'] })[0], method('new \\Exception();'));
   assert.equal(texts('disallowedSuperglobals', { superglobal: ['$_ENV', '$_SERVER'] })[1].split('\n')[6], '        $probe = $_SERVER;');
   assert.equal(texts('disallowedAttributes', { attribute: ['A\\OneToMany', 'A\\ManyToOne'] })[0], [
-    '<?php', '', 'class KanonProbe1', '{', '    #[\\A\\OneToMany()]', '    public mixed $probe;', '}', '',
+    'namespace KanonProbe;', '', 'class KanonProbe1', '{', '    #[\\A\\OneToMany()]', '    public mixed $probe;', '}',
   ].join('\n'));
+  // The runner writes it through buildExample, which only adds the <?php line.
+  assert.match(buildExample(texts('disallowedClasses', { class: ['X', 'Y'] })[0], {}), /^<\?php\nnamespace KanonProbe;\n+class KanonProbe1\n/);
   // A single-name item needs no probe: the bad example proves it.
   assert.deepEqual(probesFor({ disallowedFunctionCalls: [{ function: 'a()' }, { function: ['b()'] }] }), []);
 });
 
 test('name probes: the class matches the item\'s disallowInInstanceOf, parameters resolved, and a wildcard name becomes a name it matches', () => {
   const names = (patterns, values) => probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: patterns }] }, values).map((p) => p.class);
-  assert.deepEqual(names(['*Handler', '*Controller']), [{ name: 'KanonProbe1Handler' }, { name: 'KanonProbe2Handler' }]);
+  assert.deepEqual(names(['*Handler', '*Controller']), [{ name: 'KanonProbe\\KanonProbe1Handler' }, { name: 'KanonProbe\\KanonProbe2Handler' }]);
   assert.deepEqual(names(['{domain}'], { domain: ['Billing\\*', '*\\Reservation'] })[0], { name: 'Billing\\KanonProbe1' });
   assert.deepEqual(names(['*\\Subscription'])[0], { name: 'KanonProbe1\\Subscription' });
-  assert.deepEqual(names(['PHPUnit\\Framework\\TestCase'])[0], { name: 'KanonProbe1', parent: 'PHPUnit\\Framework\\TestCase' });
-  assert.deepEqual(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], allowInInstanceOf: ['Framework\\*'] }] })[0].class, { name: 'KanonProbe1' });
+  assert.deepEqual(names(['PHPUnit\\Framework\\TestCase'])[0], { name: 'KanonProbe\\KanonProbe1', parent: 'PHPUnit\\Framework\\TestCase' });
+  assert.deepEqual(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], allowInInstanceOf: ['Framework\\*'] }] })[0].class, { name: 'KanonProbe\\KanonProbe1' });
   const namespaced = renderNameProbe(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: ['Billing\\*', '*Model'] }] })[0]);
   assert.match(namespaced, /^namespace Billing;\n\nclass KanonProbe1\n/m);
   assert.match(renderNameProbe(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: ['A\\Model'] }] })[0]), /^class KanonProbe1 extends \\A\\Model$/m);

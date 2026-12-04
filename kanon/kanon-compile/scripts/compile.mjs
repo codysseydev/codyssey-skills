@@ -425,13 +425,15 @@ const namesOf = (section, item) => [
 
 // The class a probe sits in, so the item's context bans the use: one that matches the first `disallowInInstanceOf` value,
 // each `*` replaced by `token`, or one that extends it when it names a class. An item without one bans everywhere but where
-// it allows, and a plain class is outside every allowed place. Another `disallowIn*` option has no generic class.
+// it allows, and a plain class is outside every allowed place. A name without a namespace goes under `KanonProbe\`. Another
+// `disallowIn*` option has no generic class.
 function probeClass(item, token) {
   const other = Object.keys(item).find((k) => /^(disallowIn|allowExceptIn)/.test(k) && k !== 'disallowInInstanceOf');
   if (other) return { unsupported: `"${other}"` };
   const pattern = item.disallowInInstanceOf?.[0];
-  if (pattern === undefined) return { name: token };
-  return pattern.includes('*') ? { name: pattern.replaceAll('*', token) } : { name: token, parent: pattern };
+  const namespaced = (name) => (name.includes('\\') ? name : `KanonProbe\\${name}`);
+  if (pattern === undefined) return { name: namespaced(token) };
+  return pattern.includes('*') ? { name: namespaced(pattern.replaceAll('*', token)) } : { name: namespaced(token), parent: pattern };
 }
 
 // One probe per name of every item that bans several: `{ n, name, class: { name, parent }, use }`, or `{ n, name, unsupported }`
@@ -454,21 +456,20 @@ export function nameProbes(items) {
   return probes;
 }
 
-// A probe as a PHP file: its class, in the namespace of its name, with one method or one property that makes the use.
+// A probe as an example fragment for `buildExample`: its class, in the namespace of its name, with one method or one property
+// that makes the use. Every name in it is fully qualified, so it needs no imports.
 export function renderNameProbe({ class: { name, parent }, use }) {
   const cut = name.lastIndexOf('\\');
   const body = use.attribute
     ? [`    #[${use.attribute}]`, '    public mixed $probe;']
     : [`    public function probe(${use.param ? `\\${use.param} $target` : ''}): void`, '    {', `        ${use.statement}`, '    }'];
   return [
-    '<?php',
-    ...(cut < 0 ? [] : ['', `namespace ${name.slice(0, cut)};`]),
+    `namespace ${name.slice(0, cut)};`,
     '',
     `class ${name.slice(cut + 1)}${parent ? ` extends \\${parent}` : ''}`,
     '{',
     ...body,
     '}',
-    '',
   ].join('\n');
 }
 
@@ -1184,7 +1185,7 @@ export function proveToolEntry(key, { id, entry }, shared, entrySpec, run = DRIV
   // One run over every name probe of the check, each in its own file under src/<k>/, before the cross-check.
   if (setup.probes?.length > 0) {
     const runnable = setup.probes.every((p) => !p.unsupported);
-    const report = runnable ? runConfig(setup, setup.probes.map((p, k) => ({ rel: `${k + 1}/Probe.php`, text: renderNameProbe(p) })), run) : {};
+    const report = runnable ? runConfig(setup, setup.probes.map((p, k) => ({ rel: `${k + 1}/Probe.php`, text: buildExample(renderNameProbe(p), {}) })), run) : {};
     if (report.crashed) return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not run the rules: ${report.crashed}` };
     if (report.parsed === false) return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not parse a name probe of ${id}` };
     const silent = judgeProbes(setup.probes, report);
