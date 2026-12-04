@@ -102,10 +102,10 @@
       },
       "proof_params": {
         "admin_namespaces": [
-          "ListUsersController"
+          "*ListUsersController"
         ],
         "customer_role_enum_namespaces": [
-          "CustomerRole"
+          "*CustomerRole"
         ]
       }
     },

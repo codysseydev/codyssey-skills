@@ -566,9 +566,19 @@
             ],
             "disallowInInstanceOf": [
               "*Handler",
-              "*Controller"
+              "*Controller",
+              "{entity_namespaces}",
+              "{domain_class_names}"
             ]
           }
+        ]
+      },
+      "proof_params": {
+        "entity_namespaces": [
+          "Billing\\Invoice"
+        ],
+        "domain_class_names": [
+          "Billing\\*"
         ]
       }
     },
