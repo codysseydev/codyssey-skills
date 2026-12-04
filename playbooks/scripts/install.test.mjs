@@ -55,7 +55,9 @@ const baseFiles = (v) => [
   ['kanon/catalog/families.json', `families ${v}\n`],
   ['kanon/laravel-kanon/references/php-core.md', `php-core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ['kanon/laravel-kanon/SKILL.md', 'not listed\n'],
+  ...['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
+  ['kanon/not-listed/SKILL.md', 'not listed\n'],
   ['factory/event-model/scripts/check.py', `check ${v}\n`],
   ['factory/not-listed/SKILL.md', 'not listed\n'],
   ...FACTORY_TASKS.map((name) => [`scheduled-tasks/${name}/SKILL.md`, `${name} prompt ${v}\n`]),
@@ -81,12 +83,13 @@ function fixture() {
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
   const home = join(root, 'home');
+  const projects = join(root, 'projects');
   for (const dir of [agentsDir, skillsDir, home]) mkdirSync(dir);
   for (const name of FACTORY_TASKS) mkdirSync(join(tasksDir, name), { recursive: true });
   const runScript = (script, ...args) => {
     const r = spawnSync('node', [script, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir },
+      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir, FACTORY_CLAUDE_PROJECTS: projects },
     });
     let out;
     try {
@@ -98,7 +101,7 @@ function fixture() {
   };
   const run = (...args) => runScript(SCRIPT, ...args);
   const sessionDir = join(home, 'session', '.claude');
-  return { root, bare, seed, source, agentsDir, skillsDir, tasksDir, home, sessionDir, sha1, run, runScript };
+  return { root, bare, seed, source, projects, agentsDir, skillsDir, tasksDir, home, sessionDir, sha1, run, runScript };
 }
 
 const read = (...p) => readFileSync(join(...p), 'utf8');
@@ -134,7 +137,7 @@ const nothingWritten = (f) => {
   assert.ok(!existsSync(join(f.home, 'session')));
 };
 
-test('installs playbooks, the five factory skills and standards-discovery from the ref and records the sha', () => {
+test('installs playbooks, the factory skills, the Kanon skills and standards-discovery from the ref and records the sha', () => {
   const f = fixture();
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
   assert.equal(code, 0);
@@ -157,6 +160,30 @@ test('installs playbooks, the five factory skills and standards-discovery from t
     out.changed.length,
     listFiles(f.agentsDir).length + listFiles(f.skillsDir).length + listFiles(f.tasksDir).length + listFiles(f.sessionDir).length,
   );
+});
+
+test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
+  assert.deepEqual([...KANON_SKILLS].sort(), ['laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'standards-discovery', 'symfony-kanon']);
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'laravel-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'),
+    ],
+    ['php-core v1\n', 'php-core v1\n'],
+  );
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'symfony-kanon/references/symfony.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'),
+    ],
+    ['symfony v1\n', 'symfony v1\n'],
+  );
+  assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
 });
 
 test('a dirty working tree in the source is not installed', () => {
@@ -282,6 +309,33 @@ test('only stale locks, readable or not, do not block the install', () => {
   assert.equal(read(f.agentsDir, 'playbooks/factory.md'), 'playbook v1\n');
 });
 
+// A session transcript under <projects>/<cwd>/ that holds the run id and ends at the usage limit.
+function limitTranscript(projects, runId, resetsAtMs) {
+  const dir = join(projects, '-work-repo');
+  mkdirSync(dir, { recursive: true });
+  const limit = {
+    type: 'assistant', isApiErrorMessage: true, error: 'rate_limit', apiError: 'usage_limit_reached',
+    apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: Math.floor(resetsAtMs / 1000), rateLimitType: 'five_hour' } },
+    message: { content: [{ type: 'text', text: 'limit' }] },
+  };
+  writeFileSync(join(dir, 'session.jsonl'), `${JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 2 * H).toISOString(), message: `RUN_ID ${runId}` })}\n${JSON.stringify(limit)}\n`);
+}
+
+test('a paused or resumable lock does not block the install, a running one does', () => {
+  const f = fixture();
+  const lock = writeLock(f.home, 'o-r-1', Date.now() - 1 * H); // run_id 'r'
+  limitTranscript(f.projects, 'r', Date.now() + 2 * H);
+  let r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 0, 'paused');
+  limitTranscript(f.projects, 'r', Date.now() - 5 * 60 * 1000);
+  r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 0, 'resumable');
+  writeFileSync(join(f.projects, '-work-repo', 'session.jsonl'), '{"type":"user","message":"r"}\n');
+  r = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(r.code, 3, 'no limit record: running');
+  assert.deepEqual(r.out.locks, [lock]);
+});
+
 test('a young lock folder with no claim.json refuses', () => {
   const f = fixture();
   const dir = rawLock(f.home, 'o-r-4', undefined, Date.now() - 1 * H);
@@ -304,7 +358,6 @@ test('a folder under factory/, kanon/ or scheduled-tasks/ that is not in the lis
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   assert.ok(!existsSync(join(f.skillsDir, 'not-listed')));
-  assert.ok(!existsSync(join(f.skillsDir, 'laravel-kanon')));
   assert.ok(!existsSync(join(f.agentsDir, 'README.md')));
   assert.deepEqual(readdirSync(f.skillsDir).sort(), [...FACTORY_SKILLS, ...KANON_SKILLS].sort());
   assert.deepEqual(readdirSync(f.tasksDir).sort(), [...FACTORY_TASKS].sort());

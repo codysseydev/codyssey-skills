@@ -84,6 +84,7 @@ class FreshTest(unittest.TestCase):
         self.assertEqual(section(text, "Notes"), "None yet.")
         post = section(text, "Post-merge")
         self.assertIn("archive run", post.splitlines()[0])
+        self.assertIn("never a GitHub Actions job", post)
         self.assertEqual(post.splitlines()[-3:-1], ["- Deploy check: none", "- Sentry: none"])
         self.assertIn("- Failure simulator: covers this repo only if `targets.yml` in codysseydev/codyssey-failure-sim", post.splitlines()[-1])
         self.assertEqual(out["unresolved"], [])

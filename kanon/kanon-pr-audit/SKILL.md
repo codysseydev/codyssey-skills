@@ -1,0 +1,109 @@
+---
+name: kanon-pr-audit
+description: >-
+  The Kanon PR audit: checks a branch, PR or diff in a Laravel or Symfony app against
+  the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, and writes the findings as JSON
+  plus a markdown report. Reads the mode from the repo's .ai/kanon.yml at the base
+  ref: canon-first (the default) reports every violation as a finding; project-first
+  turns a rule the project has changed or switched off into a suggestion. Use when the
+  user invokes /kanon-pr-audit or asks to audit or review changes "against the canon",
+  "against kanon", "the kanon audit", or runs the Kanon audit before a PR. Do NOT use
+  for correctness or bug review, security audits, or profiling (/code-review), and do
+  NOT use for a house-style review grounded in the project's own conventions
+  (laravel-standards-review). The rulebook for WRITING code is laravel-kanon, or
+  symfony-kanon for Symfony.
+---
+
+# Kanon PR audit
+
+Audit code changes against the Kanon, the fixed doctrine in the `references/` folders of `laravel-kanon` and `symfony-kanon`. Those skills sit next to this one: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install. Every finding cites a rule ID.
+
+Two modes decide what a violation is. They come from `.ai/kanon.yml` in the audited repo:
+
+- **canon-first** (no file, or no `mode:` key): the Kanon is the standard. The project's CLAUDE.md, docs and sibling files are not rule sources and not excuses. A violation is a finding even when the project's overlay changes that rule.
+- **project-first**: a rule the overlay marks `change` or `off` is reported as a suggestion, not a finding. Everything else is still a finding.
+
+Say the mode in the report header so nobody mistakes the audit for a house-style review. This is distinct from `/code-review` (bugs) and from `laravel-standards-review` (the project's own rules).
+
+## Severity comes from the rule's keyword
+
+- **MUST / MUST NOT** violated: high.
+- **SHOULD / SHOULD NOT** deviated without a written justification: med. With a quoted justification: low.
+- **MAY**: low, advisory.
+
+`scripts/findings.mjs` assigns severity from the reference, not from the auditor.
+
+## Workflow
+
+### 1. Determine the review scope
+
+Default to the current branch versus its base:
+
+```bash
+git merge-base HEAD origin/main   # try origin/main, then main, then master
+git diff --name-only <base>...HEAD
+git rev-parse HEAD
+```
+
+`<base-sha>` below is the merge-base output (or the PR's base commit), `<head-sha>` is the `git rev-parse HEAD` output. `<scratch>` is a temp directory outside the repo. `<skill>` is this skill's folder, `<skills>` is the folder it is installed in (`.claude/skills` or `~/.claude/skills`).
+
+If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that. Check `git status --porcelain`: if the working tree is dirty, include uncommitted changes in scope (`git diff --name-only <base>` lists committed and working-tree changes together; add `git ls-files --others --exclude-standard` for new untracked files, which it does not list) or exclude them and pass `--note "uncommitted changes excluded"` to the script in step 5, so the report header says so. Limit to PHP source plus what the Kanon covers (`config/`, migrations, `bootstrap/`, route files, `composer.json` for stack rules). Ignore vendor, node_modules and generated files. If the diff is empty or touches nothing the Kanon covers, do not stop: still do steps 2, 3 and 5, with an empty input file and `--families none`. `findings.json` then exists with no findings and no families audited, and the report says nothing was in scope. Skip step 4.
+
+### 2. Find the framework
+
+Read the root `composer.json` `require`:
+
+- `laravel/framework`: the Laravel families (every family except `symfony`).
+- `symfony/framework-bundle`: the Symfony families (`symfony`, `php-core`, `reliability`).
+- Neither: stop and say the repo is not a Laravel or Symfony app.
+- Both: stop and ask the user which one to audit.
+
+### 3. Read the mode at the base
+
+Read the overlay at the base ref from step 1, never from the working tree, so a PR cannot change the mode or the overlay it is audited under:
+
+```bash
+git show <base>:.ai/kanon.yml > <scratch>/kanon.yml
+```
+
+Check the exit code of `git show`, not the file: the shell redirect creates an empty file even when the command fails. On failure there is no file at the base: delete the scratch file and do not pass `--kanon-yml` below, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If the script cannot parse the file it stops and names the line: report that line and stop. A `--kanon-yml` path that does not exist is an error, so never pass the flag for a file you did not save. A PR that introduces `.ai/kanon.yml` is audited canon-first, because the base has no file.
+
+### 4. Fan out
+
+Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned: step 5 needs the list.
+
+### 5. Synthesize
+
+Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (an empty file when every auditor returned nothing), then run:
+
+```bash
+node <skill>/scripts/findings.mjs --framework laravel|symfony \
+  --references <skills>/laravel-kanon/references \
+  [--references <skills>/symfony-kanon/references] \
+  [--kanon-yml <scratch>/kanon.yml] \
+  --families <family>,<family>|none \
+  [--note "<text>"] \
+  --base <base-sha> --head <head-sha> \
+  --input <scratch>/auditor.jsonl \
+  --out-json <scratch>/findings.json --out-report <scratch>/report.md
+```
+
+`--families` lists the families you spawned auditors for, or `none` when nothing was in scope; each must belong to the framework. Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, the framework, the families audited and any notes. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt in the report text only; `findings.json` stays as the script wrote it.
+
+Exit codes:
+
+- 0: present the report and keep `findings.json`.
+- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only. Never hand-edit findings.
+- 1: stop and report the message (a schema failure or an unexpected error).
+
+Auditors are spawned once per run. Re-prompting a single auditor whose output the script refused is allowed; spawning the others again is not.
+
+If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch>/report.md` (requires the GitHub CLI, authenticated).
+
+## Notes
+
+- Read-only by default: report, do not edit. Apply fixes only on request; when fixing, follow `laravel-kanon` (or `symfony-kanon`) rules.
+- A project rule written only in prose, with no overlay entry in `.ai/kanon.yml`, is not read by the audit. `standards-discovery` turns such rules into overlay entries.
+- Install next to `laravel-kanon`, and next to `symfony-kanon` for Symfony apps: `symfony-kanon` reads the `laravel-kanon` references.
+- Pairs: `/code-review` for bugs, `laravel-standards-review` for house style, this skill for the Kanon.
+- The reference files are generated from the rule catalog (`kanon/catalog/`) in codysseydev/codyssey-skills, so a rule is changed in the catalog there, not in the copied `references/`. The `references/` folder of this skill (the contract, the routing, the findings schema) is reused by the whole-repo audit (#45).
