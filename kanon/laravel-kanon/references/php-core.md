@@ -32,6 +32,8 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 ## Domain model
 
+- `PHP-048` Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry timings) **SHOULD** be named constants, not bare literals.
+
 ## Boundaries and integrations
 
 ## Input and authorization

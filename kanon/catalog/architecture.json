@@ -35,6 +35,14 @@
             "bad": "namespace App\\Services;\n\nfinal readonly class SubscriptionRenewer\n{\n    public function renew(string $subscriptionId): void\n    {\n    }\n}",
             "good": "namespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function __invoke(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findOrFail($command->subscriptionId)->renew();\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -105,6 +113,14 @@
               "**/*QueryHandler.php"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`; class-shape and single-action rules by `orchestration-di.md`.",
           "status": "active"
         },
@@ -150,6 +166,12 @@
             "bad": "namespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommandHandler;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
             "good": "namespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -158,6 +180,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Entity concept folders: a model **MUST** live in a folder with its factory, its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -179,6 +206,13 @@
               "Bus::map("
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -255,6 +289,9 @@
             "events",
             "routes",
             "abilities"
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
           ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`.",
           "status": "active"

@@ -222,6 +222,9 @@
           "keyword": "MUST",
           "rule": "Outbound effects triggered by domain changes **MUST** hang off domain events via listeners, so the integration can be replayed, retried, or removed without touching domain code.",
           "why": "the integration can be replayed, retried, or removed without touching domain code",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {

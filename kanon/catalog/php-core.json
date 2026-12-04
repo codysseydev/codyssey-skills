@@ -415,6 +415,26 @@
           "status": "candidate"
         },
         {
+          "id": "PHP-048",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry timings) **SHOULD** be named constants, not bare literals.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads numeric literals in production classes.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
+          "status": "active"
+        },
+        {
           "id": "PHP-021",
           "family": "php-core",
           "scope": "php-core",
