@@ -20,8 +20,7 @@ const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // Sorts by New descending, then by name ascending. The null module sorts last among equal counts.
 export function compareRows(a, b) {
   if (a.new !== b.new) return b.new - a.new;
-  if (a.name === NO_MODULE && b.name !== NO_MODULE) return 1;
-  if (b.name === NO_MODULE && a.name !== NO_MODULE) return -1;
+  if (a.none !== b.none) return a.none ? 1 : -1;
   return byteOrder(a.name, b.name);
 }
 
@@ -38,7 +37,7 @@ export function compareFindings(previous, current) {
   const cells = new Map();
   const cell = (id, module) => {
     const key = JSON.stringify([id, module]);
-    if (!cells.has(key)) cells.set(key, { id, module: module ?? NO_MODULE, previous: 0, current: 0 });
+    if (!cells.has(key)) cells.set(key, { id, module, previous: 0, current: 0 });
     return cells.get(key);
   };
   for (const f of previous.findings) if (f.kind === 'finding') cell(f.id, f.module).previous += 1;
@@ -54,11 +53,14 @@ export function compareFindings(previous, current) {
   const group = (keyOf) => {
     const groups = new Map();
     for (const c of all) {
-      const key = keyOf(c);
+      const key = JSON.stringify(keyOf(c));
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(c);
     }
-    return [...groups].map(([name, members]) => ({ name, ...sumCells(members) }));
+    return [...groups.values()].map((members) => {
+      const key = keyOf(members[0]);
+      return { name: key ?? NO_MODULE, none: key === null, ...sumCells(members) };
+    });
   };
   const rules = group((c) => c.id).map((r) => ({ ...r, ...described.get(r.name) })).sort(compareRows);
   const modules = group((c) => c.module).sort(compareRows);
