@@ -540,11 +540,12 @@ export function proveEntry({ id, entry }, spec, entrySpec, run = runPhparkitect,
   return own;
 }
 
-// The good examples of every other entry that shares a stack with this one.
+// The good examples of every other entry that shares a stack with this one. An example that declares no
+// namespace is skipped: the proof run would put it in the global namespace, outside every module.
 function othersOf({ id, entry }, catalog, spec) {
   const stacks = stacksOf(entry.scope);
   return catalog.all
-    .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string')
+    .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string' && /^namespace\s/m.test(o.entry.examples.good))
     .filter((o) => stacksOf(o.entry.scope).some((stack) => stacks.includes(stack)))
     .map((o) => ({ id: o.id, good: o.entry.examples.good, imports: { ...spec.imports, ...spec.entries[o.id]?.imports } }));
 }

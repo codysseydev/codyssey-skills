@@ -492,7 +492,7 @@ test('cross-check: a rule that trips on another entry\'s good example is not pro
 });
 
 test('cross-check: it runs against entries of the same stack only, php-core entries belong to both', (t) => {
-  const good = (word) => ({ bad: 'class BadOne {}', good: `final class ${word} {}` });
+  const good = (word) => ({ bad: 'class BadOne {}', good: `namespace App;\n\nfinal class ${word} {}` });
   const entries = [
     entry('L-001', 'PHPArkitect', { scope: 'laravel', examples: good('GoodL') }),
     entry('S-001', 'PHPArkitect', { scope: 'symfony', examples: good('Conflict') }),
@@ -589,4 +589,22 @@ test('phparkitect output drops a rule identical to one already emitted, and the 
   assert.match(php, /\/\/ X-001, X-002, X-003\n/);
   assert.match(php, /HaveNameMatching\('\*Other'\)/);
   assert.ok(php.includes("because('X-001: Rule X-001.')"));
+});
+
+test('cross-check: another entry\'s good example with no namespace is skipped', (t) => {
+  const mk = (id, good) => entry(id, 'PHPArkitect', { examples: { bad: 'class BadOne {}', good } });
+  const entries = [
+    mk('L-001', 'final class GoodL {}'),
+    mk('L-002', 'class Conflict {}'),
+    mk('L-003', 'namespace App\\Slice;\n\nfinal class GoodThree {}'),
+  ];
+  const spec = { entries: Object.fromEntries(entries.map((e) => [e.id, { rules: [ANY_FINAL] }])) };
+  const root = makeRoot(t, entries, spec);
+  const lines = prove(root, { write: true }, fakeRun).lines.join('\n');
+  assert.doesNotMatch(lines, /draft reason/);
+
+  const withNamespace = [...entries.slice(0, 1), mk('L-002', 'namespace App\\Slice;\n\nclass Conflict {}'), entries[2]];
+  const root2 = makeRoot(t, withNamespace, spec);
+  const lines2 = prove(root2, { write: true }, fakeRun).lines.join('\n');
+  assert.match(lines2, /L-001: draft reason: The rules trip on the good example of L-002\./);
 });
