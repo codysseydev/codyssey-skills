@@ -448,7 +448,7 @@ async function waitOrTimeout(sys, o, start, holder) {
 async function takeLock(sys, o) {
   const claim = findClaim(o);
   if (!claim) throw new RefusedError('no-claim', { run_id: o.runId });
-  mkdirSync(o.ports, { recursive: true });
+  if (!existsSync(join(o.ports, String(o.port)))) return { ok: true, port: o.port, released: false };
   const dir = join(o.ports, String(o.port));
   const start = sys.now();
   for (;;) {
@@ -494,7 +494,7 @@ export async function cmdLock(sys, o) {
 // Takes the same mutex as a takeover, so a takeover's re-check and remove cannot interleave
 // with this remove, and a new holder can only mkdir after the old folder is gone.
 export async function cmdRelease(sys, o) {
-  mkdirSync(o.ports, { recursive: true });
+  if (!existsSync(join(o.ports, String(o.port)))) return { ok: true, port: o.port, released: false };
   let token;
   while (!(token = tryTakeMutex(sys, o))) await sys.sleep(TAKEOVER_POLL_MS);
   try {
