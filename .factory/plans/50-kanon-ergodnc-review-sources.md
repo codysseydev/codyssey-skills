@@ -2,7 +2,7 @@
 
 Issue codysseydev/codyssey-skills#50. Base origin/main c4fdff2 (includes #49, PR #146). Branch `claude/friendly-leavitt-48a033`. Kind: feature.
 
-Status: waiting for the owner's approval of the open decisions below.
+Approved by the owner on 2026-12-04: the recommended option for all four open decisions.
 
 ## Goal
 
