@@ -534,8 +534,7 @@
       "proof_params": {
         "modules": ["Billing", "Orders", "Members", "Reporting"],
         "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals"]
-      },
-      "draft": "The bad and good examples put attributes and properties at the top level of the fragment, so they do not parse as PHP."
+      }
     },
     "SYM-105": {
       "rules": [

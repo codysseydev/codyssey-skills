@@ -35,8 +35,7 @@
             ]
           }
         ]
-      },
-      "draft": "The ban covers Request::input(), get(), query() and validated() on the request object, but spaze does not match property reads such as $request->user_id, which the bad example uses."
+      }
     },
     "AUTH-003": {
       "disallowed": {
@@ -139,7 +138,7 @@
           }
         ]
       },
-      "draft": "The ban covers abort() with a 403 code, but response()->json(..., 403) returns a union type spaze cannot resolve, so the response form is not reported."
+      "draft": "response()->json(..., 403) and response()->noContent(403) call a method on response(), which returns a union type spaze cannot resolve, so Rule 5 of 5 never trips and the response() forms are not reported."
     },
     "AUTH-005": {
       "draft": "Needs a custom PHPStan rule."
@@ -233,16 +232,73 @@
     },
     "MD-032": {
       "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": [
+              "abort()",
+              "abort_if()",
+              "abort_unless()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          }
+        ],
         "disallowedClasses": [
           {
             "class": [
               "Exception",
-              "RuntimeException",
+              "Error"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
               "LogicException",
+              "BadFunctionCallException",
+              "BadMethodCallException",
               "DomainException",
               "InvalidArgumentException",
-              "UnexpectedValueException",
+              "LengthException",
+              "OutOfRangeException"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
+              "RuntimeException",
+              "OutOfBoundsException",
+              "OverflowException",
+              "RangeException",
+              "UnderflowException",
+              "UnexpectedValueException"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
               "Symfony\\Component\\HttpKernel\\Exception\\*"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
+              "Illuminate\\Auth\\Access\\AuthorizationException",
+              "Illuminate\\Auth\\AuthenticationException",
+              "Illuminate\\Http\\Exceptions\\*"
             ],
             "disallowInInstanceOf": [
               "*Handler",
@@ -256,8 +312,7 @@
       "level": 6,
       "identifiers": [
         "missingType.iterableValue"
-      ],
-      "draft": "At level 6 the missingType.iterableValue identifier also fires on the good examples of ARCH-003, MD-010 and PERS-006, which type their arrays without a PHPDoc shape."
+      ]
     },
     "PERF-003": {
       "draft": "Needs a custom PHPStan rule."
@@ -319,8 +374,7 @@
       "level": 6,
       "identifiers": [
         "missingType.iterableValue"
-      ],
-      "draft": "At level 6 the missingType.iterableValue identifier also fires on the good examples of ARCH-003, MD-010 and PERS-006, which type their arrays without a PHPDoc shape."
+      ]
     },
     "PHP-022": {
       "draft": "Needs a custom PHPStan rule."
@@ -349,8 +403,7 @@
           "Billing\\*",
           "*\\Reservation"
         ]
-      },
-      "draft": "The examples are bare methods with no class around them, so PHPStan cannot parse them."
+      }
     },
     "PHP-041": {
       "disallowed": {
@@ -401,7 +454,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "The bad example builds only new DateTimeImmutable('now'), so time(), date() and the no-argument constructor (Rules 1, 2 and 3 of 4) have nothing to trip on."
     },
     "PHP-043": {
       "draft": "Needs a custom PHPStan rule."
@@ -423,7 +477,7 @@
         "disallowedFunctionCalls": [
           {
             "function": "getenv()",
-            "allowInInstanceOf": [
+            "allowInMethods": [
               "Framework\\*"
             ]
           }
@@ -434,12 +488,13 @@
               "$_ENV",
               "$_SERVER"
             ],
-            "allowInInstanceOf": [
+            "allowInMethods": [
               "Framework\\*"
             ]
           }
         ]
-      }
+      },
+      "draft": "The bad example calls getenv() and never reads $_ENV or $_SERVER, so the superglobal item (Rule 2 of 2) has nothing to trip on."
     },
     "SYM-005": {
       "draft": "Narrows SYM-001's detector, but spaze matches ContainerInterface::get() on every implementer, ServiceLocator included, and its exclude option tests the declaring name, not the type the call is made on."
@@ -475,8 +530,7 @@
             ]
           }
         ]
-      },
-      "draft": "The examples are bare methods with no class around them, so PHPStan cannot parse them."
+      }
     },
     "SYM-029": {
       "draft": "The coverage names a hydration source, OBJECT_TO_POPULATE and array hydration, that a call ban cannot see."
@@ -485,7 +539,17 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-039": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedClasses": [
+          {
+            "class": "Symfony\\Component\\Validator\\Validator\\ValidatorInterface",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example is a bare method that never injects ValidatorInterface, so the ban on it in a *Controller has nothing to trip on, and the good example is made of fragments."
     },
     "SYM-048": {
       "draft": "Needs a custom PHPStan rule."
@@ -506,8 +570,7 @@
             ]
           }
         ]
-      },
-      "draft": "The examples are bare methods with no class around them, so PHPStan cannot parse them."
+      }
     },
     "SYM-060": {
       "disallowed": {
@@ -536,7 +599,7 @@
       }
     },
     "SYM-061": {
-      "draft": "Needs a custom PHPStan rule."
+      "draft": "Needs a custom PHPStan rule. disallowedAttributes can match IsGranted, but no parameter condition tells a string literal from PostAbility::Publish->value, which PHPStan types as the same constant string."
     },
     "SYM-066": {
       "draft": "Needs phpstan-doctrine to type a Collection association, which PHPStan core does not."
@@ -565,8 +628,7 @@
         "entity_namespaces": [
           "*\\Subscription"
         ]
-      },
-      "draft": "The examples are bare methods with no class around them, so PHPStan cannot parse them."
+      }
     },
     "SYM-072": {
       "draft": "Needs a custom PHPStan rule."
@@ -590,11 +652,29 @@
             ]
           }
         ]
-      },
-      "draft": "The examples are statement fragments with no class around them, so PHPStan has nothing to analyse."
+      }
     },
     "SYM-098": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedAttributes": [
+          {
+            "attribute": [
+              "Doctrine\\ORM\\Mapping\\OneToMany",
+              "Doctrine\\ORM\\Mapping\\ManyToOne",
+              "Doctrine\\ORM\\Mapping\\OneToOne",
+              "Doctrine\\ORM\\Mapping\\ManyToMany"
+            ],
+            "disallowParamsAnywhere": [
+              {
+                "position": 4,
+                "name": "fetch",
+                "value": "EAGER"
+              }
+            ]
+          }
+        ]
+      },
+      "draft": "The examples are property fragments with no class around them, so PHPStan cannot parse them."
     },
     "SYM-108": {
       "draft": "Needs a custom PHPStan rule."
@@ -609,8 +689,7 @@
             ]
           }
         ]
-      },
-      "draft": "The examples are statement fragments with no class around them, so PHPStan has nothing to analyse."
+      }
     },
     "SYM-116": {
       "disallowed": {
@@ -631,7 +710,7 @@
           }
         ]
       },
-      "draft": "The examples are statement fragments with no class around them, so PHPStan has nothing to analyse."
+      "draft": "The bad example calls assertEquals() statically (self::), so the method-call item (Rule 1 of 2, $this->assertEquals) has nothing to trip on."
     },
     "TEST-001": {
       "draft": "Needs a custom PHPStan rule."
