@@ -521,13 +521,27 @@ test('--write refuses on a PHPArkitect crash, exits 1 and writes nothing', (t) =
   };
   const run = prove(root, { write: true }, crashing);
   assert.equal(run.code, 1);
-  assert.match(run.lines[0], /^X-001: PHPArkitect could not run the rules: Call to undefined method Foo::bar\(\)$/);
-  assert.match(run.lines.at(-1), /nothing written/);
+  assert.deepEqual(run.lines, ['PHPArkitect could not run the rules: Call to undefined method Foo::bar() (2 checks affected)', 'PHPArkitect crashed: nothing written.']);
   assert.equal(readFileSync(file, 'utf8'), before);
+
+  const differing = (config) => {
+    const example = readFileSync(path.join(path.dirname(config), 'src', 'Example.php'), 'utf8');
+    if (!example.includes('GoodOne')) return fakeRun(config);
+    return { stdout: 'PHPArkitect 1.3.1.0\n', stderr: `❌ Failure ${readFileSync(config, 'utf8').includes('X-001') ? 'one' : 'two'}\n` };
+  };
+  const mixed = prove(root, { write: true }, differing);
+  assert.deepEqual(mixed.lines.slice(0, 2), [
+    'X-001: PHPArkitect could not run the rules: Failure one',
+    'X-002: PHPArkitect could not run the rules: Failure two',
+  ]);
+
+  const single = makeRoot(t, entries.slice(0, 1), { entries: { 'X-001': { rules: [ANY_FINAL] } } });
+  assert.match(prove(single, { write: true }, crashing).lines[0], /^X-001: PHPArkitect could not run the rules: Call to undefined/);
 });
 
 test('a missing php or vendor/bin/phparkitect is named in the crash message', () => {
   const noPhp = parseRun({ stdout: '', stderr: 'env: php: No such file or directory\n' });
+  assert.match(parseRun({ stdout: '', stderr: 'sh: php: command not found' }).crashed, /^php is missing/);
   assert.match(noPhp.crashed, /^php is missing or not on PATH/);
   const noVendor = parseRun({ stdout: '', stderr: 'spawnSync /repo/kanon/kanon-compile/vendor/bin/phparkitect ENOENT' });
   assert.match(noVendor.crashed, /vendor\/bin\/phparkitect is missing: run "composer install/);
@@ -538,8 +552,9 @@ test('a missing php or vendor/bin/phparkitect is named in the crash message', ()
 test('prelude: a leading <?php of the fragment is dropped, and its declare line stays', () => {
   const text = buildExample('<?php\ndeclare(strict_types=1);\n\nnamespace A\\B;\n\nclass C {}', {});
   assert.equal(text.match(/<\?php/g).length, 1);
-  assert.ok(text.startsWith('<?php\nnamespace A\\B;'));
-  assert.ok(text.includes('declare(strict_types=1);'));
+  assert.ok(text.startsWith('<?php\ndeclare(strict_types=1);\nnamespace A\\B;'));
+  assert.equal(text.match(/declare\(strict_types=1\);/g).length, 1);
+  assert.ok(buildExample('namespace A;\nclass C {}', {}).startsWith('<?php\nnamespace A;'));
   assert.equal(buildExample('  <?php\nclass C {}', {}).match(/<\?php/g).length, 1);
 });
 
@@ -588,7 +603,46 @@ test('phparkitect output drops a rule identical to one already emitted, and the 
   assert.equal(checks, 3);
   assert.match(php, /\/\/ X-001, X-002, X-003\n/);
   assert.match(php, /HaveNameMatching\('\*Other'\)/);
-  assert.ok(php.includes("because('X-001: Rule X-001.')"));
+  assert.ok(php.includes("because('X-001: Rule X-001. X-002: Rule X-002. X-003: Rule X-003.')"));
+});
+
+test('phparkitect output keeps the because text of every entry that compiled to a merged rule', (t) => {
+  const entries = [
+    entry('X-001', 'PHPArkitect', { checks: verified }),
+    entry('X-002', 'PHPArkitect', { checks: verified }),
+    entry('X-003', 'PHPArkitect', { checks: verified }),
+  ];
+  const other = { that: [{ HaveNameMatching: ['*Other'] }], should: [{ IsFinal: [] }] };
+  const spec = { entries: { 'X-001': { rules: [ANY_FINAL, other] }, 'X-002': { rules: [ANY_FINAL] }, 'X-003': { rules: [other] } } };
+  const { php, rules } = compileProject(makeRoot(t, entries, spec), {}, 'laravel');
+  assert.equal(rules, 2);
+  assert.ok(php.includes("because('X-001: Rule X-001. X-002: Rule X-002.')"));
+  assert.ok(php.includes("because('X-001: Rule X-001. X-003: Rule X-003.')"));
+  assert.match(php, /\/\/ X-001, X-002, X-003\n/);
+
+  const lone = compileProject(makeRoot(t, entries.slice(0, 1), { entries: { 'X-001': { rules: [ANY_FINAL] } } }), {}, 'laravel').php;
+  assert.ok(lone.includes("because('X-001: Rule X-001.')"));
+});
+
+test('per rule: it proves when only some expanded items trip on the bad example, and not when none do', () => {
+  const perRule = { per: 'modules', that: [{ ResideInOneOfTheseNamespaces: ['{item}'] }], should: [{ IsFinal: [] }] };
+  const entrySpec = { rules: [perRule], proof_params: { modules: ['Billing', 'Orders'] } };
+  const good = 'namespace Billing;\nfinal class GoodOne {}';
+  const item = (bad) => ({ id: 'X-001', entry: entry('X-001', 'PHPArkitect', { examples: { bad, good } }) });
+  const run = (config) => {
+    const text = readFileSync(path.join(path.dirname(config), 'src', 'Example.php'), 'utf8');
+    if (!text.includes('BadOne')) return { stdout: output(0, { probe: 1 }), stderr: '' };
+    const hits = [...readFileSync(config, 'utf8').matchAll(/ResideInOneOfTheseNamespaces\('(\w+)'\)[\s\S]*?\[rule (\d+)\]/g)]
+      .filter((m) => text.includes(`namespace ${m[1]};`));
+    const details = { Census: [{ error: 'should have a name that matches __kanon_never__ because kanon-census' }] };
+    hits.forEach((m, i) => (details[`Hit${i}`] = [{ error: `should be final because X-001: r [rule ${m[2]}]` }]));
+    return { stdout: JSON.stringify({ totalViolations: hits.length + 1, details }), stderr: '' };
+  };
+
+  assert.deepEqual(proveEntry(item('namespace Billing;\nclass BadOne {}'), {}, entrySpec, run), { proven: true });
+  const none = proveEntry(item('namespace Elsewhere;\nclass BadOne {}'), {}, entrySpec, run);
+  assert.equal(none.proven, false);
+  assert.match(none.reason, /report no violation/);
 });
 
 test('cross-check: another entry\'s good example with no namespace is skipped', (t) => {

@@ -42,7 +42,7 @@ node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack symfony --param
 }
 ```
 
-Only `active` catalog entries whose PHPArkitect check is `verified` are compiled. A rule that needs a parameter the JSON lacks is skipped, and the command prints `<ID>: skipped, no value for parameter "<name>"`. An empty list is a value: it means "none allowed". A rule identical to one already emitted is dropped (ARCH-003 and ARCH-012 compile to the same rules), and the group comment names every ID that holds it. The last line is `wrote <php>: N rule(s) from M check(s)`.
+Only `active` catalog entries whose PHPArkitect check is `verified` are compiled. A rule that needs a parameter the JSON lacks is skipped, and the command prints `<ID>: skipped, no value for parameter "<name>"`. An empty list is a value: it means "none allowed". A project with a single application must pass `"applications": []`, or SYM-100 rule 2 is skipped with a "no value for parameter" line. A rule identical to one already emitted is dropped (ARCH-003 and ARCH-012 compile to the same rules): the surviving rule's `because` carries the text of every entry that compiled to it, and the group comment names those IDs. The last line is `wrote <php>: N rule(s) from M check(s)`.
 
 The output is a PHP file that returns a list of PHPArkitect `Rule` objects, grouped under a comment per catalog ID. Each rule's `because` text names its rule ID, so a finding links back to the Kanon. Do not edit it; regenerate it.
 

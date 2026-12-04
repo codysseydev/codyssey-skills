@@ -257,11 +257,12 @@ const expressionNames = (rules, extra = []) => [
   ...rules.flatMap((r) => [...r.that, ...r.should, ...(r.probe_that ?? [])].map((e) => e.name)),
 ];
 
-// A PHP file returning the Rule objects of the given checks, grouped and commented by catalog ID.
+// A PHP file returning the Rule objects of the given checks, grouped and commented by catalog ID. `becauses` maps a rule to
+// the texts of every entry that compiled to it; without one, the group's `because` applies.
 export function renderFragment(groups) {
   const all = groups.flatMap((g) => g.rules);
-  const body = groups.map(({ id, ids, because, rules }) => {
-    const rendered = rules.map((r) => `${indent(renderRule(r, because), 4)},`).join('\n');
+  const body = groups.map(({ id, ids, because, becauses, rules }) => {
+    const rendered = rules.map((r) => `${indent(renderRule(r, (becauses?.get(r) ?? [because]).join(' ')), 4)},`).join('\n');
     return `    // ${(ids ?? [id]).join(', ')}\n${rendered}`;
   }).join('\n\n');
   return [
@@ -349,18 +350,20 @@ function boundNames(code) {
   return names;
 }
 
-// The fragment as a PHP file: `<?php` (a leading one of its own is dropped), its first `namespace` line, `use` lines for the mapped short names it
-// uses but neither imports nor declares, then the rest. Without them a short name resolves into the
-// fragment's own namespace.
+// The fragment as a PHP file: `<?php` (a leading one of its own is dropped), its `declare(strict_types=1);` line when it has
+// one (PHP wants it first), its first `namespace` line, `use` lines for the mapped short names it uses but neither
+// imports nor declares, then the rest. Without them a short name resolves into the fragment's own namespace.
 export function buildExample(fragment, imports) {
   let body = fragment.replace(/\r\n/g, '\n').replace(/^\s*<\?php[ \t]*\n?/, '');
+  const declare = /^\s*declare\(\s*strict_types\s*=\s*1\s*\);[ \t]*\n?/.exec(body);
+  if (declare) body = body.slice(declare[0].length);
   const namespace = /^namespace\s+[^;{\n]+;[ \t]*\n?/m.exec(body);
   if (namespace) body = body.replace(namespace[0], '');
   const bound = boundNames(body);
   const prelude = Object.entries(imports)
     .filter(([name]) => !bound.has(name) && new RegExp(`(?<![\\w\\\\$])${name}(?!\\w)`).test(body))
     .map(([name, fqcn]) => (fqcn.split('\\').pop() === name ? `use ${fqcn};` : `use ${fqcn} as ${name};`));
-  return ['<?php', namespace ? namespace[0].trimEnd() : undefined, ...prelude, '', body]
+  return ['<?php', declare ? 'declare(strict_types=1);' : undefined, namespace ? namespace[0].trimEnd() : undefined, ...prelude, '', body]
     .filter((line) => line !== undefined).join('\n');
 }
 
@@ -368,7 +371,7 @@ export function buildExample(fragment, imports) {
 
 // A parse error exits 1 like a violation and still prints `totalViolations: 0` on stdout; only stderr says
 // "found parsing errors". So the exit code is never read.
-const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found|spawnSync php ENOENT/i;
+const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found/i;
 
 function crashLine({ stdout, stderr }) {
   const text = `${stderr}\n${stdout}`;
@@ -566,8 +569,12 @@ export function prove(root, { write }, run = runPhparkitect) {
     const result = entrySpec.rules?.length ? proveEntry(item, spec, entrySpec, run, othersOf(item, catalog, spec)) : undefined;
     return { id: item.id, status: item.check.status, spec: entrySpec, result };
   });
-  const crashes = rows.filter((r) => r.result?.crashed).map((r) => `${r.id}: ${r.result.reason}`);
-  if (crashes.length > 0) {
+  const crashed = rows.filter((r) => r.result?.crashed);
+  if (crashed.length > 0) {
+    const reasons = new Set(crashed.map((r) => r.result.reason));
+    const crashes = reasons.size === 1 && crashed.length > 1
+      ? [`${crashed[0].result.reason} (${crashed.length} checks affected)`]
+      : crashed.map((r) => `${r.id}: ${r.result.reason}`);
     return { lines: [...crashes, write ? 'PHPArkitect crashed: nothing written.' : 'PHPArkitect crashed: no result to judge.'], code: 1 };
   }
   const mismatches = reconcile(rows);
@@ -614,15 +621,19 @@ export function compileProject(root, params, stack) {
         const first = emitted.get(key);
         if (first) {
           if (!first.ids.includes(id)) first.ids.push(id);
+          const texts = first.becauses.get(first.rule);
+          const text = becauseText(id, entry.rule);
+          if (!texts.includes(text)) texts.push(text);
           continue;
         }
         let group = groups.find((g) => g.id === id);
         if (!group) {
-          group = { id, ids: [id], because: becauseText(id, entry.rule), rules: [] };
+          group = { id, ids: [id], becauses: new Map(), rules: [] };
           groups.push(group);
         }
         group.rules.push(r);
-        emitted.set(key, group);
+        emitted.set(key, { ids: group.ids, becauses: group.becauses, rule: r });
+        group.becauses.set(r, [becauseText(id, entry.rule)]);
       }
     }
   }
