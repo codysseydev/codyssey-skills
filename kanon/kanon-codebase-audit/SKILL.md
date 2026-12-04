@@ -80,7 +80,7 @@ Write all auditors' JSON lines to `<scratch>/auditor.jsonl`, then run `kanon-pr-
 ```bash
 node <pr-skill>/scripts/findings.mjs --framework laravel|symfony \
   --references <skills>/laravel-kanon/references \
-  [--references <skills>/symfony-kanon/references] \
+  --references <skills>/symfony-kanon/references \
   [--kanon-yml <scratch>/kanon.yml] \
   --families <family>,<family>|none \
   --note "codebase audit: churn since <window.since>, top <top_percent>% (<hotspot_count> hotspots, <d> deep-read)" \
@@ -90,7 +90,7 @@ node <pr-skill>/scripts/findings.mjs --framework laravel|symfony \
 node <skill>/scripts/hotspots.mjs report --coverage <scratch>/coverage.json --out <scratch>/coverage.md
 ```
 
-Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. `--families` is the keys of `coverage.json` `families`, or `none` when it is empty. `<window.since>`, `<top_percent>` and `<hotspot_count>` are fields of `coverage.json`; `<d>` is its `deep_count`, the number of files whose decision is `deep`. Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings or auditor lines: a bad or unclear auditor line is handled by re-prompting that one auditor, as `kanon-pr-audit` step 5 says.
+The second `--references` (`symfony-kanon`) is required on a Symfony app and is left out on a Laravel app: the script stops when the references lack a family of the framework. `--families` is the keys of `coverage.json` `families`, or `none` when it is empty. `<window.since>`, `<top_percent>` and `<hotspot_count>` are fields of `coverage.json`; `<d>` is its `deep_count`, the number of files whose decision is `deep`. Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings or auditor lines: a bad or unclear auditor line is handled by re-prompting that one auditor, as `kanon-pr-audit` step 5 says.
 
 Present `<scratch>/report.md` followed by `<scratch>/coverage.md`. Keep `findings.json` and `coverage.json`: the findings file has the same schema as a PR audit, so the two compare.
 

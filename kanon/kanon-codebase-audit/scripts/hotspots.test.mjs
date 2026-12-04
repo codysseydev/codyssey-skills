@@ -510,6 +510,31 @@ test('file names with a backtick or a newline cannot break out of coverage.md', 
   assert.ok(!text.split('\n').some((line) => line.startsWith('line.php')));
 });
 
+test('a path with a newline or U+2028 gets the same fallback routes as a plain one', () => {
+  const dir = initRepo();
+  const names = ['app/Plain.php', 'app/New\nline.php', 'app/Sep\u2028arator.php'];
+  commit(dir, Object.fromEntries(names.map((n) => [n, php('class X {}')])), '2025-01-01T12:00:00Z');
+  const detect = writeJson('detect.json', { generated: 'test', rules: [{ id: 'ARCH-001', family: 'architecture', keyword: 'MUST' }, { id: 'ISO-001', family: 'isolation', keyword: 'MUST' }] });
+  const routes = writeJson('routes.json', { laravel: { architecture: ['app/**'], isolation: ['app/**'] } });
+  const { coverage } = plan(dir, [], { detect, routes });
+  const plain = entry(coverage, 'app/Plain.php');
+  assert.deepEqual(plain.families.map((f) => f.family), ['architecture', 'isolation']);
+  for (const n of names) assert.deepEqual(entry(coverage, n).families, plain.families, JSON.stringify(n));
+});
+
+test('bidi controls and other invisible format characters are escaped and listed as unusual', () => {
+  const dir = initRepo();
+  const name = 'app/evil\u202Efdp.php';
+  commit(dir, { [name]: php('$x = app();') }, '2025-01-01T12:00:00Z');
+  const { out } = plan(dir);
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  const text = readFileSync(md, 'utf8');
+  assert.ok(!text.includes('\u202E'));
+  assert.ok(text.includes('app/evil\\u202efdp.php'));
+  assert.match(text, /### Unusual file names \(1\)/);
+});
+
 test('a missing kanon-pr-audit sibling exits 1 naming the skill', () => {
   const home = fresh('skills');
   mkdirSync(path.join(home, 'kanon-codebase-audit', 'scripts'), { recursive: true });
@@ -518,6 +543,21 @@ test('a missing kanon-pr-audit sibling exits 1 naming the skill', () => {
   const result = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /kanon-pr-audit skill is missing/);
+});
+
+test('a findings.mjs that exists but fails to load is not reported as a missing skill', () => {
+  for (const body of ["throw new Error('boom');\n", "import './nope.mjs';\nexport const FRAMEWORK_FAMILIES = {};\n"]) {
+    const home = fresh('skills');
+    const scripts = path.join(home, 'kanon-codebase-audit', 'scripts');
+    mkdirSync(scripts, { recursive: true });
+    mkdirSync(path.join(home, 'kanon-pr-audit', 'scripts'), { recursive: true });
+    writeFileSync(path.join(home, 'kanon-pr-audit', 'scripts', 'findings.mjs'), body);
+    const copy = path.join(scripts, 'hotspots.mjs');
+    writeFileSync(copy, readFileSync(script));
+    const result = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stderr, /skill is missing/);
+  }
 });
 
 // ---- the real data -----------------------------------------------------------------------

@@ -7,7 +7,7 @@
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -59,7 +59,7 @@ export function globToRegExp(glob) {
       i += 1;
     }
   }
-  return new RegExp(`^${source}$`);
+  return new RegExp(`^${source}$`, 's');
 }
 
 export function matchesGlob(regexp, file) {
@@ -335,7 +335,7 @@ export function plan(args) {
 
 // ---- report ----------------------------------------------------------------------------
 const FALLBACK_LABEL = 'routed by family fallback, not rule detect';
-const UNUSUAL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029`]/;
+const UNUSUAL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069`]/;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // A repo-derived name that could break out of a code span or a line is shown JSON-escaped.
@@ -345,7 +345,7 @@ export function unusualName(name) {
 
 export function nameSpan(name) {
   if (!unusualName(name)) return `\`${name}\``;
-  const escaped = JSON.stringify(name).replace(/[\u007f-\u009f\u2028\u2029`]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const escaped = JSON.stringify(name).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069`]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return `\`${escaped}\``;
 }
 
@@ -411,13 +411,12 @@ export function renderCoverage(coverage) {
 // ---- main ------------------------------------------------------------------------------
 export async function main(argv) {
   try {
-    try {
-      ({ FRAMEWORK_FAMILIES } = await import('../../kanon-pr-audit/scripts/findings.mjs'));
-    } catch (error) {
-      if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    const findingsUrl = new URL('../../kanon-pr-audit/scripts/findings.mjs', import.meta.url);
+    if (!existsSync(findingsUrl)) {
       console.error('hotspots.mjs: the kanon-pr-audit skill is missing: install it next to kanon-codebase-audit (needs ../../kanon-pr-audit/scripts/findings.mjs)');
       return 1;
     }
+    ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);
