@@ -56,7 +56,7 @@
           }
         ]
       },
-      "draft": "The ban on Model::find() needs the forwarded static call to resolve, and spaze does not match the __callStatic calls Eloquent forwards, so Team::find() is not reported without Larastan."
+      "draft": "Neither Team::find() (forwarded through Model::__callStatic) nor Team::query()->find() (query() returns a Builder|static union) is matched, so Rules 1 and 2 of 2 have nothing to trip on without Larastan."
     },
     "AUTH-004": {
       "disallowed": {
@@ -249,7 +249,16 @@
           {
             "class": [
               "Exception",
-              "Error"
+              "Error",
+              "ErrorException",
+              "JsonException",
+              "TypeError",
+              "ValueError",
+              "ArithmeticError",
+              "DivisionByZeroError",
+              "ArgumentCountError",
+              "AssertionError",
+              "UnhandledMatchError"
             ],
             "disallowInInstanceOf": [
               "*Handler",
@@ -385,12 +394,33 @@
           {
             "class": [
               "Exception",
-              "RuntimeException",
+              "Error",
+              "ErrorException",
+              "JsonException",
+              "TypeError",
+              "ValueError",
+              "ArithmeticError",
+              "DivisionByZeroError",
+              "ArgumentCountError",
+              "AssertionError",
+              "UnhandledMatchError",
               "LogicException",
+              "BadFunctionCallException",
+              "BadMethodCallException",
               "DomainException",
               "InvalidArgumentException",
+              "LengthException",
+              "OutOfRangeException",
+              "RuntimeException",
+              "OutOfBoundsException",
+              "OverflowException",
+              "RangeException",
+              "UnderflowException",
               "UnexpectedValueException",
-              "Symfony\\Component\\HttpKernel\\Exception\\*"
+              "Symfony\\Component\\HttpKernel\\Exception\\*",
+              "Illuminate\\Auth\\Access\\AuthorizationException",
+              "Illuminate\\Auth\\AuthenticationException",
+              "Illuminate\\Http\\Exceptions\\*"
             ],
             "disallowInInstanceOf": [
               "{domain_class_names}"
@@ -610,10 +640,28 @@
           {
             "class": [
               "Exception",
-              "RuntimeException",
+              "Error",
+              "ErrorException",
+              "JsonException",
+              "TypeError",
+              "ValueError",
+              "ArithmeticError",
+              "DivisionByZeroError",
+              "ArgumentCountError",
+              "AssertionError",
+              "UnhandledMatchError",
               "LogicException",
+              "BadFunctionCallException",
+              "BadMethodCallException",
               "DomainException",
               "InvalidArgumentException",
+              "LengthException",
+              "OutOfRangeException",
+              "RuntimeException",
+              "OutOfBoundsException",
+              "OverflowException",
+              "RangeException",
+              "UnderflowException",
               "UnexpectedValueException",
               "Symfony\\Component\\HttpKernel\\Exception\\*"
             ],
@@ -689,7 +737,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "The examples are statement fragments with no class around them, so PHPStan has nothing to analyse."
     },
     "SYM-116": {
       "disallowed": {
@@ -710,7 +759,7 @@
           }
         ]
       },
-      "draft": "The bad example calls assertEquals() statically (self::), so the method-call item (Rule 1 of 2, $this->assertEquals) has nothing to trip on."
+      "draft": "The examples are statement fragments with no class around them, so PHPStan has nothing to analyse."
     },
     "TEST-001": {
       "draft": "Needs a custom PHPStan rule."
@@ -737,7 +786,7 @@
           }
         ]
       },
-      "draft": "The ban on Model::create() needs the forwarded static call to resolve, and spaze does not match the __callStatic calls Eloquent forwards, so Order::create() is not reported without Larastan."
+      "draft": "Neither Order::create() (forwarded through Model::__callStatic) nor Order::query()->create() (query() returns a Builder|static union) is matched, so Rules 1 and 2 of 2 have nothing to trip on without Larastan."
     },
     "TEST-010": {
       "disallowed": {

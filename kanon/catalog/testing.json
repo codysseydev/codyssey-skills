@@ -122,7 +122,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace Tests\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    #[Test]\n    public function it_cancels_a_shipped_order(): void\n    {\n        $order = Order::create(['reference' => 'ORD-1', 'status' => 'shipped']);\n\n        $this->postJson(\"/orders/{$order->id}/cancel\")->assertNoContent();\n    }\n}",
+            "bad": "namespace Tests\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    #[Test]\n    public function it_cancels_a_shipped_order(): void\n    {\n        $order = Order::create(['reference' => 'ORD-1', 'status' => 'shipped']);\n\n        $this->postJson(\"/orders/{$order->id}/cancel\")->assertNoContent();\n    }\n\n    #[Test]\n    public function it_cancels_a_packed_order(): void\n    {\n        $order = Order::query()->create(['reference' => 'ORD-2', 'status' => 'packed']);\n\n        $this->postJson(\"/orders/{$order->id}/cancel\")->assertNoContent();\n    }\n}",
             "good": "namespace Tests\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class CancelOrderTest extends TestCase\n{\n    #[Test]\n    public function it_cancels_a_shipped_order(): void\n    {\n        $order = Order::factory()->shipped()->create();\n\n        $this->postJson(\"/orders/{$order->id}/cancel\")->assertNoContent();\n    }\n}"
           },
           "status": "active"

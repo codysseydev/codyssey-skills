@@ -98,7 +98,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Teams\\RenameTeam;\n\nuse App\\Teams\\Team;\nuse App\\Teams\\TeamAccessDenied;\n\nfinal readonly class RenameTeamCommandHandler\n{\n    public function __invoke(RenameTeamCommand $command): void\n    {\n        $team = Team::find($command->teamId);\n\n        if ($team === null || $team->owner_id !== $command->actorId) {\n            throw new TeamAccessDenied($command->teamId);\n        }\n\n        $team->rename($command->name);\n    }\n}",
+            "bad": "namespace App\\Teams\\RenameTeam;\n\nuse App\\Teams\\Team;\nuse App\\Teams\\TeamAccessDenied;\n\nfinal readonly class RenameTeamCommandHandler\n{\n    public function __invoke(RenameTeamCommand $command): void\n    {\n        $team = Team::find($command->teamId);\n\n        if ($team === null || $team->owner_id !== $command->actorId) {\n            throw new TeamAccessDenied($command->teamId);\n        }\n\n        $team->rename($command->name);\n    }\n\n    public function archive(ArchiveTeamCommand $command): void\n    {\n        $team = Team::query()->find($command->teamId);\n\n        if ($team === null || $team->owner_id !== $command->actorId) {\n            throw new TeamAccessDenied($command->teamId);\n        }\n\n        $team->archive();\n    }\n}",
             "good": "namespace App\\Teams\\RenameTeam;\n\nuse App\\Teams\\Team;\n\nfinal readonly class RenameTeamCommandHandler\n{\n    public function __invoke(RenameTeamCommand $command): void\n    {\n        Team::findByIdForAdminOrFail($command->teamId, $command->actorId)->rename($command->name);\n    }\n}"
           },
           "sources": [
