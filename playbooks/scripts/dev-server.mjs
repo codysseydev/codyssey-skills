@@ -543,7 +543,11 @@ export async function cmdStart(sys, o) {
   try {
     return await startServer(sys, o, lock);
   } catch (e) {
-    if (lock?.taken) await cmdRelease(sys, o);
+    if (lock?.taken) {
+      try {
+        await cmdRelease(sys, o);
+      } catch { /* the start error is the one to report */ }
+    }
     throw e;
   }
 }
