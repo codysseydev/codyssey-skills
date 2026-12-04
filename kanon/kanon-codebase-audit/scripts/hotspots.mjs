@@ -313,6 +313,7 @@ export function plan(args) {
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
+    deep_count: files.filter((f) => f.decision === 'deep').length,
     in_scope_count: tree.length,
     shallow,
     dirty,
@@ -390,7 +391,8 @@ export function renderCoverage(coverage) {
   for (const f of hotUnread) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
   const cold = unread.filter((f) => !f.hotspot);
   const onlyFallback = cold.filter((f) => f.families.length > 0).length;
-  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`);
+  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`, '');
+  for (const f of cold) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
 
   const odd = files.filter((f) => unusualName(f.path));
   if (odd.length > 0) {

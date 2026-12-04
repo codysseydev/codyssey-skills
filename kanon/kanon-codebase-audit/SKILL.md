@@ -53,7 +53,7 @@ Read the root `composer.json` `require` as `kanon-pr-audit` step 2 does:
 git show <head-sha>:.ai/kanon.yml > <scratch>/kanon.yml
 ```
 
-Check the exit code of `git show`, not the file. On failure there is no file at HEAD: delete the scratch file, do not pass `--kanon-yml` in step 6, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If `findings.mjs` cannot parse the file it stops and names the line: report that line and stop.
+Check the exit code of `git show`, not the file. On failure there is no file at HEAD, but the redirect leaves an empty scratch file: delete it, do not pass `--kanon-yml` in step 6, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If `findings.mjs` cannot parse the file it stops and names the line: report that line and stop.
 
 ### 4. Plan the reads
 
@@ -69,7 +69,7 @@ Read `<scratch>/coverage.json`. Its `families` object maps each family to the ho
 
 ### 5. Fan out
 
-Spawn one auditor per family in `coverage.json` `families`, as `<pr-skill>/references/fan-out.md` says: parallel, one message, `general-purpose` subagents, once per run, no worktrees. Each auditor gets only the files listed for its family, the verbatim text of only its own family's reference file, `<head-sha>`, and the contract in `references/auditor-contract-codebase.md`, verbatim. Do not hand an auditor the pre-filtered files or any other file. Note which families you spawned.
+Spawn one auditor per family in `coverage.json` `families`, as `<pr-skill>/references/fan-out.md` says: parallel, one message, `general-purpose` subagents, once per run, no worktrees. Each auditor gets only the files listed for its family, the verbatim text of only its own family's reference file (`<skills>/laravel-kanon/references/<family>.md`, or `<skills>/symfony-kanon/references/symfony.md` for the `symfony` family), `<repo>` (the top-level path), `<head-sha>`, and the contract in `references/auditor-contract-codebase.md`, verbatim. Do not hand an auditor the pre-filtered files or any other file. The families you spawn are exactly the keys of `families`: step 6 needs them.
 
 If `families` is empty (no hotspot routed anywhere), spawn nothing, write an empty `<scratch>/auditor.jsonl` and pass `--families none` below.
 
@@ -83,14 +83,14 @@ node <pr-skill>/scripts/findings.mjs --framework laravel|symfony \
   [--references <skills>/symfony-kanon/references] \
   [--kanon-yml <scratch>/kanon.yml] \
   --families <family>,<family>|none \
-  --note "codebase audit: churn since <date>, top <n>% (<k> hotspots)" \
+  --note "codebase audit: churn since <window.since>, top <top_percent>% (<hotspot_count> hotspots, <d> deep-read)" \
   --base <head-sha> --head <head-sha> \
   --input <scratch>/auditor.jsonl \
   --out-json <scratch>/findings.json --out-report <scratch>/report.md
 node <skill>/scripts/hotspots.mjs report --coverage <scratch>/coverage.json --out <scratch>/coverage.md
 ```
 
-Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. `<date>`, `<n>` and `<k>` come from `coverage.json` (`window.since`, `top_percent`, `hotspot_count`). Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings.
+Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. `--families` is the keys of `coverage.json` `families`, or `none` when it is empty. `<window.since>`, `<top_percent>` and `<hotspot_count>` are fields of `coverage.json`; `<d>` is its `deep_count`, the number of files whose decision is `deep`. Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings or auditor lines: a bad or unclear auditor line is handled by re-prompting that one auditor, as `kanon-pr-audit` step 5 says.
 
 Present `<scratch>/report.md` followed by `<scratch>/coverage.md`. Keep `findings.json` and `coverage.json`: the findings file has the same schema as a PR audit, so the two compare.
 

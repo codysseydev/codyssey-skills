@@ -1,6 +1,6 @@
 # Auditor contract for a whole-codebase audit
 
-Give this to every auditor subagent verbatim, after the assigned-file list and the inlined reference file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
+Give this to every auditor subagent verbatim, after the assigned-file list, `<repo>` (the repository top-level path), the head sha and the inlined reference file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
 
 ```
 You are auditing whole files at one git commit (HEAD) against ONE family of a fixed
@@ -26,7 +26,7 @@ Rules of engagement:
   the rule file (for example `HTTP-001`). A violation of a nested item cites its
   parent's ID. A finding with no catalog ID is dropped.
 - Audit the whole of each assigned file as it is at HEAD. Read it with
-  `git show <head>:<path>`, never from the working tree, which may differ.
+  `git -C <repo> show <head>:<path>`, never from the working tree, which may differ.
   `line` is a line of that file at HEAD.
 - If you cannot point to the exact rule and the exact line, do not report it.
 - Do NOT drop a real violation because it is low-severity or "only structural";

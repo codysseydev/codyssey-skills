@@ -149,6 +149,7 @@ test('criterion 1: coverage.json and coverage.md list deep-read and pre-filtered
   const { coverage, out } = main1;
   assert.equal(coverage.framework, 'laravel');
   assert.equal(coverage.dirty, false);
+  assert.equal(coverage.deep_count, 3);
   assert.deepEqual(coverage.dead_detect, []);
   assert.deepEqual(coverage.fallback_families, { 'orchestration-di': ['ORCH-001'] });
 
@@ -190,6 +191,12 @@ test('criterion 1: coverage.json and coverage.md list deep-read and pre-filtered
   assert.match(text, /orchestration-di routes files matching its fallback patterns by fallback because ORCH-001 have no detect/);
   assert.match(text, /History before a rename is not followed/);
   assert.match(text, /Not hotspots: 1 file matched only a family fallback, 2 files matched nothing/);
+  assert.match(text, /### No read \(6\)/);
+  assert.match(text, /^- `app\/Plain\.php` \(0 commits\): not a hotspot and no rule detect matched$/m);
+  assert.match(text, /^- `composer\.json` \(0 commits\): not a hotspot and no rule detect matched$/m);
+  assert.match(text, /^- `app\/Jobs\/SyncJob\.php` \(0 commits\): not a hotspot and only a family fallback matched$/m);
+  assert.ok(text.indexOf('app/Merged.php') < text.indexOf('app/Plain.php'));
+  assert.equal(text.split('\n').filter((l) => /^- `.*`.*\(\d+ commits?\): (hotspot|not a hotspot)/.test(l)).length, 6);
   assert.match(text, /### Files pre-filtered, not verified \(1\)/);
   assert.match(text, /`app\/Billing\/Read\/Report\.php` .*AUTH-001 x2, PERF-001 x1/);
   assert.match(text, /app\/Support\/Helper\.php.*hotspot with no route/);
