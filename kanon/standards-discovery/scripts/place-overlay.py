@@ -2,18 +2,19 @@
 """Place the checked report and overlay where the AI policy record allows.
 
   place-overlay.py place --record <file> --model <id> --work <dir> --repo <client repo>
-                         [--tool claude-code] [--branch <name>] [--subject <text>]
+                         [--tool claude-code] [--branch <name> --subject <text>]
   place-overlay.py load  --record <file> --model <id> --work <dir> --repo <client repo> [--tool claude-code]
 
 Both re-run the `read-code` policy check on the record and the overlay check on the work folder,
 and stop on any blocking field or problem without writing anything.
 
-place, commit_ai_files yes: one commit on a new branch of the client repo. Its parent is the `Read at`
+place, commit_ai_files yes: needs --branch and --subject (exit 2 without them), in the client's own style. One commit on a new branch of the client repo. Its parent is the `Read at`
   commit of the checked report, and it is built with git plumbing on a temporary index, so the owner's
   checkout keeps its index, branch, HEAD and uncommitted files, and no hook runs. The commit holds
   .ai/kanon.yml, .ai/rules/project/*.md and .ai/standards-report.md. A symlink, file or gitlink where
   .ai, its folders or a target sits at `Read at` stops the run.
 place, commit_ai_files no: writes nothing under the repo, .git included. The files stay in the work folder.
+  --branch and --subject are optional here. The `next` line holds the `load` command with absolute paths.
 load, commit_ai_files no: copies .ai/kanon.yml and .ai/rules/project/ into the working tree and adds
   two lines to info/exclude, so git status stays empty. Stops when a target path is committed at HEAD.
 
@@ -21,7 +22,6 @@ One JSON object on stdout. Exit 0 on success, 1 on `stop`, a failed git command 
 Stdlib only.
 """
 import argparse
-import datetime
 import importlib.util
 import json
 import os
@@ -36,7 +36,6 @@ OVERLAY = ".ai/kanon.yml"
 RULES_DIR = ".ai/rules/project"
 REPORT_IN_WORK, REPORT_IN_REPO = "standards-report.md", ".ai/standards-report.md"
 EXCLUDE_LINES = ["/.ai/kanon.yml", "/.ai/rules/project/"]
-DEFAULT_SUBJECT = "docs(ai): project overlay from standards-discovery"
 
 
 class GitError(Exception):
@@ -226,25 +225,22 @@ def main(argv=None):
         sub.add_argument("--repo", required=True)
         sub.add_argument("--kanon-root")
         if name == "place":
-            sub.add_argument("--branch")
-            sub.add_argument("--subject", default=DEFAULT_SUBJECT)
+            sub.add_argument("--branch", help="the new branch's name, in the client's style; required when the record says commit_ai_files: yes")
+            sub.add_argument("--subject", help="the commit subject, in the client's style; required when the record says commit_ai_files: yes")
     args = parser.parse_args(argv)
     for flag in ("work", "repo"):
         if not os.path.isdir(getattr(args, flag)):
             parser.error(f"--{flag} is not a directory: {getattr(args, flag)}")
-    branch = None
-    if args.command == "place":
-        branch = args.branch or "standards-discovery/" + datetime.date.today().isoformat()
-        if inventory.git(args.repo, "check-ref-format", f"refs/heads/{branch}").returncode != 0:
-            parser.error(f"--branch is not a valid branch name: {branch}")
+    if args.command == "place" and args.branch and inventory.git(args.repo, "check-ref-format", f"refs/heads/{args.branch}").returncode != 0:
+        parser.error(f"--branch is not a valid branch name: {args.branch}")
 
     try:
-        return run(args, branch)
+        return run(args)
     except (GitError, OSError) as error:
         return emit({"result": "error", "reason": str(error)}, 1)
 
 
-def run(args, branch):
+def run(args):
     policy, overlay = _sibling("check-policy.py"), _sibling("check-overlay.py")
     try:
         with open(os.path.expanduser(args.record), encoding="utf-8") as handle:
@@ -276,10 +272,15 @@ def run(args, branch):
 
     if args.command == "place":
         if commit_ai_files == "no":
-            cmd = shlex.join([
-                "python3", os.path.join(HERE, "place-overlay.py"), "load", "--record", args.record,
-                "--model", args.model, "--work", args.work, "--repo", args.repo,
-            ])
+            words = [
+                "python3", os.path.join(HERE, "place-overlay.py"), "load", "--record", os.path.abspath(os.path.expanduser(args.record)),
+                "--model", args.model, "--work", os.path.abspath(args.work), "--repo", os.path.abspath(args.repo),
+            ]
+            if args.tool != "claude-code":
+                words += ["--tool", args.tool]
+            if args.kanon_root:
+                words += ["--kanon-root", os.path.abspath(args.kanon_root)]
+            cmd = shlex.join(words)
             return emit(
                 {
                     "result": "kept-in-brain", "work": args.work,
@@ -287,7 +288,14 @@ def run(args, branch):
                 },
                 0,
             )
-        return place_on_branch(args.repo, args.work, branch, args.subject, read_at)
+        missing = [flag for flag, value in (("--branch", args.branch), ("--subject", args.subject)) if not value]
+        if missing:
+            print(
+                f"the record says commit_ai_files: yes, so place needs {' and '.join(missing)}, in the client's own style "
+                "(read the subjects and branches in inventory.json)", file=sys.stderr,
+            )
+            return 2
+        return place_on_branch(args.repo, args.work, args.branch, args.subject, read_at)
     if commit_ai_files != "no":
         return stop(reason="the record says commit_ai_files: yes, so the overlay goes to a branch with `place`, not into the working tree")
     return load_into_tree(args.repo, args.work)
