@@ -421,6 +421,7 @@ export const classRegex = (value) => (value.includes('*')
   : `^${escapeRegex(value)}(\\\\|$)`);
 
 const classLike = (value) => ({ type: 'classLike', value: classRegex(value) });
+const allowedName = (item) => `${item} (allowed)`;
 
 // Expands a string or list that may hold whole-element {param} tokens. `missing` collects absent parameters.
 function expandList(list, values, missing) {
@@ -449,13 +450,25 @@ export function buildLayers(layersSpec, values) {
       });
     }
     for (const name of shared) layers.push({ name, collectors: [classLike(name)] });
-    if (allow.length > 0) layers.push({ name: 'Allowed', collectors: allow.map(classLike) });
+    // An allow-listed class stays bound by its own module's rules: it sits in `<module> (allowed)`, which has its module's
+    // ruleset, and every other module may depend on it.
+    if (allow.length > 0) {
+      for (const item of items) {
+        layers.push({ name: allowedName(item), collectors: allow.map((a) => ({ type: 'bool', must: [classLike(item), classLike(a)] })) });
+      }
+    }
     layers.push({
       name: `Other than ${layersSpec.per}`,
       collectors: [{ type: 'bool', must: [classLike('*')], must_not: [...items, ...shared, ...allow].map(classLike) }],
       proofOnly: true,
     });
-    for (const from of items) for (const to of items) if (from !== to) edges.push([from, to]);
+    for (const from of items) {
+      for (const to of items) {
+        if (from === to) continue;
+        edges.push([from, to]);
+        if (allow.length > 0) edges.push([allowedName(from), to]);
+      }
+    }
   } else {
     const side = (key) => {
       const list = expandList(layersSpec[key], values, missing);
