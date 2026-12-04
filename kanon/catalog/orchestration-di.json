@@ -224,7 +224,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "ORCH-041",
@@ -242,7 +242,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -479,7 +479,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "ORCH-044",
@@ -497,7 +497,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -572,7 +572,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -657,7 +657,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -717,7 +717,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

@@ -706,7 +706,7 @@ test('words and code spans of every converted family match its base fixture (cri
   assert.ok(convertedRows(root).some((row) => row.family === 'orchestration-di'));
   assert.deepEqual(baseFixtureProblems(root, fixtures, repoRoot), []);
   const base = readFileSync(path.join(fixtures, 'orchestration-di.base.md'), 'utf8');
-  assert.equal(spans(base).length, 79);
+  assert.equal(spans(base).length, 86);
 });
 
 test('a converted family with no base fixture is reported by name', (t) => {

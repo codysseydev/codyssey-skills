@@ -145,7 +145,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-054",
@@ -163,7 +163,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-055",
@@ -181,7 +181,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-056",
@@ -200,7 +200,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-057",
@@ -218,7 +218,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-060",
@@ -237,7 +237,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -280,7 +280,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -320,7 +320,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-065",
@@ -339,7 +339,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -577,7 +577,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-050",
@@ -595,7 +595,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-051",
@@ -613,7 +613,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -919,7 +919,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-062",
@@ -937,7 +937,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-null-object-pattern"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -1094,7 +1094,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-059",
@@ -1114,7 +1114,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -1260,7 +1260,7 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -1383,7 +1383,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     }
