@@ -113,9 +113,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a model factory class that is not declared final, outside read-model factories.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nclass InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n}",
+            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nfinal class InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n\n    public function paid(): static\n    {\n        return $this->state(fn (): array => ['paid_at' => now()]);\n    }\n}"
+          },
           "status": "active"
         },
         {
