@@ -29,9 +29,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags calls to app(), resolve() and $container->get() in production classes.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Billing\\Invoice;\nuse Billing\\InvoiceMailer;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $invoice = Invoice::findOrFail($command->invoiceId);\n        $invoice->issue();\n\n        app(InvoiceMailer::class)->send($invoice);\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nuse Billing\\Invoice;\nuse Billing\\InvoiceMailer;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private InvoiceMailer $mailer) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $invoice = Invoice::findOrFail($command->invoiceId);\n        $invoice->issue();\n\n        $this->mailer->send($invoice);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency"
           ],
@@ -363,7 +367,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -852,7 +856,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `new DateTimeImmutable()` and `new DateTimeImmutable('now')` with no explicit time argument, and calls to `time()` and `date()` without a timestamp, in production classes. Allow-list a clock adapter.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

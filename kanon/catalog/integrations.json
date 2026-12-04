@@ -20,9 +20,13 @@
             {
               "tool": "Deptrac",
               "coverage": "Flags a handler or job class that depends on a vendor SDK or HTTP client namespace instead of the gateway.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ChargeCustomer;\n\nuse Stripe\\StripeClient;\n\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private StripeClient $stripe) {}\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $this->stripe->charges->create(['amount' => $command->amountInCents]);\n    }\n}",
+            "good": "namespace App\\Billing\\ChargeCustomer;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private PaymentGateway $gateway) {}\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $this->gateway->charge($command->amountInCents);\n    }\n}"
+          },
           "status": "active"
         },
         {
@@ -174,9 +178,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags an env() call outside the config directory.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Stripe;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal readonly class StripeGateway implements PaymentGateway\n{\n    public function __construct(private StripeConnector $connector) {}\n\n    public function charge(int $amount): void\n    {\n        $this->connector->authenticate(env('STRIPE_SECRET'));\n        $this->connector->send('charges', ['amount' => $amount]);\n    }\n}",
+            "good": "namespace App\\Billing\\Stripe;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal readonly class StripeGateway implements PaymentGateway\n{\n    public function __construct(private StripeConnector $connector) {}\n\n    public function charge(int $amount): void\n    {\n        $this->connector->authenticate(config('services.stripe.secret'));\n        $this->connector->send('charges', ['amount' => $amount]);\n    }\n}"
+          },
           "status": "active"
         },
         {

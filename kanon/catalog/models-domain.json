@@ -743,9 +743,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a thrown framework or generic exception (`NotFoundHttpException`, `RuntimeException`) in handler and model classes; `ModelNotFoundException` from `findOrFail()` stays allowed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        if ($order->isCancelled()) {\n            throw new \\RuntimeException('Order already cancelled.');\n        }\n\n        $order->cancel();\n    }\n}",
+            "good": "namespace App\\Orders;\n\nuse DomainException;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class OrderAlreadyCancelled extends DomainException {}\n\nclass Order extends Model\n{\n    public function cancel(): void\n    {\n        if ($this->isCancelled()) {\n            throw new OrderAlreadyCancelled($this->id);\n        }\n\n        $this->status = 'cancelled';\n        $this->save();\n    }\n\n    public function isCancelled(): bool\n    {\n        return $this->status === 'cancelled';\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -802,6 +806,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\ListOrders;\n\nfinal readonly class OrderStatusCounter\n{\n    public function count(array $orders): array\n    {\n        $counts = [];\n\n        foreach ($orders as $order) {\n            $counts[$order->status] = ($counts[$order->status] ?? 0) + 1;\n        }\n\n        return $counts;\n    }\n}",
+            "good": "namespace App\\Orders\\ListOrders;\n\nuse App\\Orders\\Order;\n\nfinal readonly class OrderStatusCounter\n{\n    /**\n     * @param list<Order> $orders\n     * @return array<string, int>\n     */\n    public function count(array $orders): array\n    {\n        $counts = [];\n\n        foreach ($orders as $order) {\n            $counts[$order->status] = ($counts[$order->status] ?? 0) + 1;\n        }\n\n        return $counts;\n    }\n}"
+          },
           "status": "active"
         },
         {

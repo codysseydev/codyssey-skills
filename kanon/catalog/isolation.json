@@ -24,9 +24,13 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        Invoice::issueFor($order->id, $order->total);\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nuse Billing\\Invoice\\Invoice;\nuse Framework\\Messaging\\CommandHandler;\n\nfinal readonly class IssueInvoiceCommandHandler implements CommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        Invoice::issueFor($command->orderId, $command->totalInCents);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -100,9 +104,13 @@
             {
               "tool": "Deptrac",
               "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Orders\\Order\\Order;\n\nfinal class Invoice extends Model\n{\n    public function order()\n    {\n        return $this->belongsTo(Order::class);\n    }\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse Framework\\Persistence\\HasUlid;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Invoice extends Model\n{\n    use HasUlid;\n\n    // a plain ULID column, not a relationship to another module's model\n    public function orderId(): string\n    {\n        return $this->order_id;\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -187,9 +195,13 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per application namespace, with no dependency allowed in either direction.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Admin\\Orders;\n\nuse Web\\Orders\\Order;\n\nfinal readonly class ListOrdersController\n{\n    public function __invoke(): int\n    {\n        return Order::query()->count();\n    }\n}",
+            "good": "namespace Admin\\Orders;\n\nuse Admin\\Orders\\AdminOrder;\nuse Framework\\Http\\Controller;\n\nfinal readonly class ListOrdersController implements Controller\n{\n    public function __invoke(): int\n    {\n        return AdminOrder::query()->count();\n    }\n}"
+          },
           "status": "active"
         },
         {
@@ -215,9 +227,13 @@
             {
               "tool": "Deptrac",
               "coverage": "Catches a provider that names another application's event by `::class`. A listener registered by string FQCN is not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Admin\\Providers;\n\nuse Admin\\Orders\\RecordOrderPlaced;\nuse Illuminate\\Support\\Facades\\Event;\nuse Illuminate\\Support\\ServiceProvider;\nuse Web\\Orders\\OrderPlaced;\n\nfinal class AdminEventServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        Event::listen(OrderPlaced::class, RecordOrderPlaced::class);\n    }\n}",
+            "good": "namespace Admin\\Providers;\n\nuse Admin\\Orders\\OrderApproved;\nuse Admin\\Orders\\RecordOrderApproved;\nuse Illuminate\\Support\\Facades\\Event;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class AdminEventServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        Event::listen(OrderApproved::class, RecordOrderApproved::class);\n    }\n}"
+          },
           "status": "active"
         },
         {

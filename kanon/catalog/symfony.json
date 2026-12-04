@@ -25,9 +25,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags $container->get() calls in production classes.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Psr\\Container\\ContainerInterface;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(InvoiceRepository::class)->add(Invoice::issue($command->invoiceId));\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->add(Invoice::issue($command->invoiceId));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/inject-symfony-services-dont-fetch-them",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
@@ -90,7 +94,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `getenv()`, `$_ENV` and `$_SERVER` reads outside `Framework\\`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1605,7 +1609,7 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule flags the 403 status passed to a Response or JsonResponse inside a *Controller class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1689,7 +1693,7 @@
             {
               "tool": "Deptrac",
               "coverage": "A layer rule bars the admin layer from depending on the customer role enums. It does not see the firewall wiring.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2681,7 +2685,7 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

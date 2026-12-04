@@ -28,6 +28,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $orderId): void\n    {\n        // the actor id comes from the request body\n        $this->handler->__invoke(new CancelOrderCommand($orderId, $request->user_id));\n    }\n}",
+            "good": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $orderId): void\n    {\n        // the actor id comes from the authenticated principal\n        $this->handler->__invoke(new CancelOrderCommand($orderId, (string) $request->user()->getKey(), $request->input('reason')));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -93,6 +97,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Teams\\RenameTeam;\n\nuse App\\Teams\\Team;\nuse App\\Teams\\TeamAccessDenied;\n\nfinal readonly class RenameTeamCommandHandler\n{\n    public function __invoke(RenameTeamCommand $command): void\n    {\n        $team = Team::find($command->teamId);\n\n        if ($team === null || $team->owner_id !== $command->actorId) {\n            throw new TeamAccessDenied($command->teamId);\n        }\n\n        $team->rename($command->name);\n    }\n}",
+            "good": "namespace App\\Teams\\RenameTeam;\n\nuse App\\Teams\\Team;\n\nfinal readonly class RenameTeamCommandHandler\n{\n    public function __invoke(RenameTeamCommand $command): void\n    {\n        Team::findByIdForAdminOrFail($command->teamId, $command->actorId)->rename($command->name);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -160,6 +168,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __invoke(Request $request, string $orderId)\n    {\n        if (! $request->user()->can('cancel', $orderId)) {\n            return response()->json(['message' => 'Forbidden'], 403);\n        }\n\n        return response()->noContent();\n    }\n}",
+            "good": "namespace App\\Orders\\CancelOrder;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(CancelOrderCommand $command)\n    {\n        // the handler's gate throws OrderAccessDenied, which renders itself as 403\n        $this->handler->__invoke($command);\n\n        return response()->noContent();\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -265,9 +277,13 @@
             {
               "tool": "Deptrac",
               "coverage": "Forbids the admin panel layer from depending on the customer app's role enums. Does not see which guard a panel is configured with.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Admin\\Users;\n\nuse Customer\\Role\\CustomerRole;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class ListUsersController\n{\n    public function __invoke(Request $request): bool\n    {\n        return $request->user()->role === CustomerRole::Admin;\n    }\n}",
+            "good": "namespace Admin\\Users;\n\nuse Admin\\Auth\\AdminRole;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class ListUsersController\n{\n    public function __invoke(Request $request): bool\n    {\n        return $request->user()->role === AdminRole::ManageUsers;\n    }\n}"
+          },
           "status": "active"
         }
       ]

@@ -178,9 +178,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags an env() call outside the config directory.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Reporting\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class InvoiceSummary extends Model\n{\n    public function getConnectionName(): string\n    {\n        return env('REPORTING_DB_CONNECTION', 'reporting');\n    }\n}",
+            "good": "namespace App\\Reporting\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class InvoiceSummary extends Model\n{\n    public function getConnectionName(): string\n    {\n        return config('database.reporting_connection');\n    }\n}"
+          },
           "duplicate_of": "INT-011",
           "status": "active"
         },
