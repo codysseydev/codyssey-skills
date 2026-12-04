@@ -101,3 +101,11 @@ The 17 recipe checks plus `kanon-codebase-audit-tests`, from a clean clone at th
 - Adding `detect` data to the 111 rules without it: a follow-up issue.
 - Monthly comparison (#46) and client report formatting.
 - Any rule wording or keyword.
+
+## Decided after approval (2026-12-04)
+
+- Signals: only `[...]`, `{`, `}` and a `*` touching a name character are placeholders. Other brackets and a free-standing `*` are literal code. Two or more `(` make a pseudo chain, and four or more plain lowercase words make prose. Both never match.
+- The skip list (`vendor`, `node_modules`, `storage`, `public`, `var`) applies at any depth. A broad-word hit alone makes a file pre-filtered. A path match counts as one hit.
+- A rule whose detect is entirely unmatchable counts as having no detect, so its family's fallback route applies. Measured, all 7 AUTH rules and FIL-002, FIL-004, FIL-005, HTTP-003, PERF-001, PHP-006 and TEST-005 are such rules, so the plan's line "authorization and performance have detect on every rule" holds only on paper.
+- php-core has rules without detect (PHP-003, PHP-004, PHP-005, PHP-008), so its fallback `**/*.php` routes every PHP hotspot. Criterion 3 therefore holds on real data only for files the fallbacks do not cover, until the follow-up issue adds detect to those rules. Accepted and documented.
+- `--no-renames` stays: history before a rename is not followed.

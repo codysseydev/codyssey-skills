@@ -7,10 +7,9 @@
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 
 export const SKIP_SEGMENTS = ['vendor', 'node_modules', 'storage', 'public', 'var'];
 export const SCOPE_PREFIXES = ['config/', 'database/migrations/', 'bootstrap/', 'routes/'];
@@ -20,6 +19,8 @@ export const MIN_HOTSPOTS = 10;
 export const WINDOW_MONTHS = 12;
 
 class InputError extends Error {}
+
+let FRAMEWORK_FAMILIES = null;
 
 // ---- scope -----------------------------------------------------------------------------
 export function inScope(file) {
@@ -36,7 +37,8 @@ export function classifySignal(signal) {
   if (PLACEHOLDER.test(signal)) return { why: 'placeholder or glob character' };
   if ((signal.match(/\(/g) ?? []).length >= 2) return { why: 'pseudo call chain' };
   if (signal.split(/\s+/).filter((word) => PLAIN_WORD.test(word)).length >= 4) return { why: 'prose' };
-  if (signal.includes('()') || signal.includes('(...)')) return { needle: signal.slice(0, signal.indexOf('(') + 1) };
+  const trimmed = signal.trim();
+  if (trimmed.endsWith('()') || trimmed.endsWith('(...)')) return { needle: trimmed.slice(0, trimmed.indexOf('(') + 1) };
   return { needle: signal };
 }
 
@@ -75,14 +77,23 @@ function countOccurrences(text, needle) {
 }
 
 // ---- git -------------------------------------------------------------------------------
-function git(repo, args, input) {
+function git(repo, args, input, badInput = false) {
   const result = spawnSync('git', ['-C', repo, ...args], { input, maxBuffer: 1 << 30 });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new InputError(`git ${args[0]} failed in ${repo}: ${result.stderr.toString().trim().split('\n')[0]}`);
+  if (result.status !== 0) {
+    const Failure = badInput ? InputError : Error;
+    throw new Failure(`git ${args[0]} failed in ${repo}: ${result.stderr.toString().trim().split('\n')[0]}`);
+  }
   return result.stdout;
 }
 
-const gitText = (repo, args) => git(repo, args).toString('utf8').trim();
+const gitText = (repo, args, badInput = false) => git(repo, args, undefined, badInput).toString('utf8').trim();
+
+function checkRepo(repo) {
+  const top = gitText(repo, ['rev-parse', '--show-toplevel'], true);
+  if (realpathSync(top) !== realpathSync(repo)) throw new InputError(`--repo ${repo} is not the top level of its git repository (${top}); pass the top level`);
+  gitText(repo, ['rev-parse', '--verify', 'HEAD'], true);
+}
 
 function listTree(repo) {
   const files = [];
@@ -121,7 +132,7 @@ export function monthsBefore(isoDate, months) {
 
 function churn(repo, since, present) {
   const counts = new Map();
-  const log = git(repo, ['log', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', '--format=', 'HEAD']);
+  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', '--format=', 'HEAD']);
   for (const file of log.toString('utf8').split('\0')) {
     if (present.has(file)) counts.set(file, (counts.get(file) ?? 0) + 1);
   }
@@ -186,7 +197,12 @@ function compileRules(detect, framework) {
   if (!Array.isArray(detect?.rules)) throw new InputError('the detect file has no "rules" array');
   const unmatchable = { signals: [], paths: [] };
   const rules = [];
-  const withoutDetect = new Set();
+  const noDetect = new Map();
+  const dead = [];
+  const fallbackRule = (rule) => {
+    if (!noDetect.has(rule.family)) noDetect.set(rule.family, []);
+    noDetect.get(rule.family).push(rule.id);
+  };
   for (const rule of detect.rules) {
     if (!inFramework.has(rule.family)) continue;
     const compiled = { id: rule.id, family: rule.family, globs: [], needles: [] };
@@ -199,21 +215,25 @@ function compileRules(detect, framework) {
       if (verdict.why) unmatchable.signals.push({ id: rule.id, signal, why: verdict.why });
       else compiled.needles.push(verdict.needle);
     }
-    if (rule.paths === undefined && rule.signals === undefined) withoutDetect.add(rule.family);
+    if (rule.paths === undefined && rule.signals === undefined) fallbackRule(rule);
+    else if (compiled.globs.length + compiled.needles.length === 0) {
+      dead.push(rule.id);
+      fallbackRule(rule);
+    }
     rules.push(compiled);
   }
   const order = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) || ((a.signal ?? a.path) < (b.signal ?? b.path) ? -1 : (a.signal ?? a.path) > (b.signal ?? b.path) ? 1 : 0);
   unmatchable.signals.sort(order);
   unmatchable.paths.sort(order);
-  return { rules, unmatchable, withoutDetect };
+  return { rules, unmatchable, noDetect, dead: dead.sort() };
 }
 
-function compileFallbacks(routes, framework, withoutDetect) {
+function compileFallbacks(routes, framework, noDetect) {
   const table = routes?.[framework];
   if (typeof table !== 'object' || table === null) throw new InputError(`the routes file has no "${framework}" table`);
   const fallbacks = new Map();
   for (const family of FRAMEWORK_FAMILIES[framework]) {
-    if (withoutDetect.has(family) && Array.isArray(table[family])) fallbacks.set(family, table[family].map(globToRegExp));
+    if (noDetect.has(family) && Array.isArray(table[family])) fallbacks.set(family, table[family].map(globToRegExp));
   }
   return fallbacks;
 }
@@ -253,15 +273,16 @@ export function plan(args) {
   const repo = path.resolve(args.repo);
   const detect = readJson(args.detect, 'detect file');
   const routes = readJson(args.routes, 'routes file');
-  const { rules, unmatchable, withoutDetect } = compileRules(detect, args.framework);
-  const fallbacks = compileFallbacks(routes, args.framework, withoutDetect);
+  const { rules, unmatchable, noDetect, dead } = compileRules(detect, args.framework);
+  const fallbacks = compileFallbacks(routes, args.framework, noDetect);
 
+  checkRepo(repo);
   const head = gitText(repo, ['rev-parse', 'HEAD']);
-  const headDate = gitText(repo, ['log', '-1', '--format=%cs', 'HEAD']);
+  const headDate = gitText(repo, ['log', '--no-show-signature', '-1', '--format=%cs', 'HEAD']);
   const since = args.since ?? monthsBefore(headDate, WINDOW_MONTHS);
-  const roots = gitText(repo, ['log', '--max-parents=0', '--format=%ct', 'HEAD']).split('\n').map(Number);
-  const fullHistory = Math.min(...roots) >= Date.parse(`${since}T00:00:00Z`) / 1000;
+  const roots = gitText(repo, ['log', '--no-show-signature', '--max-parents=0', '--format=%ct', 'HEAD']).split('\n').map(Number);
   const shallow = gitText(repo, ['rev-parse', '--is-shallow-repository']) === 'true';
+  const fullHistory = !shallow && Math.min(...roots) >= Date.parse(`${since}T00:00:00Z`) / 1000;
   const dirty = gitText(repo, ['status', '--porcelain']) !== '';
 
   const tree = listTree(repo);
@@ -296,6 +317,8 @@ export function plan(args) {
     shallow,
     dirty,
     unmatchable,
+    dead_detect: dead,
+    fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
     families: Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]])),
     files: files.map(({ path: p, commits, hotspot, decision, families, hits, reason }) => ({
       path: p,
@@ -311,36 +334,69 @@ export function plan(args) {
 
 // ---- report ----------------------------------------------------------------------------
 const FALLBACK_LABEL = 'routed by family fallback, not rule detect';
+const UNUSUAL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029`]/;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// A repo-derived name that could break out of a code span or a line is shown JSON-escaped.
+export function unusualName(name) {
+  return UNUSUAL.test(name);
+}
+
+export function nameSpan(name) {
+  if (!unusualName(name)) return `\`${name}\``;
+  const escaped = JSON.stringify(name).replace(/[\u007f-\u009f\u2028\u2029`]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return `\`${escaped}\``;
+}
 
 export function renderCoverage(coverage) {
   const out = ['## Coverage', ''];
   const { window: win, files } = coverage;
   out.push(`Churn window: commits since ${win.since}. Cut: top ${coverage.top_percent}% of ${coverage.in_scope_count} in-scope files at ${coverage.head.slice(0, 12)}, at least ${MIN_HOTSPOTS} files, ${coverage.hotspot_count} hotspots.`);
+  out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
   if (coverage.dirty) out.push('', 'The working tree is dirty. Only content at HEAD was read; uncommitted changes were excluded.');
+
+  const fallbackFamilies = Object.entries(coverage.fallback_families ?? {});
+  const dead = coverage.dead_detect ?? [];
+  if (fallbackFamilies.length > 0 || dead.length > 0) out.push('', '### Family fallback', '');
+  for (const [family, ids] of fallbackFamilies) {
+    out.push(
+      family === 'php-core'
+        ? `- php-core routes every PHP hotspot by fallback because ${ids.join(', ')} have no detect.`
+        : `- ${family} routes files matching its fallback patterns by fallback because ${ids.join(', ')} have no detect.`
+    );
+  }
+  if (dead.length > 0) out.push(`- Detect unmatchable, family routed by fallback: ${dead.join(', ')}.`);
 
   const deep = files.filter((f) => f.decision === 'deep');
   out.push('', `### Deep read (${deep.length})`, '');
   if (deep.length === 0) out.push('None.');
   for (const f of deep) {
     const parts = f.families.map(({ family, reasons }) => `${family}: ${reasons.length === 1 && reasons[0] === 'family fallback' ? FALLBACK_LABEL : reasons.join(', ')}`);
-    out.push(`- \`${f.path}\` (${f.commits} commits): ${parts.join('; ')}`);
+    out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${parts.join('; ')}`);
   }
 
   const pre = files.filter((f) => f.decision === 'pre-filtered');
   out.push('', `### Files pre-filtered, not verified (${pre.length})`, '');
   if (pre.length === 0) out.push('None.');
   else out.push('No auditor read these files. The rule IDs below matched a rule detect pattern; a match is a lead, not a finding.', '');
-  for (const f of pre) out.push(`- \`${f.path}\` (${f.commits} commits): ${Object.entries(f.hits).map(([id, n]) => `${id} x${n}`).join(', ')}`);
+  for (const f of pre) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${Object.entries(f.hits).map(([id, n]) => `${id} x${n}`).join(', ')}`);
 
   const unread = files.filter((f) => f.decision === 'none');
   const hotUnread = unread.filter((f) => f.hotspot);
   out.push('', `### No read (${unread.length})`, '');
   if (hotUnread.length > 0) out.push('Hotspots with no read:', '');
-  for (const f of hotUnread) out.push(`- \`${f.path}\` (${f.commits} commits): ${f.reason}`);
-  const rest = unread.length - hotUnread.length;
-  out.push('', `${rest} other in-scope file(s) were not hotspots and matched no rule detect pattern.`);
+  for (const f of hotUnread) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
+  const cold = unread.filter((f) => !f.hotspot);
+  const onlyFallback = cold.filter((f) => f.families.length > 0).length;
+  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`);
+
+  const odd = files.filter((f) => unusualName(f.path));
+  if (odd.length > 0) {
+    out.push('', `### Unusual file names (${odd.length})`, '', 'These names hold control characters or a backtick, so they are shown JSON-escaped.', '');
+    for (const f of odd) out.push(`- ${nameSpan(f.path)}`);
+  }
 
   const { signals, paths } = coverage.unmatchable;
   out.push('', `### Unmatchable detect data (${signals.length} signals, ${paths.length} paths)`, '');
@@ -351,8 +407,15 @@ export function renderCoverage(coverage) {
 }
 
 // ---- main ------------------------------------------------------------------------------
-export function main(argv) {
+export async function main(argv) {
   try {
+    try {
+      ({ FRAMEWORK_FAMILIES } = await import('../../kanon-pr-audit/scripts/findings.mjs'));
+    } catch (error) {
+      if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+      console.error('hotspots.mjs: the kanon-pr-audit skill is missing: install it next to kanon-codebase-audit (needs ../../kanon-pr-audit/scripts/findings.mjs)');
+      return 1;
+    }
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);
@@ -384,4 +447,4 @@ function writeOut(file, text) {
 }
 
 const isMain = import.meta.main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href);
-if (isMain) process.exitCode = main(process.argv.slice(2));
+if (isMain) process.exitCode = await main(process.argv.slice(2));

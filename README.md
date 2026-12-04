@@ -57,9 +57,9 @@ Five folders, five different jobs:
 
 Install `laravel-kanon` and `kanon-pr-audit` together (and `symfony-kanon` for Symfony
 apps). Install `kanon-codebase-audit` with them: it imports `kanon-pr-audit`'s findings
-script and reads the same references. The audit reads the rulebook's `references/` folder, so the folders must sit
-next to each other. Install `nextjs-kanon` and `nextjs-kanon-audit` together for the
-same reason.
+script and reads the same references. The audit reads the rulebook's `references/`
+folder, so the folders must sit next to each other. Install `nextjs-kanon` and
+`nextjs-kanon-audit` together for the same reason.
 
 ### Changing a rule
 
@@ -191,15 +191,16 @@ writes them into the Desktop task folders.
 
 Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/`
 to use it in every project. Install `laravel-kanon`, `kanon-pr-audit` and
-`kanon-codebase-audit` side by side, and `nextjs-kanon` and `nextjs-kanon-audit` side by side. Install
-`symfony-kanon` next to `laravel-kanon` too, because it reads files from
+`kanon-codebase-audit` side by side, and `nextjs-kanon` and `nextjs-kanon-audit` side by
+side. Install `symfony-kanon` next to `laravel-kanon` too, because it reads files from
 `laravel-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
-`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot of the Kanon catalog and reference files), the Kanon
-skills (`laravel-kanon`, `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`,
-`nextjs-kanon-audit`, `kanon-pr-audit`, `kanon-codebase-audit`) and the scheduled task prompts, run the install script from a
-checkout of this repo:
+`event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
+of the Kanon catalog and reference files), the Kanon skills (`laravel-kanon`,
+`laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
+`kanon-pr-audit`, `kanon-codebase-audit`) and the scheduled task prompts, run the install
+script from a checkout of this repo:
 
 ```
 node playbooks/scripts/install.mjs --source .

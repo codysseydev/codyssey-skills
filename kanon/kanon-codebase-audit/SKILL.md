@@ -29,6 +29,8 @@ Install next to `kanon-pr-audit` and `laravel-kanon`, and next to `symfony-kanon
 
 ### 1. Scope at HEAD
 
+Run steps 1 and 3 from `<repo>` (or use `git -C <repo>`), and pass the repository top level as `<repo>`: the script rejects a subfolder.
+
 ```bash
 git rev-parse HEAD
 git status --porcelain
@@ -61,7 +63,7 @@ node <skill>/scripts/hotspots.mjs plan --repo <repo> --framework laravel|symfony
   [--since <YYYY-MM-DD>] [--top-percent <n>] --out <scratch>/coverage.json
 ```
 
-The script counts commits per in-scope file over the churn window (default: 12 months before the HEAD commit, or the full history when the repo is younger), takes the top 20% of files (at least 10; `--top-percent` and `--since` override) and routes each file to families. The routes come from the rules' `detect` data; a family that has rules with no `detect` also routes by file patterns, and such a file is labelled "routed by family fallback, not rule detect". Exit 2 means bad input: fix what the message names. Exit 1: stop and report the message.
+The script counts commits per in-scope file over the churn window (default: 12 months before the HEAD commit, or the full history when the repo is younger), takes the top 20% of files (at least 10; `--top-percent` and `--since` override) and routes each file to families. The routes come from the rules' `detect` data; a family that has rules with no `detect` also routes by file patterns, and such a file is labelled "routed by family fallback, not rule detect". A rule whose `detect` can never match counts as having none. While `php-core` has rules without `detect`, its fallback routes every PHP hotspot to the `php-core` auditor, so a PHP hotspot is never skipped; the Coverage section says so. Exit 2 means bad input: fix what the message names. Exit 1: stop and report the message.
 
 Read `<scratch>/coverage.json`. Its `families` object maps each family to the hotspot files to deep-read. A shallow clone cuts the history short (`shallow` is true): tell the user the hotspots are unreliable and suggest `git fetch --unshallow`.
 
@@ -88,7 +90,7 @@ node <pr-skill>/scripts/findings.mjs --framework laravel|symfony \
 node <skill>/scripts/hotspots.mjs report --coverage <scratch>/coverage.json --out <scratch>/coverage.md
 ```
 
-`<date>`, `<n>` and `<k>` come from `coverage.json` (`window.since`, `top_percent`, `hotspot_count`). Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings.
+Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. `<date>`, `<n>` and `<k>` come from `coverage.json` (`window.since`, `top_percent`, `hotspot_count`). Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings.
 
 Present `<scratch>/report.md` followed by `<scratch>/coverage.md`. Keep `findings.json` and `coverage.json`: the findings file has the same schema as a PR audit, so the two compare.
 
