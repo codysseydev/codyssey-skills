@@ -68,6 +68,16 @@ def run_script(name, *args, cwd=None):
     return done.returncode, done.stdout, done.stderr
 
 
+def skill_copy_in(folder):
+    """Copy the Kanon and this skill into folder/kanon, as a client repo that vendors them would hold. Returns the copied skill folder."""
+    kanon = os.path.join(folder, "kanon")
+    for rel in ("catalog", "laravel-kanon/references", "symfony-kanon/references"):
+        shutil.copytree(os.path.join(REPO_ROOT, "kanon", rel), os.path.join(kanon, rel))
+    skill = os.path.join(kanon, "standards-discovery")
+    shutil.copytree(SKILL, skill, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    return skill
+
+
 def run_json(name, *args, cwd=None):
     code, out, err = run_script(name, *args, cwd=cwd)
     try:
@@ -95,17 +105,18 @@ def snapshot(root):
 
 
 def build_client(dest):
-    """The fixture repo in dest: three commits, a feature branch, CLAUDE.fixture.md as CLAUDE.md.
+    """The fixture repo in dest: three commits, a feature branch, CLAUDE.fixture.md as CLAUDE.md and AGENTS.fixture.md as AGENTS.md.
 
-    Returns {"read_at", "commit_2"}. The rename keeps a second CLAUDE.md out of this repo's tree.
+    Returns {"read_at", "commit_2"}. The rename keeps a second CLAUDE.md and AGENTS.md out of this repo's tree.
     """
     shutil.copytree(CLIENT, dest)
-    os.rename(os.path.join(dest, "CLAUDE.fixture.md"), os.path.join(dest, "CLAUDE.md"))
+    for name in ("CLAUDE", "AGENTS"):
+        os.rename(os.path.join(dest, f"{name}.fixture.md"), os.path.join(dest, f"{name}.md"))
     git(dest, "init", "-q", "-b", "main")
     # The scripts drop every GIT_* variable, so the identity for place's commit-tree lives in the repo.
     git(dest, "config", "user.name", "t")
     git(dest, "config", "user.email", "t@example.com")
-    setup = ["CLAUDE.md", ".php-cs-fixer.dist.php", "composer.json", ".aiignore", "app/Legacy/OldBilling.php"]
+    setup = ["CLAUDE.md", "AGENTS.md", ".php-cs-fixer.dist.php", "composer.json", ".aiignore", "app/Legacy/OldBilling.php"]
     handlers = ["app/Orders/CreateOrderHandler.php", "app/Orders/CancelOrderHandler.php"]
     rest = ["app/Http/Controllers/OrderController.php", "tests/Orders/CreateOrderHandlerTest.php"]
     shas = []

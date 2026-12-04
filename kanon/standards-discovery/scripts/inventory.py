@@ -40,6 +40,7 @@ _DOCS_TEXT = r"(\.(md|markdown|rst|txt))?"
 SOURCE_KINDS = {
     "instructions": [
         r"(.*/)?CLAUDE\.md", r"(.*/)?AGENTS\.md", r"\.cursor/rules/.*", r"\.cursorrules", r"\.github/copilot-instructions\.md",
+        r"\.ai/rules/.*\.md",
     ],
     "docs": [
         rf"(?i)readme{_DOCS_TEXT}", rf"(?i)(\.github/|docs/)?contributing{_DOCS_TEXT}", r"docs/.*\.(md|markdown|rst|txt)",
@@ -53,6 +54,11 @@ SOURCE_KINDS = {
     "scripts": [r"(.*/)?composer\.json", r"(.*/)?package\.json"],
     "pr_templates": [
         r"(?i)(\.github/|docs/)?pull_request_template\.md", r"(?i)\.github/pull_request_template/.*\.md",
+    ],
+    "architecture_tests": [r"(?i)(.*/)?tests?/arch(itecture)?/.*\.php", r"(.*/)?[A-Za-z0-9_]*Arch(itecture)?Test\.php"],
+    "framework_config": [
+        r"config/packages/.*\.(ya?ml|php)", r"config/routes\.[a-z]+", r"config/routes/.*\.(ya?ml|php|xml)",
+        r"config/services(_[a-z]+)?\.(ya?ml|php|xml)", r"config/bundles\.php",
     ],
 }
 SOURCE_RE = {kind: [re.compile(p) for p in patterns] for kind, patterns in SOURCE_KINDS.items()}
@@ -183,20 +189,28 @@ def ignored_by(repo, blob, sha):
     return set(_names(proc))
 
 
-def tracked_files(repo, sha):
-    """The regular files in the tree of sha, without links and submodules and without vendor folders."""
-    proc = git(repo, "ls-tree", "-r", "-z", "--full-tree", sha)
+def tracked_entries(repo, sha):
+    """{path: (blob oid, byte size)} for the regular files in the tree of sha, without links and submodules and without vendor folders.
+
+    The size is None when the blob is not in the local object store."""
+    proc = git(repo, "ls-tree", "-r", "-l", "-z", "--full-tree", sha)
     if proc.returncode != 0:
         raise Stop(f"git ls-tree failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
-    paths = set()
+    entries = {}
     for entry in _names(proc):
         meta, _, path = entry.partition("\t")
-        if meta.split()[0] in (SYMLINK, GITLINK):
+        mode, _, oid, size = meta.split()
+        if mode in (SYMLINK, GITLINK):
             continue
         if set(path.split("/")) & set(DROPPED_FOLDERS):
             continue
-        paths.add(path)
-    return sorted(paths)
+        entries[path] = (oid, int(size) if size.isdigit() else None)
+    return entries
+
+
+def tracked_files(repo, sha):
+    """The regular files in the tree of sha, sorted."""
+    return sorted(tracked_entries(repo, sha))
 
 
 def classify(files):
@@ -209,16 +223,123 @@ def sibling_kind(path):
     return last_word.group(0) if last_word else stem
 
 
-def siblings(repo, php_files, sha):
-    """Up to 3 PHP files per class kind, the most recently committed before sha first."""
+MAX_KINDS = 25
+MAX_PER_KIND = 3
+# A sibling is a pattern to read, not a data file. A class past 32 KiB is a seeder or a generated table: its first
+# lines show the pattern and the rest is rows. It would take a third of a 100 KB reader group alone. In the test
+# runs the largest class file was 19 KB apart from two seeders of 57 KB and 106 KB.
+MAX_SIBLING_BYTES = 32 * 1024
+# One pass over the file. Comments, strings and `new class` are matched first and skipped, so only a real declaration
+# reaches the last alternative. An unterminated string or comment runs to the end of the text, as PHP reads it, so a failed
+# start never rescans the rest of the file. `#[` starts an attribute, not a comment, and the attribute's own text is just scanned.
+PHP_TOKEN = re.compile(
+    r"""/\*.*?(?:\*/|\Z)|//[^\n]*|\#(?!\[)[^\n]*|'(?:\\.|[^'\\])*(?:'|\\?\Z)|"(?:\\.|[^"\\])*(?:"|\\?\Z)
+    |\bnew[ \t\r\n]+(?:readonly[ \t\r\n]+)?class\b
+    |(?P<declaration>(?<![\w$:>\\])(?:class|interface|trait|enum)[ \t\r\n]+[A-Za-z_\x80-\U0010ffff])""",
+    re.DOTALL | re.VERBOSE,
+)
+
+
+def declares_class(text):
+    """True when text declares a class, interface, trait or enum outside a comment or a string, on any line."""
+    return any(found.group("declaration") for found in PHP_TOKEN.finditer(text))
+
+
+def read_blobs(repo, wanted):
+    """{path: text} for wanted, a {path: oid} map, through one `git cat-file --batch`. Raises Stop on a blob that is not in the object store."""
+    paths = list(wanted)
+    proc = git(repo, "cat-file", "--batch", input="".join(f"{wanted[path]}\n" for path in paths).encode())
+    if proc.returncode != 0:
+        raise Stop(f"git cat-file failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    data, position, found = proc.stdout, 0, {}
+    for path in paths:
+        end = data.find(b"\n", position)
+        if end < 0:
+            raise Stop(f"git cat-file printed no answer for {path}")
+        header = data[position:end].decode("utf-8", "replace").split()
+        if len(header) != 3 or header[1] != "blob":
+            raise Stop(f"{path} {MISSING}")
+        if not header[2].isdigit() or end + 1 + int(header[2]) > len(data):
+            raise Stop(f"git cat-file printed a cut-off answer for {path}")
+        size = int(header[2])
+        found[path] = data[end + 1:end + 1 + size].decode("utf-8", "replace")
+        position = end + 1 + size + 1
+    return found
+
+
+def class_files(repo, php_files, entries):
+    """The PHP files that declare a class, interface, trait or enum, at most MAX_SIBLING_BYTES each."""
+    small = {path: entries[path][0] for path in php_files if not path.endswith(".blade.php") and (entries[path][1] or 0) <= MAX_SIBLING_BYTES}
+    return [path for path, text in read_blobs(repo, small).items() if declares_class(text)] if small else []
+
+
+ARCHITECTURE_CONFIG = re.compile(r"(.*/)?(phparkitect\.php|deptrac\.ya?ml|phpstan(\.dist)?\.neon(\.dist)?)")
+PATH_RUN = re.compile(r"[\w./-]+")
+IN_A_TEST_FOLDER = re.compile(r"(?<!\w)tests?/")
+ABSTRACT_CLASS = re.compile(r"^[ \t]*(?:#\[[^\]\n]*\][ \t]*)*abstract[ \t]+(?:readonly[ \t]+)?class[ \t]", re.MULTILINE)
+
+
+def named_test_files(text):
+    """The `.php` paths in text that sit under a test/ or tests/ folder. Linear in len(text): it splits into runs of
+    path characters and looks at each run once, with no pattern that backtracks across a long line."""
+    return [run for run in PATH_RUN.findall(text) if run.endswith(".php") and IN_A_TEST_FOLDER.search(run)]
+
+
+def architecture_tests(repo, files, entries, sources):
+    """The architecture tests and the test base classes among files, sorted.
+
+    The path kinds (a tests/Architecture folder, an ArchTest file), every abstract class in a file named
+    *TestCase.php, and the existing test files that phparkitect, deptrac or PHPStan configs name by path.
+    """
+    found = set(sources["architecture_tests"])
+    present = set(files)
+    base_classes = {path: entries[path][0] for path in files if path.endswith("TestCase.php")}
+    found |= {path for path, text in read_blobs(repo, base_classes).items() if ABSTRACT_CLASS.search(text)}
+    configs = {path: entries[path][0] for path in sources["linters"] if ARCHITECTURE_CONFIG.fullmatch(path)}
+    for text in read_blobs(repo, configs).values():
+        for named in named_test_files(text[:MAX_SIBLING_BYTES]):
+            candidate = re.sub(r"^(?:\.{0,2}/)+", "", named)
+            found |= {candidate} & present
+    return sorted(found)
+
+
+def siblings(repo, php_files, sha, entries):
+    """Up to 3 PHP files for each of the 25 class kinds with the most files, the most recently committed before sha first.
+
+    Only class files count: a file with no class, interface, trait or enum (a bootstrap script, an index, a config
+    array), a Blade template and a file over MAX_SIBLING_BYTES form no kind. Kinds tied on file count are kept by name.
+    """
     order = _names(log(repo, "--format=", "--name-only", "-z", sha, "--"))
     rank = {}
     for index, name in enumerate(order):
         rank.setdefault(name, index)
     kinds = collections.defaultdict(list)
-    for path in php_files:
+    for path in class_files(repo, php_files, entries):
         kinds[sibling_kind(path)].append(path)
-    return {kind: sorted(paths, key=lambda p: (rank.get(p, len(order)), p))[:3] for kind, paths in sorted(kinds.items())}
+    biggest = sorted(kinds, key=lambda kind: (-len(kinds[kind]), kind))[:MAX_KINDS]
+    return {kind: sorted(kinds[kind], key=lambda p: (rank.get(p, len(order)), p))[:MAX_PER_KIND] for kind in sorted(biggest)}
+
+
+FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def commit_subjects(repo, sha):
+    """The last 50 commits reachable from sha as [{"sha", "subject"}], newest first, so a reader can cite commit:<sha>.
+
+    The output is NUL-separated (`-z` with %H%x00%s), so a subject holding a vertical tab, U+0085 or any other
+    character that str.splitlines() breaks on stays one subject. Raises Stop when a sha is not 40 hex digits.
+    """
+    fields = _text(log(repo, "-z", "-50", "--format=%H%x00%s", sha, "--")).split("\0")
+    if fields and fields[-1] == "":
+        fields.pop()
+    if len(fields) % 2:
+        raise Stop("git log printed commit subjects in a shape the script does not read")
+    subjects = []
+    for found, subject in zip(fields[0::2], fields[1::2]):
+        if not FULL_SHA.fullmatch(found):
+            raise Stop("git log printed a commit id that is not 40 hex digits")
+        subjects.append({"sha": found, "subject": subject})
+    return subjects
 
 
 def branches(repo):
@@ -231,16 +352,21 @@ def branches(repo):
 
 
 def listing(repo, sha, ignored):
-    """What may be read at commit sha: {"tracked", "sources", "code", "siblings"}, ignored paths left out of all but tracked.
+    """What may be read at commit sha: {"tracked", "sources", "code", "siblings", "sizes"}, ignored paths left out of all but tracked.
+    sizes maps each listed path to its byte size at sha, None when its blob is missing.
 
     check-overlay.py calls this too, so the paths a citation may name never come from inventory.json.
     """
-    tracked = tracked_files(repo, sha)
+    entries = tracked_entries(repo, sha)
+    tracked = sorted(entries)
     files = [f for f in tracked if f not in ignored]
     sources = classify(files)
-    code = [f for f in files if CODE_FILE.fullmatch(f) and not CONFIG_FILE.fullmatch(f.rsplit("/", 1)[-1]) and f not in sources["linters"]]
+    sources["architecture_tests"] = architecture_tests(repo, files, entries, sources)
+    code = [f for f in files if CODE_FILE.fullmatch(f) and not CONFIG_FILE.fullmatch(f.rsplit("/", 1)[-1]) and f not in sources["linters"] and f not in sources["framework_config"]]
     php = [f for f in code if f.endswith(".php")]
-    return {"tracked": tracked, "sources": sources, "code": code, "siblings": siblings(repo, php, sha)}
+    found = {"tracked": tracked, "sources": sources, "code": code, "siblings": siblings(repo, php, sha, entries)}
+    found["sizes"] = {path: entries[path][1] for path in sorted(listed_paths(found))}
+    return found
 
 
 def listed_paths(found):
@@ -270,7 +396,7 @@ def differs_from(repo, sha, path):
         return True
 
 
-EMPTY = {"tracked": [], "sources": {kind: [] for kind in SOURCE_KINDS}, "code": [], "siblings": {}}
+EMPTY = {"tracked": [], "sources": {kind: [] for kind in SOURCE_KINDS}, "code": [], "siblings": {}, "sizes": {}}
 
 
 def build(repo):
@@ -301,7 +427,8 @@ def build(repo):
         "sources": sources,
         "code_files": len(found["code"]),
         "siblings": found["siblings"],
-        "commit_subjects": _text(log(repo, "-50", "--format=%s", read_at, "--")).splitlines() if read_at else [],
+        "sizes": found["sizes"],
+        "commit_subjects": commit_subjects(repo, read_at) if read_at else [],
         "branches": branches(repo),
     }
 
