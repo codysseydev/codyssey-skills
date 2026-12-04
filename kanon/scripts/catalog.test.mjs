@@ -22,6 +22,7 @@ const script = path.join(here, 'catalog.mjs');
 const fixtures = path.join(here, 'fixtures');
 const ORCH_REF = 'kanon/laravel-kanon/references/orchestration-di.md';
 const ORCH_JSON = 'kanon/catalog/orchestration-di.json';
+const DETECT = 'kanon/kanon-codebase-audit/references/detect.json';
 
 const read = (root, rel) => readFileSync(path.join(root, rel), 'utf8');
 const readJson = (root, rel) => JSON.parse(read(root, rel));
@@ -47,6 +48,10 @@ function makeRoot(t) {
     if (!existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
     mkdirSync(path.join(root, path.dirname(row.reference)), { recursive: true });
     cpSync(path.join(repoRoot, row.reference), path.join(root, row.reference));
+  }
+  if (existsSync(path.join(repoRoot, DETECT))) {
+    mkdirSync(path.dirname(path.join(root, DETECT)), { recursive: true });
+    cpSync(path.join(repoRoot, DETECT), path.join(root, DETECT));
   }
   return root;
 }
@@ -296,6 +301,88 @@ test('a candidate entry is left out of the generated reference', (t) => {
   assert.ok(!text.includes('ORCH-005') && !text.includes('recoverIfPastDue'));
   assert.ok(text.includes('`ORCH-004`') && text.includes('`ORCH-006`'));
   assert.equal(run(root, 'check').status, 0);
+});
+
+test('generate writes detect.json with the exact shape, active rules only, sorted by ID', (t) => {
+  const root = makeRoot(t);
+  const cat = readJson(root, ORCH_JSON);
+  find(cat, 'ORCH-005').entry.status = 'deprecated';
+  find(cat, 'ORCH-006').entry.status = 'candidate';
+  const { entry: bare } = find(cat, 'ORCH-004');
+  delete bare.detect;
+  find(cat, 'ORCH-007').entry.detect = { paths: ['app/**/Zed.php', 'a/*.php'], signals: ['b()', 'a()'] };
+  find(cat, 'ORCH-008').entry.detect = { signals: ['only()'] };
+  writeJson(root, ORCH_JSON, cat);
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  assert.ok(gen.lines.includes(`wrote ${DETECT}`), gen.out);
+
+  const text = read(root, DETECT);
+  assert.ok(text.endsWith('}\n') && text.startsWith('{\n  "generated"'));
+  const data = JSON.parse(text);
+  assert.deepEqual(Object.keys(data), ['generated', 'rules']);
+  assert.equal(data.generated, 'From kanon/catalog by kanon/scripts/catalog.mjs generate. Do not edit.');
+  assert.equal(text, JSON.stringify(data, null, 2) + '\n');
+
+  const ids = data.rules.map((r) => r.id);
+  assert.deepEqual(ids, [...ids].sort());
+  assert.ok(!ids.includes('ORCH-005') && !ids.includes('ORCH-006'));
+  const active = new Set();
+  for (const name of readdirSync(path.join(root, 'kanon/catalog'))) {
+    if (name === 'schema.json' || name === 'families.json') continue;
+    const c = readJson(root, `kanon/catalog/${name}`);
+    for (const sec of c.sections) {
+      for (const e of sec.entries) if (typeof e === 'object' && e.id && e.status === 'active') active.add(e.id);
+    }
+  }
+  assert.deepEqual(ids, [...active].sort());
+
+  const byId = new Map(data.rules.map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(byId.get('ORCH-004')), ['id', 'family', 'keyword']);
+  const seven = byId.get('ORCH-007');
+  assert.deepEqual(Object.keys(seven), ['id', 'family', 'keyword', 'paths', 'signals']);
+  assert.deepEqual(seven.paths, ['app/**/Zed.php', 'a/*.php']);
+  assert.deepEqual(seven.signals, ['b()', 'a()']);
+  assert.deepEqual(Object.keys(byId.get('ORCH-008')), ['id', 'family', 'keyword', 'signals']);
+  assert.equal(seven.family, 'orchestration-di');
+  assert.equal(seven.keyword, find(cat, 'ORCH-007').entry.keyword);
+  assert.equal(run(root, 'check').status, 0);
+});
+
+test('a missing detect.json fails check and names it', (t) => {
+  const root = makeRoot(t);
+  rmSync(path.join(root, DETECT), { force: true });
+  const r = run(root, 'check');
+  assert.equal(r.status, 1);
+  assert.equal(r.lines.length, 1, r.out);
+  assert.ok(r.lines[0].startsWith(`${DETECT}: missing; run "node kanon/scripts/catalog.mjs generate"`), r.out);
+});
+
+test('a drifted detect.json fails check, and a catalog detect edit without generate drifts it', (t) => {
+  const root = makeRoot(t);
+  writeFileSync(path.join(root, DETECT), read(root, DETECT).replace('"rules"', '"rulez"'));
+  let r = run(root, 'check');
+  assert.equal(r.status, 1);
+  assert.equal(r.lines.length, 1, r.out);
+  assert.ok(r.lines[0].startsWith(`${DETECT}: `), r.out);
+  assert.ok(r.lines[0].includes('generated') && r.lines[0].includes('node kanon/scripts/catalog.mjs generate'), r.out);
+
+  assert.equal(run(root, 'generate').status, 0);
+  assert.equal(run(root, 'check').status, 0);
+  const cat = readJson(root, ORCH_JSON);
+  find(cat, 'ORCH-004').entry.detect = { signals: ['drift()'] };
+  writeJson(root, ORCH_JSON, cat);
+  r = run(root, 'check');
+  assert.equal(r.status, 1);
+  assert.ok(r.lines.some((l) => l.startsWith(`${DETECT}: `)), r.out);
+});
+
+test('the committed detect.json equals what generate produces from the repo catalog', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kanon-detect-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  cpSync(path.join(repoRoot, 'kanon', 'catalog'), path.join(root, 'kanon', 'catalog'), { recursive: true });
+  assert.equal(run(root, 'generate').status, 0);
+  assert.equal(read(repoRoot, DETECT), read(root, DETECT));
 });
 
 test('generate writes nothing when the catalog has a problem', (t) => {
@@ -731,9 +818,10 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/laravel-kanon/references',
     'kanon/symfony-kanon/references',
     'kanon/kanon-pr-audit/references',
+    'kanon/kanon-codebase-audit/references',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'symfony-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
     for (const m of text.matchAll(/`(?:references\/)?([a-z][a-z-]*)\.md`/g)) named.add(m[1]);
   }

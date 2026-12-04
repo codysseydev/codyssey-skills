@@ -1,0 +1,2692 @@
+{
+  "generated": "From kanon/catalog by kanon/scripts/catalog.mjs generate. Do not edit.",
+  "rules": [
+    {
+      "id": "ARCH-001",
+      "family": "architecture",
+      "keyword": "MUST",
+      "paths": [
+        "app/Services/**",
+        "app/Repositories/**",
+        "app/Actions/**"
+      ]
+    },
+    {
+      "id": "ARCH-002",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ARCH-003",
+      "family": "architecture",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ARCH-004",
+      "family": "architecture",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "ARCH-005",
+      "family": "architecture",
+      "keyword": "MUST",
+      "paths": [
+        "**/*Command.php",
+        "**/*CommandHandler.php",
+        "**/*Controller.php",
+        "**/*Request.php",
+        "**/*Resource.php",
+        "**/*Query.php",
+        "**/*QueryHandler.php"
+      ]
+    },
+    {
+      "id": "ARCH-006",
+      "family": "architecture",
+      "keyword": "MUST",
+      "paths": [
+        "**/Controllers/**",
+        "**/Requests/**",
+        "**/Resources/**",
+        "**/Enums/**",
+        "**/Events/**",
+        "**/Listeners/**"
+      ]
+    },
+    {
+      "id": "ARCH-007",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ARCH-008",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ARCH-009",
+      "family": "architecture",
+      "keyword": "MUST",
+      "signals": [
+        "Bus::map("
+      ]
+    },
+    {
+      "id": "ARCH-010",
+      "family": "architecture",
+      "keyword": "SHOULD NOT",
+      "paths": [
+        "**/Lifecycle/**",
+        "**/Queries/**"
+      ]
+    },
+    {
+      "id": "ARCH-011",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ARCH-012",
+      "family": "architecture",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ARCH-013",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ARCH-014",
+      "family": "architecture",
+      "keyword": "MUST NOT",
+      "signals": [
+        "Manager",
+        "Processor",
+        "Helper",
+        "Util",
+        "Registry",
+        "Resolver",
+        "Transformer",
+        "Ingest",
+        "Upsert",
+        "Outcome",
+        "Service"
+      ]
+    },
+    {
+      "id": "ARCH-015",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ARCH-016",
+      "family": "architecture",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "AUTH-001",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "a handler that trusts a `user_id`, `team_id`, or `role` from the request body"
+      ]
+    },
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "fetch by id, then check"
+      ]
+    },
+    {
+      "id": "AUTH-003",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "`find()` plus a manual check in the handler"
+      ]
+    },
+    {
+      "id": "AUTH-004",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "a controller that builds a 403 response inline"
+      ]
+    },
+    {
+      "id": "AUTH-005",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "a Form Request with no `authorize()` of its own"
+      ]
+    },
+    {
+      "id": "AUTH-006",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "ability middleware given as a string literal instead of a typed constant like `'abilities:'.PublishingAbility::NAME`"
+      ]
+    },
+    {
+      "id": "AUTH-007",
+      "family": "authorization",
+      "keyword": "MUST",
+      "signals": [
+        "an admin panel on the customer app's guard",
+        "an admin panel that reads the customer app's role enums",
+        "an admin panel with no `canAccessPanel()`-style access check"
+      ]
+    },
+    {
+      "id": "AUTH-008",
+      "family": "authorization",
+      "keyword": "MUST"
+    },
+    {
+      "id": "AUTH-009",
+      "family": "authorization",
+      "keyword": "MUST"
+    },
+    {
+      "id": "FIL-001",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "{Resource}ResourceServiceProvider",
+        "boot()",
+        "Gate::policy(OrderReadModel::class, OrderPolicy::class)"
+      ]
+    },
+    {
+      "id": "FIL-002",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "Bus::map([...])"
+      ]
+    },
+    {
+      "id": "FIL-003",
+      "family": "filament",
+      "keyword": "MAY"
+    },
+    {
+      "id": "FIL-004",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "{Action}Command",
+        "{Action}CommandHandler",
+        "*ByAdmin",
+        "*ByPlatformAdmin"
+      ]
+    },
+    {
+      "id": "FIL-005",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "*ReadModel",
+        "*RequestedByAdmin"
+      ]
+    },
+    {
+      "id": "FIL-006",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "->using()"
+      ]
+    },
+    {
+      "id": "FIL-007",
+      "family": "filament",
+      "keyword": "MUST"
+    },
+    {
+      "id": "FIL-008",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "table()",
+        "form()",
+        "infolist()",
+        "OrdersTable::configure($table)",
+        "UserForm::configure($schema)",
+        "OrderInfolist::configure($schema)"
+      ]
+    },
+    {
+      "id": "FIL-009",
+      "family": "filament",
+      "keyword": "MUST NOT",
+      "signals": [
+        "ListRecords",
+        "ViewRecord",
+        "infolist()",
+        "form()"
+      ]
+    },
+    {
+      "id": "FIL-010",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "Admin $admin",
+        "User",
+        "mixed"
+      ]
+    },
+    {
+      "id": "FIL-011",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "*StatsQuery",
+        "getStats()"
+      ]
+    },
+    {
+      "id": "FIL-012",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "$pollingInterval = null"
+      ]
+    },
+    {
+      "id": "FIL-013",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "Filament\\Support\\Contracts\\HasLabel",
+        "HasColor"
+      ]
+    },
+    {
+      "id": "FIL-014",
+      "family": "filament",
+      "keyword": "MUST NOT",
+      "signals": [
+        "->numeric()",
+        "->rules(['integer', 'min:1'])"
+      ]
+    },
+    {
+      "id": "FIL-015",
+      "family": "filament",
+      "keyword": "MUST",
+      "signals": [
+        "Livewire::test(...)",
+        "Filament::setCurrentPanel(...)",
+        "setUp()"
+      ]
+    },
+    {
+      "id": "HTTP-001",
+      "family": "http-api",
+      "keyword": "MUST",
+      "paths": [
+        "{module}-routes.php"
+      ],
+      "signals": [
+        "loadRoutesFrom()",
+        "Route::prefix('api')->middleware('api')->group(...)"
+      ]
+    },
+    {
+      "id": "HTTP-002",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-003",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "{module}.{resource}.{action}"
+      ]
+    },
+    {
+      "id": "HTTP-004",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-005",
+      "family": "http-api",
+      "keyword": "MUST",
+      "paths": [
+        "bootstrap/app.php"
+      ]
+    },
+    {
+      "id": "HTTP-006",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "auth:sanctum",
+        "verified"
+      ]
+    },
+    {
+      "id": "HTTP-007",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "throttle:"
+      ]
+    },
+    {
+      "id": "HTTP-008",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "abilities:",
+        "can:"
+      ]
+    },
+    {
+      "id": "HTTP-009",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "isMethod()"
+      ]
+    },
+    {
+      "id": "HTTP-010",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "required",
+        "nullable",
+        "sometimes"
+      ]
+    },
+    {
+      "id": "HTTP-011",
+      "family": "http-api",
+      "keyword": "SHOULD",
+      "signals": [
+        "prohibited"
+      ]
+    },
+    {
+      "id": "HTTP-012",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "date_format:Y-m-d",
+        "$request->date()",
+        "date"
+      ]
+    },
+    {
+      "id": "HTTP-013",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "Rule::enum()",
+        "orderBy()",
+        "where()"
+      ]
+    },
+    {
+      "id": "HTTP-014",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-015",
+      "family": "http-api",
+      "keyword": "MUST NOT",
+      "signals": [
+        "validated()",
+        "create()",
+        "update()"
+      ]
+    },
+    {
+      "id": "HTTP-016",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "withResponse()",
+        "->response()->setStatusCode(201)"
+      ]
+    },
+    {
+      "id": "HTTP-017",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-018",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "JsonResource"
+      ]
+    },
+    {
+      "id": "HTTP-019",
+      "family": "http-api",
+      "keyword": "MUST NOT",
+      "signals": [
+        "$this->items->map(...)",
+        "::collection()"
+      ]
+    },
+    {
+      "id": "HTTP-020",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-021",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "data",
+        "meta",
+        "links",
+        "message",
+        "errors"
+      ]
+    },
+    {
+      "id": "HTTP-022",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "->toIso8601String()"
+      ]
+    },
+    {
+      "id": "HTTP-023",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "when(...)",
+        "whenLoaded(...)"
+      ]
+    },
+    {
+      "id": "HTTP-024",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "#[Endpoint]",
+        "#[Group]",
+        "#[Response]",
+        "#[Authenticated]",
+        "#[UrlParam]",
+        "knuckleswtf/scribe"
+      ]
+    },
+    {
+      "id": "HTTP-025",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "#[Response]"
+      ]
+    },
+    {
+      "id": "HTTP-026",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "#[UrlParam]"
+      ]
+    },
+    {
+      "id": "HTTP-027",
+      "family": "http-api",
+      "keyword": "MUST",
+      "paths": [
+        "bootstrap/app.php"
+      ],
+      "signals": [
+        "loadRoutesFrom()"
+      ]
+    },
+    {
+      "id": "HTTP-028",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "markProcessed()",
+        "markFailed($error)"
+      ]
+    },
+    {
+      "id": "HTTP-029",
+      "family": "http-api",
+      "keyword": "MUST",
+      "signals": [
+        "$tries",
+        "$backoff"
+      ]
+    },
+    {
+      "id": "HTTP-030",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-031",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-032",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-033",
+      "family": "http-api",
+      "keyword": "MAY"
+    },
+    {
+      "id": "INT-001",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
+      "id": "INT-002",
+      "family": "integrations",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "INT-003",
+      "family": "integrations",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "INT-004",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
+      "id": "INT-005",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
+      "id": "INT-006",
+      "family": "integrations",
+      "keyword": "MUST",
+      "signals": [
+        "final readonly"
+      ]
+    },
+    {
+      "id": "INT-007",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
+      "id": "INT-008",
+      "family": "integrations",
+      "keyword": "MUST",
+      "signals": [
+        "final readonly"
+      ]
+    },
+    {
+      "id": "INT-009",
+      "family": "integrations",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "INT-010",
+      "family": "integrations",
+      "keyword": "MUST NOT",
+      "signals": [
+        "Request",
+        "$body",
+        "HasJsonBody",
+        "defaultBody()",
+        "array $payload",
+        "MockClient",
+        "MockResponse",
+        "$connector->withMockClient()"
+      ]
+    },
+    {
+      "id": "INT-011",
+      "family": "integrations",
+      "keyword": "MUST",
+      "signals": [
+        "env()"
+      ]
+    },
+    {
+      "id": "INT-012",
+      "family": "integrations",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "INT-013",
+      "family": "integrations",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "INT-014",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
+      "id": "INT-015",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-001",
+      "family": "isolation",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ISO-002",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-003",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-004",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-005",
+      "family": "isolation",
+      "keyword": "MUST",
+      "signals": [
+        "belongsTo"
+      ]
+    },
+    {
+      "id": "ISO-006",
+      "family": "isolation",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ISO-007",
+      "family": "isolation",
+      "keyword": "MUST",
+      "signals": [
+        "ConnectionInterface"
+      ]
+    },
+    {
+      "id": "ISO-008",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-009",
+      "family": "isolation",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ISO-010",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-011",
+      "family": "isolation",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ISO-012",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-013",
+      "family": "isolation",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ISO-014",
+      "family": "isolation",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ISO-015",
+      "family": "isolation",
+      "keyword": "MAY"
+    },
+    {
+      "id": "ISO-016",
+      "family": "isolation",
+      "keyword": "MAY"
+    },
+    {
+      "id": "MD-001",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "$casts",
+        "casts()"
+      ]
+    },
+    {
+      "id": "MD-002",
+      "family": "models-domain",
+      "keyword": "MUST NOT",
+      "signals": [
+        "$fillable",
+        "$guarded"
+      ]
+    },
+    {
+      "id": "MD-003",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "Model::shouldBeStrict()",
+        "Model::unguard()"
+      ]
+    },
+    {
+      "id": "MD-004",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        ": HasMany",
+        ": BelongsTo"
+      ]
+    },
+    {
+      "id": "MD-005",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "HasFactory",
+        "@use HasFactory<XFactory>"
+      ]
+    },
+    {
+      "id": "MD-006",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-007",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-008",
+      "family": "models-domain",
+      "keyword": "MUST NOT",
+      "signals": [
+        "save()",
+        "saving",
+        "updated"
+      ]
+    },
+    {
+      "id": "MD-009",
+      "family": "models-domain",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "MD-010",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "Model::query()",
+        "DB::"
+      ]
+    },
+    {
+      "id": "MD-011",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-012",
+      "family": "models-domain",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "MD-013",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-014",
+      "family": "models-domain",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "MD-015",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "create()",
+        "update()"
+      ]
+    },
+    {
+      "id": "MD-016",
+      "family": "models-domain",
+      "keyword": "SHOULD",
+      "signals": [
+        "fromArray()",
+        "fromRow()"
+      ]
+    },
+    {
+      "id": "MD-017",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "case ACTIVE = 'active'"
+      ]
+    },
+    {
+      "id": "MD-018",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "label()"
+      ]
+    },
+    {
+      "id": "MD-019",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "is_active",
+        "isActive()"
+      ]
+    },
+    {
+      "id": "MD-020",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-021",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "Event"
+      ]
+    },
+    {
+      "id": "MD-022",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-023",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "final readonly"
+      ]
+    },
+    {
+      "id": "MD-024",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "final readonly"
+      ]
+    },
+    {
+      "id": "MD-025",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-026",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-027",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-028",
+      "family": "models-domain",
+      "keyword": "SHOULD",
+      "signals": [
+        "wasRejected()",
+        "isHigherThan()"
+      ]
+    },
+    {
+      "id": "MD-029",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "render(): JsonResponse"
+      ]
+    },
+    {
+      "id": "MD-030",
+      "family": "models-domain",
+      "keyword": "MUST NOT",
+      "signals": [
+        "findOrFail()",
+        "ModelNotFoundException"
+      ]
+    },
+    {
+      "id": "MD-031",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-032",
+      "family": "models-domain",
+      "keyword": "MUST NOT",
+      "signals": [
+        "NotFoundHttpException",
+        "RuntimeException"
+      ]
+    },
+    {
+      "id": "MD-033",
+      "family": "models-domain",
+      "keyword": "MUST",
+      "signals": [
+        "@param list<string>",
+        "@return array<string, mixed>"
+      ]
+    },
+    {
+      "id": "MD-034",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-035",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-036",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-037",
+      "family": "models-domain",
+      "keyword": "MAY"
+    },
+    {
+      "id": "ORCH-001",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-002",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-003",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-004",
+      "family": "orchestration-di",
+      "keyword": "MAY"
+    },
+    {
+      "id": "ORCH-005",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-006",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-007",
+      "family": "orchestration-di",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "ORCH-008",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-009",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-010",
+      "family": "orchestration-di",
+      "keyword": "MAY"
+    },
+    {
+      "id": "ORCH-011",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-012",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-013",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-014",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-015",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-016",
+      "family": "orchestration-di",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "ORCH-017",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-018",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-019",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-020",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-021",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-022",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-023",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-024",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-025",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-026",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-027",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-028",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-029",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-030",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-031",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-032",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-033",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-034",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-035",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-036",
+      "family": "orchestration-di",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "ORCH-037",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-038",
+      "family": "orchestration-di",
+      "keyword": "MAY"
+    },
+    {
+      "id": "ORCH-039",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PERF-001",
+      "family": "performance",
+      "keyword": "MUST NOT",
+      "signals": [
+        "all()->filter()",
+        "get()->where()"
+      ]
+    },
+    {
+      "id": "PERF-002",
+      "family": "performance",
+      "keyword": "SHOULD",
+      "signals": [
+        "whereHas()",
+        "withCount()"
+      ]
+    },
+    {
+      "id": "PERF-003",
+      "family": "performance",
+      "keyword": "MUST NOT",
+      "signals": [
+        "$with"
+      ]
+    },
+    {
+      "id": "PERF-004",
+      "family": "performance",
+      "keyword": "MUST",
+      "signals": [
+        "select()",
+        "relation:columns"
+      ]
+    },
+    {
+      "id": "PERF-005",
+      "family": "performance",
+      "keyword": "SHOULD",
+      "signals": [
+        "SELECT *"
+      ]
+    },
+    {
+      "id": "PERF-006",
+      "family": "performance",
+      "keyword": "SHOULD",
+      "signals": [
+        "Model::query()",
+        "toBase()"
+      ]
+    },
+    {
+      "id": "PERS-001",
+      "family": "persistence",
+      "keyword": "MUST",
+      "signals": [
+        "down()"
+      ]
+    },
+    {
+      "id": "PERS-002",
+      "family": "persistence",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PERS-003",
+      "family": "persistence",
+      "keyword": "MUST",
+      "signals": [
+        "status",
+        "boolean('is_active')"
+      ]
+    },
+    {
+      "id": "PERS-004",
+      "family": "persistence",
+      "keyword": "MUST",
+      "signals": [
+        "->foreign()"
+      ]
+    },
+    {
+      "id": "PERS-005",
+      "family": "persistence",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PERS-006",
+      "family": "persistence",
+      "keyword": "MUST",
+      "signals": [
+        "final class",
+        "definition(): array",
+        "->state(...)"
+      ]
+    },
+    {
+      "id": "PERS-007",
+      "family": "persistence",
+      "keyword": "MUST",
+      "signals": [
+        "env()"
+      ]
+    },
+    {
+      "id": "PERS-008",
+      "family": "persistence",
+      "keyword": "MAY"
+    },
+    {
+      "id": "PERS-009",
+      "family": "persistence",
+      "keyword": "MUST NOT",
+      "signals": [
+        "$listen"
+      ]
+    },
+    {
+      "id": "PERS-010",
+      "family": "persistence",
+      "keyword": "MAY"
+    },
+    {
+      "id": "PERS-011",
+      "family": "persistence",
+      "keyword": "MUST",
+      "signals": [
+        "Model::shouldBeStrict()",
+        "Model::unguard()"
+      ]
+    },
+    {
+      "id": "PERS-012",
+      "family": "persistence",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "PHP-001",
+      "family": "php-core",
+      "keyword": "MUST NOT",
+      "signals": [
+        "app()",
+        "resolve()",
+        "$container->get()"
+      ]
+    },
+    {
+      "id": "PHP-002",
+      "family": "php-core",
+      "keyword": "MUST NOT",
+      "signals": [
+        "getInstance()",
+        "$this->app->singleton(...)"
+      ]
+    },
+    {
+      "id": "PHP-003",
+      "family": "php-core",
+      "keyword": "SHOULD NOT"
+    },
+    {
+      "id": "PHP-004",
+      "family": "php-core",
+      "keyword": "MAY"
+    },
+    {
+      "id": "PHP-005",
+      "family": "php-core",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "PHP-006",
+      "family": "php-core",
+      "keyword": "SHOULD NOT",
+      "signals": [
+        "a->b()->c()->d()"
+      ]
+    },
+    {
+      "id": "PHP-007",
+      "family": "php-core",
+      "keyword": "SHOULD",
+      "signals": [
+        "readonly"
+      ]
+    },
+    {
+      "id": "PHP-008",
+      "family": "php-core",
+      "keyword": "SHOULD NOT"
+    },
+    {
+      "id": "PHP-048",
+      "family": "php-core",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "REL-001",
+      "family": "reliability",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "SYM-001",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "$container->get()"
+      ]
+    },
+    {
+      "id": "SYM-002",
+      "family": "symfony",
+      "keyword": "MUST"
+    },
+    {
+      "id": "SYM-003",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "ContainerInterface",
+        "Psr\\Container\\ContainerInterface"
+      ]
+    },
+    {
+      "id": "SYM-004",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "getenv(",
+        "$_ENV",
+        "$_SERVER"
+      ]
+    },
+    {
+      "id": "SYM-005",
+      "family": "symfony",
+      "keyword": "MAY",
+      "signals": [
+        "#[AutowireLocator",
+        "getSubscribedServices("
+      ]
+    },
+    {
+      "id": "SYM-006",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "lint:container"
+      ]
+    },
+    {
+      "id": "SYM-007",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "CacheInterface",
+        "#[AsMessageHandler(bus: 'query.bus')]",
+        "MiddlewareInterface"
+      ]
+    },
+    {
+      "id": "SYM-008",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "->get('",
+        "expiresAfter("
+      ]
+    },
+    {
+      "id": "SYM-009",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "#[AsMessageHandler(bus: 'command.bus')]",
+        "*Command.php"
+      ]
+    },
+    {
+      "id": "SYM-010",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "**/*Command.php",
+        "**/*Query.php",
+        "**/*Handler.php",
+        "**/*Controller.php",
+        "**/*Request.php",
+        "**/*Resource.php"
+      ]
+    },
+    {
+      "id": "SYM-011",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "**/Controller/**",
+        "**/Request/**",
+        "**/Resource/**",
+        "**/Enum/**",
+        "**/Event/**",
+        "**/Entity/**",
+        "**/Repository/**",
+        "**/Message/**",
+        "**/Dto/**"
+      ]
+    },
+    {
+      "id": "SYM-012",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[AsMessageHandler",
+        "command.bus",
+        "query.bus"
+      ]
+    },
+    {
+      "id": "SYM-013",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "->dispatch(new"
+      ]
+    },
+    {
+      "id": "SYM-014",
+      "family": "symfony",
+      "keyword": "MUST"
+    },
+    {
+      "id": "SYM-015",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "final readonly class"
+      ]
+    },
+    {
+      "id": "SYM-016",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[AsMessageHandler",
+        "__invoke"
+      ]
+    },
+    {
+      "id": "SYM-017",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "__invoke(",
+        ": array",
+        ": void"
+      ]
+    },
+    {
+      "id": "SYM-018",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "EventDispatcherInterface",
+        "MessageBusInterface",
+        "#[ORM\\Entity]"
+      ]
+    },
+    {
+      "id": "SYM-019",
+      "family": "symfony",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "SYM-020",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "MailerInterface",
+        "SendEmailMessage"
+      ]
+    },
+    {
+      "id": "SYM-021",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "#[ORM\\Entity]"
+      ]
+    },
+    {
+      "id": "SYM-022",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "DispatchAfterCurrentBusStamp"
+      ]
+    },
+    {
+      "id": "SYM-023",
+      "family": "symfony",
+      "keyword": "MUST"
+    },
+    {
+      "id": "SYM-024",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "command.bus",
+        "query.bus",
+        "event.bus"
+      ]
+    },
+    {
+      "id": "SYM-025",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "allow_no_handlers",
+        "#[AsMessageHandler(bus: 'event.bus')]"
+      ]
+    },
+    {
+      "id": "SYM-026",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "validation",
+        "#[Assert\\"
+      ]
+    },
+    {
+      "id": "SYM-027",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "wrapInTransaction(",
+        "->flush()",
+        "beginTransaction("
+      ]
+    },
+    {
+      "id": "SYM-028",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "HandlerFailedException",
+        "getWrappedExceptions("
+      ]
+    },
+    {
+      "id": "SYM-029",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "OBJECT_TO_POPULATE",
+        "ObjectMapper",
+        "->map("
+      ]
+    },
+    {
+      "id": "SYM-030",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php"
+      ],
+      "signals": [
+        "extends AbstractController"
+      ]
+    },
+    {
+      "id": "SYM-031",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php"
+      ],
+      "signals": [
+        "#[Route",
+        "__invoke"
+      ]
+    },
+    {
+      "id": "SYM-032",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php"
+      ],
+      "signals": [
+        "forward("
+      ]
+    },
+    {
+      "id": "SYM-033",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[Route",
+        "match ($request->action)"
+      ]
+    },
+    {
+      "id": "SYM-034",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[Route(",
+        "name:"
+      ]
+    },
+    {
+      "id": "SYM-035",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[MapEntity]",
+        "#[ORM\\Entity]"
+      ]
+    },
+    {
+      "id": "SYM-036",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php"
+      ],
+      "signals": [
+        "->persist(",
+        "->flush("
+      ]
+    },
+    {
+      "id": "SYM-037",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "**/*-routes.php",
+        "**/modules.php"
+      ],
+      "signals": [
+        "->import(",
+        "->prefix('/api')"
+      ]
+    },
+    {
+      "id": "SYM-038",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[RateLimit",
+        "login_throttling",
+        "framework.rate_limiter"
+      ]
+    },
+    {
+      "id": "SYM-039",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[MapRequestPayload]",
+        "#[MapQueryString]",
+        "$validator->validate("
+      ]
+    },
+    {
+      "id": "SYM-040",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "**/*Request.php"
+      ],
+      "signals": [
+        "#[MapRequestPayload]"
+      ]
+    },
+    {
+      "id": "SYM-041",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[MapRequestPayload]",
+        "= null"
+      ]
+    },
+    {
+      "id": "SYM-042",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "ALLOW_EXTRA_ATTRIBUTES",
+        "#[MapRequestPayload"
+      ]
+    },
+    {
+      "id": "SYM-043",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "FORMAT_KEY",
+        "#[Assert\\Date]"
+      ]
+    },
+    {
+      "id": "SYM-044",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[MapQueryString]",
+        "addOrderBy(",
+        "orderBy("
+      ]
+    },
+    {
+      "id": "SYM-045",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[Assert\\"
+      ]
+    },
+    {
+      "id": "SYM-046",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "HTTP_CREATED",
+        "201"
+      ]
+    },
+    {
+      "id": "SYM-047",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "HTTP_NO_CONTENT"
+      ]
+    },
+    {
+      "id": "SYM-048",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "new JsonResponse([",
+        "Resource"
+      ]
+    },
+    {
+      "id": "SYM-049",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "array_map(",
+        "->map("
+      ]
+    },
+    {
+      "id": "SYM-050",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "QueryBus::ask",
+        "$result['"
+      ]
+    },
+    {
+      "id": "SYM-051",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "data",
+        "meta",
+        "links",
+        "application/problem+json"
+      ]
+    },
+    {
+      "id": "SYM-052",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "DATE_ATOM",
+        "DateTimeNormalizer"
+      ]
+    },
+    {
+      "id": "SYM-053",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[OA\\",
+        "nelmio/api-doc-bundle"
+      ]
+    },
+    {
+      "id": "SYM-054",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[OA\\Response"
+      ]
+    },
+    {
+      "id": "SYM-055",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "**/webhook-routes.php"
+      ],
+      "signals": [
+        "RequestParserInterface",
+        "PUBLIC_ACCESS"
+      ]
+    },
+    {
+      "id": "SYM-056",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "markProcessed()",
+        "markFailed(",
+        "#[AsMessage("
+      ]
+    },
+    {
+      "id": "SYM-057",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "#[WithHttpStatus",
+        "HttpExceptionInterface",
+        "catch ("
+      ]
+    },
+    {
+      "id": "SYM-058",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "Security",
+        "TokenStorageInterface",
+        "#[CurrentUser]"
+      ]
+    },
+    {
+      "id": "SYM-059",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "Voter",
+        "isGranted(",
+        "AuthorizationCheckerInterface",
+        "->find("
+      ]
+    },
+    {
+      "id": "SYM-060",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "Response::HTTP_FORBIDDEN",
+        "403",
+        "AccessDeniedException"
+      ]
+    },
+    {
+      "id": "SYM-061",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[IsGranted("
+      ]
+    },
+    {
+      "id": "SYM-062",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "config/packages/security.*"
+      ],
+      "signals": [
+        "access_control",
+        "IS_AUTHENTICATED_FULLY",
+        "PUBLIC_ACCESS"
+      ]
+    },
+    {
+      "id": "SYM-063",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "config/packages/security.*"
+      ],
+      "signals": [
+        "firewalls",
+        "context:",
+        "access_control"
+      ]
+    },
+    {
+      "id": "SYM-064",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[ORM\\Entity]",
+        "public function set"
+      ]
+    },
+    {
+      "id": "SYM-065",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "DispatchAfterCurrentBusStamp"
+      ]
+    },
+    {
+      "id": "SYM-066",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[ORM\\OneToMany",
+        "Collection<"
+      ]
+    },
+    {
+      "id": "SYM-067",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "EntityManagerInterface",
+        "#[ORM\\Entity]"
+      ]
+    },
+    {
+      "id": "SYM-068",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "*/Read/*"
+      ],
+      "signals": [
+        "final readonly",
+        "readOnly: true"
+      ]
+    },
+    {
+      "id": "SYM-069",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "RuntimeException",
+        "NotFoundHttpException"
+      ]
+    },
+    {
+      "id": "SYM-070",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "Symfony\\Component\\HttpFoundation",
+        "Symfony\\Component\\HttpKernel",
+        "Doctrine\\"
+      ]
+    },
+    {
+      "id": "SYM-072",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "->find("
+      ]
+    },
+    {
+      "id": "SYM-073",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "paths": [
+        "*/Migrations/*.php"
+      ],
+      "signals": [
+        "ALTER TABLE"
+      ]
+    },
+    {
+      "id": "SYM-074",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "Doctrine\\DBAL\\Connection"
+      ]
+    },
+    {
+      "id": "SYM-075",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[ORM\\Entity(readOnly: true)]"
+      ]
+    },
+    {
+      "id": "SYM-076",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "createQueryBuilder(",
+        "leftJoin(",
+        "Connection"
+      ]
+    },
+    {
+      "id": "SYM-077",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "Specification",
+        "Criteria"
+      ]
+    },
+    {
+      "id": "SYM-078",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "#[ORM\\PreUpdate]",
+        "#[ORM\\PostPersist]",
+        "#[AsEntityListener]",
+        "flush("
+      ]
+    },
+    {
+      "id": "SYM-079",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "Uuid",
+        "Ulid",
+        "GeneratedValue"
+      ]
+    },
+    {
+      "id": "SYM-080",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "*/Migrations/*.php"
+      ],
+      "signals": [
+        "down(",
+        "IrreversibleMigration"
+      ]
+    },
+    {
+      "id": "SYM-081",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "DiscriminatorMap",
+        "::class"
+      ]
+    },
+    {
+      "id": "SYM-082",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "enumType:",
+        "is_active"
+      ]
+    },
+    {
+      "id": "SYM-083",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "ServiceEntityRepository",
+        "->flush("
+      ]
+    },
+    {
+      "id": "SYM-085",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "HttpClientInterface"
+      ]
+    },
+    {
+      "id": "SYM-086",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "json_decode(",
+        "#[MapRequestPayload"
+      ]
+    },
+    {
+      "id": "SYM-087",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "scoped_clients",
+        "#[Target("
+      ]
+    },
+    {
+      "id": "SYM-088",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "paths": [
+        "*-services.php"
+      ]
+    },
+    {
+      "id": "SYM-089",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "ParameterBagInterface",
+        "#[Autowire(param:"
+      ]
+    },
+    {
+      "id": "SYM-090",
+      "family": "symfony",
+      "keyword": "MUST"
+    },
+    {
+      "id": "SYM-091",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "HttpClientInterface",
+        "MailerInterface"
+      ]
+    },
+    {
+      "id": "SYM-092",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "config/packages/messenger.php"
+      ],
+      "signals": [
+        "#[AsMessage(",
+        "routing"
+      ]
+    },
+    {
+      "id": "SYM-093",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "config/packages/messenger.php"
+      ],
+      "signals": [
+        "retry_strategy",
+        "failure_transport"
+      ]
+    },
+    {
+      "id": "SYM-094",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "UnrecoverableMessageHandlingException",
+        "RecoverableMessageHandlingException"
+      ]
+    },
+    {
+      "id": "SYM-095",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "DoctrineClearEntityManagerWorkerSubscriber",
+        "messenger:consume"
+      ]
+    },
+    {
+      "id": "SYM-096",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "findAll()",
+        "array_filter("
+      ]
+    },
+    {
+      "id": "SYM-097",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "->filter(",
+        "->matching("
+      ]
+    },
+    {
+      "id": "SYM-098",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "fetch: 'EAGER'",
+        "EAGER"
+      ]
+    },
+    {
+      "id": "SYM-099",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "SELECT NEW",
+        "GROUP BY"
+      ]
+    },
+    {
+      "id": "SYM-100",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "modules.php"
+      ],
+      "signals": [
+        "namespace App\\Service",
+        "namespace App\\Repository"
+      ]
+    },
+    {
+      "id": "SYM-101",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "use Orders\\",
+        "use Billing\\"
+      ]
+    },
+    {
+      "id": "SYM-102",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "implements",
+        "DomainEvent"
+      ]
+    },
+    {
+      "id": "SYM-103",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[ORM\\ManyToOne",
+        "#[ORM\\OneToMany",
+        "#[ORM\\OneToOne",
+        "#[ORM\\ManyToMany",
+        "addForeignKeyConstraint"
+      ]
+    },
+    {
+      "id": "SYM-104",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[AsMessageHandler(bus: 'event.bus')]"
+      ]
+    },
+    {
+      "id": "SYM-105",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "use Admin\\",
+        "use Web\\"
+      ]
+    },
+    {
+      "id": "SYM-106",
+      "family": "symfony",
+      "keyword": "MUST NOT",
+      "signals": [
+        "#[AsMessageHandler(bus: 'event.bus')]",
+        "#[AsEventListener(event:"
+      ]
+    },
+    {
+      "id": "SYM-107",
+      "family": "symfony",
+      "keyword": "MUST"
+    },
+    {
+      "id": "SYM-108",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[Test]",
+        "KernelTestCase",
+        "WebTestCase",
+        "it("
+      ]
+    },
+    {
+      "id": "SYM-109",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "PHPUnit\\Framework\\TestCase"
+      ]
+    },
+    {
+      "id": "SYM-110",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[ResetDatabase]",
+        "FoundryExtension",
+        "ResetDatabase"
+      ]
+    },
+    {
+      "id": "SYM-111",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "->persist(",
+        "->flush("
+      ]
+    },
+    {
+      "id": "SYM-112",
+      "family": "symfony",
+      "keyword": "MUST",
+      "paths": [
+        "*/Tests/Factory/*"
+      ],
+      "signals": [
+        "PersistentObjectFactory"
+      ]
+    },
+    {
+      "id": "SYM-113",
+      "family": "symfony",
+      "keyword": "MAY",
+      "signals": [
+        "getContainer()"
+      ]
+    },
+    {
+      "id": "SYM-114",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "assertResponseIsSuccessful",
+        "json_decode"
+      ]
+    },
+    {
+      "id": "SYM-115",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[Assert\\",
+        "assertResponseStatusCodeSame(422)"
+      ]
+    },
+    {
+      "id": "SYM-116",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "assertSame",
+        "->clear()"
+      ]
+    },
+    {
+      "id": "SYM-117",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "InteractsWithMessenger",
+        "getSent()",
+        "event.bus"
+      ]
+    },
+    {
+      "id": "SYM-118",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "assertEmailCount",
+        "assertQueuedEmailCount",
+        "getSent()"
+      ]
+    },
+    {
+      "id": "SYM-119",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "#[WithHttpStatus",
+        "expectException"
+      ]
+    },
+    {
+      "id": "SYM-120",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "loginUser(",
+        "assertResponseStatusCodeSame(401)",
+        "assertResponseStatusCodeSame(403)"
+      ]
+    },
+    {
+      "id": "SYM-121",
+      "family": "symfony",
+      "keyword": "SHOULD",
+      "signals": [
+        "getContainer()->set(",
+        "InMemoryCommandBus"
+      ]
+    },
+    {
+      "id": "SYM-122",
+      "family": "symfony",
+      "keyword": "MUST",
+      "signals": [
+        "MockHttpClient",
+        "MockResponse",
+        "JsonMockResponse",
+        "HttpClient::create(",
+        "getRequestsCount()"
+      ]
+    },
+    {
+      "id": "TEST-001",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "#[Test]",
+        "Tests\\TestCase",
+        "it(...)",
+        "test(...)"
+      ]
+    },
+    {
+      "id": "TEST-002",
+      "family": "testing",
+      "keyword": "SHOULD",
+      "signals": [
+        "PHPUnit\\Framework\\TestCase"
+      ]
+    },
+    {
+      "id": "TEST-003",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "it_signs_up_a_member_successfully",
+        "it_returns_404_when_course_not_found",
+        "test_course"
+      ]
+    },
+    {
+      "id": "TEST-004",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "RefreshDatabase"
+      ]
+    },
+    {
+      "id": "TEST-005",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "Model::create([...])"
+      ]
+    },
+    {
+      "id": "TEST-006",
+      "family": "testing",
+      "keyword": "MAY",
+      "signals": [
+        "handle()",
+        "$this->app->call([$job, 'handle'])"
+      ]
+    },
+    {
+      "id": "TEST-007",
+      "family": "testing",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TEST-008",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "assertJsonStructure"
+      ]
+    },
+    {
+      "id": "TEST-009",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "required",
+        "email",
+        "max",
+        "unique",
+        "confirmed"
+      ]
+    },
+    {
+      "id": "TEST-010",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "assertSame",
+        "assertEquals"
+      ]
+    },
+    {
+      "id": "TEST-011",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "Event::fake()",
+        "assertDispatched(...)"
+      ]
+    },
+    {
+      "id": "TEST-012",
+      "family": "testing",
+      "keyword": "MUST",
+      "signals": [
+        "Mail::assertQueued",
+        "Bus::assertDispatched",
+        "Notification::assertSentTo"
+      ]
+    },
+    {
+      "id": "TEST-013",
+      "family": "testing",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TEST-014",
+      "family": "testing",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TEST-015",
+      "family": "testing",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TEST-016",
+      "family": "testing",
+      "keyword": "MUST"
+    }
+  ]
+}
