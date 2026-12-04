@@ -6,7 +6,7 @@
 //
 // Plain node, no packages, no network. Exit 0 ok, 1 unexpected error, 2 bad input.
 // Needs kanon-pr-audit installed next to this skill: it validates both files with that skill's schema.
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
@@ -132,6 +132,18 @@ function parseArgs(argv) {
   return args;
 }
 
+// Compares file identity, so a case variant of a path on a case-insensitive disk, a link and a hard link all match.
+function sameFile(a, b) {
+  if (path.resolve(a) === path.resolve(b)) return true;
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
 function run(argv) {
   let args;
   try {
@@ -141,14 +153,8 @@ function run(argv) {
     return 2;
   }
   const out = path.resolve(args.out);
-  if ([args.previous, args.current].some((p) => path.resolve(p) === out)) {
-    console.error(`drift.mjs: --out resolves to the same path as an input file (${out}); nothing was changed`);
-    return 2;
-  }
-  try {
-    rmSync(out, { force: true });
-  } catch (error) {
-    console.error(`drift.mjs: cannot remove the old report ${out}: ${error.message}`);
+  if ([args.previous, args.current].some((p) => sameFile(p, out))) {
+    console.error(`drift.mjs: --out is the same file as an input (${out}); nothing was changed`);
     return 2;
   }
   const errors = [args.previous, args.current].flatMap((file) => validateFindingsFile(file));
@@ -163,11 +169,13 @@ function run(argv) {
     console.error(`drift.mjs: the runs are for different frameworks: ${args.previous} is ${previous.file.run.framework}, ${args.current} is ${current.file.run.framework}`);
     return 2;
   }
+  const temp = `${out}.${process.pid}.tmp`;
   try {
-    writeFileSync(out, renderDriftReport(previous, current));
+    writeFileSync(temp, renderDriftReport(previous, current));
+    renameSync(temp, out);
   } catch (error) {
+    rmSync(temp, { force: true });
     console.error(`drift.mjs: cannot write ${out}: ${error.message}`);
-    rmSync(out, { force: true });
     return 2;
   }
   return 0;
