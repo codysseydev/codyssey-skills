@@ -198,6 +198,24 @@
           ],
           "duplicate_of": "AUTH-006",
           "status": "active"
+        },
+        {
+          "id": "HTTP-034",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the register and sign-in actions; a feature test posts a taken and a new email and compares status and body.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+          ],
+          "status": "candidate"
         }
       ]
     },

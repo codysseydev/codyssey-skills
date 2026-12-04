@@ -2342,6 +2342,24 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
           "status": "active"
+        },
+        {
+          "id": "SYM-123",
+          "family": "symfony",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A repository **SHOULD** cover one aggregate (root plus children), not one table.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads each repository class and checks that it maps to an aggregate root, not to a single child table.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "status": "candidate"
         }
       ]
     },
