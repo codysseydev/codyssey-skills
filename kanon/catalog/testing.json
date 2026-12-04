@@ -33,9 +33,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a test class that boots the application but does not extend Tests\\TestCase; it exempts pure domain tests in the Unit suite that extend PHPUnit\\Framework\\TestCase.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Tests\\Billing\\IssueInvoice;\n\nuse Illuminate\\Foundation\\Testing\\TestCase;\nuse PHPUnit\\Framework\\Attributes\\Test;\n\nfinal class IssueInvoiceTest extends TestCase\n{\n    #[Test]\n    public function it_issues_an_invoice(): void\n    {\n        $this->postJson('/invoices')->assertCreated();\n    }\n}",
+            "good": "namespace Tests\\Billing\\IssueInvoice;\n\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class IssueInvoiceTest extends TestCase\n{\n    #[Test]\n    public function it_issues_an_invoice(): void\n    {\n        $this->postJson('/invoices')->assertCreated();\n    }\n}"
+          },
           "status": "active"
         },
         {
@@ -55,6 +59,10 @@
               "PHPUnit\\Framework\\TestCase"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+          ],
           "status": "active"
         },
         {
@@ -76,6 +84,9 @@
               "coverage": "Flags a #[Test] method whose name does not start with it_.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
           ],
           "status": "active"
         },
@@ -142,6 +153,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every behavioral change **MUST** ship with tests covering the happy path, the failure paths, and the edge cases. An untested endpoint/handler/rule is incomplete work, not a follow-up.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -242,6 +256,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every business-rule exception **MUST** have a test triggering it and asserting the HTTP status and message.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -254,6 +271,9 @@
             "Every authenticated endpoint",
             "every owned-resource endpoint"
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -262,6 +282,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "State transitions **MUST** be tested from every relevant source state, not just the happy one.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {

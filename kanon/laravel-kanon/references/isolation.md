@@ -15,8 +15,10 @@ Applies to: anything touching two modules, cross-module data, or two application
 
 - `ISO-005` Cross-module references **MUST** be plain unsigned integer/ULID columns, never Eloquent relationships (`belongsTo` another module's model) and never database foreign keys across modules.
 - `ISO-006` Modules own their tables. A module **MUST NOT** add columns to another module's tables; it creates its own table keyed by the other module's id.
-- `ISO-007` Cross-module data access **MUST** be read-only, via an injected `ConnectionInterface` with id-based queries. A module **MUST NOT** insert, update, or delete rows in another module's tables.
-- `ISO-008` Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request.
+- `ISO-007` Cross-module data access **MUST** be read-only: through a contract the reading module defines (ISO-015) or an injected `ConnectionInterface` with id-based queries. A module **MUST NOT** insert, update, or delete rows in another module's tables.
+- `ISO-008` Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015), and a value the owning module never changes is stored at write time with no listener (ISO-016).
+- `ISO-015` A module **MAY** read another module's data at request time through a contract it defines when the value must be current at that moment (a price at booking, active reservations before a delete, counts on a listing); the provider implements the contract on its own models.
+- `ISO-016` A value copied from another module that the owning module never changes (the host id on a reservation) **MAY** be stored at write time with no sync listener.
 
 ## Application isolation
 

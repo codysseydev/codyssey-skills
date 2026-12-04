@@ -23,6 +23,9 @@ This file owns what the rules accept and how input reaches the handler.
 - Route parameters **MUST** be plain ids resolved inside the query/command handler.
   Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips
   the ownership gate, and couples routes to Eloquent.
+- Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`,
+  `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the
+  controller's typed parameter.
 - Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`;
   route files only apply them by name, they do not define them.
 
@@ -43,6 +46,8 @@ This file owns what the rules accept and how input reaches the handler.
 - Every field the handler reads **MUST** be `required`, or `required` plus
   `nullable`, or given an explicit default in the Form Request; `sometimes`
   **MUST NOT** be used for a field the handler reads.
+- A partial-update Form Request **MAY** use `sometimes` when the handler receives a
+  changes object whose `null` means "not sent".
 - Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422
   instead of a silent 204.
 - Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit
@@ -78,6 +83,9 @@ This file owns what the rules accept and how input reaches the handler.
   with no `data` wrapper.
 - Dates **MUST** serialize via `->toIso8601String()`.
 - Optional/relation fields **MUST** be conditional (`when(...)`, `whenLoaded(...)`).
+- A resource **MUST** name every key it returns; it **MUST NOT** spread
+  `parent::toArray()` or the model's attributes, with or without `Arr::except()`. A
+  spread response leaks every new column, secrets included.
 
 ## API documentation
 
@@ -89,6 +97,7 @@ This file owns what the rules accept and how input reaches the handler.
 - The `#[Response]` example **MUST** match the resource's actual output shape,
   with realistic example data; a documented shape that lies is worse than none.
 - Every route parameter **MUST** have a matching `#[UrlParam]`.
+- Every query parameter an endpoint reads **MUST** have a matching `#[QueryParam]`.
 
 ## Inbound webhooks
 

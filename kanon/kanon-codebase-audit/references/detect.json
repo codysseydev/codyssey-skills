@@ -182,6 +182,16 @@
       ]
     },
     {
+      "id": "AUTH-008",
+      "family": "authorization",
+      "keyword": "MUST"
+    },
+    {
+      "id": "AUTH-009",
+      "family": "authorization",
+      "keyword": "MUST"
+    },
+    {
       "id": "FIL-001",
       "family": "filament",
       "keyword": "MUST",
@@ -565,6 +575,26 @@
       ]
     },
     {
+      "id": "HTTP-030",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-031",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-032",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-033",
+      "family": "http-api",
+      "keyword": "MAY"
+    },
+    {
       "id": "INT-001",
       "family": "integrations",
       "keyword": "MUST"
@@ -733,6 +763,16 @@
       "id": "ISO-014",
       "family": "isolation",
       "keyword": "MUST"
+    },
+    {
+      "id": "ISO-015",
+      "family": "isolation",
+      "keyword": "MAY"
+    },
+    {
+      "id": "ISO-016",
+      "family": "isolation",
+      "keyword": "MAY"
     },
     {
       "id": "MD-001",
@@ -975,6 +1015,26 @@
       ]
     },
     {
+      "id": "MD-034",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-035",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-036",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-037",
+      "family": "models-domain",
+      "keyword": "MAY"
+    },
+    {
       "id": "ORCH-001",
       "family": "orchestration-di",
       "keyword": "MUST"
@@ -1165,6 +1225,11 @@
       "keyword": "MAY"
     },
     {
+      "id": "ORCH-039",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
       "id": "PERF-001",
       "family": "performance",
       "keyword": "MUST NOT",
@@ -1297,6 +1362,11 @@
       ]
     },
     {
+      "id": "PERS-012",
+      "family": "persistence",
+      "keyword": "SHOULD"
+    },
+    {
       "id": "PHP-001",
       "family": "php-core",
       "keyword": "MUST NOT",
@@ -1350,6 +1420,11 @@
       "id": "PHP-008",
       "family": "php-core",
       "keyword": "SHOULD NOT"
+    },
+    {
+      "id": "PHP-048",
+      "family": "php-core",
+      "keyword": "SHOULD"
     },
     {
       "id": "REL-001",

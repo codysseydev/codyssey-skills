@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel and Symfony (`kanon-codebase-audit`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel and Symfony (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect checks into rules | Any Laravel, Symfony or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -30,6 +30,10 @@ Five folders, five different jobs:
   git-churn hotspots first, pre-filters the other files with each rule's detect data, and
   writes the same findings JSON as `kanon-pr-audit`. Install it next to `kanon-pr-audit`
   and `laravel-kanon` (and `symfony-kanon` for Symfony apps).
+- `kanon-drift`: compares two `findings.json` files from the same repo, such as this
+  month's and last month's, and writes a report of new, fixed and still-open violations
+  per rule and per module. A script does the counting, so the same files give the same
+  report. Install it next to `kanon-pr-audit`, whose validator and schema it uses.
 - `laravel-kanon-audit`: now a pointer to `kanon-pr-audit`. It stays so existing
   installs and project templates that call `/laravel-kanon-audit` keep working.
 - `symfony-kanon`: the Kanon's Symfony rules, on top of the
@@ -164,7 +168,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   for `/factory-run` whether or not it is armed.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
-  from the project worktree, so it needs no install of its own. Its test
+  from the project worktree (or from `--playwright-from`), so it needs no install of its own.
+  `--sha-from` takes the SHAs from another repo's worktree, and `sign_in` can be a list keyed
+  by path prefix, for pages served from another repo's branch or behind two logins. Its test
   `scripts/capture-ui.test.mjs` runs in this repo's recipe.
 - `scripts/dev-server.mjs`: `start`, `stop`, `reap`, `lock` and `release` for the dev server on
   :3000 and the backend's :8001. `start` takes the port over from any node dev server and

@@ -7,7 +7,9 @@
 //                                --route <path> [--route ...] --project <dir> [--base-url <url>]
 //                                [--phone] [--sign-in] [--mask <css> ...] [--ignore-request <substring> ...]
 //                                [--caption <text> ...] [--config <path>]
+//                                [--sha-from <dir>] [--playwright-from <dir>]
 //   node capture-ui.mjs compose  --repo <owner/name> --issue <n> [--attempt <n>] --project <dir>
+//                                [--playwright-from <dir>]
 //   node capture-ui.mjs markdown --repo <owner/name> --issue <n> [--attempt <n>] --for plan|pr
 //
 // Project specifics (base URL, sign-in form, consent button, masks, globs) live in the optional
@@ -15,9 +17,18 @@
 // `--config <path>` reads a file instead. See CONFIG_KEYS below. Without the file there is no
 // sign-in, no masks, no consent click, and detect uses the Next.js default globs.
 //
+// `sign_in` is one object, or a list of objects that each add a `prefix`. A route signs in with the
+// entry whose prefix is the longest path-boundary match ("/" matches every route) and with no entry
+// when none matches. Each list entry keeps its own auth state file. A failed entry fails only its routes.
+//
+// Pages served from another repo's branch: `--project` still supplies the config, masks, credentials
+// and (unless `--playwright-from` says otherwise) Playwright. `--sha-from <dir>` takes sha, branch and
+// base_sha from that repo instead and adds `project_sha`, the `--project` repo's HEAD, to each shot.
+// `--playwright-from <dir>` loads Playwright from that folder, on capture and compose.
+//
 // Evidence lives in $FACTORY_HOME/evidence/<owner>-<name>-<issue>-a<attempt>/ (FACTORY_HOME defaults
 // to ~/.factory): before/, after/, mockup/, compare/, auth/state.json and manifest.json.
-// Playwright is loaded from the project's own node_modules, never from this script's folder.
+// Playwright is loaded from the project's own node_modules (or --playwright-from), never from this script's folder.
 // detect, capture and compose print one JSON object, markdown prints text. Capture and compose
 // record every failure as `not-exercised` and still exit 0. Exit 1 when markdown refuses or on an
 // unexpected error (for example a corrupt manifest), 2 on bad usage.
@@ -59,11 +70,11 @@ const CONSENT_TIMEOUT_MS = 2_000;
 
 export const USAGE = `usage:
   capture-ui.mjs detect   --files <path|-> [--glob <pattern> ...] [--project <dir>] [--config <path>]
-  capture-ui.mjs capture  --repo <owner/name> --issue <n> [--attempt <n>] --phase before|after|mockup --route <path> [--route ...] --project <dir> [--base-url <url>] [--phone] [--sign-in] [--mask <css> ...] [--ignore-request <substring> ...] [--caption <text> ...] [--config <path>]
-  capture-ui.mjs compose  --repo <owner/name> --issue <n> [--attempt <n>] --project <dir>
+  capture-ui.mjs capture  --repo <owner/name> --issue <n> [--attempt <n>] --phase before|after|mockup --route <path> [--route ...] --project <dir> [--base-url <url>] [--phone] [--sign-in] [--mask <css> ...] [--ignore-request <substring> ...] [--caption <text> ...] [--config <path>] [--sha-from <dir>] [--playwright-from <dir>]
+  capture-ui.mjs compose  --repo <owner/name> --issue <n> [--attempt <n>] --project <dir> [--playwright-from <dir>]
   capture-ui.mjs markdown --repo <owner/name> --issue <n> [--attempt <n>] --for plan|pr
 detect: build the file list with: git -c core.quotepath=false diff --name-only <base>...HEAD
-config: .factory/ui-capture.json (read from origin/main) or --config <path>; keys: base_url, sign_in, consent_button, hide_css, masks, globs, ignore_requests, phone
+config: .factory/ui-capture.json (read from origin/main) or --config <path>; keys: base_url, sign_in (an object, or a list of objects that each add a prefix), consent_button, hide_css, masks, globs, ignore_requests, phone
 example base url: http://codyssey.test:3000`;
 
 export class UsageError extends Error {}
@@ -76,6 +87,7 @@ export class ManifestLockedError extends Error {}
 
 const SIGN_IN_KEYS = ['path', 'email_selector', 'password_selector', 'submit_selector', 'signed_in', 'env_email', 'env_password'];
 const SIGN_IN_OPTIONAL_KEYS = ['signed_in_phone', 'open'];
+const SIGN_IN_PREFIX_KEY = 'prefix';
 export const CONFIG_KEYS = ['base_url', 'sign_in', 'consent_button', 'hide_css', 'masks', 'globs', 'ignore_requests', 'phone'];
 
 const isStringArray = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x);
@@ -92,6 +104,31 @@ export function parseBaseUrl(value, what = '--base-url') {
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new UsageError(what === '--base-url' ? `${what} must be http or https: ${value}` : `${what} must be http or https`);
   return value;
+}
+
+function parseSignInEntry(s, label, bad, prefixed) {
+  if (!isObject(s)) bad(`${label} must be an object`);
+  const allowed = [...SIGN_IN_KEYS, ...SIGN_IN_OPTIONAL_KEYS, ...(prefixed ? [SIGN_IN_PREFIX_KEY] : [])];
+  for (const k of Object.keys(s)) if (!allowed.includes(k)) bad(`unknown key ${label}.${k}`);
+  for (const k of prefixed ? [SIGN_IN_PREFIX_KEY, ...SIGN_IN_KEYS] : SIGN_IN_KEYS) {
+    if (s[k] === undefined) bad(`${label}.${k} is required`);
+    if (k === 'signed_in') continue;
+    if (typeof s[k] !== 'string' || !s[k]) bad(`${label}.${k} must be a non-empty string`);
+  }
+  if (!isSafePath(s.path)) bad(`${label}.path must start with a single / and hold no control characters`);
+  if (s.path === '/' || /[?#]/.test(s.path)) bad(`${label}.path must not be / and must not hold ? or #`);
+  if (prefixed) {
+    if (!isSafePath(s.prefix)) bad(`${label}.prefix must start with a single / and hold no control characters`);
+    if (/[?#]/.test(s.prefix) || (s.prefix !== '/' && s.prefix.endsWith('/'))) bad(`${label}.prefix must not hold ? or # and must not end with /`);
+  }
+  for (const k of ['env_email', 'env_password']) {
+    if (!ENV_NAME_RE.test(s[k])) bad(`${label}.${k} must match ${ENV_NAME_RE}`);
+  }
+  const validProof = (si) => (typeof si === 'string' && si.length > 0)
+    || (isObject(si) && Object.keys(si).sort().join() === 'name,role' && typeof si.role === 'string' && typeof si.name === 'string' && si.role && si.name);
+  if (!validProof(s.signed_in)) bad(`${label}.signed_in must be a selector string or {role, name}`);
+  if (s.signed_in_phone !== undefined && !validProof(s.signed_in_phone)) bad(`${label}.signed_in_phone must be a selector string or {role, name}`);
+  if (s.open !== undefined && (typeof s.open !== 'string' || !s.open)) bad(`${label}.open must be a non-empty button name`);
 }
 
 export function parseConfig(text) {
@@ -130,23 +167,17 @@ export function parseConfig(text) {
   }
   if (raw.sign_in !== undefined) {
     const s = raw.sign_in;
-    if (!isObject(s)) bad('sign_in must be an object');
-    for (const k of Object.keys(s)) if (!SIGN_IN_KEYS.includes(k) && !SIGN_IN_OPTIONAL_KEYS.includes(k)) bad(`unknown key sign_in.${k}`);
-    for (const k of SIGN_IN_KEYS) {
-      if (s[k] === undefined) bad(`sign_in.${k} is required`);
-      if (k === 'signed_in') continue;
-      if (typeof s[k] !== 'string' || !s[k]) bad(`sign_in.${k} must be a non-empty string`);
+    if (Array.isArray(s)) {
+      if (!s.length) bad('sign_in must be a non-empty list');
+      s.forEach((entry, i) => parseSignInEntry(entry, `sign_in[${i}]`, bad, true));
+      s.forEach((entry, i) => {
+        const first = s.findIndex((x) => x.prefix === entry.prefix);
+        if (first !== i) bad(`sign_in[${i}].prefix duplicates sign_in[${first}].prefix`);
+      });
+    } else {
+      if (!isObject(s)) bad('sign_in must be an object or a non-empty list of objects');
+      parseSignInEntry(s, 'sign_in', bad, false);
     }
-    if (!isSafePath(s.path)) bad('sign_in.path must start with a single / and hold no control characters');
-    if (s.path === '/' || /[?#]/.test(s.path)) bad('sign_in.path must not be / and must not hold ? or #');
-    for (const k of ['env_email', 'env_password']) {
-      if (!ENV_NAME_RE.test(s[k])) bad(`sign_in.${k} must match ${ENV_NAME_RE}`);
-    }
-    const validProof = (si) => (typeof si === 'string' && si.length > 0)
-      || (isObject(si) && Object.keys(si).sort().join() === 'name,role' && typeof si.role === 'string' && typeof si.name === 'string' && si.role && si.name);
-    if (!validProof(s.signed_in)) bad('sign_in.signed_in must be a selector string or {role, name}');
-    if (s.signed_in_phone !== undefined && !validProof(s.signed_in_phone)) bad('sign_in.signed_in_phone must be a selector string or {role, name}');
-    if (s.open !== undefined && (typeof s.open !== 'string' || !s.open)) bad('sign_in.open must be a non-empty button name');
     cfg.sign_in = s;
   }
   return cfg;
@@ -453,6 +484,7 @@ function makeEntry(d, o, git, shot, extra = {}) {
     caption: shot.caption,
     sha: git.sha,
     branch: git.branch,
+    ...(git.project_sha !== undefined ? { project_sha: git.project_sha } : {}),
     console_errors: { count: 0, first: [] },
     failed_requests: { count: 0, first: [] },
     ignored: { console_errors: { count: 0, first: [] }, failed_requests: { count: 0, first: [] } },
@@ -512,11 +544,16 @@ export function newErrors(raw, before) {
   };
 }
 
+// The object form keeps auth/state.json; a list entry gets state-<slug of its prefix>.json.
+function authFiles(dir, s) {
+  const name = s.prefix === undefined ? 'state' : `state-${fileSlug(s.prefix)}`;
+  return { file: join(dir, 'auth', `${name}.json`), metaFile: join(dir, 'auth', `${name}.meta.json`) };
+}
+
 // Never logs or returns the password: every failure collapses to undefined.
-async function ensureAuth(ctx, browser) {
-  const { d, o, cfg, dir } = ctx;
-  const file = join(dir, 'auth', 'state.json');
-  const metaFile = join(dir, 'auth', 'state.meta.json');
+async function ensureAuth(ctx, browser, s) {
+  const { d, o, dir } = ctx;
+  const { file, metaFile } = authFiles(dir, s);
   if (existsSync(file)) {
     let sameOrigin = false;
     try {
@@ -528,7 +565,6 @@ async function ensureAuth(ctx, browser) {
     rmSync(file, { force: true });
     rmSync(metaFile, { force: true });
   }
-  const s = cfg.sign_in;
   const creds = readCredentials(d.env, o.project, { email: s.env_email, password: s.env_password });
   if (!creds) return undefined;
   let context;
@@ -561,7 +597,7 @@ async function ensureAuth(ctx, browser) {
     );
     if (!onBase()) return undefined;
     await page.click(s.submit_selector);
-    await page.waitForURL((u) => !onSignIn(cfg, String(u)), { timeout: POST_SUBMIT_TIMEOUT_MS });
+    await page.waitForURL((u) => !onSignInEntry(s, String(u)), { timeout: POST_SUBMIT_TIMEOUT_MS });
     const proof = typeof s.signed_in === 'string' ? page.locator(s.signed_in) : page.getByRole(s.signed_in.role, { name: s.signed_in.name });
     await proof.waitFor({ state: 'visible', timeout: POST_SUBMIT_TIMEOUT_MS });
     if (!onBase()) return undefined;
@@ -579,15 +615,29 @@ async function ensureAuth(ctx, browser) {
 }
 
 // The sign-in page itself or anything below it, never a sibling that shares the prefix.
-export function onSignIn(cfg, url) {
-  if (!cfg.sign_in) return false;
+export function onSignInEntry(entry, url) {
   try {
-    const path = cfg.sign_in.path;
+    const path = entry.path;
     const pathname = new URL(url).pathname;
     return pathname === path || pathname.startsWith(path.endsWith('/') ? path : `${path}/`);
   } catch {
     return false;
   }
+}
+
+const signInEntries = (cfg) => (Array.isArray(cfg.sign_in) ? cfg.sign_in : cfg.sign_in ? [cfg.sign_in] : []);
+
+export const onSignIn = (cfg, url) => signInEntries(cfg).some((entry) => onSignInEntry(entry, url));
+
+// The sign_in entry a route uses: the object for every route, or the list entry with the longest
+// prefix that holds the route's path on a path boundary. Undefined means the route is not signed in.
+export function signInFor(cfg, route, baseUrl = 'http://localhost') {
+  if (!Array.isArray(cfg.sign_in)) return cfg.sign_in;
+  const { pathname } = new URL(route, baseUrl);
+  const holds = (prefix) => prefix === '/' || pathname === prefix || pathname.startsWith(`${prefix}/`);
+  return cfg.sign_in
+    .filter((entry) => holds(entry.prefix))
+    .reduce((best, entry) => (!best || entry.prefix.length > best.prefix.length ? entry : best), undefined);
 }
 
 async function dismissConsent(cfg, page) {
@@ -601,7 +651,7 @@ async function dismissConsent(cfg, page) {
   }
 }
 
-async function shootOne(ctx, context, shot, before) {
+async function shootOne(ctx, context, shot, before, signIn) {
   const { d, o, cfg, git, dir } = ctx;
   const page = await context.newPage();
   const collect = () => ({ consoleErrors: [], failed: [], ignoredConsole: [], ignoredFailed: [] });
@@ -623,7 +673,7 @@ async function shootOne(ctx, context, shot, before) {
     if (target.origin !== new URL(o.baseUrl).origin) throw new Error('route resolves off-host');
     await page.goto(target.href, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
     if (!isLocalHost(page.url())) throw new Error('redirected off-host');
-    if (o.signIn && !onSignIn(cfg, target.href) && onSignIn(cfg, page.url())) throw new StaleAuthError();
+    if (signIn && !onSignInEntry(signIn, target.href) && onSignInEntry(signIn, page.url())) throw new StaleAuthError();
     await page.evaluate(() => document.fonts.ready);
     const settle = async () => {
       await page.waitForLoadState('networkidle', { timeout: IDLE_TIMEOUT_MS }).catch(() => {});
@@ -631,11 +681,11 @@ async function shootOne(ctx, context, shot, before) {
       await page.addStyleTag({ content: ctx.css });
     };
     await settle();
-    if (o.signIn && cfg.sign_in && !onSignIn(cfg, target.href)) {
+    if (signIn && !onSignInEntry(signIn, target.href)) {
       const phone = shot.viewport.name === PHONE.name;
-      const si = (phone && cfg.sign_in.signed_in_phone) || cfg.sign_in.signed_in;
+      const si = (phone && signIn.signed_in_phone) || signIn.signed_in;
       const proof = typeof si === 'string' ? page.locator(si) : page.getByRole(si.role, { name: si.name });
-      const opener = phone && cfg.sign_in.open;
+      const opener = phone && signIn.open;
       try {
         if (opener) await page.getByRole('button', { name: opener }).first().click({ timeout: PROOF_TIMEOUT_MS });
         await proof.first().waitFor({ state: 'visible', timeout: PROOF_TIMEOUT_MS });
@@ -733,7 +783,8 @@ export async function cmdCapture(d, o0) {
   }
   const o = { ...o0, baseUrl, phone: o0.phone || cfg.phone === true };
   const dir = evidenceDir(d.env, o.repo, o.issue, o.attempt);
-  const git = d.gitInfo(o.project);
+  const git = d.gitInfo(o.shaFrom ?? o.project);
+  if (o.shaFrom) git.project_sha = d.gitInfo(o.project).sha;
   const viewports = o.phone ? [DESKTOP, PHONE] : [DESKTOP];
   const allShots = [];
   o.routes.forEach((route, i) => {
@@ -762,17 +813,17 @@ export async function cmdCapture(d, o0) {
   };
   const prior = readManifest(dir);
   const beforeFor = (shot) => prior.find((e) => e.phase === 'before' && e.route === shot.route && e.viewport.name === shot.viewport.name);
-  const authFile = join(dir, 'auth', 'state.json');
   let browser;
 
   const runShots = async () => {
     if (!shots.length) return;
     if (configFailure) return fillRest(configFailure);
+    if (o.shaFrom && git.sha === null) return fillRest('sha-from unreadable');
     if (!isLocalHost(o.baseUrl)) return fillRest('host not local');
     if (o.signIn && !cfg.sign_in) return fillRest('no sign-in config');
     let pw;
     try {
-      pw = await d.loadPlaywright(o.project);
+      pw = await d.loadPlaywright(o.playwrightFrom ?? o.project);
     } catch (e) {
       return fillRest(`playwright unavailable: ${errorText(e)}`);
     }
@@ -781,33 +832,39 @@ export async function cmdCapture(d, o0) {
     } catch (e) {
       return fillRest(`browser launch failed: ${errorText(e)}`);
     }
-    let storageState;
-    let authFailed = '';
-    if (o.signIn) {
-      storageState = await ensureAuth(ctx, browser);
-      if (!storageState) return fillRest('sign-in failed');
+    const entryOf = (shot) => (o.signIn ? signInFor(cfg, shot.route, o.baseUrl) : undefined);
+    const states = new Map();
+    const authFailed = new Set();
+    for (const s of new Set(shots.map(entryOf).filter(Boolean))) {
+      const state = await ensureAuth(ctx, browser, s);
+      if (state) states.set(s, state);
+      else authFailed.add(s);
     }
-    const openContext = (viewport) => browser.newContext({
+    if (shots.every((s) => authFailed.has(entryOf(s)))) return fillRest('sign-in failed');
+    const openContext = (viewport, s) => browser.newContext({
       viewport: { width: viewport.width, height: viewport.height },
       reducedMotion: 'reduce',
       bypassCSP: true,
-      ...(storageState ? { storageState } : {}),
+      ...(s && states.has(s) ? { storageState: states.get(s) } : {}),
     });
     for (const viewport of viewports) {
       const viewportShots = shots.filter((s) => s.viewport === viewport);
-      let context;
-      try {
-        context = await openContext(viewport);
-      } catch (e) {
-        for (const s of viewportShots) entries.push(makeEntry(d, o, git, s, { reason: errorText(e) }));
-        continue;
-      }
+      const contexts = new Map();
       for (const shot of viewportShots) {
-        if (authFailed) {
-          entries.push(makeEntry(d, o, git, shot, { reason: authFailed }));
+        const signIn = entryOf(shot);
+        if (authFailed.has(signIn)) {
+          entries.push(makeEntry(d, o, git, shot, { reason: 'sign-in failed' }));
           continue;
         }
-        const shoot = () => shootOne(ctx, context, shot, beforeFor(shot));
+        if (!contexts.has(signIn)) {
+          try {
+            contexts.set(signIn, await openContext(viewport, signIn));
+          } catch (e) {
+            entries.push(makeEntry(d, o, git, shot, { reason: errorText(e) }));
+            continue;
+          }
+        }
+        const shoot = () => shootOne(ctx, contexts.get(signIn), shot, beforeFor(shot), signIn);
         try {
           entries.push(await shoot());
         } catch (e) {
@@ -815,25 +872,27 @@ export async function cmdCapture(d, o0) {
             entries.push(makeEntry(d, o, git, shot, { reason: errorText(e) }));
             continue;
           }
-          rmSync(authFile, { force: true });
-          storageState = await ensureAuth(ctx, browser);
-          if (!storageState) {
-            authFailed = 'sign-in failed';
+          rmSync(authFiles(dir, signIn).file, { force: true });
+          const state = await ensureAuth(ctx, browser, signIn);
+          if (!state) {
+            authFailed.add(signIn);
             entries.push(makeEntry(d, o, git, shot, { reason: 'sign-in failed' }));
             continue;
           }
-          await context.close().catch(() => {});
+          states.set(signIn, state);
+          await contexts.get(signIn).close().catch(() => {});
+          contexts.delete(signIn);
           try {
-            context = await openContext(viewport);
+            contexts.set(signIn, await openContext(viewport, signIn));
             entries.push(await shoot());
           } catch (e2) {
-            // Only ensureAuth failing stops the run. A proof miss or a sign-in redirect here fails this shot alone.
+            // Only ensureAuth failing stops the entry. A proof miss or a sign-in redirect here fails this shot alone.
             const reason = e2 instanceof ProofMissingError ? 'signed-in state not confirmed' : e2 instanceof StaleAuthError ? 'sign-in failed' : errorText(e2);
             entries.push(makeEntry(d, o, git, shot, { reason }));
           }
         }
       }
-      await context.close().catch(() => {});
+      for (const context of contexts.values()) await context.close().catch(() => {});
     }
   };
 
@@ -941,7 +1000,7 @@ export async function cmdCompose(d, o) {
     if (configFailure) return fillRest(configFailure);
     let pw;
     try {
-      pw = await d.loadPlaywright(o.project);
+      pw = await d.loadPlaywright(o.playwrightFrom ?? o.project);
     } catch (e) {
       return fillRest(`playwright unavailable: ${errorText(e)}`);
     }
@@ -1119,8 +1178,8 @@ export function cmdMarkdown(d, o) {
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 const FLAGS = {
   detect: ['--files', '--glob', '--project', '--config'],
-  capture: ['--repo', '--issue', '--attempt', '--phase', '--base-url', '--route', '--phone', '--sign-in', '--mask', '--ignore-request', '--project', '--caption', '--config'],
-  compose: ['--repo', '--issue', '--attempt', '--project'],
+  capture: ['--repo', '--issue', '--attempt', '--phase', '--base-url', '--route', '--phone', '--sign-in', '--mask', '--ignore-request', '--project', '--caption', '--config', '--sha-from', '--playwright-from'],
+  compose: ['--repo', '--issue', '--attempt', '--project', '--playwright-from'],
   markdown: ['--repo', '--issue', '--attempt', '--for'],
 };
 const BOOLEAN_FLAGS = ['--phone', '--sign-in'];
@@ -1164,6 +1223,8 @@ export function parseArgs(argv) {
     }
     else if (f === '--caption') o.captions.push(v);
     else if (f === '--project') o.project = v;
+    else if (f === '--sha-from') o.shaFrom = v;
+    else if (f === '--playwright-from') o.playwrightFrom = v;
     else if (f === '--config') o.config = v;
     else if (f === '--for') {
       if (!['plan', 'pr'].includes(v)) throw new UsageError('--for must be plan or pr');

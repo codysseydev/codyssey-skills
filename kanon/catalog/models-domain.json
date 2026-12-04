@@ -30,6 +30,9 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         },
         {
@@ -55,6 +58,11 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         },
         {
@@ -73,6 +81,9 @@
               "Model::unguard()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         },
         {
@@ -129,6 +140,24 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds simple domain methods, finders, invariants, and state transitions; logic spanning multiple aggregates **MUST** live in a handler instead.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "MD-037",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "MAY",
+          "rule": "A model method **MAY** take a module-owned contract as a parameter when its rule needs another module's answer (`$office->remove($activeReservations)`), so the rule stays on the model and the handler has no branch.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -137,6 +166,25 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener reacting to a domain event. This holds alongside the rule above: the handler coordinates, and the second aggregate changes in a listener.",
+          "status": "active"
+        },
+        {
+          "id": "MD-036",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A handler that writes more than one row of an aggregate **MUST** wrap the writes in one transaction through the injected `ConnectionInterface`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads handlers that call more than one write on a model.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -211,9 +259,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Report production classes that depend on the `DB` facade.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
+            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
+          },
           "lane_note": "Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.",
           "status": "active"
         },
@@ -223,6 +275,10 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A query rule used by more than one handler **SHOULD** live in one Specification (or named scope) object instead of being repeated.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -255,6 +311,11 @@
           "applies_to": [
             "polymorphic models"
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -266,6 +327,14 @@
           "applies_to": [
             "URLs",
             "API payloads"
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
           "status": "active"
         }
@@ -338,6 +407,13 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -354,6 +430,11 @@
               "label()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         },
         {
@@ -376,6 +457,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Domain constants **MUST** be referenced through their enum, never string literals scattered through the code.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+          ],
           "status": "active"
         }
       ]
@@ -403,8 +488,19 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Report event classes whose name ends in `Event`.",
-              "status": "draft"
+              "status": "verified"
             }
+          ],
+          "examples": {
+            "bad": "namespace App\\Orders\\RefundOrder;\n\nfinal readonly class OrderRefundedEvent\n{\n    public function __construct(public string $orderId) {}\n}",
+            "good": "namespace App\\Orders\\RefundOrder;\n\nfinal readonly class OrderRefunded\n{\n    public function __construct(public string $orderId) {}\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
           "status": "active"
         },
@@ -423,6 +519,11 @@
               "coverage": "Custom rule: report an event constructor parameter typed as an Eloquent model.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
           "status": "active"
         },
@@ -481,7 +582,8 @@
           "keyword": "SHOULD",
           "rule": "Values with format rules (email, money, date ranges) **SHOULD** be value objects validated once in their constructor, not strings re-checked in each method.",
           "sources": [
-            "https://codyssey.dev/quick-tips/a-string-is-not-an-email"
+            "https://codyssey.dev/quick-tips/a-string-is-not-an-email",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
           ],
           "status": "active"
         },
@@ -495,6 +597,27 @@
           "applies_to": [
             "value objects"
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "MD-035",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "Money **MUST** be stored and computed as integer minor units, rounded explicitly in PHP before the write; a float **MUST NOT** reach a money column.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads arithmetic that writes to money columns.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+          ],
           "status": "active"
         },
         {
@@ -507,7 +630,9 @@
             "domain objects"
           ],
           "sources": [
-            "https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters"
+            "https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
           ],
           "status": "active"
         },
@@ -556,6 +681,16 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Exceptions;\n\nuse RuntimeException;\n\nfinal class InvoiceAlreadyIssued extends RuntimeException\n{\n}",
+            "good": "namespace App\\Billing\\Exceptions;\n\nuse Illuminate\\Http\\JsonResponse;\nuse RuntimeException;\n\nabstract class BillingException extends RuntimeException\n{\n    protected int $status = 500;\n\n    public function render(): JsonResponse\n    {\n        return new JsonResponse(['message' => $this->getMessage()], $this->status);\n    }\n}\n\nfinal class InvoiceAlreadyIssued extends BillingException\n{\n    protected int $status = 409;\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -570,6 +705,10 @@
               "ModelNotFoundException"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
           "status": "active"
         },
@@ -608,9 +747,33 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one"
+            "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
           "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
+          "status": "active"
+        },
+        {
+          "id": "MD-034",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "A domain exception for a rule the current state breaks (already cancelled, has active reservations) **SHOULD** render 409; 422 stays for invalid input.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the `$status` each module exception sets.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         }
       ]

@@ -25,6 +25,8 @@ overlay:
 
 One entry names one Kanon rule by its catalog ID, for example `ORCH-011` or `TEST-003`. The ID must exist in `kanon/catalog/<family>.json`. Two entries for the same ID fail.
 
+One convention can match rules in several families, for example a rule about injected clocks in `php-core` and one in `symfony`. Write one overlay entry per rule ID, and one report row per rule ID, each with its own `evidence` list that shows the convention for that rule. The evidence may repeat the same lines in each entry. Never name two IDs in one entry, and never leave a matching rule without its entry because another entry already covers the convention: the effect can differ per rule (`adopt` for one, `change` for another), and `Silent on` counts a family as covered only by an entry of its own.
+
 A family without a catalog file has no IDs, so its rules cannot be named yet. The checker says which family it is.
 
 ## Effects

@@ -50,6 +50,12 @@
               "boolean('is_active')"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -72,6 +78,31 @@
               "coverage": "Flags a ->foreign() call in a migration that references a table owned by another module.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PERS-012",
+          "family": "persistence",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "A new required column on a populated table **SHOULD** land in three steps: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads migrations that add a non-nullable column to an existing table.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
           "status": "active"
         },
@@ -113,9 +144,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a model factory class that is not declared final, outside read-model factories.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nclass InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n}",
+            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nfinal class InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n\n    public function paid(): static\n    {\n        return $this->state(fn (): array => ['paid_at' => now()]);\n    }\n}"
+          },
           "status": "active"
         },
         {
@@ -210,6 +245,10 @@
               "Model::unguard()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         }
       ]

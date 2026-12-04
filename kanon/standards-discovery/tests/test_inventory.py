@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -54,12 +55,14 @@ class InventoryOfTheFixture(Inventory):
         self.assertEqual(
             out["sources"],
             {
-                "instructions": ["CLAUDE.md"],
+                "instructions": ["AGENTS.md", "CLAUDE.md"],
                 "docs": [],
                 "linters": [".php-cs-fixer.dist.php"],
                 "ci": [],
                 "scripts": ["composer.json"],
                 "pr_templates": [],
+                "framework_config": [],
+                "architecture_tests": [],
             },
         )
         self.assertEqual(out["code_files"], 4)
@@ -71,11 +74,37 @@ class InventoryOfTheFixture(Inventory):
                 "Test": ["tests/Orders/CreateOrderHandlerTest.php"],
             },
         )
+        shas = git(repo, "log", "--format=%H").splitlines()
         self.assertEqual(
             out["commit_subjects"],
-            ["feat(orders): order handlers", "feat(orders): create and cancel handlers", "chore: project setup"],
+            [
+                {"sha": shas[0], "subject": "feat(orders): order handlers"},
+                {"sha": shas[1], "subject": "feat(orders): create and cancel handlers"},
+                {"sha": shas[2], "subject": "chore: project setup"},
+            ],
         )
         self.assertEqual(out["branches"], ["feature/ORD-12-cancel-refund", "main"])
+
+    def test_a_subject_that_looks_like_a_sha_and_a_subject_with_spaces_and_tabs_stay_whole(self):
+        repo, _ = self.client()
+        put(repo, "app/Extra.php", "<?php\nclass Extra {}\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "fix:\tabc1234 spaced   subject")
+        _, out = self.run_inventory(repo, self.policy(repo))
+        self.assertEqual(out["commit_subjects"][0], {"sha": git(repo, "rev-parse", "HEAD"), "subject": "fix:\tabc1234 spaced   subject"})
+
+    def test_every_listed_path_has_its_byte_size_and_no_other_path_has_one(self):
+        repo, _ = self.client()
+        put(repo, "docs/big.md", "x" * 5000 + "\n")
+        put(repo, "app/Utf.php", "<?php\n// h\u00e9llo\nclass Utf {}\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "more files")
+        _, out = self.run_inventory(repo, self.policy(repo))
+        listed = [p for paths in out["sources"].values() for p in paths] + [p for v in out["siblings"].values() for p in v]
+        self.assertEqual(sorted(out["sizes"]), sorted(set(listed)))
+        for path, size in out["sizes"].items():
+            self.assertEqual(size, os.path.getsize(os.path.join(repo, path)), path)
+        self.assertEqual(out["sizes"]["docs/big.md"], 5001)
 
     def test_an_ignored_path_appears_in_no_other_list(self):
         repo, _ = self.client()
@@ -87,7 +116,7 @@ class InventoryOfTheFixture(Inventory):
     def test_siblings_are_the_three_most_recently_committed(self):
         repo, _ = self.client()
         for name in ("A", "B", "C"):
-            put(repo, f"app/Orders/{name}Handler.php", "<?php\n")
+            put(repo, f"app/Orders/{name}Handler.php", f"<?php\nclass {name}Handler {{}}\n")
             git(repo, "add", "-A")
             git(repo, "commit", "-q", "-m", f"add {name}")
         _, out = self.run_inventory(repo, self.policy(repo))
@@ -115,6 +144,344 @@ class InventoryOfTheFixture(Inventory):
         self.assertEqual(src["ci"], [".github/workflows/ci.yml", ".gitlab-ci.yml", "Jenkinsfile", "bitbucket-pipelines.yml"])
         self.assertEqual(src["scripts"], ["package.json"])
         self.assertEqual(src["pr_templates"], [".github/pull_request_template.md"])
+        self.assertEqual(src["framework_config"], [])
+        self.assertEqual(src["architecture_tests"], [])
+
+
+class SymfonyConfigFiles(Inventory):
+    LISTED = [
+        "config/bundles.php", "config/packages/dev/monolog.yaml", "config/packages/doctrine.php", "config/packages/framework.yaml",
+        "config/packages/security.yml", "config/routes.yaml", "config/routes/attributes.yaml", "config/routes/dev/web_profiler.php",
+        "config/services.yaml", "config/services_test.yaml",
+    ]
+    NOT_LISTED = ["config/preload.php", "config/other.yaml", "config/packages/NOTES.md", "src/Kernel.php", "templates/services.yaml", "app/config/packages/x.yaml"]
+
+    def test_symfony_config_files_are_configured_sources(self):
+        files = {path: "x: 1\n" for path in self.LISTED + self.NOT_LISTED}
+        files["src/Kernel.php"] = "<?php\nclass Kernel {}\n"
+        repo = self.plain_repo(files)
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["framework_config"], self.LISTED)
+        self.assertLessEqual(set(self.LISTED), set(out["sizes"]))
+
+    def test_a_listed_config_file_is_not_counted_as_code(self):
+        repo = self.plain_repo({"config/bundles.php": "<?php\nreturn [];\n", "src/Kernel.php": "<?php\nclass Kernel {}\n"})
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["code_files"], 1)
+
+    def test_a_cited_config_line_resolves_and_an_ignored_one_does_not(self):
+        repo = self.plain_repo({"config/packages/framework.yaml": "framework:\n  secret: x\n", ".aiignore": "config/services.yaml\n", "config/services.yaml": "services:\n"})
+        sha = git(repo, "rev-parse", "HEAD")
+        checker = load_script("check-overlay.py")
+        found = inv().listing(repo, sha, {"config/services.yaml"})
+        listed = inv().listed_paths(found)
+        item = {"kind": "file", "path": "config/packages/framework.yaml", "start": 2, "end": None, "quote": "secret: x"}
+        self.assertIsNone(checker.check_citation(repo, sha, item, {"config/services.yaml"}, listed))
+        self.assertNotIn("config/services.yaml", listed)
+
+
+class ArchitectureTests(Inventory):
+    def listed(self, files, policy=None):
+        repo = self.plain_repo(files)
+        _, out = self.run_inventory(repo, self.fake_policy())
+        return repo, out
+
+    def test_architecture_test_folders_and_files_are_a_source_kind(self):
+        _, out = self.listed({
+            "tests/Architecture/LayersTest.php": "<?php\nclass LayersTest {}\n",
+            "tests/Architecture/Deep/RulesTest.php": "<?php\nclass RulesTest {}\n",
+            "tests/Arch/NamingTest.php": "<?php\nclass NamingTest {}\n",
+            "tests/ArchTest.php": "<?php\narch('x');\n",
+            "tests/Feature/ArchitectureTest.php": "<?php\nclass ArchitectureTest {}\n",
+            "tests/Feature/OrderTest.php": "<?php\nclass OrderTest {}\n",
+            "src/Architecture/Layers.php": "<?php\nclass Layers {}\n",
+        })
+        self.assertEqual(out["sources"]["architecture_tests"], [
+            "tests/Arch/NamingTest.php", "tests/ArchTest.php", "tests/Architecture/Deep/RulesTest.php",
+            "tests/Architecture/LayersTest.php", "tests/Feature/ArchitectureTest.php",
+        ])
+
+    def test_abstract_test_case_classes_are_listed_and_other_test_cases_are_not(self):
+        _, out = self.listed({
+            "tests/TestCase.php": "<?php\nabstract class TestCase extends BaseTestCase {}\n",
+            "tests/Support/BaseTestCase.php": "<?php\nnamespace Tests;\n\nabstract class BaseTestCase {}\n",
+            "tests/Support/ConcreteTestCase.php": "<?php\nclass ConcreteTestCase {}\n",
+            "tests/Support/DocTestCase.php": "<?php\n/**\n * abstract class DocTestCase is described here\n */\nclass DocTestCase {}\n",
+            "tests/Feature/FooTest.php": "<?php\nabstract class FooTest {}\n",
+        })
+        self.assertEqual(out["sources"]["architecture_tests"], ["tests/Support/BaseTestCase.php", "tests/TestCase.php"])
+
+    def test_test_files_named_by_the_architecture_configs_are_listed(self):
+        files = {
+            "phparkitect.php": "<?php\nreturn static function (Config $config) {\n    $config->add(ClassSet::fromDir(__DIR__ . '/tests/Support/Layers.php'), $rule);\n};\n",
+            "phpstan.neon": "parameters:\n    ignoreErrors:\n        - path: %rootDir%/../../../tests/Legacy/OldTest.php\n        - path: src/Elsewhere.php\n",
+            "deptrac.yaml": "deptrac:\n  paths:\n    - ./tests/Support/DeptracFixture.php\n    - ./tests/Missing/Nope.php\n",
+            "tests/Support/Layers.php": "<?php\nclass Layers {}\n",
+            "tests/Legacy/OldTest.php": "<?php\nclass OldTest {}\n",
+            "tests/Support/DeptracFixture.php": "<?php\nclass DeptracFixture {}\n",
+            "tests/Support/Unnamed.php": "<?php\nclass Unnamed {}\n",
+            "src/Elsewhere.php": "<?php\nclass Elsewhere {}\n",
+        }
+        _, out = self.listed(files)
+        self.assertEqual(out["sources"]["architecture_tests"], ["tests/Legacy/OldTest.php", "tests/Support/DeptracFixture.php", "tests/Support/Layers.php"])
+
+    def test_a_path_the_ai_policy_ignores_is_not_listed_even_when_a_config_names_it(self):
+        _, out = self.listed({
+            ".aiignore": "tests/Architecture/\ntests/Support/Hidden.php\n",
+            "phparkitect.php": "<?php\n$x = 'tests/Support/Hidden.php';\n",
+            "tests/Architecture/LayersTest.php": "<?php\nclass LayersTest {}\n",
+            "tests/Support/Hidden.php": "<?php\nclass Hidden {}\n",
+            "tests/TestCase.php": "<?php\nabstract class TestCase {}\n",
+        })
+        self.assertEqual(out["sources"]["architecture_tests"], ["tests/TestCase.php"])
+        self.assertNotIn("tests/Support/Hidden.php", out["sizes"])
+
+    def test_a_citation_into_an_architecture_test_resolves(self):
+        repo, out = self.listed({"tests/Architecture/LayersTest.php": "<?php\nclass LayersTest {}\n", "app/A.php": "<?php\nclass A {}\n"})
+        sha = git(repo, "rev-parse", "HEAD")
+        listed = inv().listed_paths(inv().listing(repo, sha, set()))
+        item = {"kind": "file", "path": "tests/Architecture/LayersTest.php", "start": 2, "end": None, "quote": "class LayersTest"}
+        self.assertIsNone(load_script("check-overlay.py").check_citation(repo, sha, item, set(), listed))
+        self.assertIn("tests/Architecture/LayersTest.php", out["sizes"])
+
+    def test_an_architecture_test_is_not_counted_twice_in_sizes(self):
+        _, out = self.listed({"tests/Architecture/LayersTest.php": "<?php\nclass LayersTest {}\n"})
+        self.assertEqual(list(out["sizes"]), ["tests/Architecture/LayersTest.php"])
+
+
+class RuleFilesAreInstructions(Inventory):
+    def test_rule_files_are_instructions(self):
+        repo = self.plain_repo({
+            ".ai/rules/testing.md": "# Testing\n\nTests use PHPUnit.\nEvery test extends the base case.\n",
+            ".ai/rules/project/x.md": "# X\n",
+            ".ai/rules/notes.txt": "not a rule file\n",
+            "app/A.php": "<?php\n",
+        })
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["instructions"], [".ai/rules/project/x.md", ".ai/rules/testing.md"])
+
+    def test_a_citation_into_a_rule_file_resolves(self):
+        repo = self.plain_repo({".ai/rules/testing.md": "# Testing\n\nTests use PHPUnit.\n", "app/A.php": "<?php\n"})
+        sha = git(repo, "rev-parse", "HEAD")
+        checker = load_script("check-overlay.py")
+        listed = inv().listed_paths(inv().listing(repo, sha, set()))
+        item = {"kind": "file", "path": ".ai/rules/testing.md", "start": 3, "end": None, "quote": "Tests use PHPUnit"}
+        self.assertIsNone(checker.check_citation(repo, sha, item, set(), listed))
+
+
+class SiblingKinds(Inventory):
+    def test_blade_templates_are_not_siblings(self):
+        repo = self.plain_repo({"resources/views/404.blade.php": "<div></div>\n", "app/Http/AController.php": "<?php\nclass AController {}\n"})
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["siblings"], {"Controller": ["app/Http/AController.php"]})
+
+    def test_files_that_declare_no_class_form_no_kind(self):
+        repo = self.plain_repo({
+            "bootstrap/app.php": "<?php\nreturn Application::configure();\n",
+            "public/index.php": "<?php\nrequire __DIR__ . '/../vendor/autoload.php';\n",
+            "config/preload.php": "<?php\nreturn [];\n",
+            "app/Notes.php": "<?php\n/**\n * class Notes does things\n */\nreturn ['class' => Foo::class];\n",
+            "app/Http/AController.php": "<?php\nclass AController {}\n",
+        })
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["siblings"], {"Controller": ["app/Http/AController.php"]})
+
+    def test_every_class_like_declaration_counts(self):
+        files = {
+            "app/AClass.php": "<?php\nclass AClass {}\n",
+            "app/BAbstractThing.php": "<?php\nnamespace App;\n\nabstract class BAbstractThing {}\n",
+            "app/CFinalThing.php": "<?php\nfinal readonly class CFinalThing {}\n",
+            "app/DThing.php": "<?php\nreadonly class DThing {}\n",
+            "app/EInterface.php": "<?php\ninterface EInterface {}\n",
+            "app/FTrait.php": "<?php\ntrait FTrait {}\n",
+            "app/GEnum.php": "<?php\nenum GEnum: string { case A = 'a'; }\n",
+            "app/HAttributed.php": "<?php\n#[Attr] final class HAttributed {}\n",
+            "app/ICrlf.php": "<?php\r\nclass ICrlf\r\n{\r\n}\r\n",
+        }
+        repo = self.plain_repo(files)
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(sorted(out["siblings"]), ["Attributed", "Class", "Crlf", "Enum", "Interface", "Thing", "Trait"])
+        self.assertEqual(sorted(out["siblings"]["Thing"]), ["app/BAbstractThing.php", "app/CFinalThing.php", "app/DThing.php"])
+
+    def test_a_php_file_over_the_size_cap_is_skipped_and_one_at_the_cap_is_kept(self):
+        cap = inv().MAX_SIBLING_BYTES
+        head = "<?php\nclass X {}\n"
+        files = {
+            "app/AtCapHandler.php": head + "x" * (cap - len(head) - 1) + "\n",
+            "app/OverCapHandler.php": head + "x" * (cap - len(head)) + "\n",
+            "database/seeders/BigSeeder.php": "<?php\nclass BigSeeder {}\n" + "$rows[] = ['a' => 1];\n" * 3000,
+        }
+        self.assertEqual(len(files["app/AtCapHandler.php"]), cap)
+        self.assertEqual(len(files["app/OverCapHandler.php"]), cap + 1)
+        repo = self.plain_repo(files)
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["siblings"], {"Handler": ["app/AtCapHandler.php"]})
+        self.assertNotIn("database/seeders/BigSeeder.php", out["sizes"])
+        self.assertNotIn("app/OverCapHandler.php", out["sizes"])
+
+    def test_the_kinds_are_ranked_by_class_files_only(self):
+        files = {f"app/Config{n}Thing.php": "<?php\nreturn [];\n" for n in range(5)}
+        files.update({f"app/R{n}Rule.php": "<?php\nclass R {}\n" for n in range(2)})
+        repo = self.plain_repo(files)
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(sorted(out["siblings"]), ["Rule"])
+
+    def test_a_missing_blob_of_a_php_file_stops_with_its_path(self):
+        repo = self.plain_repo({"app/AHandler.php": "<?php\nclass AHandler {}\n"})
+        oid = git(repo, "rev-parse", "HEAD:app/AHandler.php")
+        os.remove(os.path.join(repo, ".git", "objects", oid[:2], oid[2:]))
+        code, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual((code, out["result"]), (1, "stop"), out)
+        self.assertIn("app/AHandler.php", out["reason"])
+
+    def thirty_kinds(self):
+        files = {}
+        for number in range(1, 31):
+            copies = 4 if number <= 10 else 2
+            for copy in range(copies):
+                files[f"app/K{number:02d}/{copy}K{number:02d}.php"] = f"<?php\nclass Copy{copy}K{number:02d} {{}}\n"
+        return self.plain_repo(files)
+
+    def test_sibling_kinds_are_capped(self):
+        repo = self.thirty_kinds()
+        _, out = self.run_inventory(repo, self.fake_policy())
+        # K01 to K10 hold 4 files each. K11 to K30 hold 2, so ties by name keep K11 to K25.
+        self.assertEqual(sorted(out["siblings"]), [f"K{n:02d}" for n in range(1, 26)])
+        self.assertEqual(max(len(paths) for paths in out["siblings"].values()), 3)
+        self.assertEqual(len(out["siblings"]["K01"]), 3)
+        self.assertEqual(len(out["siblings"]["K11"]), 2)
+
+    def test_a_citation_of_a_file_in_a_dropped_kind_fails(self):
+        repo = self.thirty_kinds()
+        sha = git(repo, "rev-parse", "HEAD")
+        listed = inv().listed_paths(inv().listing(repo, sha, set()))
+        checker = load_script("check-overlay.py")
+        item = {"kind": "file", "path": "app/K26/0K26.php", "start": 1, "end": None, "quote": None}
+        self.assertIn("not a path the inventory lists", checker.check_citation(repo, sha, item, set(), listed))
+        kept = {"kind": "file", "path": "app/K25/0K25.php", "start": 1, "end": None, "quote": None}
+        self.assertIsNone(checker.check_citation(repo, sha, kept, set(), listed))
+
+
+class ConfigScanIsLinear(Inventory):
+    def test_a_long_line_in_an_architecture_config_is_scanned_in_well_under_a_second(self):
+        import time
+        repo = self.plain_repo({
+            "phpstan.neon": "parameters:\n    x: " + "a" * 80000 + "\n",
+            "deptrac.yaml": "deptrac:\n  x: " + "a/" * 40000 + "\n",
+            "tests/Support/Layers.php": "<?php\nclass Layers {}\n",
+        })
+        started = time.monotonic()
+        code, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(code, 0, out)
+        self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_only_the_first_32_kib_of_a_config_is_scanned(self):
+        late = "x" * (32 * 1024) + "\n- tests/Support/Layers.php\n"
+        repo = self.plain_repo({
+            "phpstan.neon": late,
+            "deptrac.yaml": "paths:\n  - ./tests/Support/Other.php\n",
+            "tests/Support/Layers.php": "<?php\nclass Layers {}\n",
+            "tests/Support/Other.php": "<?php\nclass Other {}\n",
+        })
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["architecture_tests"], ["tests/Support/Other.php"])
+
+
+class CommitSubjectsAreNulSplit(Inventory):
+    def test_a_subject_with_vertical_tab_and_next_line_stays_one_subject(self):
+        repo = self.plain_repo({"app/AHandler.php": "<?php\nclass AHandler {}\n"})
+        put(repo, "app/B.php", "x")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "one\x0btwo\u0085three")
+        subjects = inv().commit_subjects(repo, git(repo, "rev-parse", "HEAD"))
+        self.assertEqual([s["subject"] for s in subjects], ["one\x0btwo\u0085three", "init"])
+        for entry in subjects:
+            self.assertRegex(entry["sha"], r"^[0-9a-f]{40}$")
+
+    def test_a_sha_that_is_not_40_hex_stops(self):
+        module = inv()
+        repo = self.plain_repo({"app/AHandler.php": "<?php\nclass AHandler {}\n"})
+        real = module.log
+        fake = subprocess.CompletedProcess([], 0, stdout=b"not-a-sha\0subject\0", stderr=b"")
+        with mock.patch.object(module, "log", return_value=fake):
+            with self.assertRaises(module.Stop):
+                module.commit_subjects(repo, "HEAD")
+        self.assertIs(module.log, real)
+
+
+class ArchitectureTestPathsAreAnchored(Inventory):
+    def test_a_name_that_only_ends_in_arch_is_not_an_architecture_test(self):
+        repo = self.plain_repo({
+            "app/SearchTest.php": "<?php\nclass SearchTest {}\n",
+            "tests/Unit/ResearchTest.php": "<?php\nclass ResearchTest {}\n",
+            "tests/Unit/OrderArchTest.php": "<?php\nclass OrderArchTest {}\n",
+            "tests/Unit/OrderArchitectureTest.php": "<?php\nclass OrderArchitectureTest {}\n",
+            "tests/Architecture/LayersTest.php": "<?php\nclass LayersTest {}\n",
+        })
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["architecture_tests"], [
+            "tests/Architecture/LayersTest.php", "tests/Unit/OrderArchTest.php", "tests/Unit/OrderArchitectureTest.php",
+        ])
+
+
+class ClassDeclarations(Inventory):
+    def declares(self, text):
+        return bool(inv().declares_class(text))
+
+    def test_one_line_files_declare_a_class(self):
+        self.assertTrue(self.declares("<?php class Foo {}"))
+        self.assertTrue(self.declares("<?php namespace A; final class B {}"))
+
+    def test_a_class_after_an_attribute_holding_a_bracket_is_found(self):
+        self.assertTrue(self.declares("<?php\n#[Route(['a' => 'b'])] final class Foo {}\n"))
+        self.assertTrue(self.declares("<?php\n#[Attr('a]b')]\nclass Foo {}\n"))
+
+    def test_a_class_line_in_a_comment_or_string_or_a_class_constant_is_not_a_declaration(self):
+        self.assertFalse(self.declares("<?php\n/*\nclass Foo {}\n*/\nreturn [];\n"))
+        self.assertFalse(self.declares("<?php\n/** unterminated\nclass Foo {}\n"))
+        self.assertFalse(self.declares("<?php\n// class Foo {}\n# class Foo {}\nreturn Foo::class;\n"))
+        self.assertFalse(self.declares("<?php\n$x = 'class Foo {}';\n$y = \"enum Foo\";\n"))
+        self.assertFalse(self.declares("<?php\nreturn new class extends Foo {};\n"))
+
+    def test_an_unterminated_string_full_of_escapes_is_scanned_in_linear_time(self):
+        for quote in ("'", '"'):
+            with self.subTest(quote=quote):
+                body = "<?php\n" + quote + ("\\" + quote) * ((32 * 1024 - 8) // 2)
+                for text in (body, body + "\\"):
+                    started = time.monotonic()
+                    self.assertFalse(self.declares(text))
+                    self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_an_unterminated_string_runs_to_the_end_of_the_text(self):
+        self.assertFalse(self.declares("<?php\n$x = 'class Foo {}\n"))
+        self.assertFalse(self.declares('<?php\n$x = "class Foo {}\n'))
+        self.assertTrue(self.declares("<?php\n$x = 'a';\nclass Foo {}\n"))
+
+    def test_the_other_declaration_kinds_are_found(self):
+        for text in ("<?php enum A: string { case X = 'x'; }", "<?php interface A {}", "<?php trait A {}", "<?php abstract readonly class A {}"):
+            self.assertTrue(self.declares(text), text)
+
+    def test_a_one_line_class_forms_a_sibling_kind(self):
+        repo = self.plain_repo({"app/AController.php": "<?php class AController {}"})
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["siblings"], {"Controller": ["app/AController.php"]})
+
+
+class ReadBlobsFailures(Inventory):
+    def test_an_empty_or_failed_cat_file_output_stops(self):
+        module = inv()
+        repo = self.plain_repo({"app/AHandler.php": "<?php\nclass AHandler {}\n"})
+        oid = git(repo, "rev-parse", "HEAD:app/AHandler.php")
+        for result in (
+            subprocess.CompletedProcess([], 0, stdout=b"", stderr=b""),
+            subprocess.CompletedProcess([], 128, stdout=b"", stderr=b"fatal"),
+            subprocess.CompletedProcess([], 0, stdout=b"garbage with no newline", stderr=b""),
+            subprocess.CompletedProcess([], 0, stdout=oid.encode() + b" blob xyz\nabc\n", stderr=b""),
+            subprocess.CompletedProcess([], 0, stdout=oid.encode() + b" blob 500\nabc\n", stderr=b""),
+        ):
+            with mock.patch.object(module, "git", return_value=result):
+                with self.assertRaises(module.Stop):
+                    module.read_blobs(repo, {"app/AHandler.php": oid})
 
 
 class InventoryNeedsAContinue(Inventory):
