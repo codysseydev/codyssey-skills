@@ -148,3 +148,7 @@ Every check in `.factory/recipe.yml` on main at PR time, run in the worktree and
 - Examples (follow-up issue 2).
 - The departures (follow-up issue 1).
 - The Foundations and Architectures courses (#52), the Laravel Best Practices course (#53), insights (#54), project briefs (#55 to #57).
+
+## Owner decisions on candidates (2026-12-04)
+
+All 27 candidates are approved as drafted, with the keyword shown in the candidate table, and are now `status: active`. The owner gave the decisions in the Claude session; the PR comment records them. No wording edits, no rejections. The references and `detect.json` are regenerated.
