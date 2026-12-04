@@ -26,7 +26,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
@@ -365,43 +365,76 @@ function portState(sys, o) {
 }
 
 const mutexPath = (o) => join(o.ports, `.takeover-${o.port}`);
+const OWNER_SUFFIX = '.owner';
+const gone = (e) => e.code === 'ENOENT';
 
-// One mutex folder per port serializes every removal of a port folder (takeover and release),
-// so a re-check and its remove never interleave with another run's remove or mkdir. Returns
-// true when this call made the folder. When it exists, one over 30 s old (an owner that
-// crashed) is renamed to a unique name and deleted; a rename that fails with ENOENT means
-// another waiter cleared it first. Returns false either way and the caller polls again.
+// The mutex is a folder holding one file, <token>.owner. The folder is made complete under a
+// temporary name and renamed into place, so the path is never a folder without an owner file.
+// Returns the token when this call took the mutex, else undefined and the caller polls again.
+// Invariant: only the caller that unlinks <token>.owner may clear that generation, so a waiter
+// that judged an old generation stale cannot touch a newer one (its unlink finds no such file).
 function tryTakeMutex(sys, o) {
   const mutex = mutexPath(o);
+  const token = randomBytes(8).toString('hex');
+  const tmp = `${mutex}.new-${token}`;
+  mkdirSync(tmp);
+  writeFileSync(join(tmp, `${token}${OWNER_SUFFIX}`), '');
   try {
-    mkdirSync(mutex);
-    return true;
+    renameSync(tmp, mutex);
+    return token;
   } catch (e) {
-    if (e.code !== 'EEXIST') throw e;
+    rmSync(tmp, { recursive: true, force: true });
+    if (e.code !== 'ENOTEMPTY' && e.code !== 'EEXIST') throw e;
   }
   try {
-    if (sys.now() - statSync(mutex).mtimeMs > TAKEOVER_MUTEX_MS) {
-      const gone = `${mutex}.${process.pid}.${randomBytes(4).toString('hex')}`;
-      renameSync(mutex, gone);
-      rmSync(gone, { recursive: true, force: true });
+    const owner = readdirSync(mutex).find((f) => f.endsWith(OWNER_SUFFIX));
+    if (owner === undefined) return undefined; // an owner is clearing it, or it was just cleared
+    const modified = statSync(join(mutex, owner)).mtimeMs;
+    if (sys.now() - modified > TAKEOVER_MUTEX_MS) {
+      unlinkSync(join(mutex, owner)); // one winner per generation, ENOENT for the rest
+      dropMutexFolder(mutex);
     }
   } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
+    if (!gone(e)) throw e;
   }
-  return false;
+  return undefined;
+}
+
+// An empty folder is all that is left once the owner file is gone. A new mutex can replace it by
+// rename, and rmdir refuses a folder that holds a newer owner file.
+function dropMutexFolder(mutex) {
+  try {
+    rmdirSync(mutex);
+  } catch (e) {
+    if (!gone(e) && e.code !== 'ENOTEMPTY') throw e;
+  }
+}
+
+// The owner's release. ENOENT means a waiter judged this generation stale and cleared it: the
+// folder at the path may belong to someone else now, so nothing else is removed.
+function releaseMutex(o, token) {
+  const mutex = mutexPath(o);
+  try {
+    unlinkSync(join(mutex, `${token}${OWNER_SUFFIX}`));
+  } catch (e) {
+    if (gone(e)) return;
+    throw e;
+  }
+  dropMutexFolder(mutex);
 }
 
 // Removes the port folder of a holder judged stale. Returns false when another run holds the
 // mutex.
 export function takeOverStale(sys, o, judged) {
-  if (!tryTakeMutex(sys, o)) return false;
+  const token = tryTakeMutex(sys, o);
+  if (!token) return false;
   try {
     const now = portState(sys, o);
     if (now.state === 'stale' && JSON.stringify(now.holder) === JSON.stringify(judged)) {
       rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
     }
   } finally {
-    rmSync(mutexPath(o), { recursive: true, force: true });
+    releaseMutex(o, token);
   }
   return true;
 }
@@ -462,14 +495,15 @@ export async function cmdLock(sys, o) {
 // with this remove, and a new holder can only mkdir after the old folder is gone.
 export async function cmdRelease(sys, o) {
   mkdirSync(o.ports, { recursive: true });
-  while (!tryTakeMutex(sys, o)) await sys.sleep(TAKEOVER_POLL_MS);
+  let token;
+  while (!(token = tryTakeMutex(sys, o))) await sys.sleep(TAKEOVER_POLL_MS);
   try {
     const holder = readJson(holderFile(o), undefined);
     if (holder?.run_id !== o.runId) return { ok: true, port: o.port, released: false };
     rmSync(join(o.ports, String(o.port)), { recursive: true, force: true });
     return { ok: true, port: o.port, released: true };
   } finally {
-    rmSync(mutexPath(o), { recursive: true, force: true });
+    releaseMutex(o, token);
   }
 }
 
