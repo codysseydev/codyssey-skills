@@ -18,6 +18,7 @@ import {
   compileDeptrac,
   compilePhpstan,
   compileProject,
+  declaredClasses,
   execute,
   expandDisallowed,
   expandEntry,
@@ -1127,7 +1128,9 @@ test('phpstan proof: a cross-check file that does not parse is no verdict, and a
   assert.match(result.reason, /could not parse a good example of the other checks/);
 });
 
-const probesFor = (disallowed, values = {}) => nameProbes(expandDisallowed(disallowed, values).items);
+// The classes the tests' proof stubs declare: a plain class context the probe extends.
+const STUBBED = declaredClasses(['namespace A {', '    abstract class Model', '    {', '    }', '}', 'namespace PHPUnit\\Framework {', '    abstract class TestCase', '    {', '    }', '}'].join('\n'));
+const probesFor = (disallowed, values = {}) => nameProbes(expandDisallowed(disallowed, values).items, STUBBED);
 
 test('name probes: one PHP file per name of a multi-name item, the use written per section', () => {
   const texts = (section, item) => probesFor({ [section]: [item] }).map(renderNameProbe);
@@ -1168,11 +1171,11 @@ test('name probes: each later disallowInInstanceOf context gets one probe with t
   assert.deepEqual(probes.map(({ name, context, class: where }) => ({ name, context, where })), [
     { name: 'A\\Em::flush()', context: undefined, where: { name: 'KanonProbe\\KanonProbe1Handler' } },
     { name: 'A\\Em::commit()', context: undefined, where: { name: 'KanonProbe\\KanonProbe2Handler' } },
-    { name: 'A\\Em::flush()', context: 'Billing\\Invoice', where: { name: 'KanonProbe\\KanonProbe3', parent: 'Billing\\Invoice' } },
+    { name: 'A\\Em::flush()', context: 'Billing\\Invoice', where: { name: 'Billing\\Invoice' } },
     { name: 'A\\Em::flush()', context: 'Billing\\*', where: { name: 'Billing\\KanonProbe4' } },
   ]);
   assert.equal(renderNameProbe(probes[2]), [
-    'namespace KanonProbe;', '', 'class KanonProbe3 extends \\Billing\\Invoice', '{', '    public function probe(\\A\\Em $target): void', '    {', '        $target->flush();', '    }', '}',
+    'namespace Billing;', '', 'class Invoice', '{', '    public function probe(\\A\\Em $target): void', '    {', '        $target->flush();', '    }', '}',
   ].join('\n'));
   assert.match(renderNameProbe(probes[3]), /^namespace Billing;\n\nclass KanonProbe4\n/);
   // A single-name item gets only its later-context probes.
@@ -1182,6 +1185,18 @@ test('name probes: each later disallowInInstanceOf context gets one probe with t
   ]);
   assert.equal(single[0].use.statement, 'new \\A\\Exception\\KanonProbe();');
   assert.equal(judgeProbes(probesFor({ disallowedFunctionCalls: [{ function: 'a()', disallowInInstanceOf: ['*Handler', 'B\\*'], disallowInMethods: ['A::b()'] }] }), {}), 'No name probe for item 1 context B\\* ("disallowInMethods").');
+});
+
+test('name probes: a plain class context is extended when a stub declares it, else the probe takes its exact name, once per run', () => {
+  assert.deepEqual([...declaredClasses(['namespace A\\B {', '    final class C', '    interface D', '}', 'namespace {', '    enum E', '}'].join('\n'))], ['a\\b\\c', 'a\\b\\d', 'e']);
+  const where = (contexts) => probesFor({ disallowedClasses: [{ class: 'X', disallowInInstanceOf: ['*Handler', ...contexts] }] }).map((p) => p.class ?? p.unsupported);
+  assert.deepEqual(where(['A\\Model', 'a\\model']), [{ name: 'KanonProbe\\KanonProbe1', parent: 'A\\Model' }, { name: 'KanonProbe\\KanonProbe2', parent: 'a\\model' }]);
+  // The second probe of one unstubbed class extends the first, which declares it in the same run.
+  assert.deepEqual(where(['Billing\\Invoice', 'Billing\\Invoice']), [{ name: 'Billing\\Invoice' }, { name: 'KanonProbe\\KanonProbe2', parent: 'Billing\\Invoice' }]);
+  assert.deepEqual(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: ['Billing\\Invoice'] }] }).map((p) => p.class), [
+    { name: 'Billing\\Invoice' }, { name: 'KanonProbe\\KanonProbe2', parent: 'Billing\\Invoice' },
+  ]);
+  assert.deepEqual(where(['Invoice']), ['a class context in no namespace']);
 });
 
 test('name probes: the item\'s probe is the argument list of every use and stays out of the neon, and an unknown context or section has no probe', () => {

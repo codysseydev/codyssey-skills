@@ -423,25 +423,45 @@ const namesOf = (section, item) => [
   (PROBE_USES[section] ? item[PROBE_USES[section].field] : Object.entries(item).find(([k, v]) => !/^(allow|disallow)/.test(k) && Array.isArray(v))?.[1]) ?? [],
 ].flat();
 
+// The classes a PHP file declares, lowercased with their namespace, for the stubs' `namespace X { ... }` blocks.
+export function declaredClasses(php) {
+  const names = new Set();
+  let namespace = '';
+  for (const line of php.split('\n')) {
+    const block = /^\s*namespace\s*([\w\\]*)\s*[{;]/.exec(line);
+    if (block) namespace = block[1];
+    const declared = /^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+(\w+)/.exec(line);
+    if (declared) names.add((namespace ? `${namespace}\\${declared[1]}` : declared[1]).toLowerCase());
+  }
+  return names;
+}
+
 // The class a probe sits in, so the item's context bans the use: one that matches `pattern`, a `disallowInInstanceOf` value,
-// each `*` replaced by `token`, or one that extends it when it names a class. An item without one bans everywhere but where
-// it allows, and a plain class is outside every allowed place. A name without a namespace goes under `KanonProbe\`. Another
-// `disallowIn*` option has no generic class.
-function probeClass(item, pattern, token) {
+// each `*` replaced by `token`. A plain class context is extended when `known` holds it (a stub or an earlier probe of the run
+// declares it); otherwise the probe takes that exact name and joins `known`, so two probes never declare one class. An item
+// without a context bans everywhere but where it allows, and a plain class is outside every allowed place. A name without a
+// namespace goes under `KanonProbe\`. Another `disallowIn*` option has no generic class.
+function probeClass(item, pattern, token, known) {
   const other = Object.keys(item).find((k) => /^(disallowIn|allowExceptIn)/.test(k) && k !== 'disallowInInstanceOf');
   if (other) return { unsupported: `"${other}"` };
   const namespaced = (name) => (name.includes('\\') ? name : `KanonProbe\\${name}`);
   if (pattern === undefined) return { name: namespaced(token) };
-  return pattern.includes('*') ? { name: namespaced(pattern.replaceAll('*', token)) } : { name: namespaced(token), parent: pattern };
+  if (pattern.includes('*')) return { name: namespaced(pattern.replaceAll('*', token)) };
+  if (known.has(pattern.toLowerCase())) return { name: namespaced(token), parent: pattern };
+  if (!pattern.includes('\\')) return { unsupported: 'a class context in no namespace' };
+  known.add(pattern.toLowerCase());
+  return { name: pattern };
 }
 
 // The name probes of every item: `{ n, name, context?, class: { name, parent }, use }`, or `{ n, name, context?, unsupported }`
 // when no generic probe exists. An item that bans several names gets one probe per name in its first `disallowInInstanceOf`
 // context, and an item with several contexts one probe per later context, with its first name and that context. A single-name,
 // single-context item needs no probe: the bad example proves it. A `*` in a name becomes `KanonProbe`, so a wildcard ban is
-// probed on a name it matches. The item's `probe` is the argument list of every use.
-export function nameProbes(items) {
+// probed on a name it matches. The item's `probe` is the argument list of every use. `stubbed` holds the classes the proof
+// stubs declare, as `declaredClasses` gives them.
+export function nameProbes(items, stubbed) {
   const probes = [];
+  const known = new Set(stubbed);
   for (const { section, item, n, probe: args = '' } of items) {
     const names = namesOf(section, item);
     const [first, ...later] = item.disallowInInstanceOf ?? [];
@@ -452,7 +472,7 @@ export function nameProbes(items) {
     for (const { listed, pattern, context } of uses) {
       const name = listed.replace(/\(\)$/, '').replaceAll('*', 'KanonProbe');
       const at = { n, name: listed, ...(context !== undefined && { context }) };
-      const where = probeClass(item, pattern, `KanonProbe${probes.length + 1}`);
+      const where = probeClass(item, pattern, `KanonProbe${probes.length + 1}`, known);
       if (!PROBE_USES[section]) probes.push({ ...at, unsupported: section });
       else if (where.unsupported) probes.push({ ...at, unsupported: where.unsupported });
       else probes.push({ ...at, class: where, use: PROBE_USES[section].use(name, args) });
@@ -1029,6 +1049,8 @@ const STUB_DIR = path.join(COMPILE_DIR, 'stubs');
 const STUB_FILES = ['symfony.php', 'doctrine.php', 'phpunit.php', 'laravel.php'].map((f) => path.join(STUB_DIR, f));
 const DISALLOWED_EXTENSION = path.join(COMPILE_DIR, 'vendor', 'spaze', 'phpstan-disallowed-calls', 'extension.neon');
 const binary = (name) => path.join(COMPILE_DIR, 'vendor', 'bin', name);
+let stubbed;
+const stubbedClasses = () => (stubbed ??= new Set(STUB_FILES.flatMap((file) => [...declaredClasses(readFileSync(file, 'utf8'))])));
 
 // `config` is a neon file whose directory holds `src/`.
 export const runPhpstan = (config) => execute(
@@ -1121,7 +1143,7 @@ const DRIVERS = {
       ]);
       return {
         specRules: total + (core ? 1 : 0),
-        probes: nameProbes(items),
+        probes: nameProbes(items, stubbedClasses()),
         config: (dir) => renderNeon({
           items,
           level: entrySpec.level ?? 0,
