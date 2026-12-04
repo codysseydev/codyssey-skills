@@ -40,7 +40,7 @@ node <skill>/scripts/drift.mjs \
 - Per rule and module: still open is the smaller of the two counts, new is the rest of this month's count, fixed is the rest of last month's. The By rule and By module tables add up to the same totals.
 - A rule that appears in only one month is all new or all fixed.
 - Only `kind: "finding"` entries are counted. Suggestions are shown in the header and are not counted. `dropped` entries are ignored.
-- `(no module)` holds findings outside `app/` and `src/`.
+- `(no module)` holds findings in files outside a folder under `app/` or `src/` (tests, config, routes, migrations, files directly in `app/`).
 - Rows sort by New, highest first, then by rule ID or module name.
 
 ## Warnings
