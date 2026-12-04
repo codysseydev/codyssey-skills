@@ -57,7 +57,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class outside `Framework\\` that depends on `Psr\\Container\\ContainerInterface` or `Symfony\\Component\\DependencyInjection\\ContainerInterface`. It over-flags a closed locator under SYM-005, so allow-list those classes.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -441,7 +441,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Classes with these suffixes must be final and readonly; skip classes with `#[ORM\\Entity]`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -470,7 +470,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Handler classes match `*CommandHandler` or `*QueryHandler` (HaveNameMatching); the single public method needs a custom expression.",
-              "status": "draft"
+              "status": "verified"
             },
             {
               "tool": "PHPStan",
@@ -537,7 +537,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Classes with `#[ORM\\Entity]` must not depend on `EventDispatcherInterface`, `MessageBusInterface`, `CommandBus` or `QueryBus`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -615,7 +615,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Message and event classes must not depend on classes with `#[ORM\\Entity]` (PHPStan custom rule is the alternative for constructor types).",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -675,7 +675,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Event classes are final and readonly; skip `#[ORM\\Entity]`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -881,7 +881,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class named *Controller that extends Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -938,7 +938,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a *Controller class that depends on another *Controller class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1012,7 +1012,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a *Controller class that depends on a class carrying #[ORM\\Entity]; whether attribute arguments count as dependencies was not checked.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1041,7 +1041,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a *Controller class that depends on Doctrine\\ORM\\EntityManagerInterface. It does not see business rules in the controller.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1808,7 +1808,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Classes with #[ORM\\Entity] must not depend on Doctrine\\ORM\\EntityManagerInterface or a *Repository.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2234,7 +2234,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Classes named *Repository must not extend ServiceEntityRepository.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2645,7 +2645,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class in a Service, Repository or Action namespace outside Framework\\, or in a root namespace missing from modules.php.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2805,12 +2805,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "The event class import in the listener is caught by the application-import rule. A string FQCN in a tag or attribute argument is not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Admin\\Audit;\n\nuse Web\\Member\\MemberJoined; // listens to the other application's event\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoined\n{\n    public function __invoke(MemberJoined $event): void {}\n}",
-            "good": "namespace Admin\\Audit;\n\nuse Members\\Member\\MemberJoined; // a module event, not Web's\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoined\n{\n    public function __invoke(MemberJoined $event): void {}\n}"
+            "bad": "namespace Admin\\Audit;\n\nuse Web\\Member\\MemberJoined; // listens to the other application's event\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoinedListener\n{\n    public function __invoke(MemberJoined $event): void {}\n}",
+            "good": "namespace Admin\\Audit;\n\nuse Members\\Member\\MemberJoined; // a module event, not Web's\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoinedListener\n{\n    public function __invoke(MemberJoined $event): void {}\n}"
           },
           "lane_note": "Laravel counterpart: ISO-011 (no cross-application event subscriptions).",
           "status": "active"
@@ -3186,7 +3186,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a test class that depends on `Symfony\\Component\\HttpClient\\HttpClient`, `CurlHttpClient` or `NativeHttpClient`; it does not see a real client autowired from the kernel in a `WebTestCase`, nor whether the test asserts on the request.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
