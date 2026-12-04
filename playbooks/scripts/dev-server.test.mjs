@@ -1168,3 +1168,20 @@ test('CLI: a bad --port, or --timeout on lock or release, exits 2 with a usage e
   assert.equal(existsSync(h.ports), false, 'a rejected lock must not take a port');
   rmSync(h.home, { recursive: true });
 });
+
+test('a lock by the run that holds a stale holder returns at once and keeps the holder and the port folder', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167, new Date(T0 - 5 * H).toISOString());
+  claim(h, 'run-b', 168);
+  const w = lockWorld();
+  assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-a'))).taken, true);
+  const before = readFileSync(holderPath(h), 'utf8');
+  const again = await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  assert.equal(again.taken, false);
+  assert.deepEqual(w.sleeps, []);
+  assert.equal(readFileSync(holderPath(h), 'utf8'), before);
+  assert.deepEqual(readdirSync(h.ports), [String(UNUSED_PORT)]);
+  // The holder was stale all along: another run takes the port over.
+  assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 }))).taken, true);
+  rmSync(h.home, { recursive: true });
+});
