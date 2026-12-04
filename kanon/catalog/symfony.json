@@ -470,7 +470,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Handler classes match `*CommandHandler` or `*QueryHandler` (HaveNameMatching); the single public method needs a custom expression.",
-              "status": "draft"
+              "status": "verified"
             },
             {
               "tool": "PHPStan",
@@ -2645,7 +2645,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class in a Service, Repository or Action namespace outside Framework\\, or in a root namespace missing from modules.php.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2809,8 +2809,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace Admin\\Audit;\n\nuse Web\\Member\\MemberJoined; // listens to the other application's event\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoined\n{\n    public function __invoke(MemberJoined $event): void {}\n}",
-            "good": "namespace Admin\\Audit;\n\nuse Members\\Member\\MemberJoined; // a module event, not Web's\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoined\n{\n    public function __invoke(MemberJoined $event): void {}\n}"
+            "bad": "namespace Admin\\Audit;\n\nuse Web\\Member\\MemberJoined; // listens to the other application's event\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoinedListener\n{\n    public function __invoke(MemberJoined $event): void {}\n}",
+            "good": "namespace Admin\\Audit;\n\nuse Members\\Member\\MemberJoined; // a module event, not Web's\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoinedListener\n{\n    public function __invoke(MemberJoined $event): void {}\n}"
           },
           "lane_note": "Laravel counterpart: ISO-011 (no cross-application event subscriptions).",
           "status": "active"

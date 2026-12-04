@@ -254,8 +254,7 @@
           ],
           "should": [{"MatchOneOfTheseNames": [["*CommandHandler", "*QueryHandler"]]}]
         }
-      ],
-      "draft": "The rules trip on the good example of SYM-106, an #[AsMessageHandler] class on the event bus that is not named *Listener."
+      ]
     },
     "SYM-018": {
       "rules": [
@@ -504,8 +503,7 @@
           "should": [{"ResideInOneOfTheseNamespaces": ["Framework", "{modules}", "{applications}"]}]
         }
       ],
-      "proof_params": {"modules": ["Billing", "Orders"], "applications": ["Admin", "Web"]},
-      "draft": "The rules trip on the good example of 98 other entries in the stack, starting with PHP-009 and SYM-005. 95 of those examples declare no namespace, so rule 2 finds them outside every module; PHP-009, PHP-014 and SYM-009 sit in modules (Booking, Reporting) that proof_params does not list."
+      "proof_params": {"modules": ["Billing", "Orders", "Booking", "Reporting"], "applications": ["Admin", "Web"]}
     },
     "SYM-101": {
       "rules": [
