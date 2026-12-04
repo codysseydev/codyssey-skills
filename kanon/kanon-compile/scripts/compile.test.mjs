@@ -18,6 +18,7 @@ import {
   compileDeptrac,
   compilePhpstan,
   compileProject,
+  execute,
   expandDisallowed,
   expandEntry,
   expandRule,
@@ -743,6 +744,15 @@ test('neon: an item whose parameter has no value is skipped and names it, and an
   assert.equal(idTag('SYM-004'), 'kanon.SYM004');
 });
 
+test('neon: two items that need the same absent parameter are both skipped, none becomes an unrestricted ban', () => {
+  const spec = {
+    disallowedFunctionCalls: [{ function: 'a()', disallowInInstanceOf: ['{handlers}'] }, { function: 'b()', disallowInInstanceOf: ['{handlers}'] }, { function: 'c()' }],
+  };
+  const result = expandDisallowed(spec, {});
+  assert.deepEqual(result.missing, ['handlers']);
+  assert.deepEqual(result.items.map((i) => i.item.function), ['c()']);
+});
+
 const PER_MODULES = { per: 'modules', shared: ['Framework'], allow: '{cross}' };
 
 test('yaml: a per layer gets its shared layers, the allowed classes and an other layer, and forbids only the other modules', () => {
@@ -1120,7 +1130,7 @@ test('missing params: phpstan and deptrac skip a check whose param is absent and
   assert.match(skippedStan.out, /P-001: skipped, no value for parameter "handler_class_names"/);
   assert.doesNotMatch(readFileSync(neon, 'utf8'), /env\(\)/);
   const skippedDeptrac = cli('deptrac', '--stack', 'laravel', '--params', params, '--out', yaml, '--root', root);
-  assert.equal(skippedDeptrac.code, 0);
+  assert.equal(skippedDeptrac.code, 1);
   assert.match(skippedDeptrac.out, /D-001: skipped, no value for parameter "modules"/);
 
   writeFileSync(params, JSON.stringify({ handler_class_names: ['*Handler'], modules: ['Billing', 'Orders'] }));
@@ -1148,6 +1158,39 @@ test('phpstan and deptrac write only active entries whose check is verified', (t
   assert.ok(!text.includes('P002') && !text.includes('P003') && !text.includes('P004'));
   assert.match(compilePhpstan(root, {}, 'symfony').text, /kanon\.P004/);
   assert.equal(compileDeptrac(root, {}, 'laravel').checks, 0);
+});
+
+test('deptrac with every check skipped writes no file, says so and exits 1', (t) => {
+  const entries = [entry('D-001', 'Deptrac', { checks: verifiedCheck('Deptrac') })];
+  const shared = { params: { modules: 'M.' }, entries: {} };
+  const deptrac = { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['A'] } } } };
+  const root = makeRoot(t, entries, shared, { deptrac });
+  const params = path.join(root, 'params.json');
+  const yaml = path.join(root, 'out.yaml');
+  writeFileSync(params, '{}');
+  const run = cli('deptrac', '--stack', 'laravel', '--params', params, '--out', yaml, '--root', root);
+  assert.equal(run.code, 1);
+  assert.match(run.out, /D-001: skipped, no value for parameter "modules"/);
+  assert.match(run.out, /no Deptrac check compiled: nothing written/);
+  assert.equal(existsSync(yaml), false);
+  const none = makeRoot(t, [entry('X-001')], { entries: { 'X-001': { draft: 'x' } } });
+  assert.equal(cli('deptrac', '--stack', 'symfony', '--params', params, '--out', yaml, '--root', none).code, 1);
+  assert.equal(existsSync(yaml), false);
+});
+
+test('a tool that runs past the timeout is a crash that names it', () => {
+  const slow = execute(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], undefined, 200);
+  assert.match(parsePhpstan(slow, new Map()).crashed, /^PHPStan timed out after \d+ s$/);
+  assert.match(parseDeptrac(slow).crashed, /^Deptrac timed out after \d+ s$/);
+  assert.match(parseRun(slow).crashed, /^PHPArkitect timed out after \d+ s$/);
+});
+
+test('an inherited object property is not a command: constructor prints the usage and exits 2', () => {
+  for (const command of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const run = cli(command);
+    assert.equal(run.code, 2, command);
+    assert.match(run.err, /usage: compile\.mjs check/);
+  }
 });
 
 test('no Pest: no generated neon or YAML holds pest, arch( or expect(, in any case', () => {

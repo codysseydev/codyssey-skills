@@ -376,9 +376,10 @@ export function expandDisallowed(disallowed, values) {
   const empty = new Set();
   for (const section of DISALLOWED_SECTIONS) {
     for (const spec of disallowed?.[section] ?? []) {
-      const before = missing.size;
-      const item = substituteTree(spec, values, missing);
-      if (missing.size > before) continue;
+      const absent = new Set();
+      const item = substituteTree(spec, values, absent);
+      for (const name of absent) missing.add(name);
+      if (absent.size > 0) continue;
       const bare = Object.entries(item).find(([k, v]) => k.startsWith('disallow') && Array.isArray(v) && v.length === 0);
       if (bare) {
         empty.add(bare[0]);
@@ -729,6 +730,7 @@ const MISSING_PHP = /env: php: No such file or directory|php: command not found|
 function crashLine(key, { stdout, stderr }) {
   const { name } = TOOLS[key];
   const text = `${stderr}\n${stdout}`;
+  if (/ETIMEDOUT/.test(text)) return `${name} timed out after ${TOOL_TIMEOUT_MS / 1000} s`;
   if (MISSING_PHP.test(text)) return `php is missing or not on PATH (${name} needs PHP 8.5 or newer)`;
   if (/ENOENT/.test(text)) {
     return `vendor/bin/${key} is missing: run "composer install --working-dir=kanon/kanon-compile"`;
@@ -841,14 +843,18 @@ export function writeStatuses(root, catalog, changes) {
 
 const phparkitectBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phparkitect');
 
-export function runPhparkitect(config) {
-  const run = spawnSync(
-    phparkitectBin(),
-    ['check', `--config=${config}`, '-f', 'json', `--target-php-version=${TARGET_PHP}`],
-    { encoding: 'utf8' },
-  );
+// A tool that runs past this is a crash that names it, not a hung proof.
+export const TOOL_TIMEOUT_MS = 300_000;
+
+export const execute = (command, args, cwd, timeout = TOOL_TIMEOUT_MS) => {
+  const run = spawnSync(command, args, { encoding: 'utf8', cwd, maxBuffer: 1 << 28, timeout, killSignal: 'SIGKILL' });
   return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
-}
+};
+
+export const runPhparkitect = (config) => execute(
+  phparkitectBin(),
+  ['check', `--config=${config}`, '-f', 'json', `--target-php-version=${TARGET_PHP}`],
+);
 
 function runExample(configText, fragment, imports, run) {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-'));
@@ -907,11 +913,6 @@ const STUB_DIR = path.join(COMPILE_DIR, 'stubs');
 const STUB_FILES = ['symfony.php', 'doctrine.php', 'phpunit.php', 'laravel.php'].map((f) => path.join(STUB_DIR, f));
 const DISALLOWED_EXTENSION = path.join(COMPILE_DIR, 'vendor', 'spaze', 'phpstan-disallowed-calls', 'extension.neon');
 const binary = (name) => path.join(COMPILE_DIR, 'vendor', 'bin', name);
-
-const execute = (command, args, cwd) => {
-  const run = spawnSync(command, args, { encoding: 'utf8', cwd, maxBuffer: 1 << 28 });
-  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
-};
 
 // `config` is a neon file whose directory holds `src/`.
 export const runPhpstan = (config) => execute(
@@ -1274,6 +1275,8 @@ function compileCommand(root, options) {
     .map(([name]) => `params: "${name}" must be a list of strings`);
   if (problems.length > 0) return { lines: problems, code: 1 };
   const { text, php, skipped, items, rules, checks } = { phparkitect: compileProject, phpstan: compilePhpstan, deptrac: compileDeptrac }[options.command](root, params, options.stack);
+  // Deptrac rejects a config with no layers, so an empty one is not written.
+  if (options.command === 'deptrac' && checks === 0) return { lines: [...skipped, 'no Deptrac check compiled: nothing written'], code: 1 };
   writeFileSync(path.resolve(options.out), text ?? php);
   const unit = options.command === 'phparkitect' ? 'rule(s)' : 'item(s)';
   return { lines: [...skipped, `wrote ${options.out}: ${items ?? rules} ${unit} from ${checks} check(s)`], code: 0 };
@@ -1290,11 +1293,12 @@ const USAGE = [
 ].join('\n');
 
 const COMPILE_COMMANDS = ['phparkitect', 'phpstan', 'deptrac'];
+const FLAGS = { check: [], prove: ['--write'] };
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const compiles = COMPILE_COMMANDS.includes(command);
-  const flags = compiles ? [] : { check: [], prove: ['--write'] }[command];
+  const flags = compiles ? [] : (Object.hasOwn(FLAGS, command) ? FLAGS[command] : undefined);
   const valued = compiles ? ['--root', '--params', '--out', '--stack'] : ['--root'];
   if (!flags) return {};
   const options = { root: path.resolve(COMPILE_DIR, '..', '..'), command };
