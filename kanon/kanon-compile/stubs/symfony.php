@@ -2,7 +2,7 @@
 
 // Class shells of Symfony and PSR, extracted from symfony 7 and psr/container, psr/clock. Loaded with PHPStan's scanFiles
 // by `prove` only; never emitted. Every class is declared once, here or in laravel.php, doctrine.php or phpunit.php.
-// Needed by: PHP-001, PHP-041, SYM-001, SYM-004, SYM-060 (and AUTH-004, HTTP-009, MD-032 through laravel.php).
+// Needed by: PHP-001, PHP-041, SYM-001, SYM-004, SYM-005, SYM-060 (and AUTH-004, HTTP-009, MD-032 through laravel.php).
 
 namespace Psr\Container {
     interface ContainerInterface
@@ -49,6 +49,16 @@ namespace Symfony\Component\DependencyInjection {
         }
 
         public function getProvidedServices(): array
+        {
+        }
+    }
+}
+
+namespace Symfony\Component\DependencyInjection\Attribute {
+    #[\Attribute(\Attribute::TARGET_PARAMETER)]
+    class AutowireLocator
+    {
+        public function __construct(string|array $services, ?string $indexAttribute = null, string|array|null $exclude = [], bool|string|null $excludeSelf = true)
         {
         }
     }

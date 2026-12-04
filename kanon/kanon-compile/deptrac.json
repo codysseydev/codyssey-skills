@@ -43,7 +43,9 @@
           "Billing",
           "Orders"
         ],
-        "cross_module_allowed": []
+        "cross_module_allowed": [
+          "Orders\\PlaceOrder\\OrderPlaced"
+        ]
       }
     },
     "ISO-005": {

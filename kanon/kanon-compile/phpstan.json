@@ -43,7 +43,7 @@
           }
         ]
       },
-      "draft": "Does not flag a request property read such as $request->user_id."
+      "draft": "Does not flag a request property read such as $request->user_id. Item 2 (Request::__get()) is a deliberate sentinel: a property read is not a method call, so it never matches and keeps this check draft. Removing it would let prove --write verify the check with this gap."
     },
     "AUTH-003": {
       "disallowed": {
@@ -376,7 +376,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "Also flags ->get() on a Symfony ServiceLocator, which SYM-005 allows: spaze matches ContainerInterface::get() on every implementer, so the rules trip on SYM-005's good example."
     },
     "PHP-002": {
       "draft": "Needs a custom PHPStan rule."
@@ -508,7 +509,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "Also flags ->get() on a Symfony ServiceLocator, which SYM-005 allows: spaze matches ContainerInterface::get() on every implementer, so the rules trip on SYM-005's good example."
     },
     "SYM-004": {
       "disallowed": {

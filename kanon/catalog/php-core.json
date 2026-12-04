@@ -29,7 +29,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags calls to app(), resolve() and $container->get() in production classes.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {

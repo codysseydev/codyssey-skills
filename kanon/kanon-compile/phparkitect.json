@@ -24,7 +24,9 @@
     "ORM": "Doctrine\\ORM\\Mapping",
     "Collection": "Doctrine\\Common\\Collections\\Collection",
     "Connection": "Doctrine\\DBAL\\Connection",
-    "PersistentObjectFactory": "Zenstruck\\Foundry\\Persistence\\PersistentObjectFactory"
+    "PersistentObjectFactory": "Zenstruck\\Foundry\\Persistence\\PersistentObjectFactory",
+    "ServiceLocator": "Symfony\\Component\\DependencyInjection\\ServiceLocator",
+    "AutowireLocator": "Symfony\\Component\\DependencyInjection\\Attribute\\AutowireLocator"
   },
   "params": {
     "modules": "Root namespaces of the product modules, for example Billing, Orders (the list in modules.php).",
@@ -35,7 +37,7 @@
     "read_model_factory_namespaces": "Namespaces of read-model factories, which may be non-final. An empty list exempts none.",
     "message_class_names": "Class name patterns of the messages, for example *Command, *Query.",
     "event_class_names": "Class name patterns of the domain events, for example *Cancelled, *Issued.",
-    "entity_namespaces": "Namespaces or class patterns of the Doctrine entities, for example Billing\\*\\Invoice.",
+    "entity_namespaces": "Class name patterns of the Doctrine entities, for example Billing\\Entity\\*. PHPStan (SYM-069) matches class names only, so a bare namespace such as Billing\\Entity matches nothing there.",
     "domain_namespaces": "Namespaces of the domain and application classes, for example Billing, Orders.",
     "read_model_query_namespaces": "Namespaces of read-model query classes, which may use Doctrine\\DBAL\\Connection. An empty list allows none.",
     "adapter_namespaces": "Namespaces of the adapters, where vendor SDKs are allowed. An empty list allows none.",

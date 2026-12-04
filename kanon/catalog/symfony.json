@@ -25,7 +25,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags $container->get() calls in production classes.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {
@@ -128,7 +128,7 @@
           ],
           "examples": {
             "bad": "final readonly class PaymentMethodSelector\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->container->get($method);\n    }\n}",
-            "good": "final readonly class PaymentMethodSelector\n{\n    public function __construct(\n        #[AutowireLocator(['card' => CardPayment::class, 'bank' => BankTransfer::class])]\n        private ServiceLocator $methods,\n    ) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->methods->get($method);\n    }\n}"
+            "good": "namespace Billing\\Payment;\n\nfinal readonly class PaymentMethodSelector\n{\n    public function __construct(\n        #[AutowireLocator(['card' => CardPayment::class, 'bank' => BankTransfer::class])]\n        private ServiceLocator $methods,\n    ) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->methods->get($method);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
