@@ -95,7 +95,7 @@ Lessons with no new link (`issue53-lesson-coverage.tsv`):
 1. New issue: "Kanon: settle where the Laravel Best Practices course departs from active rules" with the 6 new items; codyssey.dev links only, no lesson text.
 2. New issue: reword active entries (owner's call on each), 9 items from `issue53-rewording.tsv`: PERF-005 (widen to read-only lookups, add the single-row exception, and name `pluck()` for one column or one column keyed by another), PERF-001 (sort, limit and count in PHP), ORCH-021 (acting user versus any subject id the use case writes), ORCH-008 (static helper classes such as Str and Arr allowed), HTTP-002 (one intent not reachable through two routes), ORCH-020 (name the Eloquent model as a forbidden handler return), ORCH-032, ORCH-039 and ORCH-028 (queued mailables carrying models; owner picks the entry), MD-009 (accessors on `withSum` or `withCount` aliases become model methods; a narrowing), HTTP-011 (delete stale validation rules; a widening).
 3. Comment on #204: the three repeats with their #53 lesson links.
-4. Comment on #205: widen it to the #53 sources and list the entries whose lessons have a usable bad and good pair (`issue53-examples.tsv`, 40 pairs on 40 entries; the candidates with a pair are HTTP-035, MD-039, MD-040, MD-041 and ORCH-049).
+4. Comment on #205: widen it to the #53 sources and list the entries whose lessons have a usable bad and good pair (`issue53-examples.tsv`, 39 distinct entry and lesson pairs: 34 active entries and 5 candidates; the candidates with a pair are HTTP-035, MD-039, MD-040, MD-041 and ORCH-049).
 
 ## Overlap with other open work
 
@@ -121,3 +121,18 @@ Every check in `.factory/recipe.yml` on main at PR time (20 checks after the `ka
 - The departures themselves (follow-up issue 1).
 - Any change to `kanon/kanon-compile/` (#48).
 - Insights and project briefs (#54 to #57).
+
+## Owner decisions on candidates (2026-12-05)
+
+The owner gave these decisions in the Claude session. All 6 candidates are settled and are now `active`.
+
+| ID | Decision | Final keyword |
+| --- | --- | --- |
+| ARCH-017 | approved as drafted | MUST |
+| HTTP-035 | approved as drafted | MUST |
+| MD-039 | approved as drafted | MUST |
+| MD-040 | edited ("policy" dropped; now "A pricing or other domain-rule class (not a Laravel authorization Policy)") | MUST NOT |
+| MD-041 | approved as SHOULD (the bold MUST became SHOULD) | SHOULD |
+| ORCH-049 | approved as drafted | MUST |
+
+No coverage sentence misstated its final rule, so none changed. The references, `detect.json` and the base fixtures were regenerated. One pin moved in `kanon/scripts/catalog.test.mjs`: the orchestration-di base fixture code-span count, 86 to 87 (ORCH-049 adds the `array` span).

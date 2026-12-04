@@ -13,11 +13,13 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 - `MD-003` Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`.
 - `MD-004` Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - `MD-005` A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc generic.
+- `MD-039` A model that lives outside `App\Models` **MUST** wire its factory explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
 - `MD-006` Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds simple domain methods, finders, invariants, and state transitions; logic spanning multiple aggregates **MUST** live in a handler instead.
 - `MD-037` A model method **MAY** take a module-owned contract as a parameter when its rule needs another module's answer (`$office->remove($activeReservations)`), so the rule stays on the model and the handler has no branch.
 - `MD-007` A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener reacting to a domain event. This holds alongside the rule above: the handler coordinates, and the second aggregate changes in a listener.
 - `MD-036` A handler that writes more than one row of an aggregate **MUST** wrap the writes in one transaction through the injected `ConnectionInterface`.
 - `MD-038` A controller, console command or job **MUST NOT** open a transaction around a handler call; a transaction, where MD-036 requires one, is opened inside the handler.
+- `MD-040` A pricing or other domain-rule class (not a Laravel authorization Policy) **MUST NOT** take an Eloquent model as a parameter to read attributes; it **MUST** receive the values or value objects it computes from, and the caller that loaded the model passes them in.
 - `MD-008` Model observers and model events **MUST NOT** call `save()` on the row that triggered them; decide every column first and write once. "Model events" means Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a nested `save()` re-fires the same events and can loop or write twice.
 - `MD-009` Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row.
 - `MD-010` Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and **MUST** eager-load what they iterate.
@@ -50,6 +52,7 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 - `MD-025` Values with format rules (email, money, date ranges) **SHOULD** be value objects validated once in their constructor, not strings re-checked in each method.
 - `MD-026` Invariants across related fields (check-in before check-out) **MUST** be enforced in a value object's constructor, not only in Form Request rules. Why: Form Requests never run for imports, jobs or console input. The field rule itself still stays in the Form Request (see `http-api.md`).
 - `MD-035` Money **MUST** be stored and computed as integer minor units, rounded explicitly in PHP before the write; a float **MUST NOT** reach a money column.
+- `MD-041` A money amount **SHOULD** carry its currency as an ISO 4217 code wherever it is stored, passed or returned: a currency column beside every minor-unit column, and a `Money` value object holding both, never a bare integer of cents.
 - `MD-027` Domain objects **SHOULD** be created through a named constructor that returns a valid object, not `new` plus setters. This extends the read-model static-factory rule to all domain objects.
 - `MD-028` A result/value object **SHOULD** own interpretation of its own data (`wasRejected()`, `isHigherThan()`) rather than making consumers branch on raw fields. This carve-out is for result/value objects only; events stay method-free.
 

@@ -233,7 +233,7 @@
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "ARCH-008",

@@ -154,7 +154,7 @@
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-006",
@@ -244,7 +244,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A pricing, policy or other domain-rule class **MUST NOT** take an Eloquent model as a parameter to read attributes; it **MUST** receive the values or value objects it computes from, and the caller that loaded the model passes them in.",
+          "rule": "A pricing or other domain-rule class (not a Laravel authorization Policy) **MUST NOT** take an Eloquent model as a parameter to read attributes; it **MUST** receive the values or value objects it computes from, and the caller that loaded the model passes them in.",
           "checks": [
             {
               "tool": "review",
@@ -255,7 +255,7 @@
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-008",
@@ -769,8 +769,8 @@
           "id": "MD-041",
           "family": "models-domain",
           "scope": "laravel",
-          "keyword": "MUST",
-          "rule": "A money amount **MUST** carry its currency as an ISO 4217 code wherever it is stored, passed or returned: a currency column beside every minor-unit column, and a `Money` value object holding both, never a bare integer of cents.",
+          "keyword": "SHOULD",
+          "rule": "A money amount **SHOULD** carry its currency as an ISO 4217 code wherever it is stored, passed or returned: a currency column beside every minor-unit column, and a `Money` value object holding both, never a bare integer of cents.",
           "checks": [
             {
               "tool": "review",
@@ -781,7 +781,7 @@
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-027",

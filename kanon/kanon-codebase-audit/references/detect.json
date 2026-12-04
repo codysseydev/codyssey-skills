@@ -124,6 +124,11 @@
       "keyword": "MUST NOT"
     },
     {
+      "id": "ARCH-017",
+      "family": "architecture",
+      "keyword": "MUST"
+    },
+    {
       "id": "AUTH-001",
       "family": "authorization",
       "keyword": "MUST",
@@ -600,6 +605,11 @@
       "keyword": "MUST NOT"
     },
     {
+      "id": "HTTP-035",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
       "id": "INT-001",
       "family": "integrations",
       "keyword": "MUST"
@@ -1060,6 +1070,21 @@
       "keyword": "MUST NOT"
     },
     {
+      "id": "MD-039",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
+      "id": "MD-040",
+      "family": "models-domain",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "MD-041",
+      "family": "models-domain",
+      "keyword": "SHOULD"
+    },
+    {
       "id": "ORCH-001",
       "family": "orchestration-di",
       "keyword": "MUST"
@@ -1298,6 +1323,11 @@
       "id": "ORCH-048",
       "family": "orchestration-di",
       "keyword": "MUST NOT"
+    },
+    {
+      "id": "ORCH-049",
+      "family": "orchestration-di",
+      "keyword": "MUST"
     },
     {
       "id": "PERF-001",

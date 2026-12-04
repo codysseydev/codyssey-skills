@@ -21,6 +21,7 @@ Lane boundaries: this family audits the slice as a unit (completeness, co-locati
 - `ARCH-016` A write slice **MUST NOT** drop its command or handler because the work looks like infrastructure (a session, a cache); the infrastructure goes behind a contract the handler calls. Every action folder holding a `*Controller` therefore holds a `*Command` and a `*CommandHandler`, or a `*QueryHandler`.
 - `ARCH-006` Slice pieces **MUST** be co-located in that one folder. Code **MUST NOT** be scattered across type-named folders (`Controllers/`, `Requests/`, `Resources/`, `Enums/`, `Events/`, `Listeners/` inside a module).
 - `ARCH-007` Entity concept folders: a model **MUST** live in a folder with its factory, its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).
+- `ARCH-017` A console command **MUST** live in the slice folder of the capability it triggers and **MUST** be registered by that capability's module, not left in `app/Console/Commands`.
 - `ARCH-008` The namespace **MUST** mirror the directory path exactly.
 - `ARCH-009` Every command/query **MUST** be wired to its handler explicitly (`Bus::map([...])` in the module's service provider), never by convention-based discovery.
 - `ARCH-010` A module **SHOULD NOT** introduce domain-concern grouping (`Lifecycle/`, `Queries/`) until it exceeds roughly ten action folders; premature grouping is a deviation. A grouped action folder **MUST** still contain its full slice.

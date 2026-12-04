@@ -361,7 +361,7 @@
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "HTTP-014",

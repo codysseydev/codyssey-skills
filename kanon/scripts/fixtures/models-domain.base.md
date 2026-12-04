@@ -20,6 +20,9 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
 - Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc
   generic.
+- A model that lives outside `App\Models` **MUST** wire its factory explicitly and the
+  factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be
+  relied on.
 - Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds
   simple domain methods, finders, invariants, and state transitions; logic spanning
   multiple aggregates **MUST** live in a handler instead.
@@ -34,6 +37,10 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
 - A controller, console command or job **MUST NOT** open a transaction around a
   handler call; a transaction, where MD-036 requires one, is opened inside the
   handler.
+- A pricing or other domain-rule class (not a Laravel authorization Policy) **MUST NOT**
+  take an Eloquent model as a parameter to read attributes; it **MUST** receive the
+  values or value objects it computes from, and the caller that loaded the model passes
+  them in.
 - Model observers and model events **MUST NOT** call `save()` on the row that
   triggered them; decide every column first and write once. "Model events" means
   Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a
@@ -93,6 +100,9 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
   still stays in the Form Request (see `http-api.md`).
 - Money **MUST** be stored and computed as integer minor units, rounded explicitly in
   PHP before the write; a float **MUST NOT** reach a money column.
+- A money amount **SHOULD** carry its currency as an ISO 4217 code wherever it is
+  stored, passed or returned: a currency column beside every minor-unit column, and a
+  `Money` value object holding both, never a bare integer of cents.
 - Domain objects **SHOULD** be created through a named constructor that returns a
   valid object, not `new` plus setters. This extends the read-model static-factory
   rule to all domain objects.

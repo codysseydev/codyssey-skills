@@ -30,6 +30,7 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 - `HTTP-011` Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204.
 - `HTTP-012` Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit format) and read with `$request->date()`, never the loose `date` rule.
 - `HTTP-013` Client-chosen sort and filter columns **MUST** be validated with `Rule::enum()` and mapped to columns you chose to expose; raw input never reaches `orderBy()` or `where()` as a column name.
+- `HTTP-035` A controller **MUST** convert an enum-validated field into its enum case (`$request->enum()`) before it builds the command or query; a handler **MUST NOT** receive a raw wire string for a field that has an enum type.
 - `HTTP-014` A field rule **MUST** stay in the Form Request even when a value object also enforces it, so form users get a field-level 422 instead of a 500 (the value object's invariants are in `models-domain.md`).
 - `HTTP-015` `validated()` **MUST NOT** be spread into `create()`/`update()`; the handler **MUST** list the columns it writes. Models are unguarded (see `models-domain.md`), so every validated key would become a column write.
 
