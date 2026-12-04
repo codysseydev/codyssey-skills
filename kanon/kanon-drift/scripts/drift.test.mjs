@@ -1,0 +1,212 @@
+// node --test kanon/kanon-drift/scripts/drift.test.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..', '..', '..');
+const script = path.join(here, 'drift.mjs');
+const FIXTURES = 'kanon/scripts/fixtures/drift';
+const PREVIOUS = `${FIXTURES}/previous.json`;
+const CURRENT = `${FIXTURES}/current.json`;
+const read = (p) => JSON.parse(readFileSync(path.join(repoRoot, p), 'utf8'));
+
+// Runs the script with the repo root as the working directory, so the paths in the report are the ones given here.
+const drift = (args) => {
+  const r = spawnSync(process.execPath, [script, ...args], { cwd: repoRoot, encoding: 'utf8' });
+  return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+};
+const labels = ['--previous-label', '2026-10', '--current-label', '2026-11'];
+const scratch = (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-drift-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const writeJson = (dir, name, value) => {
+  const file = path.join(dir, name);
+  writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+  return file;
+};
+const rows = (report, heading) => {
+  const section = report.split(`### ${heading}`)[1].split('###')[0];
+  return section.split('\n').filter((l) => l.startsWith('| ')).slice(2).map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
+};
+
+test('AC1: the fixture pair gives exactly expected.md, and both tables add up to the same totals', (t) => {
+  const out = path.join(scratch(t), 'report.md');
+  const r = drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+  const report = readFileSync(out, 'utf8');
+  assert.equal(report, readFileSync(path.join(repoRoot, FIXTURES, 'expected.md'), 'utf8'));
+
+  const sum = (table, from, to) => table.slice(from, to).reduce((acc, row) => row.map((_, i) => (acc[i] ?? 0) + Number(row[i])), []);
+  const byRule = rows(report, 'By rule').map((c) => c.slice(3).map(Number));
+  const byModule = rows(report, 'By module').map((c) => c.slice(1).map(Number));
+  const total = (table) => table.reduce((acc, row) => row.map((n, i) => (acc[i] ?? 0) + n), []);
+  assert.deepEqual(total(byRule), total(byModule));
+  assert.ok(sum(byRule, 0, 1).length > 0);
+});
+
+test('AC1: the report is byte-stable and does not touch the inputs', (t) => {
+  const dir = scratch(t);
+  const before = [PREVIOUS, CURRENT].map((p) => readFileSync(path.join(repoRoot, p), 'utf8'));
+  const a = path.join(dir, 'a.md');
+  const b = path.join(dir, 'b.md');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', a]).code, 0);
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', b]).code, 0);
+  assert.equal(readFileSync(a, 'utf8'), readFileSync(b, 'utf8'));
+  assert.deepEqual([PREVIOUS, CURRENT].map((p) => readFileSync(path.join(repoRoot, p), 'utf8')), before);
+});
+
+test('labels default to the base name of each file', (t) => {
+  const out = path.join(scratch(t), 'report.md');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, '--out', out]).code, 0);
+  assert.match(readFileSync(out, 'utf8'), /^## Kanon drift - previous\.json to current\.json$/m);
+});
+
+test('a rule that moved line stays still open, and a suggestion or dropped entry is not counted', (t) => {
+  const out = path.join(scratch(t), 'report.md');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', out]).code, 0);
+  const report = readFileSync(out, 'utf8');
+  const rule = Object.fromEntries(rows(report, 'By rule').map((c) => [c[0], c]));
+  assert.deepEqual(rule['PERS-004'].slice(3), ['2', '2', '0', '0', '2']);
+  assert.equal(rule['PERS-003'], undefined);
+  assert.match(report, /^Suggestions, not counted: 0 in 2026-10, 1 in 2026-11\.$/m);
+});
+
+test('AC2: a file that fails the schema exits 2, names that file and writes no report', (t) => {
+  const dir = scratch(t);
+  const bad = writeJson(dir, 'bad.json', { run: {}, findings: [] });
+  for (const [previous, current] of [[bad, CURRENT], [PREVIOUS, bad]]) {
+    const out = path.join(dir, 'report.md');
+    const r = drift(['--previous', previous, '--current', current, '--out', out]);
+    assert.equal(r.code, 2);
+    assert.ok(r.stderr.includes(`${bad}:`), r.stderr);
+    assert.equal(existsSync(out), false);
+  }
+  const notJson = path.join(dir, 'broken.json');
+  writeFileSync(notJson, '{');
+  const r = drift(['--previous', notJson, '--current', CURRENT, '--out', path.join(dir, 'report.md')]);
+  assert.equal(r.code, 2);
+  assert.ok(r.stderr.includes(notJson));
+});
+
+test('AC2: a failed run leaves no report behind, even when an old one was there', (t) => {
+  const dir = scratch(t);
+  const bad = writeJson(dir, 'bad.json', { nope: true });
+  const out = path.join(dir, 'report.md');
+  writeFileSync(out, 'old report');
+  assert.equal(drift(['--previous', bad, '--current', CURRENT, '--out', out]).code, 2);
+  assert.equal(existsSync(out), false);
+});
+
+test('AC3: a rule in only one month is all new or all fixed', (t) => {
+  const dir = scratch(t);
+  const previous = read(PREVIOUS);
+  const current = read(CURRENT);
+  previous.findings = previous.findings.filter((f) => f.id === 'PERS-001');
+  current.findings = current.findings.filter((f) => f.id === 'TEST-003');
+  const out = path.join(dir, 'report.md');
+  const r = drift(['--previous', writeJson(dir, 'p.json', previous), '--current', writeJson(dir, 'c.json', current), ...labels, '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+  const report = readFileSync(out, 'utf8');
+  const rule = Object.fromEntries(rows(report, 'By rule').map((c) => [c[0], c]));
+  assert.deepEqual(rule['PERS-001'].slice(3), ['1', '0', '0', '1', '0']);
+  assert.deepEqual(rule['TEST-003'].slice(3), ['0', '2', '2', '0', '0']);
+  assert.match(report, /^\*\*Totals:\*\* 2 new, 1 fixed, 0 still open \(2026-10: 1, 2026-11: 2\)\.$/m);
+});
+
+test('a rule that goes up in one module and down in another shows new and fixed in both tables', (t) => {
+  const out = path.join(scratch(t), 'report.md');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', out]).code, 0);
+  const report = readFileSync(out, 'utf8');
+  const rule = Object.fromEntries(rows(report, 'By rule').map((c) => [c[0], c]));
+  assert.deepEqual(rule['AUTH-003'].slice(3), ['2', '3', '2', '1', '1']);
+  const module = Object.fromEntries(rows(report, 'By module').map((c) => [c[0], c]));
+  assert.deepEqual(module.Orders.slice(1), ['2', '3', '2', '1', '1']);
+  assert.deepEqual(module['(no module)'].slice(1), ['2', '2', '2', '2', '0']);
+});
+
+test('a framework mismatch exits 2 and names both frameworks', (t) => {
+  const dir = scratch(t);
+  const symfony = read(CURRENT);
+  symfony.run.framework = 'symfony';
+  const out = path.join(dir, 'report.md');
+  const r = drift(['--previous', PREVIOUS, '--current', writeJson(dir, 'c.json', symfony), '--out', out]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /laravel/);
+  assert.match(r.stderr, /symfony/);
+  assert.equal(existsSync(out), false);
+});
+
+test('a mode or family difference warns and still counts; equal runs print no warning', (t) => {
+  const dir = scratch(t);
+  const same = read(PREVIOUS);
+  const out = path.join(dir, 'report.md');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', writeJson(dir, 'same.json', same), ...labels, '--out', out]).code, 0);
+  const quiet = readFileSync(out, 'utf8');
+  assert.doesNotMatch(quiet, /^Warning:/m);
+  assert.match(quiet, /^\*\*Totals:\*\* 0 new, 0 fixed, 11 still open /m);
+  assert.match(quiet, /\| None\.|^None\.$/m.source === '' ? /x/ : /^None\.$/m, 'unused');
+
+  const family = read(PREVIOUS);
+  family.run.families_audited = ['authorization'];
+  assert.equal(drift(['--previous', PREVIOUS, '--current', writeJson(dir, 'family.json', family), ...labels, '--out', out]).code, 0);
+  const report = readFileSync(out, 'utf8');
+  assert.match(report, /^Warning: family architecture was audited in 2026-10 only\.$/m);
+  assert.match(report, /^Warning: family persistence was audited in 2026-10 only\.$/m);
+  assert.doesNotMatch(report, /^Warning: mode differs/m);
+  assert.match(report, /architecture \(audited in 2026-10 only\)/);
+  assert.match(report, /^\*\*Totals:\*\* 0 new, 0 fixed, 11 still open /m);
+});
+
+test('an empty table prints None. instead of the table', (t) => {
+  const dir = scratch(t);
+  const empty = read(PREVIOUS);
+  empty.findings = [];
+  const file = writeJson(dir, 'empty.json', empty);
+  const out = path.join(dir, 'report.md');
+  assert.equal(drift(['--previous', file, '--current', file, ...labels, '--out', out]).code, 0);
+  const report = readFileSync(out, 'utf8');
+  assert.match(report, /### By rule\n\nNone\.\n/);
+  assert.match(report, /### By module\n\nNone\.\n/);
+  assert.match(report, /^\*\*Totals:\*\* 0 new, 0 fixed, 0 still open \(2026-10: 0, 2026-11: 0\)\.$/m);
+});
+
+test('AC5: bad arguments, a missing file and --out equal to an input exit 2 and write nothing', (t) => {
+  const dir = scratch(t);
+  const out = path.join(dir, 'report.md');
+  const cases = [
+    [],
+    ['--previous', PREVIOUS, '--out', out],
+    ['--previous', PREVIOUS, '--current', CURRENT],
+    ['--previous', PREVIOUS, '--current', CURRENT, '--out', out, '--bogus', 'x'],
+    ['--previous', PREVIOUS, '--previous', PREVIOUS, '--current', CURRENT, '--out', out],
+    ['--previous', PREVIOUS, '--current', '--out', out],
+    ['--previous', path.join(dir, 'missing.json'), '--current', CURRENT, '--out', out],
+  ];
+  for (const args of cases) {
+    const r = drift(args);
+    assert.equal(r.code, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test('AC5: --out equal to an input path exits 2 and leaves the input as it was', (t) => {
+  const dir = scratch(t);
+  const file = writeJson(dir, 'findings.json', read(PREVIOUS));
+  const before = readFileSync(file, 'utf8');
+  for (const args of [
+    ['--previous', file, '--current', CURRENT, '--out', file],
+    ['--previous', PREVIOUS, '--current', file, '--out', file],
+    ['--previous', file, '--current', CURRENT, '--out', path.join(dir, '.', 'findings.json')],
+  ]) {
+    const r = drift(args);
+    assert.equal(r.code, 2, r.stderr);
+    assert.equal(readFileSync(file, 'utf8'), before);
+  }
+});
