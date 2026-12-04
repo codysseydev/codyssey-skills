@@ -50,6 +50,12 @@
               "boolean('is_active')"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -73,7 +79,32 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
+        },
+        {
+          "id": "PERS-012",
+          "family": "persistence",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "A new required column on a populated table **SHOULD** land in three steps: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads migrations that add a non-nullable column to an existing table.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
+          "status": "candidate"
         },
         {
           "id": "PERS-005",
@@ -210,6 +241,10 @@
               "Model::unguard()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         }
       ]

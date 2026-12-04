@@ -691,14 +691,16 @@ test('every converted family keeps why inside its rule or items', () => {
 test('why is a substring of rule (criterion 3)', () => {
   const cat = readJson(repoRoot, ORCH_JSON);
   const entries = cat.sections.flatMap((s) => s.entries);
-  assert.equal(entries.length, 38);
+  assert.equal(entries.length, 39);
   const orchId = (n) => `ORCH-${String(n).padStart(3, '0')}`;
   assert.deepEqual(
     entries.map((e) => e.id),
     [
       ...Array.from({ length: 21 }, (_, i) => orchId(i + 1)),
       orchId(38),
-      ...Array.from({ length: 16 }, (_, i) => orchId(i + 22)),
+      ...Array.from({ length: 11 }, (_, i) => orchId(i + 22)),
+      orchId(39),
+      ...Array.from({ length: 5 }, (_, i) => orchId(i + 33)),
     ]
   );
   for (const e of entries) {

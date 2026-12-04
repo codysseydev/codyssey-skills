@@ -16,6 +16,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Application-layer classes **MUST** be orchestrators, not executors: resolve dependencies, delegate to a domain method, dispatch events/commands. Nothing else.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -38,6 +44,13 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Business logic **MUST** live in domain model methods (`Team::createPersonal()`, `$subscription->recordRenewal()`); infrastructure **MUST** live in dedicated service classes.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -47,6 +60,9 @@
           "keyword": "MAY",
           "rule": "Guard clauses on coordination data (null payload, empty list), parsing inbound payloads into typed values, and routing an external event to the right domain method **MAY** stay in the orchestrator; that is coordination, not business logic.",
           "why": "that is coordination, not business logic",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+          ],
           "status": "active"
         }
       ]
@@ -63,7 +79,10 @@
           "keyword": "MUST",
           "rule": "Condition-plus-action **MUST** live on the model: `$sub->recoverIfPastDue()`, never `if ($sub->isPastDue()) { $sub->activate(); }` in a handler.",
           "sources": [
-            "https://codyssey.dev/quick-tips/tell-dont-ask"
+            "https://codyssey.dev/quick-tips/tell-dont-ask",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
           "status": "active"
         },
@@ -73,6 +92,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. Custom exceptions are for genuine domain errors.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -81,6 +104,9 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Comparisons **SHOULD** hide behind intention-revealing methods on the owning object (`$achievement->isEarnedAtLevel($level)`, `$a->isHigherThan($b)`), not raw attribute comparisons in an orchestrator. A primitive validity guard on a single scalar **MAY** stay inline.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks"
+          ],
           "status": "active"
         }
       ]
@@ -109,7 +135,13 @@
           ],
           "sources": [
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
-            "https://codyssey.dev/quick-tips/a-facade-is-service-location-too"
+            "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
           "status": "active"
         },
@@ -127,6 +159,12 @@
           "scope": "laravel",
           "keyword": "MAY",
           "rule": "Facades and helpers **MAY** be used in: blade views, route files, migrations, service providers, factories, and tests. Filament pages and widgets have their own sanctioned `App::make(Dispatcher::class)` exception (see `filament.md`).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         }
       ]
@@ -142,6 +180,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "`declare(strict_types=1);` **MUST** open every PHP file. This family owns the file-shape rules for the whole codebase (models, migrations, factories, config, tests included).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -151,6 +192,9 @@
           "keyword": "MUST",
           "rule": "Controllers, handlers, listeners, events, DTOs **MUST** be `final readonly class`. Queued jobs **MUST** be `final` but **MAY** drop `readonly` (queue interaction mutates state). The same applies to queued listeners that use `InteractsWithQueue`, whose untyped `$job` property a readonly class cannot hold.",
           "why": "queue interaction mutates state",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -160,6 +204,9 @@
           "keyword": "MUST NOT",
           "rule": "Controllers **MUST NOT** extend the framework base `Controller` class; a single-action controller needs nothing from it, and PHP forbids a `readonly` class extending a non-readonly parent, so the extend itself blocks the shape rule. Import any needed concern explicitly instead.",
           "why": "PHP forbids a `readonly` class extending a non-readonly parent",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -207,6 +254,13 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Controllers **MUST** be single-action (`__invoke()` only), never multi-action resource controllers.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -223,6 +277,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Handlers **MUST** return typed Result DTOs, never associative arrays. A handler with nothing to return **MAY** return `void`.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -233,7 +293,12 @@
           "rule": "A handler **MUST** receive the acting user as a parameter on its command; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).",
           "why": "Queued jobs and console commands have no logged-in user",
           "sources": [
-            "https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case"
+            "https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
           "status": "active"
         },
@@ -262,6 +327,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Controllers **MUST** return an API Resource or `JsonResponse` with an explicit status, never a bare array.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -270,6 +341,12 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render themselves (see `models-domain.md`).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "duplicate_of": "MD-029",
           "status": "active"
         },
@@ -279,6 +356,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Validation **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         }
       ]
@@ -294,6 +377,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Domain events **MUST** be dispatched from the application layer. A model **MUST NOT** dispatch events and **MUST NOT** receive a `Dispatcher`; the model returns a value/decision, the orchestrator dispatches. Repeated decide-then-dispatch logic **SHOULD** be extracted into one small application-layer service.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -311,7 +400,10 @@
           "keyword": "MUST",
           "rule": "Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event.",
           "sources": [
-            "https://codyssey.dev/quick-tips/a-facade-is-service-location-too"
+            "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
           ],
           "status": "active"
         }
@@ -328,6 +420,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Time-consuming or external work (HTTP calls, emails, heavy processing) **MUST** run in a `ShouldQueue` job, never synchronously in a handler or controller.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -354,6 +449,26 @@
           "rule": "Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small DTO with the values the job needs. Same rule as events (see `models-domain.md`): a serialized model goes stale and drags its loaded state into the queue payload.",
           "why": "a serialized model goes stale and drags its loaded state into the queue payload",
           "status": "active"
+        },
+        {
+          "id": "ORCH-039",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "Queued notifications and queued listeners **MUST** follow the queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads classes that implement `ShouldQueue` and extend `Notification` or handle an event.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -376,6 +491,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Cache keys, tags, and TTLs **MUST** come from centralized enum/key classes, never raw strings or hardcoded integers.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+          ],
           "status": "active"
         },
         {
