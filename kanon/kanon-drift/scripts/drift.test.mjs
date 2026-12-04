@@ -1,7 +1,7 @@
 // node --test kanon/kanon-drift/scripts/drift.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -255,4 +255,70 @@ test('family and keyword come from the current month when both months have the r
   const row = rows(readFileSync(out, 'utf8'), 'By rule').find((c) => c[0] === 'PERS-004');
   assert.equal(row[1], 'persistence-renamed');
   assert.equal(row[2], 'SHOULD');
+});
+
+test('an empty label or one with a line break exits 2, names the flag and writes nothing', (t) => {
+  const out = path.join(scratch(t), 'report.md');
+  for (const flag of ['--previous-label', '--current-label']) {
+    for (const label of ['', 'a\nb', 'a\rb']) {
+      const args = ['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', out];
+      args[args.indexOf(flag) + 1] = label;
+      const r = drift(args);
+      assert.equal(r.code, 2, `${flag} ${JSON.stringify(label)}`);
+      assert.ok(r.stderr.includes(flag), r.stderr);
+      assert.equal(existsSync(out), false);
+    }
+  }
+});
+
+test('a pipe in a label, rule family or module is escaped in every table cell', (t) => {
+  const dir = scratch(t);
+  const previous = read(PREVIOUS);
+  const current = read(PREVIOUS);
+  previous.findings = previous.findings.filter((f) => f.id === 'PERS-004');
+  current.findings = previous.findings.map((f) => ({ ...f, family: 'per|sist', module: 'Bil|ling' }));
+  const out = path.join(dir, 'report.md');
+  const r = drift(['--previous', writeJson(dir, 'p.json', previous), '--current', writeJson(dir, 'c.json', current), '--previous-label', 'a|b', '--current-label', 'c|d', '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+  const report = readFileSync(out, 'utf8');
+  assert.match(report, /^\| Rule \| Family \| Keyword \| a\\\|b \| c\\\|d \| New \| Fixed \| Still open \|$/m);
+  assert.match(report, /^\| PERS-004 \| per\\\|sist \| MUST \| 2 \| 2 \| 0 \| 0 \| 2 \|$/m);
+  assert.match(report, /^\| Module \| a\\\|b \| c\\\|d \| New \| Fixed \| Still open \|$/m);
+  assert.match(report, /^\| Bil\\\|ling \| 0 \| 2 \| 2 \| 0 \| 0 \|$/m);
+});
+
+test('equal labels exit 2 and ask for --previous-label and --current-label', (t) => {
+  const dir = scratch(t);
+  const other = path.join(dir, 'sub');
+  mkdirSync(other);
+  const same = writeJson(other, 'previous.json', read(PREVIOUS));
+  const out = path.join(dir, 'report.md');
+  for (const args of [
+    ['--previous', PREVIOUS, '--current', same, '--out', out],
+    ['--previous', PREVIOUS, '--current', CURRENT, '--previous-label', 'x', '--current-label', 'x', '--out', out],
+  ]) {
+    const r = drift(args);
+    assert.equal(r.code, 2, r.stderr);
+    assert.ok(r.stderr.includes('--previous-label') && r.stderr.includes('--current-label'), r.stderr);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test('a module named "(no module)" stays a separate row from the null module', (t) => {
+  const dir = scratch(t);
+  const previous = read(PREVIOUS);
+  const current = read(PREVIOUS);
+  previous.findings = [];
+  const base = read(PREVIOUS).findings.find((f) => f.id === 'AUTH-002');
+  current.findings = [
+    { ...base, file: 'bootstrap/app.php', module: null },
+    { ...base, module: '(no module)' },
+    { ...base, line: 99, module: '(no module)' },
+  ];
+  const out = path.join(dir, 'report.md');
+  const r = drift(['--previous', writeJson(dir, 'p.json', previous), '--current', writeJson(dir, 'c.json', current), ...labels, '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+  const modules = rows(readFileSync(out, 'utf8'), 'By module');
+  assert.deepEqual(modules.map((c) => c.slice(1)), [['0', '2', '2', '0', '0'], ['0', '1', '1', '0', '0']]);
+  assert.deepEqual(modules.map((c) => c[0]), ['(no module)', '(no module)']);
 });
