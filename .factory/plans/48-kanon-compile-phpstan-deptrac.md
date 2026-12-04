@@ -232,3 +232,24 @@ flowchart LR
 - Second review round (2026-12-04): D1 AUTH-001 goes back to draft, "Does not flag a request property read such as $request->user_id.", with the extended bad example and the spec kept, and a second item on `Request::__get()` that the proof reports silent.
 - D2: SYM-111 and SYM-116 stay unwrapped fragments and draft.
 - D3: SYM-098's fragment examples are wrapped like the other six and its `disallowedAttributes` spec proves, so it is verified; SYM-039 stays draft with its spec kept.
+
+## Owner decisions (2026-12-04, third review)
+
+Applied at 294e3da:
+
+- SYM-005's good example gets a namespace (other lines verbatim) and the `ServiceLocator` and `AutowireLocator` stubs, so the cross-check catches the `ContainerInterface::get()` over-flag. SYM-001 and PHP-001 go back to draft naming SYM-005.
+- `entity_namespaces` says class name patterns, since spaze's `disallowInInstanceOf` ignores a bare namespace.
+- The AUTH-001 draft reason names its `Request::__get()` sentinel.
+- ISO-001 proves with a non-empty `cross_module_allowed` (`Orders\PlaceOrder\OrderPlaced`).
+
+Applied after 46cdb6c:
+
+- T1: SYM-027's ban item adds `{entity_namespaces}` and `{domain_class_names}` to its `disallowInInstanceOf`, next to `*Handler` and `*Controller`, in the same item. Proof values from its own examples: `Billing\Invoice` and `Billing\*`.
+- T2: PHP-001 stays draft, as the proof says. No code change.
+- T3: SYM-063's `proof_params` are `*ListUsersController` and `*CustomerRole`. `classRegex` already turns `*` into `.*` with anchors, and Deptrac matches the regex case-insensitively on the class name without a leading backslash.
+- T4: name probes. `prove` generates one probe per name of every PHPStan item that lists several names, a class in the item's banned context that uses that one name, and runs all of a check's probes in one PHPStan run with the check's own config. A probe that does not trip its own `kanon.<ID>.<n>` tag keeps the check draft, and the reason names the item and the name. An item that bans only some arguments carries a `probe` argument list (SYM-060 `status: 403`, SYM-098 `fetch: 'EAGER'`), which is never emitted.
+
+Follow-ups the owner files:
+
+- Per-stack status for php-core checks.
+- Colliding names in a compiled project neon: spaze keys ban items by name, so two items with one name replace each other.
