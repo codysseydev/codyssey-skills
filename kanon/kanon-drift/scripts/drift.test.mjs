@@ -207,3 +207,17 @@ test('AC5: --out equal to an input path exits 2 and leaves the input as it was',
     assert.equal(readFileSync(file, 'utf8'), before);
   }
 });
+
+test('family and keyword come from the current month when both months have the rule', (t) => {
+  const dir = scratch(t);
+  const previous = read(PREVIOUS);
+  const current = read(PREVIOUS);
+  previous.findings = previous.findings.filter((f) => f.id === 'PERS-004');
+  current.findings = previous.findings.map((f) => ({ ...f, family: 'persistence-renamed', keyword: 'SHOULD' }));
+  const out = path.join(dir, 'report.md');
+  const r = drift(['--previous', writeJson(dir, 'p.json', previous), '--current', writeJson(dir, 'c.json', current), ...labels, '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+  const row = rows(readFileSync(out, 'utf8'), 'By rule').find((c) => c[0] === 'PERS-004');
+  assert.equal(row[1], 'persistence-renamed');
+  assert.equal(row[2], 'SHOULD');
+});
