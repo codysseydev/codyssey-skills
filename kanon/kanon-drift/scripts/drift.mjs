@@ -172,6 +172,10 @@ function run(argv) {
   const side = (file, label) => ({ path: file, label: label ?? path.basename(file), file: JSON.parse(readFileSync(file, 'utf8')) });
   const previous = side(args.previous, args['previous-label']);
   const current = side(args.current, args['current-label']);
+  if (previous.label === current.label) {
+    console.error(`drift.mjs: both runs have the label ${JSON.stringify(previous.label)}; pass --previous-label and --current-label`);
+    return 2;
+  }
   if (previous.file.run.framework !== current.file.run.framework) {
     console.error(`drift.mjs: the runs are for different frameworks: ${args.previous} is ${previous.file.run.framework}, ${args.current} is ${current.file.run.framework}`);
     return 2;
