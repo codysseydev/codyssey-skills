@@ -1,7 +1,7 @@
 // node --test kanon/kanon-drift/scripts/drift.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -93,13 +93,48 @@ test('AC2: a file that fails the schema exits 2, names that file and writes no r
   assert.ok(r.stderr.includes(notJson));
 });
 
-test('AC2: a failed run leaves no report behind, even when an old one was there', (t) => {
+test('AC2: a failed run leaves an existing --out file exactly as it was', (t) => {
   const dir = scratch(t);
   const bad = writeJson(dir, 'bad.json', { nope: true });
+  const symfony = read(CURRENT);
+  symfony.run.framework = 'symfony';
+  const mismatch = writeJson(dir, 'symfony.json', symfony);
+  const out = path.join(dir, 'report.md');
+  for (const [previous, current] of [[bad, CURRENT], [path.join(dir, 'missing.json'), CURRENT], [PREVIOUS, mismatch]]) {
+    writeFileSync(out, 'old report');
+    assert.equal(drift(['--previous', previous, '--current', current, '--out', out]).code, 2);
+    assert.equal(readFileSync(out, 'utf8'), 'old report');
+  }
+});
+
+test('a successful run replaces --out and leaves no temp file in its folder', (t) => {
+  const dir = scratch(t);
   const out = path.join(dir, 'report.md');
   writeFileSync(out, 'old report');
-  assert.equal(drift(['--previous', bad, '--current', CURRENT, '--out', out]).code, 2);
-  assert.equal(existsSync(out), false);
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--out', out]).code, 0);
+  assert.equal(readFileSync(out, 'utf8'), readFileSync(path.join(repoRoot, FIXTURES, 'expected.md'), 'utf8'));
+  assert.deepEqual(readdirSync(dir), ['report.md']);
+});
+
+test('--out that is a hard link to an input exits 2 and leaves the input as it was', (t) => {
+  const dir = scratch(t);
+  const input = writeJson(dir, 'findings.json', read(PREVIOUS));
+  const link = path.join(dir, 'link.md');
+  linkSync(input, link);
+  const before = readFileSync(input, 'utf8');
+  const r = drift(['--previous', input, '--current', CURRENT, '--out', link]);
+  assert.equal(r.code, 2, r.stderr);
+  assert.equal(readFileSync(input, 'utf8'), before);
+});
+
+test('--out that is a case variant of an input exits 2 and leaves the input as it was', (t) => {
+  const dir = scratch(t);
+  const input = writeJson(dir, 'findings.json', read(PREVIOUS));
+  if (!existsSync(path.join(dir, 'FINDINGS.JSON'))) return t.skip('the filesystem is case-sensitive');
+  const before = readFileSync(input, 'utf8');
+  const r = drift(['--previous', input, '--current', CURRENT, '--out', path.join(dir, 'FINDINGS.JSON')]);
+  assert.equal(r.code, 2, r.stderr);
+  assert.equal(readFileSync(input, 'utf8'), before);
 });
 
 test('AC3: a rule in only one month is all new or all fixed', (t) => {
