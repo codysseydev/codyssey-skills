@@ -349,7 +349,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"

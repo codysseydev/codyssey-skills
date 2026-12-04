@@ -31,6 +31,9 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
   above: the handler coordinates, and the second aggregate changes in a listener.
 - A handler that writes more than one row of an aggregate **MUST** wrap the writes in
   one transaction through the injected `ConnectionInterface`.
+- A controller, console command or job **MUST NOT** open a transaction around a
+  handler call; a transaction, where MD-036 requires one, is opened inside the
+  handler.
 - Model observers and model events **MUST NOT** call `save()` on the row that
   triggered them; decide every column first and write once. "Model events" means
   Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a

@@ -9,6 +9,7 @@ Applies to: payment providers, outbound HTTP, vendor SDKs, external APIs of any 
 - `INT-001` Every external system **MUST** sit behind a dedicated gateway class owned by the integrating module: one class per vendor, exposing domain-language methods and returning typed DTOs. Handlers and jobs **MUST NOT** call a vendor SDK, HTTP client, or connector inline.
 - `INT-002` Vendor vocabulary **MUST NOT** leak past the gateway. The gateway interprets the vendor's statuses, codes, and payload shapes into the module's own value objects and enums at the boundary; domain code never branches on raw vendor strings.
 - `INT-003` The gateway **SHOULD** be fronted by an interface when more than one module consumes it or when tests need a fake; the consumer defines that interface (see `isolation.md`).
+- `INT-016` The interface a handler depends on for an integration **MUST** be named for the domain role (`Mailer`, `Payments`), never for the vendor; vendor names stay on the classes behind it (adapter, connector, requests).
 
 ## Inbound data
 

@@ -30,7 +30,8 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/choosing-a-style-per-module"
           ],
           "status": "active"
         },
@@ -41,7 +42,8 @@
           "keyword": "MUST NOT",
           "rule": "Vendor vocabulary **MUST NOT** leak past the gateway. The gateway interprets the vendor's statuses, codes, and payload shapes into the module's own value objects and enums at the boundary; domain code never branches on raw vendor strings.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
           ],
           "status": "active"
         },
@@ -55,7 +57,27 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/coupling-and-cohesion",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "INT-016",
+          "family": "integrations",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "The interface a handler depends on for an integration **MUST** be named for the domain role (`Mailer`, `Payments`), never for the vendor; vendor names stay on the classes behind it (adapter, connector, requests).",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep interfaces for vendor names (Stripe, Sendgrid, Twilio)",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent"
           ],
           "status": "active"
         }
@@ -236,7 +258,8 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
           ],
           "status": "active"
         }

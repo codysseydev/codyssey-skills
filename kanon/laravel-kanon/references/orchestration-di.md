@@ -61,6 +61,8 @@ Applies to: controllers, command/query handlers, console commands, event listene
 - `ORCH-025` Validation **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`.
 - `ORCH-043` A command or query object **MUST NOT** carry an Eloquent model; it carries ids, scalars and value objects.
 - `ORCH-044` All pipes of one bus **MUST** be registered in a single `pipeThrough()` call, because each call replaces the list.
+- `ORCH-047` A controller **MUST** only turn the validated request into a command or query, dispatch it and build the response; it **MUST NOT** hold business rules or construct or call domain entities or models.
+- `ORCH-048` A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.
 
 ## Events, side effects, and audit
 

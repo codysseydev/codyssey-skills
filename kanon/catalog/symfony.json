@@ -342,6 +342,9 @@
             "bad": "// Billing/Controller/IssueInvoiceController.php\n// Billing/Enum/InvoiceStatus.php\n// Billing/Event/InvoiceIssued.php\n// Billing/Entity/Invoice.php\n// Billing/Repository/InvoiceRepository.php",
             "good": "// Billing/IssueInvoice/IssueInvoiceController.php\n// Billing/IssueInvoice/InvoiceStatus.php\n// Billing/IssueInvoice/InvoiceIssued.php\n// Billing/IssueInvoice/Invoice.php\n// Billing/IssueInvoice/InvoiceRepository.php"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
+          ],
           "lane_note": "Laravel counterpart: ARCH-006, ARCH-007 (folder half) (co-location, entity concept folders).",
           "status": "active"
         },
@@ -1108,7 +1111,8 @@
           },
           "sources": [
             "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know"
           ],
           "status": "active"
         }
@@ -2000,7 +2004,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture"
           ],
           "status": "active",
           "allowed_in": [
@@ -2785,7 +2790,10 @@
             "good": "namespace Billing\\IssueInvoice; // one module, one slice folder\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
           ],
           "lane_note": "Laravel counterpart: ARCH-001 (modules, not type folders).",
           "status": "active"
@@ -2823,6 +2831,9 @@
             "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n}",
             "good": "namespace Billing\\IssueInvoice;\n\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals; // allowed: interface the consuming module owns\n\nfinal readonly class BillingOrderTotals implements OrderTotals\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
           "lane_note": "Laravel counterpart: ISO-001 (no cross-module imports).",
           "status": "active"
         },
@@ -2871,6 +2882,9 @@
             "bad": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Members\\Member\\Member;\n\nclass Invoice\n{\n    #[ORM\\ManyToOne(targetEntity: Member::class)]\n    private Member $member;\n}",
             "good": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\Uid\\Ulid;\n\nclass Invoice\n{\n    #[ORM\\Column(type: 'ulid')]\n    private Ulid $memberId; // the other module's id, no association\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
           "lane_note": "Laravel counterpart: ISO-005, PERS-004 (cross-module references are plain ids).",
           "status": "active"
         },
@@ -3034,7 +3048,8 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/testing-across-the-boundary"
           ],
           "lane_note": "Laravel counterpart: TEST-002 (pure domain tests extend the plain TestCase).",
           "status": "active"

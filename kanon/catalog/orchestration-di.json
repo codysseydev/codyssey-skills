@@ -26,7 +26,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
           ],
           "status": "active"
         },
@@ -48,7 +49,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
           ],
           "status": "active"
         },
@@ -67,7 +69,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
           ],
           "status": "active"
         },
@@ -106,7 +109,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
           ],
           "status": "active"
         },
@@ -132,7 +136,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code"
           ],
           "status": "active"
         }
@@ -204,7 +209,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
           ],
           "status": "active"
         },
@@ -322,6 +328,10 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Comments **MUST NOT** narrate what the next line does and **MUST NOT** form step-by-step blocks. A brief why-comment (workaround, ordering constraint) or a short class-level PHPDoc **MAY** exist.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/recording-the-why"
+          ],
           "status": "active"
         }
       ]
@@ -343,7 +353,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/action-domain-responder"
           ],
           "status": "active"
         },
@@ -411,7 +422,9 @@
           "rule": "A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.",
           "sources": [
             "https://codyssey.dev/quick-tips/never-inject-a-controller-into-another-controller",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
           "status": "active"
         },
@@ -459,7 +472,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
           "status": "active"
         },
@@ -498,6 +513,42 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
           ],
           "status": "active"
+        },
+        {
+          "id": "ORCH-047",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A controller **MUST** only turn the validated request into a command or query, dispatch it and build the response; it **MUST NOT** hold business rules or construct or call domain entities or models.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Static check: a class in a controller namespace imports a domain entity or model, or calls a method on one. Review check: controller body longer than build command or query, dispatch, return response.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-048",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review: a console command or queued job that calls a model or repository directly while a handler for the same action exists, or that dispatches a different command, query or handler than the controller does; two entry points that contain the same sequence of domain calls",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -534,7 +585,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
           ],
           "status": "active"
         },
@@ -551,7 +603,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith"
           ],
           "status": "active"
         },
@@ -617,7 +671,8 @@
           "why": "a serialized model goes stale and drags its loaded state into the queue payload",
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
           "status": "active"
         },
@@ -681,7 +736,8 @@
           "keyword": "MUST",
           "rule": "Cache keys, tags, and TTLs **MUST** come from centralized enum/key classes, never raw strings or hardcoded integers.",
           "sources": [
-            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
           ],
           "status": "active"
         },
