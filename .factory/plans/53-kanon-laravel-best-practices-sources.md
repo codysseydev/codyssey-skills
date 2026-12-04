@@ -34,7 +34,7 @@ Each rule-shaped idea in the 22 lessons of "Laravel Best Practices: Clean Code a
 
 ### `kanon/catalog/*.json`: sources on matched entries
 
-The strict re-check examined 117 pairs (116 from the first pass plus 1 the strict reviewer added): 75 keep, 1 added, 39 drop (lesson mentions the topic only in passing), 2 contradicts (PERF-006 x query-builder-for-reports, ORCH-028 x dependency-injection-vs-facades-and-app; neither is linked). Result: **76 new links on 70 entries** (67 active, 3 candidate: PHP-016, PHP-026, PHP-027, with 3 links on them). Families touched (11): models-domain 14 entries, orchestration-di 21, http-api 10, architecture 6, performance 5, php-core 4, integrations 3, testing 3, persistence 2, authorization 1, reliability 1.
+The strict re-check examined 117 pairs (116 from the first pass plus 1 the strict reviewer added): 75 keep, 1 added, 39 drop (lesson mentions the topic only in passing), 2 contradicts (PERF-006 x query-builder-for-reports, ORCH-028 x dependency-injection-vs-facades-and-app; neither is linked). ORCH-028's pair is then treated as incidental (decision 7). Result: **76 new links on 70 entries** (67 active, 3 candidate: PHP-016, PHP-026, PHP-027, with 3 links on them). Families touched (11): models-domain 14 entries, orchestration-di 21, http-api 10, architecture 6, performance 5, php-core 4, integrations 3, testing 3, persistence 2, authorization 1, reliability 1.
 
 `sources` goes where the schema lists it, after `examples` and before `lane_note`, `duplicate_of` and `status`; an entry with `sources` gets the URL appended. The PR lists every linked entry with its lessons (`issue53-links-final.tsv`).
 
@@ -51,7 +51,7 @@ The strict re-check examined 117 pairs (116 from the first pass plus 1 the stric
 | MD-041 | A money amount **MUST** carry its currency as an ISO 4217 code wherever it is stored, passed or returned: a currency column beside every minor-unit column, and a `Money` value object holding both, never a bare integer of cents. | MUST | models-domain / laravel | review migrations for `*_cents` or `*_amount` columns with no currency column; grep bare cents parameters outside the Money class | laravel-value-objects-instead-of-primitives |
 | ORCH-049 | A command or query **MUST** declare one typed constructor property per input field and the controller **MUST** fill each from the request by name; a command or query **MUST NOT** carry a request-shaped `array` of attributes. | MUST NOT | orchestration-di / laravel | grep `public array` or `array $attributes\|$data\|$payload` in a `*Command` or `*Query` constructor; grep `validated()` or `all()` passed into a command | laravel-mass-assignment-straight-from-the-request |
 
-Overlaps, flagged in the PR table: ORCH-049 overlaps HTTP-015 (handler lists the columns it writes) and ORCH-043 (no Eloquent model in a command or query) and sits next to HTTP-035 (both cover how request input becomes typed command fields). MD-040 sits next to the departure item for ORCH-003 and is settled with it. MD-041 assumes a multi-currency product, extends MD-035 (integer minor units) without changing its text, and touches the shared-Money departure item for ISO-004. HTTP-035 is next to HTTP-012 (dates) and HTTP-013 (`Rule::enum` on sort and filter columns). ARCH-017 sits next to ARCH-005 and ARCH-006 (slice co-location), which do not name console commands.
+Overlaps, flagged in the PR table: ORCH-049 overlaps HTTP-015 (handler lists the columns it writes) and ORCH-043 (no Eloquent model in a command or query) and sits next to HTTP-035 (both cover how request input becomes typed command fields). MD-040 sits next to the departure item for ORCH-003 and is settled with it. MD-041 assumes a multi-currency product, extends MD-035 (integer minor units) without changing its text, and touches the shared-Money departure item for ISO-004. HTTP-035 is next to HTTP-012 (dates) and HTTP-013 (`Rule::enum` on sort and filter columns). ARCH-017 sits next to ARCH-005 and ARCH-006 (slice co-location), which do not name console commands. MD-040 says "policy", which can be read as a Laravel Policy class; Policy methods take the model by design (authorization family), so the PR table flags this for the owner's wording.
 
 The full draft text, check idea and open question per row are in `issue53-candidates.tsv`. The seventh first-pass candidate (`pluck()`) is a rewording item, and two more ideas moved to rewording (`withSum` accessors, stale `prohibited` rule), so the first-pass 9 became 6.
 
@@ -78,7 +78,7 @@ Repeats of #204 items (3, for the #204 comment with the #53 lesson links):
 
 ## Unlinked pairs (listed in the PR)
 
-114 pairs stay unlinked (`issue53-unlinked.tsv`): 113 are incidental sample-code style, listed with the snippet detail and no departure, and 1 is the strict `contradicts` pair PERF-006 x query-builder-for-reports, tagged with its repeat of #204 item 14. The ORCH-028 x dependency-injection-vs-facades-and-app pair counts among the 113 (decision 7; its row in the file still reads "departure item 10" and is relabelled incidental in the PR).
+114 pairs stay unlinked (`issue53-unlinked.tsv`): 113 are incidental sample-code style, listed with the snippet detail and no departure, and 1 is the strict `contradicts` pair PERF-006 x query-builder-for-reports, tagged with its repeat of #204 item 14. The ORCH-028 x dependency-injection-vs-facades-and-app pair counts among the 113 (decision 7).
 
 ## Points that yield nothing (listed in the PR with the reason)
 
@@ -110,7 +110,7 @@ Lessons with no new link (`issue53-lesson-coverage.tsv`):
 
 ## Gates
 
-Every check in `.factory/recipe.yml` on main at PR time (20 checks after the `kanon-compile-deps` setup step), run in the worktree and then from a clean clone at the pushed head with `factory/factory-onboard/scripts/prove-recipe.py`, including `kanon-catalog-check` (`catalog.mjs check --base origin/main`), `kanon-catalog-tests`, `kanon-pr-audit-tests`, `kanon-codebase-audit-tests`, `kanon-drift-tests`, `kanon-compile-tests` and `kanon-compile-prove`. No Kanon audit: the repo has no PHP. No diagram, event model or board: internal data change.
+Every check in `.factory/recipe.yml` on main at PR time (20 checks after the `kanon-compile-deps` setup step), run in the worktree and then from a clean clone at the pushed head with `factory/factory-onboard/scripts/prove-recipe.py`, including `kanon-catalog-check` (`catalog.mjs check --base origin/main`), `kanon-catalog-tests`, `kanon-pr-audit-tests`, `kanon-codebase-audit-tests`, `kanon-drift-tests`, `kanon-compile-tests` and `kanon-compile-prove`. The change touches `kanon/catalog/*.json`, so it is tier 3: one independent diff review on the default model. `.factory/playbook.md` adds no checks beyond the recipe and names no reviewer. No Kanon audit: the repo has no PHP. No diagram, event model or board: internal data change.
 
 ## Out of scope
 
