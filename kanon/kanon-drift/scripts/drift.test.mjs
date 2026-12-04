@@ -282,7 +282,7 @@ test('a pipe in a label, rule family or module is escaped in every table cell', 
   assert.equal(r.code, 0, r.stderr);
   const report = readFileSync(out, 'utf8');
   assert.match(report, /^\| Rule \| Family \| Keyword \| a\\\|b \| c\\\|d \| New \| Fixed \| Still open \|$/m);
-  assert.match(report, /^\| PERS-004 \| per\\\|sist \| MUST \| 2 \| 2 \| 0 \| 0 \| 2 \|$/m);
+  assert.match(report, /^\| PERS-004 \| per\\\|sist \| MUST \| 2 \| 2 \| 2 \| 2 \| 0 \|$/m);
   assert.match(report, /^\| Module \| a\\\|b \| c\\\|d \| New \| Fixed \| Still open \|$/m);
   assert.match(report, /^\| Bil\\\|ling \| 0 \| 2 \| 2 \| 0 \| 0 \|$/m);
 });

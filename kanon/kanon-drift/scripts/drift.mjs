@@ -65,9 +65,11 @@ export function compareFindings(previous, current) {
   return { rules, modules, totals: sumCells(all) };
 }
 
+const cellText = (value) => String(value).replaceAll('|', '\\|');
 const table = (header, rows) => {
   if (rows.length === 0) return ['None.'];
-  return [`| ${header.join(' | ')} |`, `| ${header.map(() => '---').join(' | ')} |`, ...rows.map((r) => `| ${r.join(' | ')} |`)];
+  const line = (cells) => `| ${cells.map(cellText).join(' | ')} |`;
+  return [line(header), `| ${header.map(() => '---').join(' | ')} |`, ...rows.map(line)];
 };
 
 // `side` is { label, path, file } for each run. Returns the report text.
@@ -128,6 +130,11 @@ function parseArgs(argv) {
   }
   for (const key of ['previous', 'current', 'out']) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
+  }
+  for (const key of ['previous-label', 'current-label']) {
+    if (args[key] !== undefined && (args[key].trim() === '' || /[\r\n]/.test(args[key]))) {
+      throw new Error(`--${key} must be a non-empty single line`);
+    }
   }
   return args;
 }
