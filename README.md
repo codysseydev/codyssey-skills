@@ -159,7 +159,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   for `/factory-run` whether or not it is armed.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
-  from the project worktree, so it needs no install of its own. Its test
+  from the project worktree (or from `--playwright-from`), so it needs no install of its own.
+  `--sha-from` takes the SHAs from another repo's worktree, and `sign_in` can be a list keyed
+  by path prefix, for pages served from another repo's branch or behind two logins. Its test
   `scripts/capture-ui.test.mjs` runs in this repo's recipe.
 - `scripts/dev-server.mjs`: `start`, `stop`, `reap`, `lock` and `release` for the dev server on
   :3000 and the backend's :8001. `start` takes the port over from any node dev server and

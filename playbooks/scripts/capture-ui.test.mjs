@@ -1463,3 +1463,380 @@ test('reused state.json is discarded when its recorded origin differs or the sid
     assert.deepEqual(JSON.parse(readFileSync(join(state, '..', 'state.meta.json'), 'utf8')), { origin: 'http://localhost:3000' });
   }
 });
+
+// ---------- #168: --sha-from, --playwright-from and the sign_in list ----------
+
+import { signInFor } from './capture-ui.mjs';
+
+const FRONT = '/work/frontend';
+const BACK = '/work/backend';
+const GIT_BY_DIR = {
+  [FRONT]: { sha: 'f'.repeat(40), branch: 'main', base_sha: 'e'.repeat(40), base_ref: 'origin/main' },
+  [BACK]: { sha: 'b'.repeat(40), branch: 'feat/api', base_sha: 'c'.repeat(40), base_ref: 'origin/main' },
+};
+
+function crossRepoDeps({ pw, gitByDir = GIT_BY_DIR, config = CONFIG } = {}) {
+  const seen = { git: [], playwright: [], config: [] };
+  const base = deps({ pw, config });
+  const d = {
+    ...base.d,
+    gitInfo: (dir) => {
+      seen.git.push(dir);
+      return gitByDir[dir] ?? { sha: null, branch: null, base_sha: null, base_ref: null };
+    },
+    loadPlaywright: async (dir) => {
+      seen.playwright.push(dir);
+      return pw;
+    },
+    readConfigText: (project) => {
+      seen.config.push(project);
+      return JSON.stringify(config);
+    },
+  };
+  return { d, home: base.home, seen };
+}
+
+const crossArgs = (extra = []) => parseArgs([
+  'capture', '--repo', 'o/r', '--issue', '7', '--phase', 'before', '--base-url', 'http://localhost:3000',
+  '--route', '/', '--project', FRONT, ...extra,
+]);
+
+test('capture --sha-from writes the other repo\'s sha, branch and base_sha, and config and masks load from --project', async () => {
+  const pw = fakePlaywright();
+  const { d, home, seen } = crossRepoDeps({ pw });
+  const r = await cmdCapture(d, crossArgs(['--sha-from', BACK, '--mask', '.secret']));
+  assert.equal(r.shots[0].result, 'pass');
+  const [e] = manifestOf(home);
+  assert.equal(e.sha, 'b'.repeat(40));
+  assert.equal(e.branch, 'feat/api');
+  assert.equal(e.base_sha, 'c'.repeat(40));
+  assert.equal(e.project_sha, 'f'.repeat(40));
+  assert.deepEqual(seen.config, [FRONT]);
+  assert.deepEqual(seen.playwright, [FRONT]);
+  assert.ok(pw.log.screenshots[0].mask.some((m) => m.selector === '.secret'));
+  assert.ok(pw.log.screenshots[0].mask.some((m) => m.selector === '#email'));
+});
+
+test('capture without --sha-from writes no project_sha key', async () => {
+  const { d, home, seen } = crossRepoDeps({ pw: fakePlaywright() });
+  await cmdCapture(d, crossArgs());
+  const [e] = manifestOf(home);
+  assert.equal('project_sha' in e, false);
+  assert.equal(e.sha, 'f'.repeat(40));
+  assert.deepEqual(seen.git, [FRONT]);
+  assert.deepEqual(Object.keys(e).sort(), [
+    'base_ref', 'base_sha', 'branch', 'caption', 'captured_at', 'console_errors', 'failed_requests', 'file',
+    'ignored', 'phase', 'raw', 'result', 'route', 'sha', 'truncated', 'url', 'viewport',
+  ]);
+});
+
+test('capture --sha-from with an unreadable repo records every shot not-exercised', async () => {
+  const pw = fakePlaywright();
+  const { d, home } = crossRepoDeps({ pw });
+  const r = await cmdCapture(d, crossArgs(['--sha-from', '/work/missing', '--route', '/b', '--phone']));
+  assert.ok(r.shots.length === 4 && r.shots.every((s) => s.result === 'not-exercised' && s.reason === 'sha-from unreadable'));
+  assert.equal(pw.log.screenshots.length, 0);
+  assert.ok(manifestOf(home).every((e) => e.file === null && e.sha === null));
+  const out = JSON.parse(await main(['capture', '--repo', 'o/r', '--issue', '7', '--phase', 'before', '--base-url', 'http://localhost:3000', '--route', '/', '--project', FRONT, '--sha-from', '/work/missing'], d));
+  assert.equal(out.shots[0].reason, 'sha-from unreadable');
+});
+
+test('capture --sha-from with an unreadable --project writes project_sha null and still shoots', async () => {
+  const { d, home } = crossRepoDeps({ pw: fakePlaywright(), gitByDir: { [BACK]: GIT_BY_DIR[BACK] } });
+  const r = await cmdCapture(d, crossArgs(['--sha-from', BACK]));
+  assert.equal(r.shots[0].result, 'pass');
+  assert.equal(manifestOf(home)[0].project_sha, null);
+});
+
+test('capture --playwright-from loads Playwright from that folder, config still from --project', async () => {
+  const pw = fakePlaywright();
+  const { d, seen } = crossRepoDeps({ pw });
+  const r = await cmdCapture(d, crossArgs(['--playwright-from', '/work/pw']));
+  assert.equal(r.shots[0].result, 'pass');
+  assert.deepEqual(seen.playwright, ['/work/pw']);
+  assert.deepEqual(seen.config, [FRONT]);
+  assert.deepEqual(seen.git, [FRONT]);
+});
+
+test('makeDeps().loadPlaywright resolves playwright from the folder it is given', async () => {
+  const withPw = mkdtempSync(join(tmpdir(), 'capture-ui-pwdir-'));
+  mkdirSync(join(withPw, 'node_modules', 'playwright'), { recursive: true });
+  writeFileSync(join(withPw, 'node_modules', 'playwright', 'index.js'), 'module.exports = { marker: 168 };\n');
+  const without = mkdtempSync(join(tmpdir(), 'capture-ui-nopw-'));
+  const d = makeDeps({});
+  assert.equal((await d.loadPlaywright(withPw)).marker, 168);
+  await assert.rejects(() => d.loadPlaywright(without));
+});
+
+test('compose --playwright-from loads Playwright from that folder', async () => {
+  const pw = fakePlaywright();
+  const { d, home, seen } = crossRepoDeps({ pw });
+  seed(home, [entry({ phase: 'before', file: 'before/home-desktop.png' }), entry()]);
+  const r = await cmdCompose(d, { repo: 'o/r', issue: 7, attempt: 1, project: BACK, playwrightFrom: '/work/pw' });
+  assert.equal(r.composed[0].result, 'pass');
+  assert.deepEqual(seen.playwright, ['/work/pw']);
+  const c = crossRepoDeps({ pw });
+  seed(c.home, [entry({ phase: 'before', file: 'before/home-desktop.png' }), entry()]);
+  await cmdCompose(c.d, { repo: 'o/r', issue: 7, attempt: 1, project: BACK });
+  assert.deepEqual(c.seen.playwright, [BACK]);
+});
+
+test('parseArgs accepts --sha-from and --playwright-from where documented', () => {
+  const cap = ['capture', '--repo', 'o/r', '--issue', '7', '--phase', 'after', '--route', '/', '--project', FRONT];
+  const o = parseArgs([...cap, '--sha-from', BACK, '--playwright-from', '/work/pw']);
+  assert.equal(o.shaFrom, BACK);
+  assert.equal(o.playwrightFrom, '/work/pw');
+  assert.equal(parseArgs(cap).shaFrom, undefined);
+  assert.equal(parseArgs(cap).playwrightFrom, undefined);
+  const comp = ['compose', '--repo', 'o/r', '--issue', '7', '--project', BACK];
+  assert.equal(parseArgs([...comp, '--playwright-from', '/work/pw']).playwrightFrom, '/work/pw');
+  assert.throws(() => parseArgs([...comp, '--sha-from', BACK]), /unknown flag: --sha-from/);
+  for (const flag of ['--sha-from', '--playwright-from']) {
+    assert.throws(() => parseArgs(['detect', '--files', '-', flag, '/x']), /unknown flag/);
+    assert.throws(() => parseArgs(['markdown', '--repo', 'o/r', '--issue', '7', '--for', 'pr', flag, '/x']), /unknown flag/);
+    assert.throws(() => parseArgs([...cap, flag]), (e) => e instanceof UsageError && /needs a value/.test(e.message));
+  }
+});
+
+const listEntry = (over = {}) => ({
+  prefix: '/admin',
+  path: '/admin/login',
+  email_selector: '#a-email',
+  password_selector: '#a-pass',
+  submit_selector: '#a-go',
+  signed_in: '#a-me',
+  signed_in_phone: '#a-me-phone',
+  open: 'Menu A',
+  env_email: 'FACTORY_TEST_A_EMAIL',
+  env_password: 'FACTORY_TEST_A_PASSWORD',
+  ...over,
+});
+const CP_ENTRY = listEntry({
+  prefix: '/cp', path: '/cp/sign-in', email_selector: '#b-email', password_selector: '#b-pass', submit_selector: '#b-go',
+  signed_in: '#b-me', signed_in_phone: undefined, open: undefined, env_email: 'FACTORY_TEST_B_EMAIL', env_password: 'FACTORY_TEST_B_PASSWORD',
+});
+const LIST_CONFIG = { base_url: 'http://localhost:3000', sign_in: [listEntry(), JSON.parse(JSON.stringify(CP_ENTRY))] };
+const listProject = (names = ['A', 'B']) => {
+  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  writeFileSync(join(project, '.env'), names.map((n) => `FACTORY_TEST_${n}_EMAIL=${n.toLowerCase()}@x.y\nFACTORY_TEST_${n}_PASSWORD=${n.toLowerCase()}-secret\n`).join(''));
+  return project;
+};
+const listArgs = (routes, extra = [], project = listProject()) => ({
+  ...parseArgs(['capture', '--repo', 'o/r', '--issue', '7', '--phase', 'before', '--base-url', 'http://localhost:3000', ...routes.flatMap((r) => ['--route', r]), '--project', tmpdir(), '--sign-in', ...extra]),
+  project,
+});
+
+// Two login forms. A path in `bounce` sends its first load to that login page, like an expired session.
+function fakeListPlaywright({ bounce = {} } = {}) {
+  const log = { contexts: [], fills: [], proofs: [], clicks: [], screenshots: [] };
+  const bounces = { ...bounce };
+  const makePage = () => {
+    let current = '';
+    const loc = (selector) => ({
+      waitFor: async () => void log.proofs.push([new URL(current).pathname, selector]),
+      first: () => loc(selector),
+    });
+    return {
+      mainFrame: () => MAIN_FRAME,
+      on: () => {},
+      url: () => current,
+      goto: async (url) => {
+        current = url;
+        const p = new URL(url).pathname;
+        if (bounces[p]) {
+          current = `http://localhost:3000${bounces[p]}`;
+          delete bounces[p];
+        }
+      },
+      reload: async () => {},
+      getByRole: (role, { name } = {}) => ({
+        click: async () => void log.clicks.push([new URL(current).pathname, name]),
+        waitFor: async () => void log.proofs.push([new URL(current).pathname, name]),
+        first() {
+          return this;
+        },
+      }),
+      addStyleTag: async () => {},
+      waitForFunction: async () => {},
+      evaluate: async () => 500,
+      waitForLoadState: async () => {
+        throw new Error('networkidle timeout');
+      },
+      locator: (s) => loc(s),
+      fill: async (sel, value) => void log.fills.push([sel, value]),
+      click: async () => {},
+      waitForURL: async () => {},
+      screenshot: async (opts) => {
+        log.screenshots.push(new URL(current).pathname);
+        writeFileSync(opts.path, 'png');
+      },
+      close: async () => {},
+    };
+  };
+  const context = {
+    route: async () => {},
+    newPage: async () => makePage(),
+    storageState: async () => ({ cookies: [] }),
+    close: async () => {},
+  };
+  const browser = {
+    newContext: async (opts) => {
+      log.contexts.push(opts);
+      return context;
+    },
+    close: async () => {},
+  };
+  return { log, chromium: { launch: async () => browser } };
+}
+
+const authDir = (home) => join(evidenceDir({ FACTORY_HOME: home }, 'o/r', 7, 1), 'auth');
+const stateFileFor = (home, prefix) => join(authDir(home), `state-${fileSlug(prefix)}.json`);
+const shotContexts = (pw) => pw.log.contexts.filter((c) => c.reducedMotion === 'reduce');
+const resultsOf = (r) => r.shots.map((s) => [s.route, s.result, s.reason ?? '']);
+
+test('config: sign_in list is validated entry by entry', () => {
+  const cfgWith = (si) => JSON.stringify({ sign_in: si });
+  const second = () => JSON.parse(JSON.stringify(CP_ENTRY));
+  const parsed = parseConfig(cfgWith([listEntry(), second()]));
+  assert.deepEqual(parsed.sign_in.map((s) => s.prefix), ['/admin', '/cp']);
+  assert.doesNotThrow(() => parseConfig(cfgWith([listEntry({ prefix: '/' }), second()])));
+  assert.doesNotThrow(() => parseConfig(cfgWith([listEntry({ path: '/login' })])));
+  const rejects = (si, pattern) => assert.throws(() => parseConfig(cfgWith(si)), (e) => e instanceof UsageError && pattern.test(e.message));
+  rejects([], /non-empty/);
+  rejects([{ ...listEntry(), prefix: undefined }], /sign_in\[0\]\.prefix is required/);
+  rejects([listEntry(), second(), listEntry({ ...second(), prefix: '/admin' })], /sign_in\[2\]\.prefix duplicates sign_in\[0\]\.prefix/);
+  for (const prefix of ['//x', '/a/', '/a?b', '/a#b', 'admin', '/a\u0001']) rejects([listEntry({ prefix })], /sign_in\[0\]\.prefix/);
+  rejects([listEntry(), { ...second(), env_email: 'HOME' }], /sign_in\[1\]\.env_email/);
+  rejects([listEntry({ extra: 1 })], /unknown key sign_in\[0\]\.extra/);
+  rejects([listEntry({ path: '/' })], /sign_in\[0\]\.path/);
+  rejects(['x'], /sign_in\[0\] must be an object/);
+  rejects({ ...listEntry() }, /unknown key sign_in\.prefix/);
+  const { prefix, ...plain } = listEntry();
+  assert.equal(parseConfig(cfgWith(plain)).sign_in.path, '/admin/login');
+});
+
+test('sign_in list: longest matching prefix picks the entry', () => {
+  const cfg = parseConfig(JSON.stringify({ sign_in: [listEntry(), listEntry({ prefix: '/admin/reports', path: '/admin/reports/login' }), CP_ENTRY] }));
+  const pick = (route) => signInFor(cfg, route)?.prefix;
+  assert.equal(pick('/admin/users'), '/admin');
+  assert.equal(pick('/admin'), '/admin');
+  assert.equal(pick('/admin/reports'), '/admin/reports');
+  assert.equal(pick('/admin/reports/2026'), '/admin/reports');
+  assert.equal(pick('/administrator'), undefined);
+  assert.equal(pick('/admin-x/users'), undefined);
+  assert.equal(pick('/admin/users?next=/cp/x'), '/admin');
+  assert.equal(pick('/cp/x'), '/cp');
+  assert.equal(pick('/'), undefined);
+  const withRoot = parseConfig(JSON.stringify({ sign_in: [listEntry({ prefix: '/', path: '/login' }), listEntry()] }));
+  assert.equal(signInFor(withRoot, '/anything')?.path, '/login');
+  assert.equal(signInFor(withRoot, '/admin/x')?.path, '/admin/login');
+  const single = parseConfig(JSON.stringify({ sign_in: { ...CONFIG.sign_in } }));
+  assert.equal(signInFor(single, '/whatever'), single.sign_in);
+  assert.equal(signInFor({}, '/x'), undefined);
+});
+
+test('sign_in list: each entry keeps its own auth state file', async () => {
+  const pw = fakeListPlaywright();
+  const { d, home } = deps({ pw, config: LIST_CONFIG });
+  const o = listArgs(['/admin/users', '/cp/x']);
+  const r = await cmdCapture(d, o);
+  assert.deepEqual(resultsOf(r), [['/admin/users', 'pass', ''], ['/cp/x', 'pass', '']]);
+  assert.deepEqual(pw.log.fills, [['#a-email', 'a@x.y'], ['#a-pass', 'a-secret'], ['#b-email', 'b@x.y'], ['#b-pass', 'b-secret']]);
+  for (const prefix of ['/admin', '/cp']) {
+    const file = stateFileFor(home, prefix);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(JSON.parse(readFileSync(file.replace(/\.json$/, '.meta.json'), 'utf8')), { origin: 'http://localhost:3000' });
+  }
+  assert.equal(existsSync(join(authDir(home), 'state.json')), false);
+  assert.deepEqual(shotContexts(pw).map((c) => c.storageState), [stateFileFor(home, '/admin'), stateFileFor(home, '/cp')]);
+  const before = pw.log.fills.length;
+  await cmdCapture(d, o);
+  assert.equal(pw.log.fills.length, before);
+  assert.ok(!readFileSync(join(evidenceDir(d.env, 'o/r', 7, 1), 'manifest.json'), 'utf8').includes('a-secret'));
+});
+
+test('sign_in list: a route that matches no prefix does not sign in', async () => {
+  const pw = fakeListPlaywright();
+  const { d, home } = deps({ pw, config: LIST_CONFIG });
+  const r = await cmdCapture(d, listArgs(['/', '/about', '/administrator']));
+  assert.deepEqual(r.shots.map((s) => s.result), ['pass', 'pass', 'pass']);
+  assert.deepEqual(pw.log.fills, []);
+  assert.equal(existsSync(authDir(home)), false);
+  assert.ok(shotContexts(pw).length > 0 && shotContexts(pw).every((c) => !('storageState' in c)));
+  assert.deepEqual(pw.log.proofs, []);
+});
+
+test('sign_in list: a stale entry is replaced alone', async () => {
+  const pw = fakeListPlaywright({ bounce: { '/admin/users': '/admin/login' } });
+  const { d, home } = deps({ pw, config: LIST_CONFIG });
+  const adminState = stateFileFor(home, '/admin');
+  const cpState = stateFileFor(home, '/cp');
+  for (const file of [adminState, cpState]) {
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, '{"stale":true}');
+    writeFileSync(file.replace(/\.json$/, '.meta.json'), JSON.stringify({ origin: 'http://localhost:3000' }));
+  }
+  const r = await cmdCapture(d, listArgs(['/admin/users', '/cp/x']));
+  assert.deepEqual(r.shots.map((s) => s.result), ['pass', 'pass']);
+  assert.deepEqual(pw.log.fills, [['#a-email', 'a@x.y'], ['#a-pass', 'a-secret']]);
+  assert.notEqual(readFileSync(adminState, 'utf8'), '{"stale":true}');
+  assert.equal(readFileSync(cpState, 'utf8'), '{"stale":true}');
+  const states = shotContexts(pw).map((c) => c.storageState);
+  assert.deepEqual(states, [adminState, adminState, cpState]);
+});
+
+test('sign_in list: a failing entry marks only its own shots', async () => {
+  const pw = fakeListPlaywright();
+  const { d } = deps({ pw, config: LIST_CONFIG });
+  const r = await cmdCapture(d, listArgs(['/admin/users', '/cp/x', '/about', '/cp/y'], ['--phone'], listProject(['A'])));
+  assert.deepEqual(resultsOf(r).filter(([route]) => route === '/admin/users' || route === '/about').map((x) => x[1]), ['pass', 'pass', 'pass', 'pass']);
+  const cp = r.shots.filter((s) => s.route.startsWith('/cp'));
+  assert.equal(cp.length, 4);
+  assert.ok(cp.every((s) => s.result === 'not-exercised' && s.reason === 'sign-in failed'));
+  assert.equal(pw.log.screenshots.filter((p) => p.startsWith('/cp')).length, 0);
+});
+
+test('sign_in list: every entry failing fills every signed-in shot like the object form', async () => {
+  const pw = fakeListPlaywright();
+  const { d } = deps({ pw, config: LIST_CONFIG });
+  const r = await cmdCapture(d, listArgs(['/admin/users', '/cp/x'], [], listProject([])));
+  assert.deepEqual(resultsOf(r), [['/admin/users', 'not-exercised', 'sign-in failed'], ['/cp/x', 'not-exercised', 'sign-in failed']]);
+  assert.equal(shotContexts(pw).length, 0);
+});
+
+test('sign_in list: the signed-in proof comes from the shot\'s entry', async () => {
+  const pw = fakeListPlaywright();
+  const { d } = deps({ pw, config: LIST_CONFIG });
+  const r = await cmdCapture(d, listArgs(['/admin/users', '/cp/x'], ['--phone']));
+  assert.ok(r.shots.every((s) => s.result === 'pass'));
+  const shotProofs = pw.log.proofs.filter(([path]) => !path.endsWith('/login') && !path.endsWith('/sign-in'));
+  assert.deepEqual(shotProofs, [
+    ['/admin/users', '#a-me'], ['/cp/x', '#b-me'],
+    ['/admin/users', '#a-me-phone'], ['/cp/x', '#b-me'],
+  ]);
+  assert.deepEqual(pw.log.clicks, [['/admin/users', 'Menu A']]);
+});
+
+test('sign_in object behaves as before', async () => {
+  const pw = fakePlaywright();
+  const { d, home } = deps({ pw });
+  const project = signInProject();
+  const r = await cmdCapture(d, { ...capArgs(['--sign-in', '--route', '/a/b', '--route', '/c']), project });
+  assert.deepEqual(r.shots.map((s) => s.result), ['pass', 'pass', 'pass']);
+  const dirAuth = authDir(home);
+  assert.deepEqual(readdirSync(dirAuth).sort(), ['state.json', 'state.meta.json']);
+  assert.equal(pw.log.fills.length, 2);
+  assert.ok(pw.log.contexts.slice(1).every((c) => c.storageState === join(dirAuth, 'state.json')));
+  const failing = deps({ pw: fakePlaywright() });
+  const f = await cmdCapture(failing.d, capArgs(['--sign-in', '--route', '/a/b', '--route', '/c', '--phone']));
+  assert.ok(f.shots.length === 6 && f.shots.every((s) => s.result === 'not-exercised' && s.reason === 'sign-in failed'));
+});
+
+test('onSignIn with a list is true on any entry\'s sign-in path', () => {
+  const cfg = parseConfig(JSON.stringify({ sign_in: [listEntry(), CP_ENTRY] }));
+  assert.equal(onSignIn(cfg, 'http://localhost:3000/admin/login'), true);
+  assert.equal(onSignIn(cfg, 'http://localhost:3000/cp/sign-in/verify'), true);
+  assert.equal(onSignIn(cfg, 'http://localhost:3000/admin/users'), false);
+  assert.equal(onSignIn(cfg, 'http://localhost:3000/cp/sign-in-help'), false);
+  assert.equal(onSignIn({ sign_in: { path: '/sign-in' } }, 'http://localhost:3000/sign-in'), true);
+});
