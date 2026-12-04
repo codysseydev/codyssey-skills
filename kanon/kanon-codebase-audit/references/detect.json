@@ -694,6 +694,11 @@
       "keyword": "MUST"
     },
     {
+      "id": "INT-016",
+      "family": "integrations",
+      "keyword": "MUST"
+    },
+    {
       "id": "ISO-001",
       "family": "isolation",
       "keyword": "MUST NOT"
@@ -778,6 +783,16 @@
       "id": "ISO-016",
       "family": "isolation",
       "keyword": "MAY"
+    },
+    {
+      "id": "ISO-017",
+      "family": "isolation",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "ISO-018",
+      "family": "isolation",
+      "keyword": "MUST NOT"
     },
     {
       "id": "MD-001",
@@ -1040,6 +1055,11 @@
       "keyword": "MAY"
     },
     {
+      "id": "MD-038",
+      "family": "models-domain",
+      "keyword": "MUST NOT"
+    },
+    {
       "id": "ORCH-001",
       "family": "orchestration-di",
       "keyword": "MUST"
@@ -1268,6 +1288,16 @@
       "id": "ORCH-046",
       "family": "orchestration-di",
       "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-047",
+      "family": "orchestration-di",
+      "keyword": "MUST"
+    },
+    {
+      "id": "ORCH-048",
+      "family": "orchestration-di",
+      "keyword": "MUST NOT"
     },
     {
       "id": "PERF-001",
@@ -1555,6 +1585,46 @@
       "id": "PHP-066",
       "family": "php-core",
       "keyword": "SHOULD"
+    },
+    {
+      "id": "PHP-067",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-068",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-070",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-071",
+      "family": "php-core",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "PHP-072",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-073",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-074",
+      "family": "php-core",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "PHP-075",
+      "family": "php-core",
+      "keyword": "MUST"
     },
     {
       "id": "REL-001",

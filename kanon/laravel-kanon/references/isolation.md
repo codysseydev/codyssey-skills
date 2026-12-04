@@ -10,6 +10,8 @@ Applies to: anything touching two modules, cross-module data, or two application
 - `ISO-002` Cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never direct imports or new-ing up another module's classes.
 - `ISO-003` The consumer **MUST** define the contract; the provider implements it. An interface lives in the module that needs the capability, not the one that fulfills it.
 - `ISO-004` There is no shared kernel for domain concepts: a module **MUST** own its own copy of any value object it needs rather than importing another module's. Only a dedicated shared-infrastructure namespace (`Framework\`, `Shared\`) holding pure infrastructure **MAY** be used from anywhere.
+- `ISO-017` A dispatched event **MUST NOT** be used to obtain a result from another module; when a module needs an answer it asks through an interface it defines.
+- `ISO-018` A test in a module's `Tests/` folder **MUST NOT** import another module's classes; a test that runs two modules together **MUST** live in the root `tests/Feature/` folder.
 
 ## Cross-module data
 

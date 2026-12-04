@@ -36,7 +36,8 @@
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
           ],
           "lane_note": "The Laravel calls (`app()`, `resolve()`, facades, helpers) are owned by `orchestration-di.md`; the plain-PHP file shape is in this family's File shape section. Laravel overlay: ORCH-008 (its `app()`, `resolve()`, `collect()` item).",
           "status": "active"
@@ -358,6 +359,11 @@
             "bad": "namespace App\\Managers;\n\nfinal class ReservationManager\n{\n}",
             "good": "namespace Booking;\n\nfinal class Reservation\n{\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
+          ],
           "lane_note": "Laravel counterpart: ARCH-002. Symfony counterpart: SYM-100 (one root namespace per capability, listed in `modules.php`); the `modules.php` listing stays in SYM-100.",
           "status": "candidate"
         },
@@ -390,6 +396,13 @@
             "bad": "final class ReservationRecordUpdater\n{\n    public function updateRecord(Reservation $reservation, int $statusId): void {}\n}",
             "good": "final readonly class CancelReservation\n{\n    public function __construct(public int $reservationId) {}\n}\n\nfinal class Reservation\n{\n    public function cancel(): void {}\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/introduction-why-most-codebases-rot",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes"
+          ],
           "lane_note": "Laravel counterpart: ARCH-013. ARCH-013 also lists `routes` and `abilities` (\"Classes, methods, commands, events, routes, and abilities\"); those two are Laravel-only and stay there, and route naming stays owned by `http-api.md`.",
           "status": "candidate"
         },
@@ -425,6 +438,11 @@
             "bad": "final class ReservationManager {}\n\nfinal class StayHelper\n{\n    public static function nights(Stay $stay): int {}\n}",
             "good": "final class Reservation {}\n\nfinal readonly class Stay\n{\n    public function nights(): int {}\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/introduction-why-most-codebases-rot",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code"
+          ],
           "lane_note": "Laravel counterpart: ARCH-014. The exemption covers framework types such as an `ArgumentResolver` or a service locator, which have no domain term. The list keeps `Outcome` as in ARCH-014; it bans the word in a name, while PHP-008 and MD-031 use \"outcome\" only in prose, so they do not clash.",
           "status": "candidate"
         },
@@ -487,6 +505,10 @@
             "bad": "public function confirm(Reservation $reservation): void\n{\n    // Step 1: check the room is free\n    $this->rooms->assertFree($reservation->roomId);\n    // Step 2: mark the reservation confirmed\n    $reservation->confirm();\n}",
             "good": "public function confirm(Reservation $reservation): void\n{\n    $this->rooms->assertFree($reservation->roomId);\n    // Confirm before charging: the payment provider rejects a charge for an unconfirmed stay.\n    $reservation->confirm();\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/recording-the-why"
+          ],
           "lane_note": "Laravel counterpart: ORCH-017. The type-only PHPDoc carve-out keeps this rule consistent with PHP-018.",
           "status": "candidate"
         },
@@ -639,7 +661,9 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
             "https://codyssey.dev/quick-tips/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes"
           ],
           "lane_note": "Laravel counterpart: ORCH-005 and the condition-plus-action half of MD-006. Symfony counterpart: SYM-064. Finders are left out of this entry on purpose: MD-006 puts finders on the model while SYM-064 says \"finders MUST NOT live on the entity\", so each overlay keeps its own finder rule. Logic spanning several aggregates stays in a handler, as in MD-006 and SYM-064. PHP-006 (do not chain through objects) is a different rule.",
           "status": "candidate"
@@ -655,7 +679,8 @@
             "good": "if ($stay->overlaps($other)) {\n    throw new RoomAlreadyBooked($room->id);\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code"
           ],
           "lane_note": "Laravel counterpart: ORCH-007, which says \"in an orchestrator\"; this entry says \"in the caller\" so it holds outside the orchestrator pattern. Symfony counterpart: none.",
           "status": "candidate"
@@ -800,7 +825,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
           ],
           "lane_note": "Laravel counterpart: MD-025. Symfony counterpart: none.",
           "status": "candidate"
@@ -938,6 +964,42 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-null-object-pattern"
           ],
           "status": "active"
+        },
+        {
+          "id": "PHP-067",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A template **MUST NOT** restate a business rule; it **MUST** ask the domain object (`$reservation->canBeCancelled($now)`) or show a value the handler or read model already decided.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review (grep templates for comparisons on domain columns and dates, for example non_refundable, check_in with now()); no tool covers it",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-068",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "Business code **MUST NOT** branch on a specific row id; per-customer behaviour **MUST** come from a stored attribute, capability or setting.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep for comparisons of an id property or id variable against an integer or string literal; review",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/recording-the-why"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -954,7 +1016,8 @@
           "rule": "Vendor vocabulary **MUST NOT** leak past the integration boundary: the adapter translates the vendor's statuses, codes and payload shapes into the project's own types, and domain code reaches a vendor SDK only through an adapter class the project owns.",
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
           ],
           "applies_to": [
             "domain classes",
@@ -976,7 +1039,9 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/coupling-and-cohesion",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
           ],
           "examples": {
             "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class SendArrivalReminder\n{\n    public function __construct(private SmsVendorAdapter $sms) {}\n}",
@@ -1025,7 +1090,8 @@
             "good": "<?php\n\ndeclare(strict_types=1);\n\ninterface GuestNotifier\n{\n    public function notify(Guest $guest): void;\n}\n\ninterface IdentityVerifier\n{\n    public function verify(Guest $guest): bool;\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
           ],
           "lane_note": "Laravel counterpart: INT-009. Symfony counterpart: none.",
           "status": "candidate"
@@ -1041,7 +1107,11 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
           ],
           "applies_to": [
             "domain classes",
@@ -1066,7 +1136,8 @@
           "keyword": "SHOULD",
           "rule": "Where a repository exists, it **SHOULD** expose an interface shaped by the domain and return domain types, not query builders, ORM rows or driver results.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
           ],
           "applies_to": [
             "repositories"
@@ -1115,6 +1186,86 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
           "status": "active"
+        },
+        {
+          "id": "PHP-072",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "MUST",
+          "rule": "In a codebase being migrated, a new capability **MUST** be built as a new slice in a module folder in the target shape; code for it **MUST NOT** be added to legacy service classes, fat controllers, or a model that already carries unrelated responsibilities (no new feature method on the god model).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review; PHPArkitect or grep baseline: no new files or new public methods in the legacy namespace (app/Services, app/Http/Controllers) after the migration start commit",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-073",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "MUST",
+          "rule": "The module boundaries (ISO-001, ISO-002) **MUST** be enforced by an automated architecture check (PHPArkitect or Deptrac) that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review; the check itself is PHPArkitect or Deptrac config with one NotDependsOnTheseNamespaces rule per module (coverage text only, not a compiled check)",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-074",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "SHOULD",
+          "rule": "In a codebase being migrated, replacing a legacy route or operation with a new slice **SHOULD** sit behind a feature flag that defaults to the legacy path, with one class (or route entry) that decides old or new, so that rolling back is a flag flip.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review; grep: a route that now points at a new-slice controller while a legacy handler for the same URI still exists must go through a flag check; no flag consulted in two places",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-075",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "MUST",
+          "rule": "In a codebase being migrated, once a new slice carries 100% of traffic and is stable, the legacy path, its flag and the code only that path called **MUST** be deleted; a legacy route or method **MUST NOT** be kept alive 'just in case' after its replacement is live.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review; grep: a feature flag that has been fully on for a release cycle, or a legacy controller method no route references, is a finding; PHPStan unused-code rule or Rector dead-code set",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -1145,7 +1296,9 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
           ],
           "examples": {
             "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class RegisterGuest\n{\n    public function handle(array $input): void\n    {\n        if (!preg_match('/^\\S+@\\S+$/', $input['email'])) {\n            throw new InvalidArgumentException('bad email');\n        }\n        $guest = Guest::register(new EmailAddress($input['email']));\n    }\n}\n\nfinal readonly class EmailAddress\n{\n    public function __construct(public string $value)\n    {\n        if (!filter_var($value, FILTER_VALIDATE_EMAIL)) {\n            throw new InvalidArgumentException('bad email');\n        }\n    }\n}",
@@ -1153,6 +1306,24 @@
           },
           "lane_note": "Laravel counterpart: none (ORCH-025 and HTTP-014 are the Laravel forms). Symfony counterpart: SYM-039 and SYM-045. The \"MAY carry an early copy\" clause keeps this consistent with HTTP-014 and SYM-045, which require the field rule to stay in the request class.",
           "status": "candidate"
+        },
+        {
+          "id": "PHP-070",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A check that needs stored state beyond a field's own `unique` or `exists` rule (room availability, overlapping bookings) **MUST NOT** run in the request layer; it **MUST** run in the handler or entity that every entry point calls.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review: a Form Request or request validator that injects or queries a repository, model or connection beyond a field's own `unique` or `exists` rule",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
+          ],
+          "status": "active"
         }
       ]
     },
@@ -1187,7 +1358,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/behavior-driven-development",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
           ],
           "status": "candidate",
           "id": "PHP-041",
@@ -1346,7 +1519,8 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/testing-across-the-boundary"
           ],
           "status": "candidate",
           "id": "PHP-047",
@@ -1381,7 +1555,29 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/testing-across-the-boundary"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-071",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "SHOULD",
+          "rule": "In a codebase being migrated, legacy code without tests **SHOULD** get characterization tests that pin its current behavior, including odd or buggy cases, before any of it is moved or restructured; the tests **SHOULD** stay green through the move.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review: a PR that moves or rewrites a legacy controller or service method must contain or sit on top of a test hitting the old entry point (HTTP feature test) that passed before the change",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-a-codebase-you-didnt-write",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
           ],
           "status": "active"
         }

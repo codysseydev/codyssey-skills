@@ -17,6 +17,7 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 - `MD-037` A model method **MAY** take a module-owned contract as a parameter when its rule needs another module's answer (`$office->remove($activeReservations)`), so the rule stays on the model and the handler has no branch.
 - `MD-007` A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener reacting to a domain event. This holds alongside the rule above: the handler coordinates, and the second aggregate changes in a listener.
 - `MD-036` A handler that writes more than one row of an aggregate **MUST** wrap the writes in one transaction through the injected `ConnectionInterface`.
+- `MD-038` A controller, console command or job **MUST NOT** open a transaction around a handler call; a transaction, where MD-036 requires one, is opened inside the handler.
 - `MD-008` Model observers and model events **MUST NOT** call `save()` on the row that triggered them; decide every column first and write once. "Model events" means Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a nested `save()` re-fires the same events and can loop or write twice.
 - `MD-009` Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row.
 - `MD-010` Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and **MUST** eager-load what they iterate.

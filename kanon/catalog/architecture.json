@@ -42,7 +42,13 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/coupling-and-cohesion",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
           ],
           "status": "active"
         },
@@ -52,6 +58,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A module **MUST** be named after the business capability in the domain's own language, not after a technical role.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
+          ],
           "status": "active"
         },
         {
@@ -125,7 +137,10 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
           ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`; class-shape and single-action rules by `orchestration-di.md`.",
           "status": "active"
@@ -176,7 +191,9 @@
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
           ],
           "status": "active"
         },
@@ -249,7 +266,8 @@
           "keyword": "MUST",
           "rule": "A slice **MUST** live in the context that owns the capability. If a slice needs to import or instantiate another module's classes to do its job, it is in the wrong place or the collaboration **MUST** become a contract or event (see `isolation.md`).",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
           ],
           "lane_note": "Isolation import/FK rules are owned by `isolation.md`.",
           "status": "active"
@@ -301,7 +319,13 @@
           ],
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/introduction-why-most-codebases-rot",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes"
           ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`.",
           "status": "active"
@@ -340,7 +364,10 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/introduction-why-most-codebases-rot",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code"
           ],
           "status": "active"
         },

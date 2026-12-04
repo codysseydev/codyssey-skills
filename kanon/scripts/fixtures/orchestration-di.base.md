@@ -115,6 +115,11 @@ jobs, application services, middleware.
   ids, scalars and value objects.
 - All pipes of one bus **MUST** be registered in a single `pipeThrough()` call,
   because each call replaces the list.
+- A controller **MUST** only turn the validated request into a command or query,
+  dispatch it and build the response; it **MUST NOT** hold business rules or
+  construct or call domain entities or models.
+- A console command or queued job **MUST NOT** duplicate use-case logic; it
+  dispatches the same command or query the controller uses, to the same handler.
 
 ## Events, side effects, and audit
 
