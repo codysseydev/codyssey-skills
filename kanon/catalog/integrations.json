@@ -23,6 +23,11 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "status": "active"
         },
         {
@@ -31,6 +36,9 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Vendor vocabulary **MUST NOT** leak past the gateway. The gateway interprets the vendor's statuses, codes, and payload shapes into the module's own value objects and enums at the boundary; domain code never branches on raw vendor strings.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+          ],
           "status": "active"
         },
         {
@@ -39,6 +47,12 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "The gateway **SHOULD** be fronted by an interface when more than one module consumes it or when tests need a fake; the consumer defines that interface (see `isolation.md`).",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "status": "active"
         }
       ]
@@ -54,6 +68,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Decoded external payloads (webhooks, queue messages, API responses) **MUST** be turned into a typed DTO once, at the edge, before any other code reads them. See the typed request/response rule in Connectors, the rule that an orchestrator **MAY** parse inbound payloads in `orchestration-di.md`, and the webhook rules in `http-api.md`.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects"
+          ],
           "status": "active"
         }
       ]
@@ -69,6 +86,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "HTTP integrations **MUST** use one connector class per vendor (Saloon or an equivalent single-responsibility client), bound as a singleton in the module's service provider, reading its base URL and secrets from config.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
+          ],
           "status": "active"
         },
         {
@@ -114,6 +134,9 @@
             "bad": "namespace App\\Billing\\Stripe;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal class StripeGateway implements PaymentGateway\n{\n    public function __construct(private StripeConnector $connector) {}\n\n    public function charge(int $amount): void\n    {\n        $this->connector->send('charges', ['amount' => $amount]);\n    }\n}",
             "good": "namespace App\\Billing\\Stripe;\n\nuse App\\Billing\\PaymentGateway;\n\nfinal readonly class StripeGateway implements PaymentGateway\n{\n    public function __construct(private StripeConnector $connector) {}\n\n    public function charge(int $amount): void\n    {\n        $this->connector->send('charges', ['amount' => $amount]);\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern"
+          ],
           "status": "active"
         },
         {
@@ -122,6 +145,9 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A focused capability **SHOULD** get its own narrow contract rather than bloating one fat gateway interface that forces implementers and test doubles to stub methods they never use.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+          ],
           "status": "active"
         },
         {
@@ -177,6 +203,9 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+          ],
           "status": "active"
         },
         {
@@ -196,6 +225,10 @@
           "why": "missing config then fails when the class is first resolved, not deep inside a request.",
           "allowed_in": [
             "injecting the config Repository"
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
           ],
           "status": "active"
         }
@@ -223,7 +256,8 @@
           "rule": "Outbound effects triggered by domain changes **MUST** hang off domain events via listeners, so the integration can be replayed, retried, or removed without touching domain code.",
           "why": "the integration can be replayed, retried, or removed without touching domain code",
           "sources": [
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
           ],
           "status": "active"
         },

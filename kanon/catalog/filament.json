@@ -37,6 +37,9 @@
               "Bus::map([...])"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
+          ],
           "status": "active"
         },
         {

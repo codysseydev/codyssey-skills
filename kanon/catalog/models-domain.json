@@ -61,7 +61,8 @@
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper"
           ],
           "status": "active"
         },
@@ -145,7 +146,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
           ],
           "status": "active"
         },
@@ -166,6 +169,10 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener reacting to a domain event. This holds alongside the rule above: the handler coordinates, and the second aggregate changes in a listener.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+          ],
           "status": "active"
         },
         {
@@ -183,7 +190,9 @@
           ],
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
           ],
           "status": "active"
         },
@@ -266,6 +275,9 @@
             "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
             "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
+          ],
           "lane_note": "Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.",
           "status": "active"
         },
@@ -277,7 +289,9 @@
           "rule": "A query rule used by more than one handler **SHOULD** live in one Specification (or named scope) object instead of being repeated.",
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
           ],
           "status": "active"
         },
@@ -298,7 +312,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits"
+            "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
           ],
           "status": "active"
         },
@@ -334,7 +349,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "status": "active"
         }
@@ -360,6 +376,9 @@
               "update()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
           "status": "active"
         },
         {
@@ -377,6 +396,9 @@
               "fromRow()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors"
+          ],
           "status": "active"
         }
       ]
@@ -412,7 +434,10 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
           ],
           "status": "active"
         },
@@ -449,6 +474,10 @@
               "isActive()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
           "status": "active"
         },
         {
@@ -459,7 +488,8 @@
           "rule": "Domain constants **MUST** be referenced through their enum, never string literals scattered through the code.",
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
-            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
           ],
           "status": "active"
         }
@@ -500,7 +530,14 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
           ],
           "status": "active"
         },
@@ -523,7 +560,10 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "status": "active"
         },
@@ -547,6 +587,12 @@
               "coverage": "Custom rule: report a method other than the constructor on an event class.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "status": "active"
         }
@@ -572,6 +618,13 @@
               "final readonly"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+          ],
           "lane_note": "File-shape rules (`strict_types`, `final readonly`, promotion) are owned by `orchestration-di.md`; cross-reference it, do not re-audit them here.",
           "status": "active"
         },
@@ -583,7 +636,16 @@
           "rule": "Values with format rules (email, money, date ranges) **SHOULD** be value objects validated once in their constructor, not strings re-checked in each method.",
           "sources": [
             "https://codyssey.dev/quick-tips/a-string-is-not-an-email",
-            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
           ],
           "status": "active"
         },
@@ -598,7 +660,13 @@
             "value objects"
           ],
           "sources": [
-            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
           ],
           "status": "active"
         },
@@ -616,7 +684,11 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
           ],
           "status": "active"
         },
@@ -632,7 +704,13 @@
           "sources": [
             "https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern"
           ],
           "status": "active"
         },
@@ -651,6 +729,11 @@
               "isHigherThan()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+          ],
           "status": "active"
         }
       ]
@@ -689,7 +772,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
           "status": "active"
         },
@@ -707,7 +792,8 @@
           },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
           "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
           "status": "active"
@@ -718,6 +804,11 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "An outcome the caller handles in the same flow (try the next coupon, show a price without discount) **SHOULD** be returned as a Result object: a `final readonly` result value object (see DTOs and value objects above). A broken rule that ends the use case **MUST** throw a domain exception, which still renders itself per the base-exception rule above.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+          ],
           "status": "active"
         },
         {
@@ -751,7 +842,12 @@
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
           ],
           "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
           "status": "active"
@@ -772,7 +868,9 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "status": "active"
         }

@@ -41,7 +41,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
           "status": "active"
         },
@@ -75,6 +76,9 @@
             "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommand\n{\n    public function __construct(public string $orderId) {}\n}\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
             "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -119,7 +123,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`; class-shape and single-action rules by `orchestration-di.md`.",
           "status": "active"
@@ -242,6 +248,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A slice **MUST** live in the context that owns the capability. If a slice needs to import or instantiate another module's classes to do its job, it is in the wrong place or the collaboration **MUST** become a contract or event (see `isolation.md`).",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "lane_note": "Isolation import/FK rules are owned by `isolation.md`.",
           "status": "active"
         },
@@ -291,7 +300,8 @@
             "abilities"
           ],
           "sources": [
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
           ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`.",
           "status": "active"
@@ -328,6 +338,10 @@
             "bad": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}",
             "good": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}"
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
           "status": "active"
         },
         {
