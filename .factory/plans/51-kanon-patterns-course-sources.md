@@ -2,6 +2,8 @@
 
 Issue codysseydev/codyssey-skills#51. Base origin/main 8d3e7be (includes #50, PR #190). Branch `claude/magical-feynman-a51001`. Kind: feature.
 
+Approved by the owner on 2026-12-04, with the four decisions below.
+
 ## Goal
 
 Each rule-shaped idea in the 45 lessons of the course "Building Maintainable PHP Applications: Patterns and Principles" is either linked as a `sources` entry on the catalog rule it backs, proposed as a `status: candidate` entry, listed as a departure from an active rule, or listed with the reason it yields nothing. No active entry's `keyword`, `rule` or `items` changes without the owner's decision.
