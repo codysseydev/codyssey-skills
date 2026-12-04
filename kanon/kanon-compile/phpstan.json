@@ -578,7 +578,7 @@
           "Billing\\Invoice"
         ],
         "domain_class_names": [
-          "Billing\\*"
+          "Billing\\Domain\\*"
         ]
       }
     },
