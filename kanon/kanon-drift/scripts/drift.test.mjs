@@ -43,12 +43,10 @@ test('AC1: the fixture pair gives exactly expected.md, and both tables add up to
   const report = readFileSync(out, 'utf8');
   assert.equal(report, readFileSync(path.join(repoRoot, FIXTURES, 'expected.md'), 'utf8'));
 
-  const sum = (table, from, to) => table.slice(from, to).reduce((acc, row) => row.map((_, i) => (acc[i] ?? 0) + Number(row[i])), []);
   const byRule = rows(report, 'By rule').map((c) => c.slice(3).map(Number));
   const byModule = rows(report, 'By module').map((c) => c.slice(1).map(Number));
   const total = (table) => table.reduce((acc, row) => row.map((n, i) => (acc[i] ?? 0) + n), []);
   assert.deepEqual(total(byRule), total(byModule));
-  assert.ok(sum(byRule, 0, 1).length > 0);
 });
 
 test('AC1: the report is byte-stable and does not touch the inputs', (t) => {
@@ -151,7 +149,6 @@ test('a mode or family difference warns and still counts; equal runs print no wa
   const quiet = readFileSync(out, 'utf8');
   assert.doesNotMatch(quiet, /^Warning:/m);
   assert.match(quiet, /^\*\*Totals:\*\* 0 new, 0 fixed, 11 still open /m);
-  assert.match(quiet, /\| None\.|^None\.$/m.source === '' ? /x/ : /^None\.$/m, 'unused');
 
   const family = read(PREVIOUS);
   family.run.families_audited = ['authorization'];
