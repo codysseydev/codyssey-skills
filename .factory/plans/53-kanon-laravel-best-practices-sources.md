@@ -1,6 +1,6 @@
 # Plan for #53, link the Laravel Best Practices course as sources
 
-Issue codysseydev/codyssey-skills#53. Base origin/main 3f65e43 (includes #52, PR #209). Kind: feature. Approval pending.
+Issue codysseydev/codyssey-skills#53. Base origin/main 3f65e43 (includes #52, PR #209). Kind: feature. Approved by the owner on 2026-12-05.
 
 ## Goal
 
@@ -19,6 +19,7 @@ Each rule-shaped idea in the 22 lessons of "Laravel Best Practices: Clean Code a
 9. The `pluck()` idea goes to the rewording issue as a widening of PERF-005. No entry.
 10. The idea that observers are only for side effects is a no-yield point ("weak in lesson").
 11. The plan file stays on main after the merge, as for #49 to #52 (no archive commit).
+12. At the plan stop (2026-12-05) the owner kept the four borderline strict links (ORCH-048 on `laravel-controllers-and-the-second-caller`, PERS-011 on `laravel-folder-structure-is-not-an-architecture`, AUTH-005 and MD-032 on `laravel-api-design-one-endpoint-doing-four-things`) and kept the `withSum` accessor idea (MD-009) and the stale-rule idea (HTTP-011) as rewording items.
 
 ## Measured on origin/main 3f65e43
 
