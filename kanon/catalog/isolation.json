@@ -33,7 +33,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
           ],
           "status": "active"
         },
@@ -48,7 +49,12 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
           ],
           "status": "active"
         },
@@ -65,7 +71,11 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
           ],
           "status": "active"
         },
@@ -79,7 +89,47 @@
             "pure infrastructure in the shared `Framework\\` namespace",
             "pure infrastructure in the shared `Shared\\` namespace"
           ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
+          ],
           "status": "active"
+        },
+        {
+          "id": "ISO-017",
+          "family": "isolation",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A dispatched event **MUST NOT** be used to obtain a result from another module; when a module needs an answer it asks through an interface it defines.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review (a dispatch whose return value or side-channel result is read by the dispatcher); grep for event(...) or dispatch() results assigned to a variable",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "ISO-018",
+          "family": "isolation",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A test in a module's `Tests/` folder **MUST NOT** import another module's classes; a test that runs two modules together **MUST** live in the root `tests/Feature/` folder.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Deptrac or PHPArkitect: include module Tests namespaces in the module layer so the module import rule applies to them",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -112,7 +162,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
           ],
           "status": "active"
         },
@@ -122,6 +173,9 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Modules own their tables. A module **MUST NOT** add columns to another module's tables; it creates its own table keyed by the other module's id.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/choosing-a-style-per-module"
+          ],
           "status": "active"
         },
         {
@@ -135,6 +189,9 @@
               "ConnectionInterface"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
           "status": "active"
         },
         {
@@ -154,7 +211,8 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
           ],
           "status": "active"
         },

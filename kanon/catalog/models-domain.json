@@ -148,7 +148,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
           ],
           "status": "active"
         },
@@ -192,9 +193,28 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
           "status": "active"
+        },
+        {
+          "id": "MD-038",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A controller, console command or job **MUST NOT** open a transaction around a handler call; the handler opens its own transaction through the injected `ConnectionInterface`.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep: `DB::transaction` or `beginTransaction` in a controller, console command or queued job class",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
+          ],
+          "status": "candidate"
         },
         {
           "id": "MD-008",
@@ -563,7 +583,10 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/choosing-a-style-per-module",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
           ],
           "status": "active"
         },
@@ -645,7 +668,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
           ],
           "status": "active"
         },
@@ -666,7 +690,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
           ],
           "status": "active"
         },

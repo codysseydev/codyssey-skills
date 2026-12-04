@@ -66,7 +66,8 @@
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures"
           ],
           "status": "active"
         },
@@ -152,6 +153,24 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies"
           ],
           "status": "active"
+        },
+        {
+          "id": "TEST-017",
+          "family": "testing",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Every port that has a test fake **MUST** have one abstract contract test run against both the fake and the real adapter; a contract test run against only one implementation does not count, and the fake **MUST** fail the same way the adapter does.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review (for each class under a Fake or InMemory name, find the abstract contract test and its two subclasses); PHPArkitect to require every InMemory* class to have a matching *ContractTest subclass",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/testing-across-the-boundary"
+          ],
+          "status": "candidate"
         },
         {
           "note": "Filament/Livewire page-test rules (`Livewire::test`, `setCurrentPanel`, displayed-field assertions) are owned by `filament.md`."
