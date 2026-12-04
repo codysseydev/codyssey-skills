@@ -260,3 +260,4 @@ Follow-ups the owner files:
 2. Wildcard ban names stay probed with the made-up `...\KanonProbe` class.
 3. Fail-closed stays: an unsupported multi-name item makes its check draft.
 4. SYM-027's proof values stay `entity_namespaces: ["Billing\\Invoice"]` and `domain_class_names: ["Billing\\*"]`.
+5. 2026-12-05: extend if stubbed, else name. A plain class context is extended when a stub declares it, as MD-032's `Illuminate\Database\Eloquent\Model`. Otherwise the probe class takes the exact name, as SYM-027's `Billing\Invoice`, and SYM-027's PHPStan check loses its draft reason.
