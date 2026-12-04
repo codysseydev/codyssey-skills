@@ -37,7 +37,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "status": "active"
         },

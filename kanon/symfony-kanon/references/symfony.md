@@ -109,6 +109,7 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 - `SYM-081` PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, discriminator values); use plain string identifiers.
 - `SYM-082` Lifecycle state **MUST** be a string column mapped to a backed enum with an index, never a boolean flag.
 - `SYM-083` Doctrine-backed repositories **SHOULD** implement a domain interface by wrapping `EntityManagerInterface`, not extend `ServiceEntityRepository`, so `find*` is not public; `add()` **SHOULD** only `persist()`, because the `doctrine_transaction` middleware on `command.bus` flushes.
+- `SYM-123` A repository **SHOULD** cover one aggregate (root plus children), not one table.
 
 ## Integrations
 

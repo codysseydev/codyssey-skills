@@ -42,7 +42,8 @@
             ]
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/dont-fix-a-lazy-loading-exception-with-with"
+            "https://codyssey.dev/quick-tips/dont-fix-a-lazy-loading-exception-with-with",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
           ],
           "lane_note": "starting queries from `Model::query()` (not `DB::`) and eager-loading what you iterate are owned by `models-domain.md`; this file adds query-shape rules on top of them. Profiling and hunting slow paths that no written rule names stays with `/code-review`.",
           "status": "active"
@@ -119,7 +120,8 @@
             ]
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/stop-selecting-every-column"
+            "https://codyssey.dev/quick-tips/stop-selecting-every-column",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
           "status": "active"
         }

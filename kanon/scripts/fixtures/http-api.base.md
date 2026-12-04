@@ -38,6 +38,8 @@ This file owns what the rules accept and how input reaches the handler.
   carry a `throttle:` limiter.
 - Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`)
   referencing a typed constant, never a magic string (see `authorization.md`).
+- A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a
+  taken and a new email get the same status and body.
 
 ## Form Request input
 
