@@ -580,7 +580,8 @@
         "domain_class_names": [
           "Billing\\*"
         ]
-      }
+      },
+      "draft": "The name probe of item 1 in the Billing\\Invoice context reports no violation: the probe class extends Billing\\Invoice, which no stub declares, so PHPStan sees no parent to match."
     },
     "SYM-029": {
       "draft": "The coverage names a hydration source, OBJECT_TO_POPULATE and array hydration, that a call ban cannot see."

@@ -846,7 +846,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `flush()`, `wrapInTransaction()`, `beginTransaction()` and `commit()` calls in handlers, controllers, entities and domain services.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {
