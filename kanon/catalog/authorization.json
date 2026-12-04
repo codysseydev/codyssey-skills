@@ -25,7 +25,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a handler or controller that reads `user_id`, `team_id` or `role` from request input. Misses an actor id under another key name.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {

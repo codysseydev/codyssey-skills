@@ -33,9 +33,17 @@
                 "value": "role"
               }
             ]
+          },
+          {
+            "method": "Illuminate\\Http\\Request::__get()",
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller"
+            ]
           }
         ]
-      }
+      },
+      "draft": "Does not flag a request property read such as $request->user_id."
     },
     "AUTH-003": {
       "disallowed": {
