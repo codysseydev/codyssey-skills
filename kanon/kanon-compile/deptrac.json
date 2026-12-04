@@ -1,0 +1,132 @@
+{
+  "entries": {
+    "AUTH-007": {
+      "layers": {
+        "from": "{admin_namespaces}",
+        "to": "{customer_role_enum_namespaces}"
+      },
+      "proof_params": {
+        "admin_namespaces": [
+          "Admin"
+        ],
+        "customer_role_enum_namespaces": [
+          "Customer\\Role"
+        ]
+      }
+    },
+    "INT-001": {
+      "layers": {
+        "from": "{handler_class_names}",
+        "to": "{vendor_sdk_namespaces}"
+      },
+      "proof_params": {
+        "handler_class_names": [
+          "*Handler",
+          "*Job"
+        ],
+        "vendor_sdk_namespaces": [
+          "Stripe"
+        ]
+      }
+    },
+    "ISO-001": {
+      "layers": {
+        "per": "modules",
+        "shared": [
+          "Framework",
+          "Shared"
+        ],
+        "allow": "{cross_module_allowed}"
+      },
+      "proof_params": {
+        "modules": [
+          "Billing",
+          "Orders"
+        ],
+        "cross_module_allowed": []
+      }
+    },
+    "ISO-005": {
+      "layers": {
+        "per": "modules",
+        "shared": [
+          "Framework",
+          "Shared"
+        ],
+        "allow": "{cross_module_allowed}"
+      },
+      "proof_params": {
+        "modules": [
+          "Billing",
+          "Orders"
+        ],
+        "cross_module_allowed": []
+      }
+    },
+    "ISO-009": {
+      "layers": {
+        "per": "applications",
+        "shared": [
+          "Framework",
+          "Shared"
+        ]
+      },
+      "proof_params": {
+        "applications": [
+          "Admin",
+          "Web"
+        ]
+      }
+    },
+    "ISO-011": {
+      "layers": {
+        "per": "applications",
+        "shared": [
+          "Framework",
+          "Shared"
+        ]
+      },
+      "proof_params": {
+        "applications": [
+          "Admin",
+          "Web"
+        ]
+      }
+    },
+    "SYM-063": {
+      "layers": {
+        "from": "{admin_namespaces}",
+        "to": "{customer_role_enum_namespaces}"
+      },
+      "proof_params": {
+        "admin_namespaces": [
+          "ListUsersController"
+        ],
+        "customer_role_enum_namespaces": [
+          "CustomerRole"
+        ]
+      }
+    },
+    "SYM-101": {
+      "layers": {
+        "per": "modules",
+        "shared": [
+          "Framework"
+        ],
+        "allow": "{cross_module_allowed}"
+      },
+      "proof_params": {
+        "modules": [
+          "Billing",
+          "Orders",
+          "Members",
+          "Reporting"
+        ],
+        "cross_module_allowed": [
+          "Orders\\PlaceOrder\\OrderPlaced",
+          "Billing\\IssueInvoice\\OrderTotals"
+        ]
+      }
+    }
+  }
+}

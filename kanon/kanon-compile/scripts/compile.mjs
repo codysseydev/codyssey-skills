@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// kanon-compile: turns each Kanon catalog entry's PHPArkitect check into PHPArkitect rules and proves them.
+// kanon-compile: turns the Kanon catalog's PHPArkitect, PHPStan and Deptrac checks into project config and proves them.
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
 // `prove` needs PHP 8.5+ and `composer install --working-dir=kanon/kanon-compile`.
@@ -16,6 +18,14 @@ import { fileURLToPath } from 'node:url';
 const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CATALOG_DIR = 'kanon/catalog';
 const SPEC_FILE = 'kanon/kanon-compile/phparkitect.json';
+const PHPSTAN_SPEC_FILE = 'kanon/kanon-compile/phpstan.json';
+const DEPTRAC_SPEC_FILE = 'kanon/kanon-compile/deptrac.json';
+// One entry per tool a catalog check can name. phparkitect.json also holds the `params` and `imports` all three share.
+export const TOOLS = {
+  phparkitect: { name: 'PHPArkitect', file: SPEC_FILE },
+  phpstan: { name: 'PHPStan', file: PHPSTAN_SPEC_FILE },
+  deptrac: { name: 'Deptrac', file: DEPTRAC_SPEC_FILE },
+};
 const NOT_FAMILY_FILES = new Set(['schema.json', 'families.json']);
 const TARGET_PHP = '8.5';
 const NEVER = '__kanon_never__';
@@ -47,31 +57,40 @@ export const EXPRESSIONS = new Set([
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
-// Every catalog entry with a PHPArkitect check: `{ id, file, entry, check }`, plus the IDs of all entries,
-// the entries themselves and the IDs that carry more than one PHPArkitect check.
+// Every catalog entry with a check, per tool: `{ id, file, entry, check }` under `phparkitect`, `phpstan` and `deptrac`,
+// plus the IDs of all entries, the entries themselves and, per tool, the IDs that carry more than one check of it.
+// `duplicates` is the PHPArkitect set.
 export function loadCatalog(root) {
   const dir = path.join(root, CATALOG_DIR);
   const names = readdirSync(dir).filter((f) => f.endsWith('.json') && !NOT_FAMILY_FILES.has(f)).sort();
-  const phparkitect = new Map();
+  const byTool = Object.fromEntries(Object.keys(TOOLS).map((key) => [key, new Map()]));
+  const duplicatesOf = Object.fromEntries(Object.keys(TOOLS).map((key) => [key, new Set()]));
   const ids = new Set();
   const all = [];
-  const duplicates = new Set();
   for (const name of names) {
     const file = `${CATALOG_DIR}/${name}`;
     for (const section of readJson(path.join(root, file)).sections ?? []) {
       for (const entry of section.entries ?? []) {
         ids.add(entry.id);
         all.push({ id: entry.id, entry });
-        const checks = (entry.checks ?? []).filter((c) => c.tool === 'PHPArkitect');
-        if (checks.length > 1) duplicates.add(entry.id);
-        if (checks.length > 0) phparkitect.set(entry.id, { id: entry.id, file, entry, check: checks[0] });
+        for (const [key, { name: tool }] of Object.entries(TOOLS)) {
+          const checks = (entry.checks ?? []).filter((c) => c.tool === tool);
+          if (checks.length > 1) duplicatesOf[key].add(entry.id);
+          if (checks.length > 0) byTool[key].set(entry.id, { id: entry.id, file, entry, check: checks[0] });
+        }
       }
     }
   }
-  return { phparkitect, ids, all, duplicates };
+  return { ...byTool, ids, all, duplicates: duplicatesOf.phparkitect, duplicatesOf };
 }
 
 export const loadSpec = (root) => readJson(path.join(root, SPEC_FILE));
+
+// The spec of PHPStan or Deptrac. A missing file is an empty spec, so `check` then names every check that lacks a key.
+export function loadToolSpec(root, key) {
+  const file = path.join(root, TOOLS[key].file);
+  return existsSync(file) ? readJson(file) : { entries: {} };
+}
 
 // ---- spec check --------------------------------------------------------------------------
 
@@ -99,22 +118,29 @@ const expressionsOf = (list) => (Array.isArray(list) ? list : []).map((item) => 
   return keys.length === 1 ? { name: keys[0], args: item[keys[0]] } : undefined;
 });
 
-export function checkSpec(spec, catalog) {
+// The problems every tool's spec file can have: IDs the catalog lacks, checks without a key, two checks of one tool on an
+// entry. `checkEntry(id, value, declared)` adds the problems inside one entry's spec.
+function checkToolEntries(key, spec, catalog, checkEntry) {
+  const { name: tool, file } = TOOLS[key];
   const problems = [];
   const declared = spec.params ?? {};
   const entries = spec.entries ?? {};
   for (const [id, value] of Object.entries(entries)) {
     if (!catalog.ids.has(id)) problems.push(`${id}: not an ID in the catalog`);
-    else if (!catalog.phparkitect.has(id)) problems.push(`${id}: the catalog entry has no PHPArkitect check`);
-    else problems.push(...checkEntrySpec(id, value, declared));
+    else if (!catalog[key].has(id)) problems.push(`${id}: the catalog entry has no ${tool} check`);
+    else problems.push(...checkEntry(id, value, declared));
   }
-  for (const id of catalog.duplicates ?? []) {
-    problems.push(`${id}: the catalog entry has two PHPArkitect checks, and kanon-compile reads one`);
+  for (const id of catalog.duplicatesOf?.[key] ?? (key === 'phparkitect' ? catalog.duplicates ?? [] : [])) {
+    problems.push(`${id}: the catalog entry has two ${tool} checks, and kanon-compile reads one`);
   }
-  for (const id of catalog.phparkitect.keys()) {
-    if (!(id in entries)) problems.push(`${id}: has a PHPArkitect check but no key in ${SPEC_FILE}`);
+  for (const id of catalog[key].keys()) {
+    if (!(id in entries)) problems.push(`${id}: has a ${tool} check but no key in ${file}`);
   }
   return problems;
+}
+
+export function checkSpec(spec, catalog) {
+  return checkToolEntries('phparkitect', spec, catalog, checkEntrySpec);
 }
 
 function checkEntrySpec(id, value, declared) {
@@ -164,6 +190,329 @@ function checkEntrySpec(id, value, declared) {
     if (declared[name] === undefined) problems.push(`${id}: proof_params names undeclared parameter "${name}"`);
   }
   return problems;
+}
+
+// ---- PHPStan and Deptrac spec check ------------------------------------------------------
+
+// The sections of spaze/phpstan-disallowed-calls 4.15, in the order they are emitted.
+export const DISALLOWED_SECTIONS = [
+  'disallowedFunctionCalls', 'disallowedMethodCalls', 'disallowedStaticCalls', 'disallowedClasses', 'disallowedNamespaces',
+  'disallowedSuperglobals', 'disallowedConstants', 'disallowedEnums', 'disallowedAttributes', 'disallowedControlStructures',
+  'disallowedKeywords', 'disallowedProperties',
+];
+const RESERVED_ITEM_KEYS = new Set(['message', 'errorIdentifier']);
+const DEPTRAC_LAYER_KEYS = new Set(['per', 'shared', 'allow', 'from', 'to']);
+
+const plainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Tokens inside a PHPStan or Deptrac spec value. Only a whole list element may be `{param}`: a token inside a longer string,
+// or as the value of a field, is a problem. `found` collects the parameter names.
+function treeTokens(value, label, problems, found) {
+  if (Array.isArray(value)) {
+    for (const element of value) {
+      const whole = typeof element === 'string' ? /^\{([a-z_]+)\}$/.exec(element) : null;
+      if (whole) found.add(whole[1]);
+      else if (typeof element === 'string' && /\{[a-z_]+\}/.test(element)) {
+        problems.push(`${label}: a {param} sits inside a longer string; write it as a whole list element`);
+      } else treeTokens(element, label, problems, found);
+    }
+  } else if (plainObject(value)) {
+    for (const field of Object.values(value)) {
+      if (typeof field === 'string' && /\{[a-z_]+\}/.test(field)) {
+        problems.push(`${label}: a {param} must be a whole list element, not the value of a field`);
+      } else treeTokens(field, label, problems, found);
+    }
+  }
+}
+
+// Declared parameters, and the proof's values for those the entry uses.
+function checkParams(id, used, value, declared) {
+  const problems = [];
+  const given = value.proof_params ?? {};
+  for (const name of used) {
+    if (declared[name] === undefined) problems.push(`${id}: {${name}} names undeclared parameter "${name}"`);
+    else if (given[name] === undefined) problems.push(`${id}: proof_params has no value for parameter "${name}"`);
+  }
+  for (const name of Object.keys(given)) {
+    if (declared[name] === undefined) problems.push(`${id}: proof_params names undeclared parameter "${name}"`);
+  }
+  return problems;
+}
+
+function checkPhpstanEntry(id, value, declared) {
+  const problems = [];
+  const hasDisallowed = value.disallowed !== undefined;
+  const hasCore = value.level !== undefined || value.identifiers !== undefined;
+  if (!hasDisallowed && !hasCore && !value.draft) {
+    problems.push(`${id}: needs "disallowed", "level" with "identifiers", or a "draft" reason`);
+  }
+  const used = new Set();
+  if (hasDisallowed) {
+    if (!plainObject(value.disallowed) || Object.keys(value.disallowed).length === 0) {
+      problems.push(`${id}: "disallowed" must be an object of disallowed-calls sections`);
+    } else {
+      for (const [section, items] of Object.entries(value.disallowed)) {
+        const label = `${id}: ${section}`;
+        if (!DISALLOWED_SECTIONS.includes(section)) problems.push(`${label}: unknown disallowed-calls section`);
+        else if (!Array.isArray(items) || items.length === 0) problems.push(`${label}: must be a non-empty list of items`);
+        else {
+          for (const item of items) {
+            if (!plainObject(item) || Object.keys(item).length === 0) problems.push(`${label}: each item must be a non-empty object`);
+            else for (const key of Object.keys(item).filter((k) => RESERVED_ITEM_KEYS.has(k))) {
+              problems.push(`${label}: "${key}" is set by kanon-compile`);
+            }
+            treeTokens(item, label, problems, used);
+          }
+        }
+      }
+    }
+  }
+  if (hasCore) {
+    if (!Number.isInteger(value.level) || value.level < 0 || value.level > 10) problems.push(`${id}: "level" must be an integer from 0 to 10`);
+    if (!Array.isArray(value.identifiers) || value.identifiers.length === 0 || value.identifiers.some((i) => typeof i !== 'string' || i === '')) {
+      problems.push(`${id}: "identifiers" must be a non-empty list of PHPStan error identifiers`);
+    }
+  }
+  return [...problems, ...checkParams(id, used, value, declared)];
+}
+
+function checkDeptracEntry(id, value, declared) {
+  const problems = [];
+  const layers = value.layers;
+  if (layers === undefined) {
+    if (!value.draft) problems.push(`${id}: needs "layers" or a "draft" reason`);
+    return problems;
+  }
+  if (!plainObject(layers)) return [...problems, `${id}: "layers" must be an object`];
+  for (const key of Object.keys(layers).filter((k) => !DEPTRAC_LAYER_KEYS.has(k))) problems.push(`${id}: unknown "layers" key "${key}"`);
+  const used = new Set();
+  const asList = (name) => {
+    const list = layers[name];
+    if (typeof list === 'string') return [list];
+    if (Array.isArray(list) && list.length > 0 && list.every((x) => typeof x === 'string')) return list;
+    problems.push(`${id}: layers.${name} must be a string or a non-empty list of strings`);
+    return [];
+  };
+  const tokens = (list, label) => treeTokens(list, `${id}: layers.${label}`, problems, used);
+  if (layers.per !== undefined) {
+    if (layers.from !== undefined || layers.to !== undefined) problems.push(`${id}: layers has "per" and "from"/"to"; use one`);
+    if (typeof layers.per !== 'string') problems.push(`${id}: layers.per must name a parameter`);
+    else used.add(layers.per);
+    for (const key of ['shared', 'allow'].filter((k) => layers[k] !== undefined)) tokens(asList(key), key);
+  } else if (layers.from !== undefined && layers.to !== undefined) {
+    tokens(asList('from'), 'from');
+    tokens(asList('to'), 'to');
+    for (const key of ['shared', 'allow'].filter((k) => layers[k] !== undefined)) problems.push(`${id}: layers.${key} goes with "per"`);
+  } else problems.push(`${id}: layers needs "per", or "from" and "to"`);
+  return [...problems, ...checkParams(id, used, value, declared)];
+}
+
+// Problems in phpstan.json or deptrac.json, as one line each. `shared` is phparkitect.json, which holds the params.
+export function checkToolSpec(key, spec, catalog, shared) {
+  const entry = { phpstan: checkPhpstanEntry, deptrac: checkDeptracEntry }[key];
+  return checkToolEntries(key, { ...spec, params: shared.params }, catalog, entry);
+}
+
+// Every spec file's problems against the catalog.
+export function checkAll(root, catalog = loadCatalog(root)) {
+  const shared = loadSpec(root);
+  return [
+    ...checkSpec(shared, catalog),
+    ...checkToolSpec('phpstan', loadToolSpec(root, 'phpstan'), catalog, shared),
+    ...checkToolSpec('deptrac', loadToolSpec(root, 'deptrac'), catalog, shared),
+  ];
+}
+
+// ---- neon and YAML -----------------------------------------------------------------------
+
+const yamlScalar = (v) => (typeof v === 'string' ? `'${v.replace(/'/g, "''")}'` : String(v));
+const yamlKey = (k) => (/^[A-Za-z_][\w.\\-]*$/.test(k) ? k : yamlScalar(k));
+
+// A nested value as neon or YAML lines: strings single-quoted, a list item that is an object as a bare dash and an indented block.
+export function renderTree(value, indent = 0, step = 4) {
+  const pad = ' '.repeat(indent);
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => (item !== null && typeof item === 'object' ? [`${pad}-`, ...renderTree(item, indent + step, step)] : [`${pad}- ${yamlScalar(item)}`]));
+  }
+  return Object.entries(value).flatMap(([key, v]) => {
+    if (Array.isArray(v) && v.length === 0) return [`${pad}${yamlKey(key)}: []`];
+    if (v !== null && typeof v === 'object') return [`${pad}${yamlKey(key)}:`, ...renderTree(v, indent + step, step)];
+    return [`${pad}${yamlKey(key)}: ${yamlScalar(v)}`];
+  });
+}
+
+const GENERATED = '# Generated by kanon/kanon-compile from the Kanon catalog. Do not edit.';
+
+// ---- PHPStan config ----------------------------------------------------------------------
+
+// The tag every disallowed-calls item of a check carries. PHPStan identifiers allow letters, digits and dots, so no hyphen.
+export const idTag = (id) => `kanon.${id.replace(/-/g, '')}`;
+
+// Nette expands %name% in a string, so a % in a message is written %%.
+const neonMessage = (text) => text.replace(/%/g, '%%');
+
+// Replaces whole-element {param} tokens in a spec value with the parameter's list. `missing` collects absent parameters.
+export function substituteTree(value, values, missing) {
+  if (Array.isArray(value)) {
+    return value.flatMap((element) => {
+      const whole = typeof element === 'string' ? /^\{([a-z_]+)\}$/.exec(element) : null;
+      if (!whole) return [substituteTree(element, values, missing)];
+      if (values[whole[1]] === undefined) {
+        missing.add(whole[1]);
+        return [];
+      }
+      return values[whole[1]];
+    });
+  }
+  if (plainObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, substituteTree(v, values, missing)]));
+  return value;
+}
+
+// The disallowed-calls items of one check as `{ section, item }`. An item whose parameter has no value is skipped and
+// `missing` names the parameter. A `disallow*` list that ends up empty would ban everywhere, so it skips the item too.
+export function expandDisallowed(disallowed, values) {
+  const items = [];
+  const missing = new Set();
+  const empty = new Set();
+  for (const section of DISALLOWED_SECTIONS) {
+    for (const spec of disallowed?.[section] ?? []) {
+      const before = missing.size;
+      const item = substituteTree(spec, values, missing);
+      if (missing.size > before) continue;
+      const bare = Object.entries(item).find(([k, v]) => k.startsWith('disallow') && Array.isArray(v) && v.length === 0);
+      if (bare) {
+        empty.add(bare[0]);
+        continue;
+      }
+      items.push({ section, item });
+    }
+  }
+  return { items, missing: [...missing], empty: [...empty] };
+}
+
+// The neon of a set of items. Each item is `{ section, item, id, text }`; `message` and `errorIdentifier` are added here.
+// `proof` adds what a proof run needs: the extension, the PHP version, the stubs and a temp dir.
+export function renderNeon({ items, level, comment, proof }) {
+  const parameters = {};
+  if (proof) Object.assign(parameters, { level, phpVersion: 80500, scanFiles: proof.scanFiles, tmpDir: proof.tmpDir });
+  else if (level !== undefined) parameters.level = level;
+  for (const section of DISALLOWED_SECTIONS) {
+    const mine = items.filter((i) => i.section === section);
+    if (mine.length === 0) continue;
+    parameters[section] = mine.map(({ item, id, text }) => ({ ...item, message: neonMessage(text), errorIdentifier: idTag(id) }));
+  }
+  const lines = [GENERATED];
+  if (proof) lines.push('includes:', `    - ${proof.extension}`);
+  lines.push('parameters:');
+  if (comment) lines.push(`    # ${comment}`);
+  lines.push(...renderTree(parameters, 4, 4), '');
+  return lines.join('\n');
+}
+
+// ---- Deptrac config ----------------------------------------------------------------------
+
+const escapeRegex = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+
+// A value with `*` is an fnmatch pattern over the whole class name. A plain value is a namespace, or one class: it matches
+// the name and everything under it.
+export const classRegex = (value) => (value.includes('*')
+  ? `^${value.split('*').map(escapeRegex).join('.*')}$`
+  : `^${escapeRegex(value)}(\\\\|$)`);
+
+const classLike = (value) => ({ type: 'classLike', value: classRegex(value) });
+
+// Expands a string or list that may hold whole-element {param} tokens. `missing` collects absent parameters.
+function expandList(list, values, missing) {
+  return substituteTree(typeof list === 'string' ? [list] : list, values, missing);
+}
+
+// The layers and forbidden dependencies of one check: `{ layers: [{ name, collectors }], edges: [[from, to]] }`, or `{ missing }`.
+export function buildLayers(layersSpec, values) {
+  const missing = new Set();
+  const layers = [];
+  const edges = [];
+  if (layersSpec.per !== undefined) {
+    if (values[layersSpec.per] === undefined) missing.add(layersSpec.per);
+    const items = values[layersSpec.per] ?? [];
+    const allow = layersSpec.allow === undefined ? [] : expandList(layersSpec.allow, values, missing);
+    const shared = layersSpec.shared === undefined ? [] : expandList(layersSpec.shared, values, missing);
+    if (missing.size > 0) return { missing: [...missing] };
+    for (const item of items) {
+      layers.push({
+        name: item,
+        collectors: [allow.length === 0
+          ? classLike(item)
+          : { type: 'bool', must: [classLike(item)], must_not: allow.map(classLike) }],
+      });
+    }
+    for (const name of shared) layers.push({ name, collectors: [classLike(name)] });
+    if (allow.length > 0) layers.push({ name: 'Allowed', collectors: allow.map(classLike) });
+    layers.push({
+      name: `Other than ${layersSpec.per}`,
+      collectors: [{ type: 'bool', must: [classLike('*')], must_not: [...items, ...shared, ...allow].map(classLike) }],
+    });
+    for (const from of items) for (const to of items) if (from !== to) edges.push([from, to]);
+  } else {
+    const side = (key) => {
+      const list = expandList(layersSpec[key], values, missing);
+      const whole = typeof layersSpec[key] === 'string' ? /^\{([a-z_]+)\}$/.exec(layersSpec[key]) : null;
+      return { name: whole ? whole[1] : list.join(', '), collectors: list.map(classLike) };
+    };
+    const from = side('from');
+    const to = side('to');
+    if (missing.size > 0) return { missing: [...missing] };
+    const other = {
+      name: `Other than ${from.name} and ${to.name}`,
+      collectors: [{ type: 'bool', must: [classLike('*')], must_not: [...from.collectors, ...to.collectors] }],
+    };
+    layers.push(from, to, other);
+    edges.push([from.name, to.name]);
+  }
+  return { layers, edges };
+}
+
+// The layers of several checks merged: a layer with the collectors of an earlier one is the same layer, and a name that two
+// different layers want gets a suffix. `parts` are `buildLayers` answers.
+export function mergeLayers(parts) {
+  const byCollectors = new Map();
+  const names = new Set();
+  const layers = [];
+  const edges = new Map();
+  for (const { layers: own, edges: ownEdges } of parts) {
+    const rename = new Map();
+    for (const layer of own) {
+      const key = JSON.stringify(layer.collectors);
+      if (!byCollectors.has(key)) {
+        let name = layer.name;
+        for (let n = 2; names.has(name); n += 1) name = `${layer.name} (${n})`;
+        names.add(name);
+        byCollectors.set(key, name);
+        layers.push({ name, collectors: layer.collectors });
+      }
+      rename.set(layer.name, byCollectors.get(key));
+    }
+    for (const [from, to] of ownEdges) edges.set(`${rename.get(from)}\u0000${rename.get(to)}`, [rename.get(from), rename.get(to)]);
+  }
+  return { layers, edges: [...edges.values()] };
+}
+
+// The YAML of merged layers. A Deptrac ruleset is an allow-list, so each layer may depend on every other layer except the
+// ones a check forbids from it.
+export function renderDeptrac({ layers, edges, paths }) {
+  const forbidden = new Set(edges.map(([from, to]) => `${from}\u0000${to}`));
+  const ruleset = Object.fromEntries(layers.map(({ name }) => [
+    name,
+    layers.map((l) => l.name).filter((other) => other !== name && !forbidden.has(`${name}\u0000${other}`)),
+  ]));
+  const tree = {
+    deptrac: {
+      analyser: { types: ['class', 'function', 'use'] },
+      paths,
+      layers: layers.map(({ name, collectors }) => ({ name, collectors })),
+      ruleset,
+    },
+  };
+  return [GENERATED, ...renderTree(tree, 0, 2), ''].join('\n');
 }
 
 // ---- rules to PHP ------------------------------------------------------------------------
@@ -373,14 +722,15 @@ export function buildExample(fragment, imports) {
 // "found parsing errors". So the exit code is never read.
 const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found/i;
 
-function crashLine({ stdout, stderr }) {
+function crashLine(key, { stdout, stderr }) {
+  const { name } = TOOLS[key];
   const text = `${stderr}\n${stdout}`;
-  if (MISSING_PHP.test(text)) return 'php is missing or not on PATH (PHPArkitect needs PHP 8.5 or newer)';
+  if (MISSING_PHP.test(text)) return `php is missing or not on PATH (${name} needs PHP 8.5 or newer)`;
   if (/ENOENT/.test(text)) {
-    return 'vendor/bin/phparkitect is missing: run "composer install --working-dir=kanon/kanon-compile"';
+    return `vendor/bin/${key} is missing: run "composer install --working-dir=kanon/kanon-compile"`;
   }
   const line = text.split('\n').find((l) => l.includes('❌') || /error/i.test(l));
-  return line?.replace('❌', '').trim() ?? 'PHPArkitect printed no report';
+  return line?.replace('❌', '').trim() ?? `${name} printed no report`;
 }
 
 // byRule counts violations per spec rule (the proof config tags each), byOther per entry whose good example
@@ -390,7 +740,7 @@ export function parseRun({ stdout, stderr }) {
   try {
     report = JSON.parse(stdout);
   } catch {
-    return { crashed: crashLine({ stdout, stderr }) };
+    return { crashed: crashLine('phparkitect', { stdout, stderr }) };
   }
   const counts = { violations: 0, probe: 0, census: 0, byRule: {}, byOther: {} };
   const bump = (table, key) => { table[key] = (table[key] ?? 0) + 1; };
@@ -417,12 +767,13 @@ const ruleList = (numbers, total) => {
 };
 
 // bad and good are parseRun results (or undefined when the example is missing). specRules is the number of rules
-// in the entry's spec: each must trip on the bad example.
-export function judge({ bad, good, specRules }) {
+// in the entry's spec: each must trip on the bad example. `tool` names the checker in a crash reason, and `vacuous` is
+// the reason when the good example gives the rules nothing to judge.
+export function judge({ bad, good, specRules, tool = 'PHPArkitect', vacuous = 'The good example holds no class the rules select, so passing proves nothing.' }) {
   if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
   if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
   const crash = bad.crashed ?? good.crashed;
-  if (crash) return { proven: false, crashed: true, reason: `PHPArkitect could not run the rules: ${crash}` };
+  if (crash) return { proven: false, crashed: true, reason: `${tool} could not run the rules: ${crash}` };
   const fail = (reason) => ({ proven: false, reason });
   if (!bad.parsed) return fail('The bad example does not parse as PHP.');
   if (!good.parsed) return fail('The good example does not parse as PHP.');
@@ -431,51 +782,54 @@ export function judge({ bad, good, specRules }) {
   const silent = Array.from({ length: specRules ?? 0 }, (_, i) => i + 1).filter((n) => !(bad.byRule?.[n] > 0));
   if (silent.length > 0) return fail(ruleList(silent, specRules));
   if (good.violations > 0) return fail(`The good example trips the rules (${good.violations} violation(s)).`);
-  if (good.probe === 0) return fail('The good example holds no class the rules select, so passing proves nothing.');
+  if (good.probe === 0) return fail(vacuous);
   return { proven: true };
 }
 
-// rows: `{ id, status, spec, result }` where result is `judge`'s answer, or undefined for an entry without rules.
+// rows: `{ id, status, spec, result, tool?, file? }` where result is `judge`'s answer, or undefined for an entry without a
+// spec. A row of PHPStan or Deptrac names its tool after the ID, since an entry can carry several checks.
 export function reconcile(rows) {
   const problems = [];
-  for (const { id, status, spec, result } of rows) {
+  for (const { id, status, spec, result, tool, file = SPEC_FILE } of rows) {
+    const label = tool && tool !== 'phparkitect' ? `${id}: [${TOOLS[tool].name}]` : `${id}:`;
     const expected = result?.proven ? 'verified' : 'draft';
     if (status !== expected) {
       const why = result && !result.proven ? ` (${result.reason})` : '';
-      problems.push(`${id}: catalog status is "${status}" but the proof says "${expected}"${why}`);
+      problems.push(`${label} catalog status is "${status}" but the proof says "${expected}"${why}`);
     } else if (status === 'draft' && !spec.draft) {
-      problems.push(`${id}: draft check has no "draft" reason in ${SPEC_FILE}`);
+      problems.push(`${label} draft check has no "draft" reason in ${file}`);
     }
-    if (status === 'verified' && spec.draft) problems.push(`${id}: verified check has a "draft" reason in ${SPEC_FILE}`);
+    if (status === 'verified' && spec.draft) problems.push(`${label} verified check has a "draft" reason in ${file}`);
   }
   return problems;
 }
 
 // ---- writing statuses --------------------------------------------------------------------
 
-// Sets the PHPArkitect check's `status` of one entry in the catalog file's text and touches nothing else.
-export function setCheckStatus(text, id, status) {
+// Sets the `status` of the entry's check for one tool in the catalog file's text and touches nothing else.
+export function setCheckStatus(text, id, status, tool = 'PHPArkitect') {
   const start = new RegExp(`"id":\\s*"${id}"`).exec(text);
   if (!start) throw new Error(`${id}: not found in the catalog file`);
   const from = start.index + start[0].length;
   const next = /"id":\s*"/g;
   next.lastIndex = from;
   const to = next.exec(text)?.index ?? text.length;
-  const check = /("tool":\s*"PHPArkitect"(?:(?!"tool")[\s\S])*?"status":\s*")[a-z]+(")/.exec(text.slice(from, to));
-  if (!check) throw new Error(`${id}: no PHPArkitect check status found`);
+  const check = new RegExp(`("tool":\\s*"${tool}"(?:(?!"tool")[\\s\\S])*?"status":\\s*")[a-z]+(")`).exec(text.slice(from, to));
+  if (!check) throw new Error(`${id}: no ${tool} check status found`);
   const at = from + check.index;
   return text.slice(0, at) + check[1] + status + check[2] + text.slice(at + check[0].length);
 }
 
+// changes: `[id, status]` for a PHPArkitect check, or `[id, status, tool key]` for another tool's.
 export function writeStatuses(root, catalog, changes) {
   const byFile = new Map();
-  for (const [id, status] of changes) {
-    const { file } = catalog.phparkitect.get(id);
-    byFile.set(file, [...(byFile.get(file) ?? []), [id, status]]);
+  for (const [id, status, key = 'phparkitect'] of changes) {
+    const { file } = catalog[key].get(id);
+    byFile.set(file, [...(byFile.get(file) ?? []), [id, status, TOOLS[key].name]]);
   }
   for (const [file, list] of byFile) {
     const target = path.join(root, file);
-    writeFileSync(target, list.reduce((text, [id, status]) => setCheckStatus(text, id, status), readFileSync(target, 'utf8')));
+    writeFileSync(target, list.reduce((text, [id, status, tool]) => setCheckStatus(text, id, status, tool), readFileSync(target, 'utf8')));
   }
 }
 
@@ -543,55 +897,249 @@ export function proveEntry({ id, entry }, spec, entrySpec, run = runPhparkitect,
   return own;
 }
 
+// ---- proving PHPStan and Deptrac ---------------------------------------------------------
+
+const STUB_DIR = path.join(COMPILE_DIR, 'stubs');
+const STUB_FILES = ['symfony.php', 'doctrine.php', 'phpunit.php', 'laravel.php'].map((f) => path.join(STUB_DIR, f));
+const DISALLOWED_EXTENSION = path.join(COMPILE_DIR, 'vendor', 'spaze', 'phpstan-disallowed-calls', 'extension.neon');
+const binary = (name) => path.join(COMPILE_DIR, 'vendor', 'bin', name);
+
+const execute = (command, args, cwd) => {
+  const run = spawnSync(command, args, { encoding: 'utf8', cwd, maxBuffer: 1 << 28 });
+  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+};
+
+// `config` is a neon file whose directory holds `src/`.
+export const runPhpstan = (config) => execute(
+  binary('phpstan'),
+  ['analyse', '--error-format=json', '--no-progress', '--no-interaction', '--memory-limit=1G', '-c', config, path.join(path.dirname(config), 'src')],
+  path.dirname(config),
+);
+
+export const runDeptrac = (config) => execute(
+  binary('deptrac'),
+  ['analyse', `--config-file=${config}`, '--formatter=json', '--no-progress', '--no-cache'],
+  path.dirname(config),
+);
+
+// PHPStan's JSON report. Only errors whose identifier is in `counted` are violations: the framework classes a snippet
+// uses are missing, which PHPStan reports as noise, and its exit code says nothing. `phpstan.parse` means the file does
+// not parse. A general error (bad config, a crash) is not a verdict. `byFile` counts violations per file path.
+export function parsePhpstan({ stdout, stderr }, counted) {
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    return { crashed: crashLine('phpstan', { stdout, stderr }) };
+  }
+  if (Array.isArray(report.errors) && report.errors.length > 0) return { crashed: String(report.errors[0]).split('\n')[0] };
+  let parsed = true;
+  let violations = 0;
+  const byFile = {};
+  for (const [file, { messages = [] }] of Object.entries(report.files ?? {})) {
+    for (const { identifier } of messages) {
+      if (identifier === 'phpstan.parse') parsed = false;
+      else if (counted.has(identifier)) {
+        violations += 1;
+        byFile[file] = (byFile[file] ?? 0) + 1;
+      }
+    }
+  }
+  return { parsed, violations, byFile };
+}
+
+// Deptrac's JSON report: violations, allowed dependencies, and violations per file path. A syntax error is printed
+// before the JSON as `Syntax Error on File ...`, and the run goes on without that file.
+export function parseDeptrac({ stdout, stderr }) {
+  let report;
+  try {
+    report = JSON.parse(stdout.slice(Math.max(0, stdout.indexOf('{'))));
+  } catch {
+    return { crashed: crashLine('deptrac', { stdout, stderr }) };
+  }
+  const summary = report.Report;
+  if (!summary) return { crashed: 'Deptrac printed no report' };
+  if (summary.Errors > 0) return { crashed: `Deptrac reported ${summary.Errors} error(s)` };
+  const byFile = {};
+  for (const [file, { violations = 0 }] of Object.entries(Array.isArray(report.files) ? {} : (report.files ?? {}))) byFile[file] = violations;
+  return {
+    parsed: !/Syntax Error on File/i.test(`${stdout}\n${stderr}`),
+    violations: summary.Violations,
+    allowed: summary.Allowed,
+    byFile,
+  };
+}
+
+const classCount = (php) => (php.match(/^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+\w+/gm) ?? []).length;
+
+// The disallowed-calls items of a check with the ID and rule text each item carries.
+function itemsOf(id, entry, entrySpec, values) {
+  const text = becauseText(id, entry.rule);
+  const { items, missing, empty } = expandDisallowed(entrySpec.disallowed, values);
+  return { items: items.map((i) => ({ ...i, id, text })), missing, empty };
+}
+
+// What a proof run of one check needs: its config text for a temp dir, how to read the tool's output, and the reason for a
+// good example that reaches nothing.
+const DRIVERS = {
+  phpstan: {
+    setup(id, entry, entrySpec) {
+      const { items } = itemsOf(id, entry, entrySpec, entrySpec.proof_params ?? {});
+      const counted = new Set([idTag(id), ...(entrySpec.identifiers ?? [])]);
+      return {
+        config: (dir) => renderNeon({
+          items,
+          level: entrySpec.level ?? 0,
+          proof: { extension: DISALLOWED_EXTENSION, scanFiles: STUB_FILES, tmpDir: path.join(dir, 'tmp') },
+        }),
+        file: 'config.neon',
+        parse: (output) => parsePhpstan(output, counted),
+        reach: (parsed, census) => census,
+        vacuous: 'The good example holds no class, so passing proves nothing.',
+      };
+    },
+    run: (config) => runPhpstan(config),
+  },
+  deptrac: {
+    setup(id, entry, entrySpec) {
+      const built = buildLayers(entrySpec.layers, entrySpec.proof_params ?? {});
+      const merged = mergeLayers([built]);
+      return {
+        config: () => renderDeptrac({ ...merged, paths: ['./src'] }),
+        file: 'deptrac.yaml',
+        parse: (output) => parseDeptrac(output),
+        reach: (parsed) => parsed.allowed,
+        vacuous: 'The good example reports no allowed dependency between layers, so passing proves nothing.',
+      };
+    },
+    run: (config) => runDeptrac(config),
+  },
+};
+
+// One run of a check's config over `files` (`{ rel, text }`, written under src/). Returns the parsed report.
+function runConfig(setup, files, run) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-'));
+  try {
+    for (const { rel, text } of files) {
+      mkdirSync(path.dirname(path.join(dir, 'src', rel)), { recursive: true });
+      writeFileSync(path.join(dir, 'src', rel), text);
+    }
+    mkdirSync(path.join(dir, 'tmp'));
+    writeFileSync(path.join(dir, setup.file), setup.config(dir));
+    return setup.parse(run(path.join(dir, setup.file)));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The same flow as `proveEntry`, for PHPStan and Deptrac: one run per example, then one run over the good examples of
+// the other entries in the stack, whose violations are attributed by the src/<ID>/ folder they sit in.
+export function proveToolEntry(key, { id, entry }, shared, entrySpec, run = DRIVERS[key].run, others = []) {
+  const driver = DRIVERS[key];
+  const setup = driver.setup(id, entry, entrySpec);
+  const imports = { ...shared.imports, ...entrySpec.imports };
+  const example = (fragment) => {
+    const text = buildExample(fragment, imports);
+    const parsed = runConfig(setup, [{ rel: 'Example.php', text }], run);
+    if (parsed.crashed) return parsed;
+    const census = classCount(text);
+    return { ...parsed, census, probe: setup.reach(parsed, census) };
+  };
+  const { bad, good } = entry.examples ?? {};
+  const own = judge({
+    bad: bad ? example(bad) : undefined,
+    good: good ? example(good) : undefined,
+    tool: TOOLS[key].name,
+    vacuous: setup.vacuous,
+  });
+  if (!own.proven || others.length === 0) return own;
+  const files = others.map((o) => ({ rel: `${o.id}/Example.php`, text: buildExample(o.good, o.imports) }));
+  const cross = runConfig(setup, files, run);
+  if (cross.crashed) return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not run the rules: ${cross.crashed}` };
+  const conflicts = [...new Set(Object.entries(cross.byFile).filter(([, n]) => n > 0)
+    .map(([file]) => /[\\/]src[\\/]([^\\/]+)[\\/]Example\.php$/.exec(file)?.[1]).filter(Boolean))].sort();
+  if (conflicts.length > 0) return { proven: false, conflicts, reason: `The rules trip on the good example of ${conflicts.join(', ')}.` };
+  return own;
+}
+
 // The good examples of every other entry that shares a stack with this one. An example that declares no
-// namespace is skipped: the proof run would put it in the global namespace, outside every module.
-function othersOf({ id, entry }, catalog, spec) {
+// namespace is skipped: the proof run would put it in the global namespace, outside every module. `specs` holds the three
+// spec files: an example may use the imports any of them declares for its entry.
+export function othersOf({ id, entry }, catalog, specs) {
   const stacks = stacksOf(entry.scope);
+  const importsOf = (oid) => Object.assign({}, specs.phparkitect.imports, ...Object.values(specs).map((s) => s.entries?.[oid]?.imports));
   return catalog.all
     .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string' && /^namespace\s/m.test(o.entry.examples.good))
     .filter((o) => stacksOf(o.entry.scope).some((stack) => stacks.includes(stack)))
-    .map((o) => ({ id: o.id, good: o.entry.examples.good, imports: { ...spec.imports, ...spec.entries[o.id]?.imports } }));
+    .map((o) => ({ id: o.id, good: o.entry.examples.good, imports: importsOf(o.id) }));
 }
 
-export function prove(root, { write }, run = runPhparkitect) {
+// Whether an entry's spec holds something to run, per tool. An entry with only a `draft` reason runs nothing.
+const hasProof = {
+  phparkitect: (spec) => spec.rules?.length > 0,
+  phpstan: (spec) => spec.disallowed !== undefined || spec.identifiers !== undefined,
+  deptrac: (spec) => spec.layers !== undefined,
+};
+
+const missingBinary = (key) => `vendor/bin/${key} is missing: run "composer install --working-dir=kanon/kanon-compile" (needs PHP 8.5+ and Composer)`;
+
+// `run` is the PHPArkitect runner; `runners` may replace the PHPStan and Deptrac ones (`{ phpstan, deptrac }`).
+export function prove(root, { write }, run = runPhparkitect, runners = {}) {
   const catalog = loadCatalog(root);
-  const spec = loadSpec(root);
-  const problems = checkSpec(spec, catalog);
+  const specs = { phparkitect: loadSpec(root), phpstan: loadToolSpec(root, 'phpstan'), deptrac: loadToolSpec(root, 'deptrac') };
+  const problems = checkAll(root, catalog);
   if (problems.length > 0) return { lines: problems, code: 1 };
-  if (run === runPhparkitect && !existsSync(phparkitectBin())) {
-    return {
-      lines: ['vendor/bin/phparkitect is missing: run "composer install --working-dir=kanon/kanon-compile" (needs PHP 8.5+ and Composer)'],
-      code: 1,
-    };
+  const runs = { phparkitect: run, phpstan: runners.phpstan, deptrac: runners.deptrac };
+  const absent = Object.keys(TOOLS)
+    .filter((key) => (key === 'phparkitect' || catalog[key].size > 0) && runs[key] === (key === 'phparkitect' ? runPhparkitect : undefined))
+    .filter((key) => !existsSync(binary(key)));
+  if (absent.length > 0) return { lines: absent.map(missingBinary), code: 1 };
+  const rows = [];
+  for (const key of Object.keys(TOOLS)) {
+    for (const item of catalog[key].values()) {
+      const entrySpec = specs[key].entries[item.id];
+      let result;
+      if (hasProof[key](entrySpec)) {
+        result = key === 'phparkitect'
+          ? proveEntry(item, specs.phparkitect, entrySpec, run, othersOf(item, catalog, specs))
+          : proveToolEntry(key, item, specs.phparkitect, entrySpec, runs[key], othersOf(item, catalog, specs));
+      }
+      rows.push({ tool: key, id: item.id, status: item.check.status, spec: entrySpec, result, file: TOOLS[key].file });
+    }
   }
-  const rows = [...catalog.phparkitect.values()].map((item) => {
-    const entrySpec = spec.entries[item.id];
-    const result = entrySpec.rules?.length ? proveEntry(item, spec, entrySpec, run, othersOf(item, catalog, spec)) : undefined;
-    return { id: item.id, status: item.check.status, spec: entrySpec, result };
-  });
-  const crashed = rows.filter((r) => r.result?.crashed);
-  if (crashed.length > 0) {
+  const crashLines = [];
+  for (const key of Object.keys(TOOLS)) {
+    const crashed = rows.filter((r) => r.tool === key && r.result?.crashed);
+    if (crashed.length === 0) continue;
     const reasons = new Set(crashed.map((r) => r.result.reason));
-    const crashes = reasons.size === 1 && crashed.length > 1
+    crashLines.push(...(reasons.size === 1 && crashed.length > 1
       ? [`${crashed[0].result.reason} (${crashed.length} checks affected)`]
-      : crashed.map((r) => `${r.id}: ${r.result.reason}`);
-    return { lines: [...crashes, write ? 'PHPArkitect crashed: nothing written.' : 'PHPArkitect crashed: no result to judge.'], code: 1 };
+      : crashed.map((r) => `${r.id}: ${r.result.reason}`)));
+    crashLines.push(write ? `${TOOLS[key].name} crashed: nothing written.` : `${TOOLS[key].name} crashed: no result to judge.`);
   }
+  if (crashLines.length > 0) return { lines: crashLines, code: 1 };
   const mismatches = reconcile(rows);
   if (!write) {
-    const proven = rows.filter((r) => r.status === 'verified').length;
-    return {
-      lines: mismatches.length > 0 ? mismatches : [`prove ok: ${proven} verified, ${rows.length - proven} draft of ${rows.length} PHPArkitect checks`],
-      code: mismatches.length > 0 ? 1 : 0,
-    };
+    if (mismatches.length > 0) return { lines: mismatches, code: 1 };
+    const lines = [];
+    for (const key of Object.keys(TOOLS)) {
+      const mine = rows.filter((r) => r.tool === key);
+      if (mine.length === 0) continue;
+      const proven = mine.filter((r) => r.status === 'verified').length;
+      lines.push(key === 'phparkitect'
+        ? `prove ok: ${proven} verified, ${mine.length - proven} draft of ${mine.length} PHPArkitect checks`
+        : `prove ok: ${TOOLS[key].name} ${proven} verified, ${mine.length - proven} draft of ${mine.length}`);
+    }
+    return { lines, code: 0 };
   }
-  const changes = rows
-    .map((r) => [r.id, r.result?.proven ? 'verified' : 'draft'])
-    .filter(([id, status]) => status !== catalog.phparkitect.get(id).check.status);
-  writeStatuses(root, catalog, changes);
-  const lines = changes.map(([id, status]) => `${id}: status set to ${status}`);
+  const label = (r) => (r.tool === 'phparkitect' ? r.id : `${r.id} (${TOOLS[r.tool].name})`);
+  const changed = rows
+    .map((r) => ({ r, status: r.result?.proven ? 'verified' : 'draft' }))
+    .filter(({ r, status }) => status !== r.status);
+  writeStatuses(root, catalog, changed.map(({ r, status }) => [r.id, status, r.tool]));
+  const lines = changed.map(({ r, status }) => `${label(r)}: status set to ${status}`);
   for (const r of rows) {
-    if (!r.result?.proven) lines.push(`${r.id}: draft reason: ${r.result?.reason ?? r.spec.draft}`);
+    if (!r.result?.proven) lines.push(`${label(r)}: draft reason: ${r.result?.reason ?? r.spec.draft}`);
   }
   return { lines, code: 0 };
 }
@@ -640,15 +1188,83 @@ export function compileProject(root, params, stack) {
   return { php: renderFragment(groups), skipped, rules: groups.reduce((n, g) => n + g.rules.length, 0), checks: compiled.size };
 }
 
-function phparkitectCommand(root, options) {
+// ---- phpstan and deptrac commands --------------------------------------------------------
+
+const DEPTRAC_PATHS = { laravel: ['./app'], symfony: ['./src'] };
+
+// The active entries of the stack whose check of `key` is verified and has a spec to emit.
+function emittable(key, catalog, spec, stack) {
+  return [...catalog[key].keys()].sort()
+    .map((id) => ({ ...catalog[key].get(id), spec: spec.entries[id] }))
+    .filter(({ entry, check, spec: s }) => STACKS[stack].includes(entry.scope) && entry.status === 'active' && check.status === 'verified' && s && hasProof[key](s));
+}
+
+// The neon of the verified PHPStan checks. An item identical to one already emitted is dropped, and its rule text joins the
+// message of the one that stays. The level is the highest any emitted check needs.
+export function compilePhpstan(root, params, stack) {
+  const catalog = loadCatalog(root);
+  const spec = loadToolSpec(root, 'phpstan');
+  const emitted = new Map();
+  const skipped = [];
+  const compiled = new Set();
+  const core = [];
+  for (const { id, entry, spec: entrySpec } of emittable('phpstan', catalog, spec, stack)) {
+    const { items, missing, empty } = itemsOf(id, entry, entrySpec, params);
+    for (const name of missing) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+    for (const key of empty) skipped.push(`${id}: skipped, "${key}" has no values`);
+    for (const item of items) {
+      compiled.add(id);
+      const key = JSON.stringify([item.section, item.item]);
+      const first = emitted.get(key);
+      if (first) first.text = `${first.text} ${item.text}`;
+      else emitted.set(key, item);
+    }
+    if (entrySpec.level !== undefined) {
+      compiled.add(id);
+      core.push({ id, level: entrySpec.level, identifiers: entrySpec.identifiers });
+    }
+  }
+  const level = core.length > 0 ? Math.max(...core.map((c) => c.level)) : undefined;
+  const comment = core.length > 0
+    ? `level ${level}: ${core.map((c) => `${c.id} reports ${c.identifiers.join(', ')}`).join('; ')}`
+    : undefined;
+  return {
+    text: renderNeon({ items: [...emitted.values()], level, comment }),
+    skipped,
+    items: emitted.size + core.length,
+    checks: compiled.size,
+  };
+}
+
+// The Deptrac YAML of the verified Deptrac checks: their layers merged, and a ruleset that forbids only what a check forbids.
+export function compileDeptrac(root, params, stack) {
+  const catalog = loadCatalog(root);
+  const spec = loadToolSpec(root, 'deptrac');
+  const parts = [];
+  const skipped = [];
+  const compiled = new Set();
+  for (const { id, spec: entrySpec } of emittable('deptrac', catalog, spec, stack)) {
+    const built = buildLayers(entrySpec.layers, params);
+    for (const name of built.missing ?? []) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+    if (built.missing) continue;
+    parts.push(built);
+    compiled.add(id);
+  }
+  const merged = mergeLayers(parts);
+  return { text: renderDeptrac({ ...merged, paths: DEPTRAC_PATHS[stack] }), skipped, items: merged.layers.length, checks: compiled.size };
+}
+
+// phparkitect, phpstan and deptrac: read the params, compile, write the file.
+function compileCommand(root, options) {
   const params = readJson(path.resolve(options.params));
   const problems = Object.entries(params)
     .filter(([, v]) => !Array.isArray(v) || v.some((x) => typeof x !== 'string'))
     .map(([name]) => `params: "${name}" must be a list of strings`);
   if (problems.length > 0) return { lines: problems, code: 1 };
-  const { php, skipped, rules, checks } = compileProject(root, params, options.stack);
-  writeFileSync(path.resolve(options.out), php);
-  return { lines: [...skipped, `wrote ${options.out}: ${rules} rule(s) from ${checks} check(s)`], code: 0 };
+  const { text, php, skipped, items, rules, checks } = { phparkitect: compileProject, phpstan: compilePhpstan, deptrac: compileDeptrac }[options.command](root, params, options.stack);
+  writeFileSync(path.resolve(options.out), text ?? php);
+  const unit = options.command === 'phparkitect' ? 'rule(s)' : 'item(s)';
+  return { lines: [...skipped, `wrote ${options.out}: ${items ?? rules} ${unit} from ${checks} check(s)`], code: 0 };
 }
 
 // ---- cli ---------------------------------------------------------------------------------
@@ -657,20 +1273,25 @@ const USAGE = [
   'usage: compile.mjs check [--root <dir>]',
   '       compile.mjs prove [--write] [--root <dir>]',
   '       compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]',
+  '       compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]',
+  '       compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]',
 ].join('\n');
+
+const COMPILE_COMMANDS = ['phparkitect', 'phpstan', 'deptrac'];
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const flags = { check: [], prove: ['--write'], phparkitect: [] }[command];
-  const valued = { check: ['--root'], prove: ['--root'], phparkitect: ['--root', '--params', '--out', '--stack'] }[command];
+  const compiles = COMPILE_COMMANDS.includes(command);
+  const flags = compiles ? [] : { check: [], prove: ['--write'] }[command];
+  const valued = compiles ? ['--root', '--params', '--out', '--stack'] : ['--root'];
   if (!flags) return {};
-  const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
+  const options = { root: path.resolve(COMPILE_DIR, '..', '..'), command };
   for (let i = 0; i < rest.length; i += 1) {
     if (flags.includes(rest[i])) options[rest[i].slice(2)] = true;
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
-  if (command === 'phparkitect' && (!options.params || !options.out || !Object.hasOwn(STACKS, options.stack))) return {};
+  if (compiles && (!options.params || !options.out || !Object.hasOwn(STACKS, options.stack))) return {};
   options.root = path.resolve(options.root);
   return { command, options };
 }
@@ -684,12 +1305,11 @@ function main(argv) {
   try {
     const result = {
       check: () => {
-        const problems = checkSpec(loadSpec(options.root), loadCatalog(options.root));
-        return { lines: problems.length > 0 ? problems : [`${SPEC_FILE} ok`], code: problems.length > 0 ? 1 : 0 };
+        const problems = checkAll(options.root);
+        return { lines: problems.length > 0 ? problems : Object.values(TOOLS).map((tool) => `${tool.file} ok`), code: problems.length > 0 ? 1 : 0 };
       },
       prove: () => prove(options.root, options),
-      phparkitect: () => phparkitectCommand(options.root, options),
-    }[command]();
+    }[command]?.() ?? compileCommand(options.root, options);
     for (const line of result.lines) console.log(line);
     return result.code;
   } catch (error) {

@@ -40,7 +40,11 @@
     "read_model_query_namespaces": "Namespaces of read-model query classes, which may use Doctrine\\DBAL\\Connection. An empty list allows none.",
     "adapter_namespaces": "Namespaces of the adapters, where vendor SDKs are allowed. An empty list allows none.",
     "vendor_sdk_namespaces": "Namespaces of the vendor SDKs and HTTP clients behind adapters, for example Stripe.",
-    "test_namespaces": "Namespaces of the test classes, for example Tests, App\\Tests."
+    "test_namespaces": "Namespaces of the test classes, for example Tests, App\\Tests.",
+    "handler_class_names": "Class name patterns of the handlers and jobs, for example *Handler, *Job.",
+    "admin_namespaces": "Namespaces of the admin panel, for example App\\Admin.",
+    "customer_role_enum_namespaces": "Namespaces or classes of the customer app's role enums, for example App\\Customer\\Role.",
+    "domain_class_names": "Class name patterns of the domain classes, for example Billing\\*."
   },
   "entries": {
     "ARCH-001": {
