@@ -1033,11 +1033,13 @@ const walkFiles = (dir) => readdirSync(dir, { withFileTypes: true })
   .flatMap((f) => (f.isDirectory() ? walkFiles(path.join(dir, f.name)) : [path.join(dir, f.name)]));
 
 // PHPStan stand-in: `Bad` in a file trips item 1, `Item2` and `Item3` trip those items, `Iter` the core identifier, `Noise` is a missing class, `Broken` does not parse.
+// A file that holds `Calm` reports nothing, as a class outside every banned context would.
 const fakePhpstan = (config) => {
   const files = {};
   for (const file of walkFiles(path.join(path.dirname(config), 'src'))) {
     const text = readFileSync(file, 'utf8');
     const messages = [];
+    if (text.includes('Calm')) continue;
     if (text.includes('Bad')) messages.push({ message: 'm', identifier: 'kanon.X001.1' });
     for (const n of [2, 3]) if (text.includes(`Item${n}`)) messages.push({ message: 'm', identifier: `kanon.X001.${n}` });
     if (text.includes('Iter')) messages.push({ message: 'i', identifier: 'missingType.iterableValue' });
@@ -1147,7 +1149,7 @@ test('name probes: one PHP file per name of a multi-name item, the use written p
 
 test('name probes: the class matches the item\'s disallowInInstanceOf, parameters resolved, and a wildcard name becomes a name it matches', () => {
   const names = (patterns, values) => probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: patterns }] }, values).map((p) => p.class);
-  assert.deepEqual(names(['*Handler', '*Controller']), [{ name: 'KanonProbe\\KanonProbe1Handler' }, { name: 'KanonProbe\\KanonProbe2Handler' }]);
+  assert.deepEqual(names(['*Handler', '*Controller']).slice(0, 2), [{ name: 'KanonProbe\\KanonProbe1Handler' }, { name: 'KanonProbe\\KanonProbe2Handler' }]);
   assert.deepEqual(names(['{domain}'], { domain: ['Billing\\*', '*\\Reservation'] })[0], { name: 'Billing\\KanonProbe1' });
   assert.deepEqual(names(['*\\Subscription'])[0], { name: 'KanonProbe1\\Subscription' });
   assert.deepEqual(names(['PHPUnit\\Framework\\TestCase'])[0], { name: 'KanonProbe\\KanonProbe1', parent: 'PHPUnit\\Framework\\TestCase' });
@@ -1158,6 +1160,28 @@ test('name probes: the class matches the item\'s disallowInInstanceOf, parameter
   const wildcard = probesFor({ disallowedClasses: [{ class: ['Exception', 'Symfony\\Exception\\*'] }] })[1];
   assert.equal(wildcard.name, 'Symfony\\Exception\\*');
   assert.equal(wildcard.use.statement, 'new \\Symfony\\Exception\\KanonProbe();');
+});
+
+test('name probes: each later disallowInInstanceOf context gets one probe with the item\'s first name, for one name or several', () => {
+  const item = { method: ['A\\Em::flush()', 'A\\Em::commit()'], disallowInInstanceOf: ['*Handler', '{entities}', '{domain}'] };
+  const probes = probesFor({ disallowedMethodCalls: [item] }, { entities: ['Billing\\Invoice'], domain: ['Billing\\*'] });
+  assert.deepEqual(probes.map(({ name, context, class: where }) => ({ name, context, where })), [
+    { name: 'A\\Em::flush()', context: undefined, where: { name: 'KanonProbe\\KanonProbe1Handler' } },
+    { name: 'A\\Em::commit()', context: undefined, where: { name: 'KanonProbe\\KanonProbe2Handler' } },
+    { name: 'A\\Em::flush()', context: 'Billing\\Invoice', where: { name: 'KanonProbe\\KanonProbe3', parent: 'Billing\\Invoice' } },
+    { name: 'A\\Em::flush()', context: 'Billing\\*', where: { name: 'Billing\\KanonProbe4' } },
+  ]);
+  assert.equal(renderNameProbe(probes[2]), [
+    'namespace KanonProbe;', '', 'class KanonProbe3 extends \\Billing\\Invoice', '{', '    public function probe(\\A\\Em $target): void', '    {', '        $target->flush();', '    }', '}',
+  ].join('\n'));
+  assert.match(renderNameProbe(probes[3]), /^namespace Billing;\n\nclass KanonProbe4\n/);
+  // A single-name item gets only its later-context probes.
+  const single = probesFor({ disallowedClasses: [{ class: 'A\\Exception\\*', disallowInInstanceOf: ['*Handler', 'A\\Model'] }] });
+  assert.deepEqual(single.map(({ name, context, class: where }) => ({ name, context, where })), [
+    { name: 'A\\Exception\\*', context: 'A\\Model', where: { name: 'KanonProbe\\KanonProbe1', parent: 'A\\Model' } },
+  ]);
+  assert.equal(single[0].use.statement, 'new \\A\\Exception\\KanonProbe();');
+  assert.equal(judgeProbes(probesFor({ disallowedFunctionCalls: [{ function: 'a()', disallowInInstanceOf: ['*Handler', 'B\\*'], disallowInMethods: ['A::b()'] }] }), {}), 'No name probe for item 1 context B\\* ("disallowInMethods").');
 });
 
 test('name probes: the item\'s probe is the argument list of every use and stays out of the neon, and an unknown context or section has no probe', () => {
@@ -1189,6 +1213,17 @@ test('name probes: a name whose probe does not trip its own item makes the check
   const broken = proveIt({ disallowed: { disallowedFunctionCalls: [{ function: ['Bad1()', 'Broken()'] }, { function: 'Item2()' }] } });
   assert.equal(broken.crashed, true);
   assert.match(broken.reason, /could not parse a name probe of X-001/);
+});
+
+test('name probes: a later context whose probe does not trip makes the check draft, and the mismatch names the item and context', () => {
+  // fakePhpstan reports nothing for a file that holds `Calm`, so the probe in the Calm\* context is silent.
+  const spec = { disallowed: { disallowedFunctionCalls: [{ function: ['Bad1()', 'Bad2()'], disallowInInstanceOf: ['*Handler', 'Calm\\*', '*Controller'] }] } };
+  const proveIt = (s) => proveToolEntry('phpstan', toolItem({ bad: 'class BadOne {}', good: 'class GoodOne {}' }), NO_IMPORTS, s, fakePhpstan);
+  const result = proveIt(spec);
+  assert.deepEqual(result, { proven: false, reason: 'The name probes of item 1 context Calm\\* report no violation.' });
+  const [line] = reconcile([{ id: 'X-001', status: 'verified', spec, result, tool: 'phpstan' }]);
+  assert.equal(line, 'X-001: [PHPStan] catalog status is "verified" but the proof says "draft" (The name probes of item 1 context Calm\\* report no violation.)');
+  assert.deepEqual(proveIt({ disallowed: { disallowedFunctionCalls: [{ function: 'Bad1()', disallowInInstanceOf: ['*Handler', '*Controller'] }] } }), { proven: true });
 });
 
 test('deptrac proof: a good example with no allowed dependency is not proven, one with an allowed dependency is', () => {

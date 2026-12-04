@@ -423,31 +423,36 @@ const namesOf = (section, item) => [
   (PROBE_USES[section] ? item[PROBE_USES[section].field] : Object.entries(item).find(([k, v]) => !/^(allow|disallow)/.test(k) && Array.isArray(v))?.[1]) ?? [],
 ].flat();
 
-// The class a probe sits in, so the item's context bans the use: one that matches the first `disallowInInstanceOf` value,
+// The class a probe sits in, so the item's context bans the use: one that matches `pattern`, a `disallowInInstanceOf` value,
 // each `*` replaced by `token`, or one that extends it when it names a class. An item without one bans everywhere but where
 // it allows, and a plain class is outside every allowed place. A name without a namespace goes under `KanonProbe\`. Another
 // `disallowIn*` option has no generic class.
-function probeClass(item, token) {
+function probeClass(item, pattern, token) {
   const other = Object.keys(item).find((k) => /^(disallowIn|allowExceptIn)/.test(k) && k !== 'disallowInInstanceOf');
   if (other) return { unsupported: `"${other}"` };
-  const pattern = item.disallowInInstanceOf?.[0];
   const namespaced = (name) => (name.includes('\\') ? name : `KanonProbe\\${name}`);
   if (pattern === undefined) return { name: namespaced(token) };
   return pattern.includes('*') ? { name: namespaced(pattern.replaceAll('*', token)) } : { name: namespaced(token), parent: pattern };
 }
 
-// One probe per name of every item that bans several: `{ n, name, class: { name, parent }, use }`, or `{ n, name, unsupported }`
-// when no generic probe exists. A `*` in a name becomes `KanonProbe`, so a wildcard ban is probed on a name it matches. The
-// item's `probe` is the argument list of every use. A single-name item needs no probe: the bad example proves it.
+// The name probes of every item: `{ n, name, context?, class: { name, parent }, use }`, or `{ n, name, context?, unsupported }`
+// when no generic probe exists. An item that bans several names gets one probe per name in its first `disallowInInstanceOf`
+// context, and an item with several contexts one probe per later context, with its first name and that context. A single-name,
+// single-context item needs no probe: the bad example proves it. A `*` in a name becomes `KanonProbe`, so a wildcard ban is
+// probed on a name it matches. The item's `probe` is the argument list of every use.
 export function nameProbes(items) {
   const probes = [];
   for (const { section, item, n, probe: args = '' } of items) {
     const names = namesOf(section, item);
-    if (names.length < 2) continue;
-    for (const listed of names) {
+    const [first, ...later] = item.disallowInInstanceOf ?? [];
+    const uses = [
+      ...(names.length > 1 ? names.map((listed) => ({ listed, pattern: first })) : []),
+      ...later.map((context) => ({ listed: names[0], pattern: context, context })),
+    ];
+    for (const { listed, pattern, context } of uses) {
       const name = listed.replace(/\(\)$/, '').replaceAll('*', 'KanonProbe');
-      const at = { n, name: listed };
-      const where = probeClass(item, `KanonProbe${probes.length + 1}`);
+      const at = { n, name: listed, ...(context !== undefined && { context }) };
+      const where = probeClass(item, pattern, `KanonProbe${probes.length + 1}`);
       if (!PROBE_USES[section]) probes.push({ ...at, unsupported: section });
       else if (where.unsupported) probes.push({ ...at, unsupported: where.unsupported });
       else probes.push({ ...at, class: where, use: PROBE_USES[section].use(name, args) });
@@ -473,17 +478,20 @@ export function renderNameProbe({ class: { name, parent }, use }) {
   ].join('\n');
 }
 
+// How a reason names a probe: its item and name, or its item and context for a probe of a later context.
+const probeLabel = (p) => (p.context === undefined ? `item ${p.n} ${p.name}` : `item ${p.n} context ${p.context}`);
+
 // The verdict on the probes of one run: undefined when each probe trips its own item's tag, or the reason naming the silent
-// names. `report` is `parsePhpstan`'s answer for the files `src/<k>/Probe.php`, k counting the probes from 1.
+// probes. `report` is `parsePhpstan`'s answer for the files `src/<k>/Probe.php`, k counting the probes from 1.
 export function judgeProbes(probes, report) {
   const unsupported = probes.filter((p) => p.unsupported);
   if (unsupported.length > 0) {
-    return `No name probe for ${unsupported.map((p) => `item ${p.n} ${p.name} (${p.unsupported})`).join(', ')}.`;
+    return `No name probe for ${unsupported.map((p) => `${probeLabel(p)} (${p.unsupported})`).join(', ')}.`;
   }
   const hit = new Map(Object.entries(report.byFileRule ?? {}).map(([file, rules]) => [/[\\/]src[\\/](\d+)[\\/]Probe\.php$/.exec(file)?.[1], rules]));
   const silent = probes.filter((p, k) => !(hit.get(String(k + 1))?.[p.n] > 0));
   if (silent.length === 0) return undefined;
-  return `The name probes of ${silent.map((p) => `item ${p.n} ${p.name}`).join(', ')} report no violation.`;
+  return `The name probes of ${silent.map(probeLabel).join(', ')} report no violation.`;
 }
 
 // The neon of a set of items. Each item is `{ section, item, n, id, text }`; `message` and `errorIdentifier` are added here.
