@@ -105,7 +105,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "HTTP-005",
@@ -256,7 +256,7 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "HTTP-011",
@@ -528,7 +528,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
@@ -616,7 +616,7 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

@@ -158,7 +158,7 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-007",
@@ -185,7 +185,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-008",
@@ -610,7 +610,7 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "MD-027",
@@ -762,7 +762,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

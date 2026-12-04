@@ -77,9 +77,9 @@ Candidate IDs in the catalog: C1 HTTP-030, C2 MD-034, C3 HTTP-031, C4 AUTH-008, 
 
 ### Points where a review departs from an active rule (for the owner, no change)
 
-Not linked as a source of the rule they depart from, and no rule text changes in this PR:
+Not linked as a source of the rule they depart from. The ISO-007 and ISO-008 departures were settled by the owner on 2026-12-04 (see Owner decisions on candidates below); the other departures change no rule text in this PR:
 
-- ISO-007 says cross-module reads go through an injected `ConnectionInterface`; R4 and R5 chose a consumer-defined contract instead and say why. ISO-008 says runtime data from another module is materialized and kept in sync by a listener; R1 reads the price at booking time, R5 does not materialize the active count. R5 also notes that a listener cannot name another module's event class without importing it, which ISO-001 forbids. C13 and C14 carry these.
+- ISO-007 said cross-module reads go through an injected `ConnectionInterface`; R4 and R5 chose a consumer-defined contract instead and say why. ISO-008 said runtime data from another module is materialized and kept in sync by a listener; R1 reads the price at booking time, R5 does not materialize the active count. R5 also notes that a listener cannot name another module's event class without importing it, which ISO-001 forbids. C13 and C14 carry these.
 - HTTP-001 requires the `api` prefix on module routes; every rebuild drops it on purpose to keep ergodnc's root-path URLs (R0 says so).
 - HTTP-010 forbids `sometimes` on a field the handler reads; R3's `ReviseOfficeRequest` uses it for partial updates. C15 carries this.
 - HTTP-012 requires `date_format:Y-m-d`; R5's host and guest listing requests keep the original `date` rule on `from_date` and `to_date`.
@@ -111,8 +111,8 @@ Default (decision 2): none in this PR. PR #189 (`kanon-compile`) proves each PHP
 
 1. Every review is linked from at least one entry, and the PR lists every point that is not linked with its reason (departure or nothing).
 2. Every candidate has a source link, a proposed keyword and a family.
-3. `git diff origin/main -- kanon/catalog` on active entries shows only added `sources` lines.
-4. `node kanon/scripts/catalog.mjs generate` leaves every `references/*.md` unchanged while candidates are `candidate`.
+3. `git diff origin/main -- kanon/catalog` on entries active before the owner's decisions shows only added `sources` lines, plus the ISO-007 and ISO-008 rewording.
+4. `node kanon/scripts/catalog.mjs generate` leaves every `references/*.md` unchanged while candidates are `candidate`. After the owner activated the 15 candidates the references change by exactly those entries and the two reworded rules.
 5. Every linked URL equals the MCP `fetch` `url` for that review, and its status is `published` on the day of the PR.
 
 ## Gates
@@ -121,7 +121,7 @@ Every check in `.factory/recipe.yml` on main at PR time, from a clean clone at t
 
 ## Out of scope
 
-- Rule wording or keyword changes to active entries, unless the owner decides one on a candidate.
+- Rule wording or keyword changes to active entries, unless the owner decides one on a candidate (the owner did so for ISO-007 and ISO-008).
 - Examples (follow-up after #189).
 - Course lessons, insights and project briefs: #51 to #57.
 
@@ -131,3 +131,30 @@ Every check in `.factory/recipe.yml` on main at PR time, from a clean clone at t
 2. Examples. Recommended: none here, a follow-up after #189 merges. Alternatives: add now on entries with no PHPArkitect check; add now everywhere.
 3. Where a candidate's check idea goes. Recommended: a `checks` item with `status: draft` and a non-PHPArkitect tool (`grep` or `review`), so #189's compile does not try to prove it. Alternative: `lane_note`.
 4. Departures. Recommended: list them in the PR, link nothing to the rule departed from, and carry only C11, C13, C14 and C15 as candidates. Alternative: make every departure a candidate rewording of the active rule.
+
+## Owner decisions on candidates (2026-12-04)
+
+All 15 candidates are approved as drafted, with the keyword shown, and are now `status: active`:
+
+| ID | Decision |
+|---|---|
+| HTTP-030 | approved as MUST, active |
+| HTTP-031 | approved as MUST, active |
+| HTTP-032 | approved as MUST, active |
+| HTTP-033 | approved as MAY, active |
+| MD-034 | approved as SHOULD, active |
+| MD-035 | approved as MUST, active |
+| MD-036 | approved as MUST, active |
+| MD-037 | approved as MAY, active |
+| AUTH-008 | approved as MUST, active |
+| AUTH-009 | approved as MUST, active |
+| PHP-048 | approved as SHOULD, active |
+| PERS-012 | approved as SHOULD, active |
+| ORCH-039 | approved as MUST, active |
+| ISO-015 | approved as MAY, active |
+| ISO-016 | approved as MAY, active |
+
+ISO-007 and ISO-008 were reworded in this PR to name ISO-015 and ISO-016 as their exceptions. Only the `rule` text changed; `detect` and every other field stayed.
+
+- ISO-007: "Cross-module data access **MUST** be read-only: through a contract the reading module defines (ISO-015) or an injected `ConnectionInterface` with id-based queries. A module **MUST NOT** insert, update, or delete rows in another module's tables."
+- ISO-008: "Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015), and a value the owning module never changes is stored at write time with no listener (ISO-016)."

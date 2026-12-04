@@ -12,6 +12,7 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 - `HTTP-002` Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body. One endpoint serving several intents forces a single authorization rule to cover all of them.
 - `HTTP-003` Every route **MUST** be named, following `{module}.{resource}.{action}` (`commerce.orders.create`). Thin public one-off routes **MAY** use a simple single-segment name.
 - `HTTP-004` Route parameters **MUST** be plain ids resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
+- `HTTP-031` Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the controller's typed parameter.
 - `HTTP-005` Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`; route files only apply them by name, they do not define them.
 
 ## Public vs authenticated
@@ -24,6 +25,7 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 
 - `HTTP-009` Each write action **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions.
 - `HTTP-010` Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request; `sometimes` **MUST NOT** be used for a field the handler reads.
+- `HTTP-033` A partial-update Form Request **MAY** use `sometimes` when the handler receives a changes object whose `null` means "not sent".
 - `HTTP-011` Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204.
 - `HTTP-012` Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit format) and read with `$request->date()`, never the loose `date` rule.
 - `HTTP-013` Client-chosen sort and filter columns **MUST** be validated with `Rule::enum()` and mapped to columns you chose to expose; raw input never reaches `orderBy()` or `where()` as a column name.
@@ -45,12 +47,14 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 - `HTTP-021` Keys **MUST** be snake_case; a single object is wrapped in `data`; collections add `meta` and `links`; errors are a bare `message` (plus `errors` for validation) with no `data` wrapper.
 - `HTTP-022` Dates **MUST** serialize via `->toIso8601String()`.
 - `HTTP-023` Optional/relation fields **MUST** be conditional (`when(...)`, `whenLoaded(...)`).
+- `HTTP-030` A resource **MUST** name every key it returns; it **MUST NOT** spread `parent::toArray()` or the model's attributes, with or without `Arr::except()`. A spread response leaks every new column, secrets included.
 
 ## API documentation
 
 - `HTTP-024` Every API controller **MUST** carry attribute-driven documentation (Scribe's `#[Endpoint]`, `#[Group]`, `#[Response]`, plus `#[Authenticated]` and `#[UrlParam]` where relevant, from the `knuckleswtf/scribe` package, or an equivalent generator's attributes). An undocumented endpoint is incomplete work.
 - `HTTP-025` The `#[Response]` example **MUST** match the resource's actual output shape, with realistic example data; a documented shape that lies is worse than none.
 - `HTTP-026` Every route parameter **MUST** have a matching `#[UrlParam]`.
+- `HTTP-032` Every query parameter an endpoint reads **MUST** have a matching `#[QueryParam]`.
 
 ## Inbound webhooks
 

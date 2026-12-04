@@ -126,7 +126,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Cross-module data access **MUST** be read-only, via an injected `ConnectionInterface` with id-based queries. A module **MUST NOT** insert, update, or delete rows in another module's tables.",
+          "rule": "Cross-module data access **MUST** be read-only: through a contract the reading module defines (ISO-015) or an injected `ConnectionInterface` with id-based queries. A module **MUST NOT** insert, update, or delete rows in another module's tables.",
           "detect": {
             "signals": [
               "ConnectionInterface"
@@ -139,7 +139,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request.",
+          "rule": "Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015), and a value the owning module never changes is stored at write time with no listener (ISO-016).",
           "status": "active"
         },
         {
@@ -153,7 +153,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "ISO-016",
@@ -166,7 +166,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

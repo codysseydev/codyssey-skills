@@ -432,7 +432,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "PHP-021",
