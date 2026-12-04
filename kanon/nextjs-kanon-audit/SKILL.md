@@ -59,9 +59,15 @@ file's keyword; the bold keyword in the rule file decides.
 
 ### 1. Determine the review scope
 
+Run every `git` and `gh` command of the audit from the repo root,
+`git rev-parse --show-toplevel`. From a subfolder, `git ls-files --others` lists only
+that subfolder, and `git diff <base> -- <file>` with the root-relative names that
+`--name-only` prints shows nothing.
+
 Default to the current branch against its base:
 
 ```bash
+cd "$(git rev-parse --show-toplevel)"
 git merge-base HEAD origin/main        # try origin/main, then main, then master
 git diff --name-only --diff-filter=d <base>...HEAD -- <ignores>
 git status --porcelain
@@ -140,7 +146,7 @@ read-only git calls:
 
 Read the two stack facts the `- Condition:` lines need from `next.config.*` at the
 audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path from
-the current folder, `git show <head>:<path>` reads it, or the working-tree file when
+the repo root, `git show <head>:<path>` reads it, or the working-tree file when
 uncommitted changes are in scope):
 
 - **Cache Components** is on only when `cacheComponents` is set to `true`; otherwise off.
@@ -313,9 +319,10 @@ Post the report to a PR only when the user asks: write it to a file and run
 ## Read only
 
 Apart from the read-only `git` and `gh` calls that find the diff, route it and detect the
-add-ons, the audit and its auditors run no command (no tests, no lint, no guard test, no
-build) and edit no file. Posting the report with `gh pr comment` happens only when the
-user asks. Fixes are applied only when the user asks, following `nextjs-kanon`.
+add-ons, all run from the repo root, the audit and its auditors run no command (no
+tests, no lint, no guard test, no build) and edit no file. Posting the report with
+`gh pr comment` happens only when the user asks. Fixes are applied only when the user
+asks, following `nextjs-kanon`.
 
 ## Diff scope for every rule
 
