@@ -24,9 +24,11 @@ import {
   expandRule,
   idTag,
   judge,
+  judgeProbes,
   loadCatalog,
   loadSpec,
   mergeLayers,
+  nameProbes,
   parseDeptrac,
   parsePhpstan,
   parseRun,
@@ -36,6 +38,7 @@ import {
   reconcile,
   renderDeptrac,
   renderFragment,
+  renderNameProbe,
   renderNeon,
   renderProofConfig,
   renderRule,
@@ -951,6 +954,7 @@ test('spec check: phpstan and deptrac problems each name the ID, and the CLI exi
     ['token inside a longer string', 'P-001', { 'P-001': disallowed('disallowedFunctionCalls', { function: 'a()', allowIn: ['x{handler_class_names}'] }), 'P-002': ok }, /whole/],
     ['neither spec nor draft', 'P-001', { 'P-001': {}, 'P-002': ok }, /needs "disallowed"/],
     ['level without identifiers', 'P-001', { 'P-001': { level: 6 }, 'P-002': ok }, /"identifiers"/],
+    ['probe that is not an argument list', 'P-001', { 'P-001': disallowed('disallowedFunctionCalls', { function: ['a()', 'b()'], probe: 403 }), 'P-002': ok }, /"probe" must be a PHP argument list/],
     ['check without a key', 'P-002', { 'P-001': ok }, /no key/],
     ['ID without a PHPStan check', 'X-001', { 'P-001': ok, 'P-002': ok, 'X-001': ok }, /no PHPStan check/],
   ];
@@ -1119,6 +1123,70 @@ test('phpstan proof: a cross-check file that does not parse is no verdict, and a
   assert.equal(result.crashed, true);
   assert.equal(result.proven, false);
   assert.match(result.reason, /could not parse a good example of the other checks/);
+});
+
+const probesFor = (disallowed, values = {}) => nameProbes(expandDisallowed(disallowed, values).items);
+
+test('name probes: one PHP file per name of a multi-name item, the use written per section', () => {
+  const texts = (section, item) => probesFor({ [section]: [item] }).map(renderNameProbe);
+  const method = (statement, param = '') => ['<?php', '', 'class KanonProbe1', '{', `    public function probe(${param}): void`, '    {', `        ${statement}`, '    }', '}', ''].join('\n');
+  assert.deepEqual(texts('disallowedFunctionCalls', { function: ['a()', 'b()'] }).map((t) => t.split('\n')[6]), ['        \\a();', '        \\b();']);
+  assert.equal(texts('disallowedMethodCalls', { method: ['A\\Repo::find()', 'A\\Repo::findAll()'] })[0], method('$target->find();', '\\A\\Repo $target'));
+  assert.equal(texts('disallowedMethodCalls', { method: ['A\\Response::__construct()', 'A\\Json::__construct()'] })[0], method('new \\A\\Response();'));
+  assert.equal(texts('disallowedStaticCalls', { method: ['A\\Model::find()', 'A\\Model::create()'] })[0], method('\\A\\Model::find();'));
+  assert.equal(texts('disallowedClasses', { class: ['Exception', 'Error'] })[0], method('new \\Exception();'));
+  assert.equal(texts('disallowedSuperglobals', { superglobal: ['$_ENV', '$_SERVER'] })[1].split('\n')[6], '        $probe = $_SERVER;');
+  assert.equal(texts('disallowedAttributes', { attribute: ['A\\OneToMany', 'A\\ManyToOne'] })[0], [
+    '<?php', '', 'class KanonProbe1', '{', '    #[\\A\\OneToMany()]', '    public mixed $probe;', '}', '',
+  ].join('\n'));
+  // A single-name item needs no probe: the bad example proves it.
+  assert.deepEqual(probesFor({ disallowedFunctionCalls: [{ function: 'a()' }, { function: ['b()'] }] }), []);
+});
+
+test('name probes: the class matches the item\'s disallowInInstanceOf, parameters resolved, and a wildcard name becomes a name it matches', () => {
+  const names = (patterns, values) => probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: patterns }] }, values).map((p) => p.class);
+  assert.deepEqual(names(['*Handler', '*Controller']), [{ name: 'KanonProbe1Handler' }, { name: 'KanonProbe2Handler' }]);
+  assert.deepEqual(names(['{domain}'], { domain: ['Billing\\*', '*\\Reservation'] })[0], { name: 'Billing\\KanonProbe1' });
+  assert.deepEqual(names(['*\\Subscription'])[0], { name: 'KanonProbe1\\Subscription' });
+  assert.deepEqual(names(['PHPUnit\\Framework\\TestCase'])[0], { name: 'KanonProbe1', parent: 'PHPUnit\\Framework\\TestCase' });
+  assert.deepEqual(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], allowInInstanceOf: ['Framework\\*'] }] })[0].class, { name: 'KanonProbe1' });
+  const namespaced = renderNameProbe(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: ['Billing\\*', '*Model'] }] })[0]);
+  assert.match(namespaced, /^namespace Billing;\n\nclass KanonProbe1\n/m);
+  assert.match(renderNameProbe(probesFor({ disallowedClasses: [{ class: ['X', 'Y'], disallowInInstanceOf: ['A\\Model'] }] })[0]), /^class KanonProbe1 extends \\A\\Model$/m);
+  const wildcard = probesFor({ disallowedClasses: [{ class: ['Exception', 'Symfony\\Exception\\*'] }] })[1];
+  assert.equal(wildcard.name, 'Symfony\\Exception\\*');
+  assert.equal(wildcard.use.statement, 'new \\Symfony\\Exception\\KanonProbe();');
+});
+
+test('name probes: the item\'s probe is the argument list of every use and stays out of the neon, and an unknown context or section has no probe', () => {
+  const disallowed = {
+    disallowedMethodCalls: [{ method: ['A\\Response::__construct()', 'A\\Json::__construct()'], disallowInInstanceOf: ['*Controller'], probe: 'status: 403' }],
+    disallowedAttributes: [{ attribute: ['A\\OneToMany', 'A\\ManyToOne'], probe: "fetch: 'EAGER'" }],
+  };
+  const probes = probesFor(disallowed);
+  assert.deepEqual(probes.map((p) => p.use.statement ?? p.use.attribute), [
+    'new \\A\\Response(status: 403);', 'new \\A\\Json(status: 403);', "\\A\\OneToMany(fetch: 'EAGER')", "\\A\\ManyToOne(fetch: 'EAGER')",
+  ]);
+  const { items } = expandDisallowed(disallowed, {});
+  assert.doesNotMatch(renderNeon({ items: items.map((i) => ({ ...i, id: 'X-001', text: 't' })) }), /probe|EAGER'\)|403\)/);
+  assert.deepEqual(probesFor({ disallowedFunctionCalls: [{ function: ['a()', 'b()'], disallowInMethods: ['A::b()'] }] })[0], { n: 1, name: 'a()', unsupported: '"disallowInMethods"' });
+  assert.deepEqual(probesFor({ disallowedNamespaces: [{ namespace: ['A\\*', 'B\\*'] }] })[1], { n: 1, name: 'B\\*', unsupported: 'disallowedNamespaces' });
+  assert.equal(judgeProbes(probesFor({ disallowedNamespaces: [{ namespace: ['A\\*', 'B\\*'] }] }), {}), 'No name probe for item 1 A\\* (disallowedNamespaces), item 1 B\\* (disallowedNamespaces).');
+});
+
+test('name probes: a name whose probe does not trip its own item makes the check draft, and the mismatch names the ID, item and name', () => {
+  // fakePhpstan trips item 1 on `Bad`, item 2 on `Item2`. The probe of quiet() trips nothing, the probe of Item2Call() only item 2.
+  const spec = { disallowed: { disallowedFunctionCalls: [{ function: ['Bad1()', 'quiet()', 'Item2Call()'] }, { function: 'Item2()' }] } };
+  const proveIt = (s, run = fakePhpstan) => proveToolEntry('phpstan', toolItem({ bad: 'class BadOne { /* Item2 */ }', good: 'class GoodOne {}' }), NO_IMPORTS, s, run);
+  const result = proveIt(spec);
+  assert.deepEqual(result, { proven: false, reason: 'The name probes of item 1 quiet(), item 1 Item2Call() report no violation.' });
+  const [line] = reconcile([{ id: 'X-001', status: 'verified', spec, result, tool: 'phpstan' }]);
+  assert.equal(line, 'X-001: [PHPStan] catalog status is "verified" but the proof says "draft" (The name probes of item 1 quiet(), item 1 Item2Call() report no violation.)');
+  assert.deepEqual(proveIt({ disallowed: { disallowedFunctionCalls: [{ function: ['Bad1()', 'Bad2()'] }, { function: 'Item2()' }] } }), { proven: true });
+  // A probe that does not parse silences the whole run, so it is a crash, not a silent name.
+  const broken = proveIt({ disallowed: { disallowedFunctionCalls: [{ function: ['Bad1()', 'Broken()'] }, { function: 'Item2()' }] } });
+  assert.equal(broken.crashed, true);
+  assert.match(broken.reason, /could not parse a name probe of X-001/);
 });
 
 test('deptrac proof: a good example with no allowed dependency is not proven, one with an allowed dependency is', () => {

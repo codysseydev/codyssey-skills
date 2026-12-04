@@ -261,6 +261,9 @@ function checkPhpstanEntry(id, value, declared) {
             else for (const key of Object.keys(item).filter((k) => RESERVED_ITEM_KEYS.has(k))) {
               problems.push(`${label}: "${key}" is set by kanon-compile`);
             }
+            if (plainObject(item) && item.probe !== undefined && (typeof item.probe !== 'string' || item.probe.trim() === '')) {
+              problems.push(`${label}: "probe" must be a PHP argument list, such as "status: 403"`);
+            }
             treeTokens(item, label, problems, used);
           }
         }
@@ -369,8 +372,9 @@ export function substituteTree(value, values, missing) {
   return value;
 }
 
-// The disallowed-calls items of one check as `{ section, item, n }`, n counting the spec's items in emission order (a skipped
-// item keeps its number) and `total` their count. An item whose parameter has no value is skipped and `missing` names the
+// The disallowed-calls items of one check as `{ section, item, n, probe }`, n counting the spec's items in emission order (a
+// skipped item keeps its number) and `total` their count. `probe` is the item's argument list for its name probes, kept out of
+// the emitted item. An item whose parameter has no value is skipped and `missing` names the
 // parameter. A `disallow*` list that ends up empty would ban everywhere, so it skips the item too.
 export function expandDisallowed(disallowed, values) {
   const items = [];
@@ -378,7 +382,7 @@ export function expandDisallowed(disallowed, values) {
   const empty = new Set();
   let total = 0;
   for (const section of DISALLOWED_SECTIONS) {
-    for (const spec of disallowed?.[section] ?? []) {
+    for (const { probe, ...spec } of disallowed?.[section] ?? []) {
       const n = (total += 1);
       const absent = new Set();
       const item = substituteTree(spec, values, absent);
@@ -389,10 +393,96 @@ export function expandDisallowed(disallowed, values) {
         empty.add(bare[0]);
         continue;
       }
-      items.push({ section, item, n });
+      items.push({ section, item, n, ...(probe !== undefined && { probe }) });
     }
   }
   return { items, missing: [...missing], empty: [...empty], total };
+}
+
+// ---- name probes -------------------------------------------------------------------------
+
+// How a name probe uses one banned name, per disallowed-calls section: the item field that lists the names, and the use. A
+// section not listed here has no probe.
+const PROBE_USES = {
+  disallowedFunctionCalls: { field: 'function', use: (name, args) => ({ statement: `\\${name}(${args});` }) },
+  disallowedMethodCalls: {
+    field: 'method',
+    use: (name, args) => {
+      const [type, method] = name.split('::');
+      return method === '__construct' ? { statement: `new \\${type}(${args});` } : { param: type, statement: `$target->${method}(${args});` };
+    },
+  },
+  disallowedStaticCalls: { field: 'method', use: (name, args) => ({ statement: `\\${name}(${args});` }) },
+  disallowedClasses: { field: 'class', use: (name, args) => ({ statement: `new \\${name}(${args});` }) },
+  disallowedAttributes: { field: 'attribute', use: (name, args) => ({ attribute: `\\${name}(${args})` }) },
+  disallowedSuperglobals: { field: 'superglobal', use: (name) => ({ statement: `$probe = ${name};` }) },
+};
+
+// The names an item bans. For a section without a probe, the first list that is not an allow or disallow option.
+const namesOf = (section, item) => [
+  (PROBE_USES[section] ? item[PROBE_USES[section].field] : Object.entries(item).find(([k, v]) => !/^(allow|disallow)/.test(k) && Array.isArray(v))?.[1]) ?? [],
+].flat();
+
+// The class a probe sits in, so the item's context bans the use: one that matches the first `disallowInInstanceOf` value,
+// each `*` replaced by `token`, or one that extends it when it names a class. An item without one bans everywhere but where
+// it allows, and a plain class is outside every allowed place. Another `disallowIn*` option has no generic class.
+function probeClass(item, token) {
+  const other = Object.keys(item).find((k) => /^(disallowIn|allowExceptIn)/.test(k) && k !== 'disallowInInstanceOf');
+  if (other) return { unsupported: `"${other}"` };
+  const pattern = item.disallowInInstanceOf?.[0];
+  if (pattern === undefined) return { name: token };
+  return pattern.includes('*') ? { name: pattern.replaceAll('*', token) } : { name: token, parent: pattern };
+}
+
+// One probe per name of every item that bans several: `{ n, name, class: { name, parent }, use }`, or `{ n, name, unsupported }`
+// when no generic probe exists. A `*` in a name becomes `KanonProbe`, so a wildcard ban is probed on a name it matches. The
+// item's `probe` is the argument list of every use. A single-name item needs no probe: the bad example proves it.
+export function nameProbes(items) {
+  const probes = [];
+  for (const { section, item, n, probe: args = '' } of items) {
+    const names = namesOf(section, item);
+    if (names.length < 2) continue;
+    for (const listed of names) {
+      const name = listed.replace(/\(\)$/, '').replaceAll('*', 'KanonProbe');
+      const at = { n, name: listed };
+      const where = probeClass(item, `KanonProbe${probes.length + 1}`);
+      if (!PROBE_USES[section]) probes.push({ ...at, unsupported: section });
+      else if (where.unsupported) probes.push({ ...at, unsupported: where.unsupported });
+      else probes.push({ ...at, class: where, use: PROBE_USES[section].use(name, args) });
+    }
+  }
+  return probes;
+}
+
+// A probe as a PHP file: its class, in the namespace of its name, with one method or one property that makes the use.
+export function renderNameProbe({ class: { name, parent }, use }) {
+  const cut = name.lastIndexOf('\\');
+  const body = use.attribute
+    ? [`    #[${use.attribute}]`, '    public mixed $probe;']
+    : [`    public function probe(${use.param ? `\\${use.param} $target` : ''}): void`, '    {', `        ${use.statement}`, '    }'];
+  return [
+    '<?php',
+    ...(cut < 0 ? [] : ['', `namespace ${name.slice(0, cut)};`]),
+    '',
+    `class ${name.slice(cut + 1)}${parent ? ` extends \\${parent}` : ''}`,
+    '{',
+    ...body,
+    '}',
+    '',
+  ].join('\n');
+}
+
+// The verdict on the probes of one run: undefined when each probe trips its own item's tag, or the reason naming the silent
+// names. `report` is `parsePhpstan`'s answer for the files `src/<k>/Probe.php`, k counting the probes from 1.
+export function judgeProbes(probes, report) {
+  const unsupported = probes.filter((p) => p.unsupported);
+  if (unsupported.length > 0) {
+    return `No name probe for ${unsupported.map((p) => `item ${p.n} ${p.name} (${p.unsupported})`).join(', ')}.`;
+  }
+  const hit = new Map(Object.entries(report.byFileRule ?? {}).map(([file, rules]) => [/[\\/]src[\\/](\d+)[\\/]Probe\.php$/.exec(file)?.[1], rules]));
+  const silent = probes.filter((p, k) => !(hit.get(String(k + 1))?.[p.n] > 0));
+  if (silent.length === 0) return undefined;
+  return `The name probes of ${silent.map((p) => `item ${p.n} ${p.name}`).join(', ')} report no violation.`;
 }
 
 // The neon of a set of items. Each item is `{ section, item, n, id, text }`; `message` and `errorIdentifier` are added here.
@@ -947,7 +1037,7 @@ export const runDeptrac = (config) => execute(
 // PHPStan's JSON report. Only errors whose identifier is in `counted` (a Map from identifier to the number of the spec item it
 // belongs to) are violations: the framework classes a snippet uses are missing, which PHPStan reports as noise, and its exit
 // code says nothing. `phpstan.parse` means the file does not parse. A general error (bad config, a crash) is not a verdict.
-// `byFile` counts violations per file path and `byRule` per spec item.
+// `byFile` counts violations per file path, `byRule` per spec item and `byFileRule` per file and spec item.
 export function parsePhpstan({ stdout, stderr }, counted) {
   let report;
   try {
@@ -960,17 +1050,20 @@ export function parsePhpstan({ stdout, stderr }, counted) {
   let violations = 0;
   const byFile = {};
   const byRule = {};
+  const byFileRule = {};
   for (const [file, { messages = [] }] of Object.entries(report.files ?? {})) {
     for (const { identifier } of messages) {
       if (identifier === 'phpstan.parse') parsed = false;
       else if (counted.has(identifier)) {
+        const n = counted.get(identifier);
         violations += 1;
         byFile[file] = (byFile[file] ?? 0) + 1;
-        byRule[counted.get(identifier)] = (byRule[counted.get(identifier)] ?? 0) + 1;
+        byRule[n] = (byRule[n] ?? 0) + 1;
+        byFileRule[file] = { ...byFileRule[file], [n]: (byFileRule[file]?.[n] ?? 0) + 1 };
       }
     }
   }
-  return { parsed, violations, byFile, byRule };
+  return { parsed, violations, byFile, byRule, byFileRule };
 }
 
 // Deptrac's JSON report: violations, allowed dependencies, and violations per file path. A check counts as one rule. A syntax error is printed
@@ -1019,6 +1112,7 @@ const DRIVERS = {
       ]);
       return {
         specRules: total + (core ? 1 : 0),
+        probes: nameProbes(items),
         config: (dir) => renderNeon({
           items,
           level: entrySpec.level ?? 0,
@@ -1086,7 +1180,17 @@ export function proveToolEntry(key, { id, entry }, shared, entrySpec, run = DRIV
     tool: TOOLS[key].name,
     vacuous: setup.vacuous,
   });
-  if (!own.proven || others.length === 0) return own;
+  if (!own.proven) return own;
+  // One run over every name probe of the check, each in its own file under src/<k>/, before the cross-check.
+  if (setup.probes?.length > 0) {
+    const runnable = setup.probes.every((p) => !p.unsupported);
+    const report = runnable ? runConfig(setup, setup.probes.map((p, k) => ({ rel: `${k + 1}/Probe.php`, text: renderNameProbe(p) })), run) : {};
+    if (report.crashed) return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not run the rules: ${report.crashed}` };
+    if (report.parsed === false) return { proven: false, crashed: true, reason: `${TOOLS[key].name} could not parse a name probe of ${id}` };
+    const silent = judgeProbes(setup.probes, report);
+    if (silent) return { proven: false, reason: silent };
+  }
+  if (others.length === 0) return own;
   // A good example that holds no class is a fragment (a lone property or method): it is not analysable as a file and
   // PHPStan stops reporting on the rest of the run when one file does not parse. It is left out, as for PHPArkitect.
   const files = others.map((o) => ({ rel: `${o.id}/Example.php`, text: buildExample(o.good, o.imports) }))

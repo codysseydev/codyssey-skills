@@ -629,7 +629,8 @@
                 "name": "status",
                 "value": 403
               }
-            ]
+            ],
+            "probe": "status: 403"
           }
         ]
       },
@@ -728,7 +729,8 @@
                 "name": "fetch",
                 "value": "EAGER"
               }
-            ]
+            ],
+            "probe": "fetch: 'EAGER'"
           }
         ]
       }
