@@ -427,6 +427,8 @@ function expandList(list, values, missing) {
 }
 
 // The layers and forbidden dependencies of one check: `{ layers: [{ name, collectors }], edges: [[from, to]] }`, or `{ missing }`.
+// The "Other than ..." layer is `proofOnly`: a proof run needs it so a good example has an allowed dependency, and a project config
+// leaves it out, since two of them overlap each other and every module layer.
 export function buildLayers(layersSpec, values) {
   const missing = new Set();
   const layers = [];
@@ -450,6 +452,7 @@ export function buildLayers(layersSpec, values) {
     layers.push({
       name: `Other than ${layersSpec.per}`,
       collectors: [{ type: 'bool', must: [classLike('*')], must_not: [...items, ...shared, ...allow].map(classLike) }],
+      proofOnly: true,
     });
     for (const from of items) for (const to of items) if (from !== to) edges.push([from, to]);
   } else {
@@ -464,6 +467,7 @@ export function buildLayers(layersSpec, values) {
     const other = {
       name: `Other than ${from.name} and ${to.name}`,
       collectors: [{ type: 'bool', must: [classLike('*')], must_not: [...from.collectors, ...to.collectors] }],
+      proofOnly: true,
     };
     layers.push(from, to, other);
     edges.push([from.name, to.name]);
@@ -487,7 +491,7 @@ export function mergeLayers(parts) {
         for (let n = 2; names.has(name); n += 1) name = `${layer.name} (${n})`;
         names.add(name);
         byCollectors.set(key, name);
-        layers.push({ name, collectors: layer.collectors });
+        layers.push({ name, collectors: layer.collectors, ...(layer.proofOnly && { proofOnly: true }) });
       }
       rename.set(layer.name, byCollectors.get(key));
     }
@@ -1251,7 +1255,8 @@ export function compileDeptrac(root, params, stack) {
     compiled.add(id);
   }
   const merged = mergeLayers(parts);
-  return { text: renderDeptrac({ ...merged, paths: DEPTRAC_PATHS[stack] }), skipped, items: merged.layers.length, checks: compiled.size };
+  const layers = merged.layers.filter((l) => !l.proofOnly);
+  return { text: renderDeptrac({ layers, edges: merged.edges, paths: DEPTRAC_PATHS[stack] }), skipped, items: layers.length, checks: compiled.size };
 }
 
 // phparkitect, phpstan and deptrac: read the params, compile, write the file.

@@ -1158,3 +1158,22 @@ test('the real phpstan.json and deptrac.json pass check against the real catalog
   assert.match(cli('check').out, /phpstan\.json ok/);
   assert.match(cli('check').out, /deptrac\.json ok/);
 });
+
+test('deptrac output: the proof-only other layers stay out of a project config', (t) => {
+  const entries = [
+    entry('D-001', 'Deptrac', { checks: verifiedCheck('Deptrac') }),
+    entry('D-002', 'Deptrac', { checks: verifiedCheck('Deptrac') }),
+  ];
+  const deptrac = {
+    entries: {
+      'D-001': { layers: { per: 'modules', shared: ['Framework'] } },
+      'D-002': { layers: { from: '{handlers}', to: '{sdks}' } },
+    },
+  };
+  const shared = { params: { modules: 'M.', handlers: 'H.', sdks: 'S.' }, entries: {} };
+  const root = makeRoot(t, entries, shared, { deptrac });
+  const { text } = compileDeptrac(root, { modules: ['Billing', 'Orders'], handlers: ['*Handler'], sdks: ['Stripe'] }, 'laravel');
+  assert.doesNotMatch(text, /Other than/);
+  for (const name of ['Billing', 'Orders', 'Framework', 'handlers', 'sdks']) assert.match(text, new RegExp(`name: '${name}'`));
+  assert.match(text, /- '\.\/app'/);
+});
