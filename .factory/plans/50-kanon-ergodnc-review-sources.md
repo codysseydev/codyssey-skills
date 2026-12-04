@@ -1,6 +1,6 @@
 # Plan for #50, link the six Ergodnc code reviews as sources
 
-Issue codysseydev/codyssey-skills#50. Base origin/main c4fdff2 (includes #49, PR #146). Branch `claude/friendly-leavitt-48a033`. Kind: feature.
+Issue codysseydev/codyssey-skills#50. Base origin/main c4fdff2 (includes #49, PR #146), rebased onto aa83359 before the PR. Branch `claude/friendly-leavitt-48a033`. Kind: feature.
 
 Approved by the owner on 2026-12-04: the recommended option for all four open decisions.
 
@@ -26,21 +26,28 @@ Each rule-shaped point in the six Ergodnc code reviews is either linked as a `so
 
 ### `kanon/catalog/*.json`: sources on matched entries
 
-Default scope (decision 1): every entry a review gives a concrete finding or fix for, Laravel entries only (no php-core parent, no Symfony counterpart, as #49 decided). About 85 entries in `architecture`, `authorization`, `http-api`, `isolation`, `models-domain`, `orchestration-di`, `persistence`, `testing` and `integrations`. Headline examples:
+Default scope (decision 1): every entry a review gives a concrete finding or fix for, Laravel entries only (no php-core parent, no Symfony counterpart, as #49 decided). 84 entries in `architecture`, `authorization`, `http-api`, `isolation`, `models-domain`, `orchestration-di`, `persistence`, `testing` and `integrations`. Headline examples:
 
 | Entry | Reviews |
 |---|---|
 | ARCH-001, ARCH-005 (type folders, vertical slices) | R0 to R5 |
 | AUTH-002, AUTH-003, AUTH-004 (scoped lookup, `findByIdFor...OrFail`, 403 exception) | R2, R3, R4 |
-| AUTH-006, HTTP-008 (ability middleware with a constant) | R0 to R5 |
-| HTTP-003 (named routes), HTTP-004 (no route-model binding) | R0, R2, R3, R4 (HTTP-003 also R1, R5) |
+| AUTH-006 (ability middleware with a constant) | R0 to R5 |
+| HTTP-008 (capability middleware on writes) | R0 to R4 |
+| HTTP-003 (named routes) | R0 to R5 |
+| HTTP-004 (no route-model binding) | R0, R2, R3, R4 |
 | HTTP-006 (auth on owned data), HTTP-007 (login throttle) | R0, R5 / R0 |
-| ISO-001, ISO-003, ISO-005, PERS-004 (no cross-module relations or FKs, consumer-defined contracts) | R0 to R5 |
-| MD-006, ORCH-003, ORCH-005 (rules on the model, condition plus action) | R1 to R5 |
-| MD-029, MD-032, ORCH-024 (self-rendering domain exceptions, no `ValidationException` for business rules) | R0, R1, R2, R4 |
-| MD-017, MD-018, PERS-003 (int constants become backed string enums with `label()`) | R0, R1, R2, R3, R5 |
+| ISO-001, ISO-005 (no cross-module imports, relations or FKs) | R0 to R5 |
+| ISO-003 (the consumer defines the contract) | R0, R1, R3, R4, R5 |
+| PERS-004 (no cross-module FK, backfill command) | R0, R1, R5 |
+| MD-006, ORCH-003 (rules on the model) | R1 to R5 |
+| ORCH-005 (condition plus action on the model) | R2, R3, R4 |
+| MD-029, ORCH-024 (self-rendering domain exceptions, no catching in controllers) | R1 to R4 |
+| MD-032 (no `ValidationException` for business rules) | R0, R1, R2, R4 |
+| MD-017, PERS-003 (int constants become backed string enums) | R0, R1, R2, R3, R5 / R1, R2, R3, R5 |
 | ORCH-008 (facades and helpers) | R0 to R5 |
-| TEST-002, TEST-003, TEST-007, TEST-013, TEST-014, TEST-015 (missing unit, 401, boundary and cancel tests) | R0 (TEST-002 also R1) |
+| TEST-003, TEST-007, TEST-013, TEST-014, TEST-015 (names, boundary, cancel and 401 tests) | R0 |
+| TEST-002 (no unit tests) | R0, R1 |
 
 `sources` goes where the schema lists it, after `examples` and before `lane_note`, `duplicate_of` and `status`. An entry that already has `sources` (from #49) gets the review URL appended.
 
@@ -65,6 +72,8 @@ Each candidate is a new entry with `status: candidate`, a proposed keyword, the 
 | C13 | A module may read another module's data at request time through a contract it defines when the value must be current then (price at booking, active reservations before a delete, counts on a listing); the provider implements it on its own models. Departs from ISO-007 and ISO-008, see below. | MAY | isolation | none | R1, R4, R5 |
 | C14 | A value copied from another module that the owning module never changes (the host id on a reservation) may be stored at write time with no sync listener. Departs from ISO-008. | MAY | isolation | none | R0, R1, R5 |
 | C15 | A partial-update Form Request may use `sometimes` when the handler receives a changes object whose `null` means "not sent". Departs from HTTP-010. | MAY | http-api | none | R3 |
+
+Candidate IDs in the catalog: C1 HTTP-030, C2 MD-034, C3 HTTP-031, C4 AUTH-008, C5 AUTH-009, C6 PHP-048, C7 MD-035, C8 MD-036, C9 PERS-012, C10 HTTP-032, C11 ORCH-039, C12 MD-037, C13 ISO-015, C14 ISO-016, C15 HTTP-033.
 
 ### Points where a review departs from an active rule (for the owner, no change)
 
@@ -118,7 +127,7 @@ Every check in `.factory/recipe.yml` on main at PR time, from a clean clone at t
 
 ## Open decisions
 
-1. Link scope. Recommended: every entry a review gives a concrete finding or fix for (about 85). Alternative: only each review's headline rules (about 25).
+1. Link scope. Recommended: every entry a review gives a concrete finding or fix for (84). Alternative: only each review's headline rules (about 25).
 2. Examples. Recommended: none here, a follow-up after #189 merges. Alternatives: add now on entries with no PHPArkitect check; add now everywhere.
 3. Where a candidate's check idea goes. Recommended: a `checks` item with `status: draft` and a non-PHPArkitect tool (`grep` or `review`), so #189's compile does not try to prove it. Alternative: `lane_note`.
 4. Departures. Recommended: list them in the PR, link nothing to the rule departed from, and carry only C11, C13, C14 and C15 as candidates. Alternative: make every departure a candidate rewording of the active rule.
