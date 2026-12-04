@@ -33,4 +33,6 @@ checks:
     run: node --test kanon/scripts/catalog.test.mjs
   - name: kanon-pr-audit-tests
     run: node --test kanon/kanon-pr-audit/scripts/findings.test.mjs
+  - name: kanon-drift-tests
+    run: node --test kanon/kanon-drift/scripts/drift.test.mjs
 teardown: []

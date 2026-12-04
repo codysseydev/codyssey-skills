@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), and `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay | Any Laravel, Symfony or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -26,6 +26,10 @@ Five folders, five different jobs:
   rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch: canon-first
   reports a project conflict as a finding, project-first as a suggestion. It writes
   `findings.json`, validated against the schema in its `references/` folder.
+- `kanon-drift`: compares two `findings.json` files from the same repo, such as this
+  month's and last month's, and writes a report of new, fixed and still-open violations
+  per rule and per module. A script does the counting, so the same files give the same
+  report. Install it next to `kanon-pr-audit`, whose validator and schema it uses.
 - `laravel-kanon-audit`: now a pointer to `kanon-pr-audit`. It stays so existing
   installs and project templates that call `/laravel-kanon-audit` keep working.
 - `symfony-kanon`: the Kanon's Symfony rules, on top of the
