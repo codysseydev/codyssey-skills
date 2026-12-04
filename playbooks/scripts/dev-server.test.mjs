@@ -965,7 +965,7 @@ test('release waits for a held takeover mutex, so a takeover never deletes a hol
   rmSync(h.home, { recursive: true });
 });
 
-test('release clears a takeover mutex older than 30 seconds by renaming it, leaving nothing behind', async () => {
+test('release clears a takeover mutex older than 30 seconds, leaving nothing behind', async () => {
   const h = lockHome();
   claim(h, 'run-a', 167);
   const w = lockWorld();
