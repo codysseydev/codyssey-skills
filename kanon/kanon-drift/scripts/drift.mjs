@@ -8,7 +8,7 @@
 // Needs kanon-pr-audit installed next to this skill: it validates both files with that skill's schema.
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
 
 const NO_MODULE = '(no module)';
