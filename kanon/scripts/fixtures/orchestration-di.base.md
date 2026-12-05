@@ -120,6 +120,9 @@ jobs, application services, middleware.
   construct or call domain entities or models.
 - A console command or queued job **MUST NOT** duplicate use-case logic; it
   dispatches the same command or query the controller uses, to the same handler.
+- A command or query **MUST** declare one typed constructor property per input field
+  and the controller **MUST** fill each from the request by name; a command or query
+  **MUST NOT** carry a request-shaped `array` of attributes.
 
 ## Events, side effects, and audit
 

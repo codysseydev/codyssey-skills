@@ -41,7 +41,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
           ],
           "lane_note": "The Laravel calls (`app()`, `resolve()`, facades, helpers) are owned by `orchestration-di.md`; the plain-PHP file shape is in this family's File shape section. Laravel overlay: ORCH-008 (its `app()`, `resolve()`, `collect()` item).",
           "status": "active"
@@ -535,7 +536,8 @@
           },
           "sources": [
             "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules"
           ],
           "lane_note": "Laravel counterpart: MD-012. Its allowed-trait list (`HasFactory`, `SoftDeletes`, `RefreshDatabase`) is Laravel-only and stays there; php-core allows framework and package traits without naming any. This rule newly binds Symfony: SYM-110 only says the Foundry `ResetDatabase` and `Factories` traits are deprecated.",
           "status": "candidate"
@@ -830,7 +832,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
           ],
           "lane_note": "Laravel counterpart: MD-025. Symfony counterpart: none.",
           "status": "candidate"
@@ -851,7 +854,8 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
           ],
           "lane_note": "Laravel counterpart: MD-026 (which names Form Request, Laravel-only; this entry says \"the request validation layer\"), plus HTTP-014. Symfony counterpart: SYM-045. The field-level rule that stays on the request even when a value object enforces it is HTTP-014 and SYM-045, and stays in those entries.",
           "status": "candidate"

@@ -57,6 +57,9 @@ This file owns what the rules accept and how input reaches the handler.
 - Client-chosen sort and filter columns **MUST** be validated with `Rule::enum()`
   and mapped to columns you chose to expose; raw input never reaches `orderBy()` or
   `where()` as a column name.
+- A controller **MUST** convert an enum-validated field into its enum case
+  (`$request->enum()`) before it builds the command or query; a handler **MUST NOT**
+  receive a raw wire string for a field that has an enum type.
 - A field rule **MUST** stay in the Form Request even when a value object also
   enforces it, so form users get a field-level 422 instead of a 500 (the value
   object's invariants are in `models-domain.md`).

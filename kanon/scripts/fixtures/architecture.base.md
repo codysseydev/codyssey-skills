@@ -44,6 +44,9 @@ not re-derive those families' per-line findings.
   enums, and its exceptions (`Subscription/` holds `Subscription.php`,
   `SubscriptionFactory.php`, `SubscriptionStatus.php`,
   `SubscriptionAlreadyCancelledException.php`).
+- A console command **MUST** live in the slice folder of the capability it triggers
+  and **MUST** be registered by that capability's module, not left in
+  `app/Console/Commands`.
 - The namespace **MUST** mirror the directory path exactly.
 - Every command/query **MUST** be wired to its handler explicitly (`Bus::map([...])`
   in the module's service provider), never by convention-based discovery.

@@ -67,7 +67,9 @@
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules"
           ],
           "status": "active"
         },
@@ -154,7 +156,8 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
           ],
           "status": "active"
         },
@@ -263,6 +266,9 @@
               "assertDispatched(...)"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
+          ],
           "status": "active"
         },
         {
