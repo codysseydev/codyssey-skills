@@ -63,6 +63,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 - `ORCH-044` All pipes of one bus **MUST** be registered in a single `pipeThrough()` call, because each call replaces the list.
 - `ORCH-047` A controller **MUST** only turn the validated request into a command or query, dispatch it and build the response; it **MUST NOT** hold business rules or construct or call domain entities or models.
 - `ORCH-048` A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.
+- `ORCH-049` A command or query **MUST** declare one typed constructor property per input field and the controller **MUST** fill each from the request by name; a command or query **MUST NOT** carry a request-shaped `array` of attributes.
 
 ## Events, side effects, and audit
 

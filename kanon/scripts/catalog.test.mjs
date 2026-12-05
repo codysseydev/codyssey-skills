@@ -706,7 +706,7 @@ test('words and code spans of every converted family match its base fixture (cri
   assert.ok(convertedRows(root).some((row) => row.family === 'orchestration-di'));
   assert.deepEqual(baseFixtureProblems(root, fixtures, repoRoot), []);
   const base = readFileSync(path.join(fixtures, 'orchestration-di.base.md'), 'utf8');
-  assert.equal(spans(base).length, 86);
+  assert.equal(spans(base).length, 87);
 });
 
 test('a converted family with no base fixture is reported by name', (t) => {
@@ -778,7 +778,7 @@ test('every converted family keeps why inside its rule or items', () => {
 test('why is a substring of rule (criterion 3)', () => {
   const cat = readJson(repoRoot, ORCH_JSON);
   const entries = cat.sections.flatMap((s) => s.entries);
-  assert.equal(entries.length, 48);
+  assert.equal(entries.length, 49);
   const orchId = (n) => `ORCH-${String(n).padStart(3, '0')}`;
   assert.deepEqual(
     entries.map((e) => e.id),
@@ -793,6 +793,7 @@ test('why is a substring of rule (criterion 3)', () => {
       orchId(44),
       orchId(47),
       orchId(48),
+      orchId(49),
       ...Array.from({ length: 3 }, (_, i) => orchId(i + 26)),
       orchId(42),
       ...Array.from({ length: 4 }, (_, i) => orchId(i + 29)),

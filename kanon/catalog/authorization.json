@@ -202,7 +202,8 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
           ],
           "duplicate_of": "ORCH-025",
           "status": "active"

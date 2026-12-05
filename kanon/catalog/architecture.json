@@ -48,7 +48,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/coupling-and-cohesion",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
           "status": "active"
         },
@@ -62,7 +63,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
           "status": "active"
         },
@@ -158,6 +160,9 @@
               "status": "verified"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+          ],
           "status": "active"
         },
         {
@@ -193,7 +198,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
           "status": "active"
         },
@@ -206,7 +212,26 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ARCH-017",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A console command **MUST** live in the slice folder of the capability it triggers and **MUST** be registered by that capability's module, not left in `app/Console/Commands`.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep command classes under `app/Console/Commands`; review that each command sits in an action folder and is registered by its module",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
           ],
           "status": "active"
         },
@@ -234,7 +259,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
           ],
           "status": "active"
         },

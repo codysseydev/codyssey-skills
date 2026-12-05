@@ -91,7 +91,8 @@
           "keyword": "MUST",
           "rule": "Decoded external payloads (webhooks, queue messages, API responses) **MUST** be turned into a typed DTO once, at the edge, before any other code reads them. See the typed request/response rule in Connectors, the rule that an orchestrator **MAY** parse inbound payloads in `orchestration-di.md`, and the webhook rules in `http-api.md`.",
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
           ],
           "status": "active"
         }
@@ -124,6 +125,9 @@
               "final readonly"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
+          ],
           "status": "active"
         },
         {
@@ -280,7 +284,8 @@
           "why": "the integration can be replayed, retried, or removed without touching domain code",
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
           ],
           "status": "active"
         },
