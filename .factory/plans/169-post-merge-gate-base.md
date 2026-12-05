@@ -58,7 +58,7 @@ Setup, using the file's own `make_repo` and `commit_recipe`:
 1. `make_repo(recipe, untracked=False)` with a recipe holding one check, `test "$(git diff --name-only origin/main...HEAD)" = pr-change.txt`.
 2. Write `pr-change.txt`, then `git add pr-change.txt` and `git commit` as a second commit `M`. Do not use `git add -A` or `commit_recipe`, because `M` must change only that file. `M` is a squash merge: one parent, the recipe unchanged.
 3. `git update-ref refs/remotes/origin/main M` in the source repo. This is the state after `post-merge.mjs facts` has fetched the merge.
-4. `run_script(repo, "--rev", M)`, then `assertEqual(code, 0, ev)` and `assertTrue(ev["steps"][0]["passed"])`.
+4. `code, ev, _ = self.run_script(repo, "--rev", M)`, then `assertEqual(code, 0, ev)` and `assertTrue(ev["steps"][0]["passed"])`. In `ProveOptionsTest` the helper returns three values (`factory/factory-onboard/tests/test_prove_recipe.py:134-140`: `return p.returncode, json.load(f), p`). The recipe has no setup step, so `ev["steps"][0]` is the check row.
 
 Why it fails on an assertion at the test-only commit: the script already accepts `--rev`, so there is no usage error. The clone's `origin/main` is `M`, the check sees an empty diff, the step exits 1, the script exits 1, and `assertEqual(code, 0, ev)` fails with `1 != 0` and the evidence shows the check's command and exit code. That is the bug, stated as an assertion. After the fix `origin/main` is `M^1`, the diff is `pr-change.txt`, and the test passes.
 
@@ -85,11 +85,13 @@ The text of the playbook edits:
 
 The new rule fires for any proof whose `--rev` is already on `origin/main`, not only in stage 8. A `factory-onboard` proof of a checkout that sits on main, or a manual proof of main, now diffs the last commit against its parent. Before, a diff-based check passed on an empty diff there.
 
+Stage 8 now changes what failure-sim and every diff-based recipe gate see. failure-sim gets it through the new `--base` text in stage 8, and the recipe gates get it through `prove-recipe.py`. None of these paths is on the trusted-commands list, so `flagged` stays `[]`, and this line is the disclosure.
+
 ## Tier and the trusted-commands guard
 
 Tier 3: `prove-recipe.py` and the test file are code. `playbooks/factory.md`, `SKILL.md` and this plan are lower tiers.
 
-Trusted-commands guard (`playbooks/factory.md:170`): no planned path is on the list. `.factory/recipe.yml`, `.factory/playbook.md`, `.factory/ui-capture.json`, `scheduled-tasks/` and `factory/session/` are not touched, and the stage 5 failure-sim gate command (`:171`) is not edited. The new `--base` text sits in stage 8. `flagged` stays `[]`. One call for the owner: the guard text names only the stage 5 failure-sim command, but the new `--base` in stage 8 changes what failure-sim sees. The plan does not flag it. Flag it at review if you read the guard more widely.
+Trusted-commands guard (`playbooks/factory.md:170`): no planned path is on the list. `.factory/recipe.yml`, `.factory/playbook.md`, `.factory/ui-capture.json`, `scheduled-tasks/` and `factory/session/` are not touched, and the stage 5 failure-sim gate command (`:171`) is not edited. The new `--base` text sits in stage 8. `flagged` stays `[]`. The run keeps `flagged: []` per the literal guard list. Blast radius discloses the stage 8 change.
 
 Checks at tier 3: recipe gates from a clean-clone proof, the guard, one independent diff review on the default model, the acceptance run, and the test-first gate. No `## Review` fan-out (the project file names none), no Kanon audit (no root `composer.json`), no dry run (nothing under `factory/bootstrap/`), no UI capture (no `.factory/ui-capture.json`).
 
