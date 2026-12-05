@@ -85,8 +85,7 @@ stateDiagram-v2
   Claimable --> Running: a tick claims the issue
   Running --> ParkedOnDependency: answer names a precondition, run appends it to Depends on
   Running --> ParkedOnPrRead: precondition is a same-repo PR for the owner, run also adds needs-pr-read
-  ParkedOnPrRead --> Claimable: owner merges with the Merge button
-  ParkedOnPrRead --> ParkedOnDependency: owner sends the PR back, needs-pr-read removed
+  ParkedOnPrRead --> ParkedOnDependency: Merge or Send PR back removes needs-pr-read
   ParkedOnDependency --> Claimable: every Depends on ref is closed or merged
   Running --> [*]: run reaches its next stop
 ```
