@@ -27,6 +27,8 @@ if (Math.abs(sys.now() - modified) > TAKEOVER_MUTEX_MS) {
 
 The unlink-by-owner invariant from #170 is unchanged: only the caller that unlinks `<token>.owner` clears that generation. One line in code, plus a comment above it naming the future-dated case.
 
+Risk note: on a file system whose mtimes run more than 30 s ahead of the clock, a live owner can now be judged stale early. The old check already had that risk for mtimes more than 30 s behind, so this is not a regression.
+
 Rejected: a deadline on `release` (the issue's first option). It needs a new `release --lock-wait` flag or a fixed limit, a new timeout error and exit code, and a new `parseArgs` branch, and it leaves the stuck mutex in place. Then `release` fails and the port lock stays held for the 4-hour stale limit, the outcome the issue complains about. It is also unneeded. An alive owner never holds the mutex long: its critical section is `portState` plus one `rmSync` (lines 430 to 437) or `readJson` plus `rmSync` (lines 501 to 506), local file system calls of milliseconds. The only long hold is a paused or crashed owner, which the 30 s rule already clears (tests at lines 910 and 1098). So the two-sided check removes the only way the loop spins unbounded, and no deadline is added.
 
 Other spin paths checked, none open: a mutex folder with no owner file returns `undefined` for one poll, then the next `renameSync(tmp, mutex)` replaces an empty folder (line 387 comment, `dropMutexFolder`). A failed unlink other than ENOENT throws rather than loops.
@@ -35,7 +37,7 @@ Other spin paths checked, none open: a mutex folder with no owner file returns `
 
 `playbooks/scripts/dev-server.test.mjs`, appended after the #170 block, using `lockWorld`, `holdMutex` and the `w.onSleep` hook:
 
-1. `release does not wait on a takeover mutex with a future-dated owner file`. Run a holds the port, then `holdMutex(h, T0 + 60 * 60 * 1000)` makes an owner file one hour ahead of the fake clock. `w.onSleep` calls `assert.fail` once `w.sleeps.length >= 10`, so the unbounded loop fails by assertion. It then asserts `released === true` and that `h.ports` is empty.
+1. `release does not wait on a takeover mutex with a future-dated owner file`. Run a holds the port, then `holdMutex(h, T0 + 60 * 60 * 1000)` makes an owner file one hour ahead of the fake clock. `w.onSleep` calls `assert.fail` once `w.sleeps.length >= 10`, so the unbounded loop fails by assertion. It then asserts `released === true`, that `h.ports` is empty, and that `w.sleeps.length <= 1` (release cleared the future-dated mutex within one poll).
 2. `takeOverStale clears a future-dated mutex and a mutex up to 30 seconds ahead is kept`. A mutex at `T0 + 20_000` is left alone and the call returns false, the guard against over-clearing a live owner. A mutex at `T0 + TAKEOVER_MUTEX_MS + 1000` is cleared by the next call (which still returns false, as for an old mutex at line 928 of the test file), and the call after that takes the stale holder over and returns true.
 
 Failing-test command, from the repo root:
@@ -66,9 +68,9 @@ None required. The header (lines 1 to 22) and `playbooks/factory.md` lines 146 t
 ## Acceptance checks
 
 1. Failing-test command above fails at the test commit and passes at the head (test-first gate).
-2. `release` with a future-dated owner file returns `released: true` without sleeping: test 1.
+2. `release` with a future-dated owner file returns `released: true` after at most one poll: test 1.
 3. A future-dated mutex no longer blocks `lock`/`start` takeover of a stale port: test 2.
-4. A mutex 20 s ahead is still treated as held: test 2, second half.
+4. A mutex 20 s ahead is still treated as held: test 2, first half.
 5. `node --test playbooks/scripts/dev-server.test.mjs` passes in full.
 6. Every recipe check passes in the clean-clone proof.
 
