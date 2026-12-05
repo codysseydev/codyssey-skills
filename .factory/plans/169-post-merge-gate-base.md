@@ -16,7 +16,7 @@ A diff-based gate reads `origin/main` as a stand-in for "main before this change
 
 Three gates read it, and the proof carries the false stand-in into its clone:
 
-- `api-versions` in the codyssey recipe: `php tools/api-versions/check.php origin/main` (codyssey `.factory/recipe.yml:24-25`). The script runs `git diff --name-only <ref>...HEAD` (`tools/api-versions/check.php:31`). With ref = HEAD the merge-base is HEAD and the diff is empty.
+- `api-versions` in the codyssey recipe: `php tools/api-versions/check.php origin/main` (codyssey `.factory/recipe.yml:24-25`). The script runs `git diff --name-only <ref>...HEAD` (`tools/api-versions/check.php:35`). With ref = HEAD the merge-base is HEAD and the diff is empty.
 - `kanon-catalog-check` in this repo: `node kanon/scripts/catalog.mjs check --base origin/main` (`.factory/recipe.yml:32-33`). `baseIds` reads the catalog at `git merge-base <ref> HEAD` (`kanon/scripts/catalog.mjs:289-297`). With ref = HEAD that is HEAD itself, so no ID can count as removed or changed. This is a third example the issue does not name.
 - failure-sim: `--base` defaults to `origin/main` (`lib/gate.mjs:15`, `lib/args.mjs:6`) and the changed files come from `git diff --name-only <base>...HEAD` (`lib/gate.mjs:10`).
 - `prove-recipe.py` copies the source repo's `refs/remotes/origin/*` into the clone unchanged (`prove-recipe.py:229-233`, documented at `:14-15`). The stage 8 rerun is a proof at the merge sha (`playbooks/factory.md:160`, `:181`), so every recipe gate that reads `origin/main` sees the merge commit there.
@@ -55,8 +55,8 @@ python3 -m unittest discover -s factory/factory-onboard/tests -p test_prove_reci
 
 Setup, using the file's own `make_repo` and `commit_recipe`:
 
-1. `make_repo` with a recipe holding one check, `test "$(git diff --name-only origin/main...HEAD)" = pr-change.txt`.
-2. Commit `pr-change.txt` as a second commit `M`. This is a squash merge: one parent, the recipe unchanged.
+1. `make_repo(recipe, untracked=False)` with a recipe holding one check, `test "$(git diff --name-only origin/main...HEAD)" = pr-change.txt`.
+2. Write `pr-change.txt`, then `git add pr-change.txt` and `git commit` as a second commit `M`. Do not use `git add -A` or `commit_recipe`, because `M` must change only that file. `M` is a squash merge: one parent, the recipe unchanged.
 3. `git update-ref refs/remotes/origin/main M` in the source repo. This is the state after `post-merge.mjs facts` has fetched the merge.
 4. `run_script(repo, "--rev", M)`, then `assertEqual(code, 0, ev)` and `assertTrue(ev["steps"][0]["passed"])`.
 
@@ -81,11 +81,15 @@ The text of the playbook edits:
 - Step 3, after "prepare it as `## Local setup` says": "(a gate that needs prepared state fails in a bare worktree: failure-sim stops with "vendor is missing")". After "run every gate from a clean tree (stage 5 says which).": "Diff-based gates read `origin/main` as their base, and after the merge `origin/main` is `<merge_sha>`, so they diff the merge against itself and pass on an empty diff. The base is the merge commit's first parent, `<merge_sha>^1`, for a squash merge and a merge commit alike. `prove-recipe.py` moves `origin/main` there on its own when `--rev` is already on `origin/main`. Give the failure-sim gate command `--base <merge_sha>^1`."
 - Step 4, after "Rerun the gate in a fresh worktree there": ", with the base one commit further back: the failure-sim gate takes `--base <merge_sha>^1^1`, and `prove-recipe.py --rev <merge_sha>^1` moves `origin/main` back by itself".
 
+## Blast radius
+
+The new rule fires for any proof whose `--rev` is already on `origin/main`, not only in stage 8. A `factory-onboard` proof of a checkout that sits on main, or a manual proof of main, now diffs the last commit against its parent. Before, a diff-based check passed on an empty diff there.
+
 ## Tier and the trusted-commands guard
 
 Tier 3: `prove-recipe.py` and the test file are code. `playbooks/factory.md`, `SKILL.md` and this plan are lower tiers.
 
-Trusted-commands guard (`playbooks/factory.md:170`): no planned path is on the list. `.factory/recipe.yml`, `.factory/playbook.md`, `.factory/ui-capture.json`, `scheduled-tasks/` and `factory/session/` are not touched, and the stage 5 failure-sim gate command (`:171`) is not edited. The new `--base` text sits in stage 8. `flagged` stays `[]`.
+Trusted-commands guard (`playbooks/factory.md:170`): no planned path is on the list. `.factory/recipe.yml`, `.factory/playbook.md`, `.factory/ui-capture.json`, `scheduled-tasks/` and `factory/session/` are not touched, and the stage 5 failure-sim gate command (`:171`) is not edited. The new `--base` text sits in stage 8. `flagged` stays `[]`. One call for the owner: the guard text names only the stage 5 failure-sim command, but the new `--base` in stage 8 changes what failure-sim sees. The plan does not flag it. Flag it at review if you read the guard more widely.
 
 Checks at tier 3: recipe gates from a clean-clone proof, the guard, one independent diff review on the default model, the acceptance run, and the test-first gate. No `## Review` fan-out (the project file names none), no Kanon audit (no root `composer.json`), no dry run (nothing under `factory/bootstrap/`), no UI capture (no `.factory/ui-capture.json`).
 
@@ -93,7 +97,7 @@ Checks at tier 3: recipe gates from a clean-clone proof, the guard, one independ
 
 Written from the issue text. Each runs from the repo root.
 
-1. The squash-merge case from the issue: the proof of a commit already on `origin/main` diffs against its first parent. Fails on origin/main with exit 1 and `1 != 0`.
+1. The squash-merge case from the issue: the proof of a commit already on `origin/main` diffs against its first parent. At the test-only commit it fails with `1 != 0`. On origin/main the test does not exist and `-k` selects no test.
    ```
    python3 -m unittest discover -s factory/factory-onboard/tests -p test_prove_recipe.py -k already_on_origin_main
    ```
@@ -114,13 +118,13 @@ Written from the issue text. Each runs from the repo root.
    ```
    git grep -n -F 'failure-sim stops with "vendor is missing"' -- playbooks/factory.md
    ```
-6. The proof's new behaviour is documented. Prints one line per file, exits 1 on origin/main.
+6. The proof's new behaviour is documented. Exits 0 after the change and 1 on origin/main.
    ```
    git grep -n -F 'base_moved_to' -- factory/factory-onboard/SKILL.md factory/factory-onboard/scripts/prove-recipe.py
    ```
 7. The project playbooks still match pstack's.
    ```
-   node ~/.claude/plugins/cache/pstack-claude/pstack/0.9.143/skills/poteto-mode/scripts/check-playbooks.mjs
+   node <pstack>/skills/poteto-mode/scripts/check-playbooks.mjs
    ```
 8. `post-merge.mjs` is untouched and its tests still pass.
    ```
