@@ -188,7 +188,7 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   and `uninstall-agent` manage the launchd job. Works while disarmed. Its test is `scripts/run-now.test.mjs`.
 - `scripts/lanes.mjs`: the dispatcher's lane table (repos, checkouts, run folders, lane lock check).
   Its test is `scripts/lanes.test.mjs`.
-- `run-now.md`: the prompt template the Run now wrapper fills for a run whose claim is already held.
+- `templates/run-now.md`: the prompt template the Run now wrapper fills for a run whose claim is already held. It lives in a subfolder because every top-level `.md` in `playbooks/` must be a playbook: pstack's `check-playbooks.mjs` checks the installed folder and stops a factory run otherwise.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.

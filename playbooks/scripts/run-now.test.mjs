@@ -18,7 +18,7 @@ const BACK = 'codysseydev/codyssey';
 const FRONT = 'codysseydev/codyssey-frontend';
 const SKILLS = 'codysseydev/codyssey-skills';
 const CLI = 'codysseydev/codyssey-cli';
-const TEMPLATE = readFileSync(new URL('../run-now.md', import.meta.url), 'utf8');
+const TEMPLATE = readFileSync(new URL('../templates/run-now.md', import.meta.url), 'utf8');
 
 const issue = (number, labels = ['factory', 'run-now'], extra = {}) => ({
   number, title: `t${number}`, state: 'OPEN', labels: labels.map((name) => ({ name })), body: '',
