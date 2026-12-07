@@ -268,10 +268,8 @@ function stanDir(files, config, run) {
       writeFileSync(target, code);
       return target;
     });
-    const cache = path.join(tmpdir(), 'kanon-compile-phpstan-cache');
-    mkdirSync(cache, { recursive: true });
     const configPath = path.join(dir, 'phpstan.neon');
-    writeFileSync(configPath, config({ tmpDir: cache }));
+    writeFileSync(configPath, config());
     const parsed = parseStan(run(configPath, written));
     return { parsed, written, dir };
   } finally {
@@ -281,12 +279,21 @@ function stanDir(files, config, run) {
 
 // others: `{ id, good, imports }` of the entries in the same stack. A check that proves on its own examples must
 // leave their good examples alone.
-export function proveStanEntry({ id, entry }, spec, entrySpec, run = runPhpstan, others = []) {
+export function proveStanEntry(item, spec, entrySpec, run = runPhpstan, others = []) {
+  const cache = mkdtempSync(path.join(tmpdir(), 'kanon-compile-phpstan-'));
+  try {
+    return proveWithCache(item, spec, entrySpec, run, others, cache);
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
+}
+
+function proveWithCache({ id, entry }, spec, entrySpec, run, others, cache) {
   const { items } = expandStanEntry(entrySpec, entrySpec.proof_params ?? {});
   const units = unitsOf(id, entrySpec, items);
   const sections = proofSections(id, entry, items);
   const stubs = safeStubFiles();
-  const config = (extra) => renderStanProofConfig({ sections, level: entrySpec.level, stubs, ...extra });
+  const config = () => renderStanProofConfig({ sections, level: entrySpec.level, stubs, tmpDir: cache });
   const imports = { ...spec.imports, ...entrySpec.imports };
   const { bad, good } = entry.examples ?? {};
   const once = (code) => {

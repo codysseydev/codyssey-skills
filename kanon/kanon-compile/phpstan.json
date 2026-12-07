@@ -133,7 +133,27 @@
       "draft": "No spec yet."
     },
     "SYM-004": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "getenv()",
+            "allowInInstanceOf": [
+              "Framework\\*"
+            ]
+          }
+        ],
+        "disallowedSuperglobals": [
+          {
+            "superglobal": [
+              "$_ENV",
+              "$_SERVER"
+            ],
+            "allowInInstanceOf": [
+              "Framework\\*"
+            ]
+          }
+        ]
+      }
     },
     "SYM-005": {
       "draft": "No spec yet."
