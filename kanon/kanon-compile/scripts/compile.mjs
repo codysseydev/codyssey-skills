@@ -665,9 +665,9 @@ function paramsOf(options) {
 function phpstanCommand(root, options) {
   const { params, problems } = paramsOf(options);
   if (problems.length > 0) return { lines: problems, code: 1 };
-  const { neon, skipped, items, checks } = compileStan(loadCatalog(root), loadSpecs(root).phpstan, params, options.stack);
+  const { neon, skipped, items, checks, levelNote } = compileStan(loadCatalog(root), loadSpecs(root).phpstan, params, options.stack);
   writeFileSync(path.resolve(options.out), neon);
-  return { lines: [...skipped, `wrote ${options.out}: ${items} item(s) from ${checks} check(s)`], code: 0 };
+  return { lines: [...skipped, ...(levelNote ? [levelNote] : []), `wrote ${options.out}: ${items} item(s) from ${checks} check(s)`], code: 0 };
 }
 
 function deptracCommand(root, options) {
