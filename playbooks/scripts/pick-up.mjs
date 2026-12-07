@@ -45,6 +45,15 @@
 // never changes the command result: it shows up as the `dashboard` field and one stderr line. busy
 // has no `dashboard` field, so for busy a failure shows only as the stderr line.
 // FACTORY_CLAUDE_PROJECTS overrides the transcript folder ~/.claude/projects.
+//
+// Child issues: an issue body may carry `Parent: owner/name#n` (a child) and `Children: #a, #b` (a
+// parent whose plan was split). An unparseable or multi-ref `Parent:` line makes an issue not
+// eligible, open or closed. A plan-approved issue with a `Children:` line is never implemented: while
+// any child is open it waits (`open child <repo>#<n>`), once every child is closed (any non-OPEN
+// state) the action is `archive`; an empty, unparseable or unreadable `Children:` line is not
+// eligible. A plan-approved issue without the line still gets `implement` (the run that files the
+// children, or a normal issue). claim's `claimed` output carries `parent` (`owner/name#n` or null) and
+// `children` (array of `owner/name#n`); a resumed claim whose issue read failed omits both.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -106,6 +115,43 @@ export function parseDependsOn(body, repo) {
   }
   return { refs, invalid };
 }
+
+// `Children:` line -> {present, refs: [{repo, number}], invalid: [token]}. Same token rules as
+// `Depends on:`; `present` is true when the line exists at all (`Children: none` is present, no refs).
+export function parseChildren(body, repo) {
+  const m = /^[ \t]*Children:(.*)$/im.exec(body ?? '');
+  if (!m) return { present: false, refs: [], invalid: [] };
+  const refs = [];
+  const invalid = [];
+  for (const raw of m[1].split(/[,\s]+/)) {
+    const tok = raw.trim();
+    if (!tok || tok.toLowerCase() === 'none') continue;
+    const x = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/.exec(tok);
+    if (x) refs.push({ repo: x[1] ?? repo, number: Number(x[2]) });
+    else invalid.push(tok);
+  }
+  return { present: true, refs, invalid };
+}
+
+// `Parent:` line -> {ref: {repo, number} | null, invalid: [token]}. No line or `none` -> ref null.
+// More than one ref token on the line is invalid: the extra tokens go to `invalid`.
+export function parseParent(body, repo) {
+  const m = /^[ \t]*Parent:(.*)$/im.exec(body ?? '');
+  if (!m) return { ref: null, invalid: [] };
+  let ref = null;
+  const invalid = [];
+  for (const raw of m[1].split(/[,\s]+/)) {
+    const tok = raw.trim();
+    if (!tok || tok.toLowerCase() === 'none') continue;
+    const x = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/.exec(tok);
+    if (x && !ref) ref = { repo: x[1] ?? repo, number: Number(x[2]) };
+    else invalid.push(tok);
+  }
+  return { ref, invalid };
+}
+
+// A ref as `owner/name#n`, the form `priority_from` uses.
+export const refName = (ref) => `${ref.repo}#${ref.number}`;
 
 export function lockName(repo, issue) {
   return `${repo.replace('/', '-')}-${issue}`;
@@ -214,10 +260,14 @@ export function evaluateIssue(issue, repo, { hasLock, depState }) {
     if (labels.includes(l)) return { eligible: false, reason: `has label ${l}` };
   }
   if (hasLock) return { eligible: false, reason: 'locked' };
+  const parent = parseParent(issue.body, repo);
+  if (parent.invalid.length) return { eligible: false, reason: `unparseable Parent: ${parent.invalid.join(' ')}` };
+  const approved = labels.includes('plan-approved');
+  const children = approved ? parseChildren(issue.body, repo) : undefined;
   const closed = String(issue.state).toUpperCase() === 'CLOSED';
   if (closed) {
-    if (labels.includes('plan-approved')) return { eligible: true, action: 'archive' };
-    return { eligible: false, reason: 'closed' };
+    if (!approved) return { eligible: false, reason: 'closed' };
+    return children.present ? childrenVerdict(children, depState) : { eligible: true, action: 'archive' };
   }
   // An open issue that the post-merge check reopened for an owner answer. The dashboard removed
   // `needs-decision` (a skip label) once the owner answered, so the archive run reads the answer.
@@ -234,7 +284,20 @@ export function evaluateIssue(issue, repo, { hasLock, depState }) {
     if (s === 'CLOSED_UNMERGED') return { eligible: false, reason: `dependency ${name} is a PR closed without merging` };
     return { eligible: false, reason: `dependency ${name} unreadable` };
   }
-  return { eligible: true, action: labels.includes('plan-approved') ? 'implement' : 'plan' };
+  if (children?.present) return childrenVerdict(children, depState);
+  return { eligible: true, action: approved ? 'implement' : 'plan' };
+}
+
+// The Children: rule for a plan-approved issue: archive once every child is closed.
+function childrenVerdict({ refs, invalid }, depState) {
+  if (invalid.length) return { eligible: false, reason: `unparseable Children: ${invalid.join(' ')}` };
+  if (!refs.length) return { eligible: false, reason: 'empty Children: line' };
+  for (const ref of refs) {
+    const s = depState(ref);
+    if (s === undefined) return { eligible: false, reason: `child ${refName(ref)} unreadable` };
+    if (s === 'OPEN') return { eligible: false, reason: `open child ${refName(ref)}` };
+  }
+  return { eligible: true, action: 'archive' };
 }
 
 // Issue timeline events -> attempt number. Removals of factory-failed do not count.
@@ -670,6 +733,12 @@ function lockFolders(d, repos) {
   });
 }
 
+// The claim output's `parent` (`owner/name#n` or null) and `children` (`owner/name#n` strings).
+function familyOf(body, repo) {
+  const { ref } = parseParent(body, repo);
+  return { parent: ref ? refName(ref) : null, children: parseChildren(body, repo).refs.map(refName) };
+}
+
 // Takes over a resumable lock for a new run: {status: 'claimed', resumed: true, ...} or undefined when
 // another claim adopted it first (EEXIST on adopted-<old run id>). Same repo, issue, action and
 // attempt; new run_id and claimed_at; `resumed_from` names the old run.
@@ -687,10 +756,13 @@ async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
     }
   }
   let title;
+  let family; // {parent, children} from the same read; omitted when the read failed
   try {
-    title = d.gh.getIssue(repo, issue)?.title;
+    const read = d.gh.getIssue(repo, issue);
+    title = read?.title;
+    if (read) family = familyOf(read.body, repo);
   } catch {
-    /* the title is only a convenience */
+    /* the title and family are only a convenience */
   }
   const next = { ...claim, run_id: runId, claimed_at: adoptedAt, resumed_from: oldRunId };
   const writeClaim = (value) => {
@@ -731,6 +803,7 @@ async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
     repo,
     issue,
     ...(title === undefined ? {} : { title }),
+    ...(family ?? {}),
     action: next.action,
     attempt: next.attempt,
     run_id: runId,
@@ -880,6 +953,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Bo
       repo: e.repo,
       issue: e.issue.number,
       title: e.issue.title,
+      ...familyOf(e.issue.body, e.repo),
       action,
       attempt,
       run_id: runId,
