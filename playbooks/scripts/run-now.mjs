@@ -109,12 +109,13 @@ export function summarizeInstall({ exit, stdout = '', stderr = '' }) {
   };
 }
 
+const FRONTMATTER = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)\n*/;
 const PROJECTS_BLOCK = /<!-- projects-lane:start -->\n?([\s\S]*?)<!-- projects-lane:end -->\n?/g;
 
-// Fills `{{name}}` placeholders in one pass. The projects-lane blocks stay for the projects lane and
+// Fills `{{name}}` placeholders in one pass. A leading frontmatter block is dropped. The projects-lane blocks stay for the projects lane and
 // go for the others. Throws when the template names a placeholder that values does not fill.
 export function fillTemplate(template, values, { projects }) {
-  const text = template.replace(PROJECTS_BLOCK, (_, inner) => (projects ? inner : ''));
+  const text = template.replace(FRONTMATTER, '').replace(PROJECTS_BLOCK, (_, inner) => (projects ? inner : ''));
   const names = [...new Set([...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]))];
   const missing = names.filter((n) => values[n] === undefined || values[n] === null || values[n] === '');
   if (missing.length) throw new Error(`unfilled placeholder: ${missing.join(', ')}`);

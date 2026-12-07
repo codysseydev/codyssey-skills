@@ -130,6 +130,20 @@ test('the shipped template fills for a backend and a projects run and holds no e
   assert.ok(!TEMPLATE.includes(String.fromCharCode(0x2014)));
 });
 
+test('the filled shipped template starts at the prompt text with no frontmatter', () => {
+  const values = { repo: 'o/r', issue: 3, run_id: 'rid', action: 'plan', attempt: 1, lane: 'backend', checkout: '/c', stale_entries: 'none', brain: '/brain', brain_repo: 'o/docs' };
+  const filled = fillTemplate(TEMPLATE, values, { projects: false });
+  assert.ok(filled.startsWith('Factory run, started by Run now.'));
+  assert.ok(!/^when:/m.test(filled));
+  assert.ok(!filled.startsWith('---'));
+});
+
+test('fillTemplate drops a leading frontmatter block and leaves a template without one as it was', () => {
+  assert.equal(fillTemplate('---\nwhen: never\n---\n\nhello {{x}}\n', { x: '1' }, { projects: false }), 'hello 1\n');
+  const plain = 'a {{x}}\n---\nwhen: later\n---\nb\n';
+  assert.equal(fillTemplate(plain, { x: '1' }, { projects: false }), 'a 1\n---\nwhen: later\n---\nb\n');
+});
+
 test('summarizeInstall maps exit 0, 3 and others', () => {
   assert.deepEqual(summarizeInstall({ exit: 0, stdout: '{"changed":["a","b"],"skipped":[]}' }), { exit: 0, result: 'installed', changed: 2 });
   assert.deepEqual(summarizeInstall({ exit: 0, stdout: '{"changed":[],"skipped":["x"]}' }), { exit: 0, result: 'installed', changed: 0, skipped: ['x'] });

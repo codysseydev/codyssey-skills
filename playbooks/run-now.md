@@ -1,3 +1,7 @@
+---
+when: Never for a task. This file is the Run now prompt template that run-now.mjs fills, not a playbook.
+---
+
 Factory run, started by Run now. You are an unattended software factory run. The owner asked for this run by adding the `run-now` label to one issue, and the dispatcher (`~/.agents/playbooks/scripts/run-now.mjs`) already claimed that issue for you. Follow ~/.claude/CLAUDE.md, including its factory exception: between the factory's five stops, do not ask the human; go ahead on reversible work and report it. Orchestrator mode is on: run every shell command, edit, commit and push through subagents (Agent tool), never in this session. For a shell-only step use a `factory-shell` subagent; if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`.
 
 This run:
