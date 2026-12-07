@@ -407,6 +407,32 @@ function silentProbes(id, items, config, run) {
   return failures;
 }
 
+// The fully qualified names of the classes, interfaces, enums and traits a PHP source declares.
+export function declaredNames(code) {
+  const names = new Set();
+  let namespace = '';
+  for (const match of code.matchAll(/(?<![\w$:>\\])namespace\s*([\w\\]*)\s*[;{]|(?<![\w$:>\\])(?:(?:abstract|final|readonly)\s+)*(?:class|interface|enum|trait)\s+(?!extends\b|implements\b)(\w+)/g)) {
+    if (match[2] === undefined) namespace = match[1];
+    else names.add(namespace ? `${namespace}\\${match[2]}` : match[2]);
+  }
+  return names;
+}
+
+// Splits `[id, code]` sources into batches in which no two sources declare the same class name. PHPStan reports a
+// second declaration of a class instead of analysing the file, so each batch is one PHPStan run.
+export function batchByDeclaredClass(sources) {
+  const batches = [];
+  for (const source of sources) {
+    const names = declaredNames(source[1]);
+    const home = batches.find((batch) => [...names].every((name) => !batch.names.has(name)));
+    if (home) {
+      home.sources.push(source);
+      for (const name of names) home.names.add(name);
+    } else batches.push({ sources: [source], names });
+  }
+  return batches.map((batch) => batch.sources);
+}
+
 // others: `{ id, good, imports }` of the entries in the same stack. A check that proves on its own examples must
 // leave their good examples alone.
 export function proveStanEntry(item, spec, entrySpec, run = runPhpstan, others = []) {
@@ -438,17 +464,19 @@ function proveWithCache({ id, entry }, spec, entrySpec, run, others, cache) {
   if (others.length === 0) return own;
   const sources = others.map((o) => [o.id, buildExample(o.good, o.imports)]).filter(([, code]) => phpParses(code));
   if (sources.length === 0) return own;
-  const { parsed, written } = stanDir(sources.map(([id, code]) => [`${id}/Example.php`, code]), config, run);
-  if (parsed.crashed) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${parsed.crashed}` };
-  const internal = written.map((file) => resultFor(parsed, file)).find((result) => result.crashed);
-  if (internal) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${internal.crashed}` };
-  const unparsed = written.filter((file) => !resultFor(parsed, file).parsed).map((file) => path.basename(path.dirname(file)));
+  const runs = batchByDeclaredClass(sources).map((batch) => stanDir(batch.map(([id, code]) => [`${id}/Example.php`, code]), config, run));
+  const crashed = runs.find(({ parsed }) => parsed.crashed);
+  if (crashed) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${crashed.parsed.crashed}` };
+  const results = runs.flatMap(({ parsed, written }) => written.map((file) => [file, resultFor(parsed, file)]));
+  const internal = results.find(([, result]) => result.crashed);
+  if (internal) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${internal[1].crashed}` };
+  const unparsed = results.filter(([, result]) => !result.parsed).map(([file]) => path.basename(path.dirname(file)));
   if (unparsed.length > 0) {
     return { proven: false, crashed: true, reason: `PHPStan could not parse the good example of ${unparsed.join(', ')}, so the cross-check is incomplete` };
   }
-  const conflicts = written
-    .filter((file) => tallyOf(units, resultFor(parsed, file).identifiers).some((n) => n > 0))
-    .map((file) => path.basename(path.dirname(file)))
+  const conflicts = results
+    .filter(([, result]) => tallyOf(units, result.identifiers).some((n) => n > 0))
+    .map(([file]) => path.basename(path.dirname(file)))
     .sort();
   if (conflicts.length > 0) return { proven: false, conflicts, reason: `The check trips on the good example of ${conflicts.join(', ')}.` };
   return own;

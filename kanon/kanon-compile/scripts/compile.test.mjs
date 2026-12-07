@@ -30,7 +30,7 @@ import {
   writeStatuses,
 } from './compile.mjs';
 import { classRegex, compileDeptrac, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac } from './deptrac.mjs';
-import { compileStan, expandStanEntry, judgeStan, parseStan, probeFiles, probesFor, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
+import { batchByDeclaredClass, compileStan, declaredNames, expandStanEntry, judgeStan, parseStan, probeFiles, probesFor, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -1150,6 +1150,15 @@ test('PHPStan internal errors: an analysed file with phpstan.internal is an inco
   assert.equal(cross.proven, false);
   assert.equal(cross.crashed, true);
   assert.match(cross.reason, /internal error/);
+});
+
+test('PHPStan cross-check: good examples that declare the same class run in separate batches', () => {
+  const handler = '<?php\nnamespace Billing\\IssueInvoice;\nfinal class IssueInvoiceHandler {}\n';
+  const other = '<?php\nnamespace Billing\\Other;\nfinal class IssueInvoiceHandler {}\n';
+  assert.deepEqual([...declaredNames(handler)], ['Billing\\IssueInvoice\\IssueInvoiceHandler']);
+  assert.deepEqual([...declaredNames('<?php\nnamespace A { final readonly class X {} interface Y {} }\nnamespace { enum Z {} }')], ['A\\X', 'A\\Y', 'Z']);
+  const batches = batchByDeclaredClass([['A-1', handler], ['A-2', other], ['A-3', handler], ['A-4', '<?php final class Plain {}'], ['A-5', handler]]);
+  assert.deepEqual(batches.map((b) => b.map(([id]) => id)), [['A-1', 'A-2', 'A-4'], ['A-3'], ['A-5']]);
 });
 
 test('probes: one per name in the first context and one per later context, none for a plain item, and a silent one keeps the check draft', () => {
