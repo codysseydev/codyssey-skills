@@ -106,6 +106,22 @@ namespace Illuminate\Contracts\Routing {
          * @return \Illuminate\Http\JsonResponse
          */
         public function json($data = [], $status = 200, array $headers = [], $options = 0);
+
+        /**
+         * @param  int  $status
+         * @param  array  $headers
+         * @return \Illuminate\Http\Response
+         */
+        public function noContent($status = 204, array $headers = []);
+
+        /**
+         * @param  string  $view
+         * @param  array  $data
+         * @param  int  $status
+         * @param  array  $headers
+         * @return \Illuminate\Http\Response
+         */
+        public function view($view, $data = [], $status = 200, array $headers = []);
     }
 }
 

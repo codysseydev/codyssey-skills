@@ -105,6 +105,23 @@
               "true",
               "403"
             ]
+          },
+          {
+            "function": "response()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "''",
+              "403"
+            ]
           }
         ],
         "disallowedMethodCalls": [
@@ -124,6 +141,40 @@
               }
             ],
             "probe": [
+              "[]",
+              "403"
+            ]
+          },
+          {
+            "method": "Illuminate\\Contracts\\Routing\\ResponseFactory::noContent()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "403"
+            ]
+          },
+          {
+            "method": "Illuminate\\Contracts\\Routing\\ResponseFactory::view()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 3,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "'v'",
               "[]",
               "403"
             ]
