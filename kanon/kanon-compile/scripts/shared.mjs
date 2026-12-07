@@ -1,5 +1,9 @@
 // Helpers shared by the PHPArkitect, PHPStan and Deptrac targets of kanon-compile.
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const NOT_GENERATED = /pest|arch\(|expect\(/i;
 
@@ -87,4 +91,64 @@ export function buildExample(fragment, imports) {
     .map(([name, fqcn]) => (fqcn.split('\\').pop() === name ? `use ${fqcn};` : `use ${fqcn} as ${name};`));
   return ['<?php', declare ? 'declare(strict_types=1);' : undefined, namespace ? namespace[0].trimEnd() : undefined, ...prelude, '', body]
     .filter((line) => line !== undefined).join('\n');
+}
+
+// The spec checks every tool shares. `entries` is the spec file's `entries`; `validate(id, value)` returns
+// `{ problems, used, hasSpec }` for one entry, `used` being the names of the parameters its spec reads.
+export function checkToolEntries({ tool, specFile, entries, tools, ids, duplicates, declared, validate }) {
+  const problems = [];
+  for (const [id, value] of Object.entries(entries)) {
+    if (!ids.has(id)) {
+      problems.push(`${id}: not an ID in the catalog`);
+      continue;
+    }
+    if (!tools.has(id)) {
+      problems.push(`${id}: the catalog entry has no ${tool} check`);
+      continue;
+    }
+    const { problems: own, used, hasSpec } = validate(id, value);
+    problems.push(...own);
+    if (!hasSpec && !value.draft) problems.push(`${id}: needs a spec or a "draft" reason`);
+    const given = value.proof_params ?? {};
+    for (const name of used) {
+      if (given[name] === undefined) problems.push(`${id}: proof_params has no value for parameter "${name}"`);
+    }
+    for (const name of Object.keys(given)) {
+      if (declared[name] === undefined) problems.push(`${id}: proof_params names undeclared parameter "${name}"`);
+    }
+  }
+  for (const id of duplicates) problems.push(`${id}: the catalog entry has two ${tool} checks, and kanon-compile reads one`);
+  for (const id of tools.keys()) {
+    if (!(id in entries)) problems.push(`${id}: has a ${tool} check but no key in ${specFile}`);
+  }
+  return problems;
+}
+
+// Every token in a spec value, split into the names that must be declared and the ones written inside a longer string.
+export function tokenProblems(label, value, declared, used) {
+  const problems = [];
+  for (const token of embeddedTokens(value)) {
+    problems.push(`${label}: {${token}} sits inside a longer string; write it as a whole list element`);
+  }
+  for (const token of tokensIn(value)) {
+    if (declared[token] === undefined) problems.push(`${label}: {${token}} names undeclared parameter "${token}"`);
+    else used.add(token);
+  }
+  return problems;
+}
+
+export const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const isStringList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string');
+
+// A file path of a temp tree, as the proofs lay it out: `<dir>/src/<ID>/Example.php`.
+export const hasClass = (code) => /\b(?:class|interface|enum|trait)\s+\w+/.test(code);
+
+// A tool that crashed: the first line that says why.
+export const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found/i;
+export function crashText(tool, bin, { stdout, stderr }) {
+  const text = `${stderr}\n${stdout}`;
+  if (MISSING_PHP.test(text)) return `php is missing or not on PATH (${tool} needs PHP 8.5 or newer)`;
+  if (/ENOENT/.test(text)) return `vendor/bin/${bin} is missing: run "composer install --working-dir=kanon/kanon-compile"`;
+  const line = text.split('\n').map((l) => l.trim()).find((l) => /error|exception|fatal/i.test(l));
+  return line ?? `${tool} printed no report`;
 }

@@ -1,0 +1,232 @@
+{
+  "entries": {
+    "AUTH-001": {
+      "draft": "No spec yet."
+    },
+    "AUTH-003": {
+      "draft": "No spec yet."
+    },
+    "AUTH-004": {
+      "draft": "No spec yet."
+    },
+    "AUTH-005": {
+      "draft": "No spec yet."
+    },
+    "AUTH-006": {
+      "draft": "No spec yet."
+    },
+    "FIL-010": {
+      "draft": "No spec yet."
+    },
+    "FIL-011": {
+      "draft": "No spec yet."
+    },
+    "FIL-012": {
+      "draft": "No spec yet."
+    },
+    "FIL-014": {
+      "draft": "No spec yet."
+    },
+    "HTTP-004": {
+      "draft": "No spec yet."
+    },
+    "HTTP-009": {
+      "draft": "No spec yet."
+    },
+    "HTTP-015": {
+      "draft": "No spec yet."
+    },
+    "HTTP-018": {
+      "draft": "No spec yet."
+    },
+    "HTTP-029": {
+      "draft": "No spec yet."
+    },
+    "INT-010": {
+      "draft": "No spec yet."
+    },
+    "INT-011": {
+      "draft": "No spec yet."
+    },
+    "ISO-013": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-001": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-002": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-004": {
+      "draft": "No spec yet."
+    },
+    "MD-005": {
+      "draft": "No spec yet."
+    },
+    "MD-008": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-009": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-012": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-017": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-022": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-023": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-032": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-033": {
+      "draft": "No spec yet."
+    },
+    "PERF-003": {
+      "draft": "No spec yet."
+    },
+    "PERS-001": {
+      "draft": "No spec yet."
+    },
+    "PERS-004": {
+      "draft": "No spec yet."
+    },
+    "PERS-007": {
+      "draft": "No spec yet."
+    },
+    "PERS-009": {
+      "draft": "No spec yet."
+    },
+    "PHP-001": {
+      "draft": "No spec yet."
+    },
+    "PHP-002": {
+      "draft": "No spec yet."
+    },
+    "PHP-014": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-016": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-018": {
+      "draft": "No spec yet."
+    },
+    "PHP-022": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-030": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-041": {
+      "draft": "No spec yet."
+    },
+    "PHP-043": {
+      "draft": "No spec yet."
+    },
+    "SYM-001": {
+      "draft": "No spec yet."
+    },
+    "SYM-004": {
+      "draft": "No spec yet."
+    },
+    "SYM-005": {
+      "draft": "No spec yet."
+    },
+    "SYM-012": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-013": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-016": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-017": {
+      "draft": "No spec yet."
+    },
+    "SYM-023": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-027": {
+      "draft": "No spec yet."
+    },
+    "SYM-029": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-034": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-039": {
+      "draft": "No spec yet."
+    },
+    "SYM-048": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-053": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-057": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-059": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-060": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-061": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-066": {
+      "draft": "No spec yet."
+    },
+    "SYM-069": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-072": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-078": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-080": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-086": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-096": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-098": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-108": {
+      "draft": "No spec yet."
+    },
+    "SYM-111": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-116": {
+      "draft": "No spec yet."
+    },
+    "TEST-001": {
+      "draft": "No spec yet."
+    },
+    "TEST-003": {
+      "draft": "No spec yet."
+    },
+    "TEST-005": {
+      "draft": "No spec yet."
+    },
+    "TEST-010": {
+      "draft": "No spec yet."
+    }
+  }
+}

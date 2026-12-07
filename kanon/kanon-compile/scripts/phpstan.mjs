@@ -1,0 +1,356 @@
+// The PHPStan target of kanon-compile: a check's spec becomes spaze/phpstan-disallowed-calls items and a core level.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+  COMPILE_DIR, STACKS, becauseText, buildExample, checkToolEntries, crashText, hasClass, isPlainObject, isStringList,
+  substitute, tokenProblems, tokensIn,
+} from './shared.mjs';
+
+export const phpstanBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phpstan');
+const EXTENSION = () => path.join(COMPILE_DIR, 'vendor', 'spaze', 'phpstan-disallowed-calls', 'extension.neon');
+const STUBS_DIR = path.join(COMPILE_DIR, 'stubs');
+const TARGET_PHP_ID = 80500;
+
+// The disallowed-calls sections of spaze/phpstan-disallowed-calls 4.15, and the keys that name the banned thing.
+export const SECTIONS = {
+  disallowedFunctionCalls: ['function', 'method'],
+  disallowedMethodCalls: ['method', 'function'],
+  disallowedStaticCalls: ['method', 'function'],
+  disallowedNamespaces: ['namespace', 'class'],
+  disallowedClasses: ['class', 'namespace'],
+  disallowedConstants: ['constant'],
+  disallowedSuperglobals: ['superglobal'],
+  disallowedAttributes: ['attribute'],
+  disallowedControlStructures: ['structure'],
+  disallowedEnums: ['enum'],
+  disallowedKeywords: ['keyword'],
+  disallowedProperties: ['property'],
+};
+
+// Per-item error tag: `kanon.<ID without the hyphen>.<n>`. PHPStan identifiers refuse a hyphen.
+export const stanTag = (id, n) => `kanon.${id.replace(/-/g, '')}.${n}`;
+
+const nameKeyOf = (section, item) => SECTIONS[section].find((key) => item[key] !== undefined);
+
+// ---- spec check --------------------------------------------------------------------------
+
+function checkItem(id, label, section, item, declared, used) {
+  if (!isPlainObject(item)) return [`${id}: ${label} must be an object`];
+  const problems = [];
+  const key = nameKeyOf(section, item);
+  if (!key) problems.push(`${id}: ${label} needs one of ${SECTIONS[section].map((k) => `"${k}"`).join(', ')}`);
+  else if (typeof item[key] !== 'string' && !isStringList(item[key])) problems.push(`${id}: ${label} "${key}" must be a string or a list of strings`);
+  for (const forbidden of ['message', 'errorIdentifier']) {
+    if (item[forbidden] !== undefined) problems.push(`${id}: ${label} must not set "${forbidden}", the emitter does`);
+  }
+  if (item.probe !== undefined && !isStringList(item.probe)) problems.push(`${id}: ${label} "probe" must be a list of PHP argument texts`);
+  const { probe, ...emitted } = item;
+  problems.push(...tokenProblems(`${id}: ${label}`, emitted, declared, used));
+  return problems;
+}
+
+export function checkStanSpec(stanSpec, shared, catalog, specFile) {
+  const declared = shared.params ?? {};
+  return checkToolEntries({
+    tool: 'PHPStan',
+    specFile,
+    entries: stanSpec.entries ?? {},
+    tools: catalog.byTool.PHPStan,
+    ids: catalog.ids,
+    duplicates: catalog.dupesByTool.PHPStan,
+    declared,
+    validate: (id, value) => {
+      const problems = [];
+      const used = new Set();
+      const hasBan = value.disallowed !== undefined;
+      const hasCore = value.level !== undefined || value.identifiers !== undefined;
+      if (hasBan && hasCore) problems.push(`${id}: "disallowed" and "level" with "identifiers" are two kinds of check, use one`);
+      if (hasBan) {
+        if (!isPlainObject(value.disallowed) || Object.keys(value.disallowed).length === 0) {
+          problems.push(`${id}: "disallowed" must be an object of sections`);
+        } else {
+          for (const [section, list] of Object.entries(value.disallowed)) {
+            if (!(section in SECTIONS)) problems.push(`${id}: unknown disallowed-calls section "${section}"`);
+            else if (!Array.isArray(list) || list.length === 0) problems.push(`${id}: ${section} must be a non-empty list`);
+            else list.forEach((item, i) => problems.push(...checkItem(id, `${section} item ${i + 1}`, section, item, declared, used)));
+          }
+        }
+      }
+      if (hasCore) {
+        if (!Number.isInteger(value.level) || value.level < 0 || value.level > 10) problems.push(`${id}: "level" must be an integer from 0 to 10`);
+        if (!isStringList(value.identifiers)) problems.push(`${id}: "identifiers" must be a non-empty list of PHPStan identifiers`);
+      }
+      return { problems, used, hasSpec: hasBan || hasCore };
+    },
+  });
+}
+
+// ---- items -------------------------------------------------------------------------------
+
+const substituteItem = (value, values) => {
+  if (Array.isArray(value)) return value.flatMap((el) => {
+    const whole = typeof el === 'string' ? /^\{([a-z_]+)\}$/.exec(el) : null;
+    if (whole && values[whole[1]] !== undefined) return values[whole[1]];
+    return [substituteItem(el, values)];
+  });
+  if (isPlainObject(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, substituteItem(v, values)]));
+  return value;
+};
+
+// The items of an entry's `disallowed` spec, numbered across its sections in the order written, with the
+// parameters filled in. An item whose parameter has no value is skipped, and the name is in `missing`.
+export function expandStanEntry(entrySpec, values) {
+  const items = [];
+  const missing = new Set();
+  let n = 0;
+  for (const [section, list] of Object.entries(entrySpec.disallowed ?? {})) {
+    for (const item of list) {
+      n += 1;
+      const absent = tokensIn(item).filter((name) => values[name] === undefined);
+      for (const name of absent) missing.add(name);
+      if (absent.length === 0) items.push({ n, section, item: substituteItem(item, values) });
+    }
+  }
+  return { items, missing: [...missing], total: n };
+}
+
+// What PHPStan sees: the item without the probe arguments, plus its tag and message.
+export const emittedItem = ({ item }, tag, message) => {
+  const { probe, ...rest } = item;
+  return { ...rest, message, errorIdentifier: tag };
+};
+
+// ---- neon --------------------------------------------------------------------------------
+
+const scalar = (v) => (typeof v === 'string' ? `'${v.replace(/'/g, "''").replace(/%/g, '%%')}'` : String(v));
+const isScalar = (v) => !Array.isArray(v) && !isPlainObject(v);
+
+function neonLines(value, pad) {
+  if (Array.isArray(value)) {
+    return value.flatMap((el) => (isScalar(el) ? [`${pad}- ${scalar(el)}`] : [`${pad}-`, ...neonLines(el, `${pad}    `)]));
+  }
+  return Object.entries(value).flatMap(([k, v]) => {
+    if (isScalar(v)) return [`${pad}${k}: ${scalar(v)}`];
+    if (Array.isArray(v) && v.length === 0) return [`${pad}${k}: []`];
+    return [`${pad}${k}:`, ...neonLines(v, `${pad}    `)];
+  });
+}
+
+// sections: `[{ section, ids, item }]` in order, item already carrying message and errorIdentifier.
+function renderParameters(sections, { level, extra = {} }) {
+  const lines = ['parameters:'];
+  if (level !== undefined) lines.push(`    level: ${level}`);
+  lines.push(...neonLines(extra, '    '));
+  const bySection = new Map();
+  for (const entry of sections) bySection.set(entry.section, [...(bySection.get(entry.section) ?? []), entry]);
+  for (const [section, entries] of bySection) {
+    lines.push(`    ${section}:`);
+    for (const { ids, item } of entries) {
+      lines.push(`        # ${ids.join(', ')}`, '        -', ...neonLines(item, '            '));
+    }
+  }
+  return lines;
+}
+
+// The project config: every compiled item under its comment, and the highest level among the entries that set one.
+export function renderNeon({ groups, level }) {
+  return [
+    '# Generated by kanon/kanon-compile from the Kanon catalog. Do not edit.',
+    '# Include it from phpstan.neon, after vendor/spaze/phpstan-disallowed-calls/extension.neon.',
+    ...(groups.cores ?? []).map((c) => `# ${c.id}: level ${c.level}, identifiers ${c.identifiers.join(', ')}`),
+    ...renderParameters(groups.sections, { level }),
+    '',
+  ].join('\n');
+}
+
+// The config of one proof run: the extension, the stubs, the entry's items with their tags.
+export function renderStanProofConfig({ sections, level, tmpDir, stubs }) {
+  return [
+    'includes:',
+    `    - ${scalar(EXTENSION())}`,
+    ...renderParameters(sections, {
+      level: level ?? 0,
+      extra: { phpVersion: TARGET_PHP_ID, tmpDir, ...(stubs.length > 0 ? { scanFiles: stubs } : {}) },
+    }),
+    '',
+  ].join('\n');
+}
+
+// ---- running and judging -----------------------------------------------------------------
+
+const stubFiles = () => readdirSync(STUBS_DIR).filter((f) => f.endsWith('.php')).sort().map((f) => path.join(STUBS_DIR, f));
+const safeStubFiles = () => {
+  try {
+    return stubFiles();
+  } catch {
+    return [];
+  }
+};
+
+export function runPhpstan(config, files) {
+  const run = spawnSync(
+    phpstanBin(),
+    ['analyse', `--configuration=${config}`, '--error-format=json', '--no-progress', '--no-interaction', '--memory-limit=1G', ...files],
+    { encoding: 'utf8', cwd: path.dirname(config), timeout: 300_000 },
+  );
+  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+}
+
+// A PHPStan JSON report: the identifiers of each file's errors. Only identifiers matter, the rest is framework noise.
+export function parseStan({ stdout, stderr }) {
+  let report;
+  try {
+    report = JSON.parse(stdout);
+  } catch {
+    return { crashed: crashText('PHPStan', 'phpstan', { stdout, stderr }) };
+  }
+  const general = Array.isArray(report.errors) ? report.errors : [];
+  if (general.length > 0) return { crashed: String(general[0]).trim() };
+  const files = {};
+  for (const [file, { messages = [] }] of Object.entries(report.files ?? {})) {
+    files[file] = messages.map((m) => m.identifier).filter((id) => typeof id === 'string');
+  }
+  return { files };
+}
+
+// One file of a parsed report: did it parse, and which identifiers did it raise.
+export function resultFor(parsed, file) {
+  if (parsed.crashed) return { crashed: parsed.crashed };
+  const identifiers = parsed.files[file] ?? [];
+  return { parsed: !identifiers.includes('phpstan.parse'), identifiers };
+}
+
+const tallyOf = (units, identifiers) => units.map((unit) => identifiers.filter(unit.match).length);
+
+const unitList = (numbers) => (numbers.length === 1 ? `Item ${numbers[0]}` : `Items ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`);
+
+// bad and good: resultFor answers, or undefined for a missing example. units: what must trip, `{ label, match(identifier) }`.
+export function judgeStan({ bad, good, units, goodHasClass }) {
+  if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
+  if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
+  const crash = bad.crashed ?? good.crashed;
+  if (crash) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${crash}` };
+  const fail = (reason) => ({ proven: false, reason });
+  if (!bad.parsed) return fail('The bad example does not parse as PHP.');
+  if (!good.parsed) return fail('The good example does not parse as PHP.');
+  const tally = tallyOf(units, bad.identifiers);
+  const silent = units.map((u, i) => [u, i]).filter(([, i]) => tally[i] === 0);
+  if (silent.length === units.length) return fail('The bad example trips nothing.');
+  if (silent.length > 0) {
+    return fail(`${unitList(silent.map(([, i]) => i + 1))} of ${units.length} report${silent.length === 1 ? 's' : ''} nothing on the bad example${silent.some(([u]) => u.detail) ? ` (${silent.map(([u]) => u.detail).filter(Boolean).join('; ')})` : ''}.`);
+  }
+  const hits = tallyOf(units, good.identifiers).reduce((a, b) => a + b, 0);
+  if (hits > 0) return fail(`The good example trips the check (${hits} finding(s)).`);
+  if (!goodHasClass) return fail('The good example holds no class, so passing proves nothing.');
+  return { proven: true };
+}
+
+// The units of an entry: one per disallowed-calls item, or one for a core check's identifiers.
+export function unitsOf(id, entrySpec, items) {
+  if (entrySpec.identifiers) return [{ label: 'identifiers', match: (identifier) => entrySpec.identifiers.includes(identifier) }];
+  return items.map(({ n }) => ({ label: `item ${n}`, match: (identifier) => identifier === stanTag(id, n) }));
+}
+
+const proofSections = (id, entry, items) => items.map((it) => ({
+  section: it.section,
+  ids: [id],
+  item: emittedItem(it, stanTag(id, it.n), becauseText(id, entry.rule)),
+}));
+
+function stanDir(files, config, run) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-phpstan-'));
+  try {
+    const written = files.map(([name, code]) => {
+      const target = path.join(dir, 'src', name);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, code);
+      return target;
+    });
+    const cache = path.join(tmpdir(), 'kanon-compile-phpstan-cache');
+    mkdirSync(cache, { recursive: true });
+    const configPath = path.join(dir, 'phpstan.neon');
+    writeFileSync(configPath, config({ tmpDir: cache }));
+    const parsed = parseStan(run(configPath, written));
+    return { parsed, written, dir };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// others: `{ id, good, imports }` of the entries in the same stack. A check that proves on its own examples must
+// leave their good examples alone.
+export function proveStanEntry({ id, entry }, spec, entrySpec, run = runPhpstan, others = []) {
+  const { items } = expandStanEntry(entrySpec, entrySpec.proof_params ?? {});
+  const units = unitsOf(id, entrySpec, items);
+  const sections = proofSections(id, entry, items);
+  const stubs = safeStubFiles();
+  const config = (extra) => renderStanProofConfig({ sections, level: entrySpec.level, stubs, ...extra });
+  const imports = { ...spec.imports, ...entrySpec.imports };
+  const { bad, good } = entry.examples ?? {};
+  const once = (code) => {
+    if (!code) return undefined;
+    const { parsed, written } = stanDir([['Example.php', buildExample(code, imports)]], config, run);
+    return resultFor(parsed, written[0]);
+  };
+  const own = judgeStan({ bad: once(bad), good: once(good), units, goodHasClass: good ? hasClass(good) : false });
+  if (!own.proven || others.length === 0) return own;
+  const { parsed, written } = stanDir(others.map((o) => [`${o.id}/Example.php`, buildExample(o.good, o.imports)]), config, run);
+  if (parsed.crashed) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${parsed.crashed}` };
+  const conflicts = written
+    .filter((file) => tallyOf(units, resultFor(parsed, file).identifiers).some((n) => n > 0))
+    .map((file) => path.basename(path.dirname(file)))
+    .sort();
+  if (conflicts.length > 0) return { proven: false, conflicts, reason: `The check trips on the good example of ${conflicts.join(', ')}.` };
+  return own;
+}
+
+// ---- compile -----------------------------------------------------------------------------
+
+// The items of the active entries in the stack whose PHPStan check is verified. An item identical to one already
+// emitted is dropped, and its ID joins the comment of the one that holds it.
+export function compileStan(catalog, stanSpec, params, stack) {
+  const sections = [];
+  const emitted = new Map();
+  const cores = [];
+  const skipped = [];
+  const compiled = new Set();
+  let level;
+  for (const id of [...catalog.byTool.PHPStan.keys()].sort()) {
+    const { entry, check } = catalog.byTool.PHPStan.get(id);
+    const entrySpec = stanSpec.entries[id];
+    if (!STACKS[stack].includes(entry.scope)) continue;
+    if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec) continue;
+    if (entrySpec.identifiers) {
+      compiled.add(id);
+      cores.push({ id, level: entrySpec.level, identifiers: entrySpec.identifiers });
+      level = Math.max(level ?? 0, entrySpec.level);
+      continue;
+    }
+    if (!entrySpec.disallowed) continue;
+    const { items, missing } = expandStanEntry(entrySpec, params);
+    for (const name of missing) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+    for (const it of items) {
+      compiled.add(id);
+      const key = JSON.stringify([it.section, emittedItem(it, '', '')]);
+      const first = emitted.get(key);
+      const text = becauseText(id, entry.rule);
+      if (first) {
+        if (!first.ids.includes(id)) first.ids.push(id);
+        first.texts.push(text);
+        first.row.item.message = first.texts.join(' ');
+        continue;
+      }
+      const row = { section: it.section, ids: [id], item: emittedItem(it, stanTag(id, it.n), text) };
+      emitted.set(key, { ids: row.ids, texts: [text], row });
+      sections.push(row);
+    }
+  }
+  return {
+    neon: renderNeon({ groups: { sections, cores }, level }),
+    skipped,
+    items: sections.length + cores.length,
+    checks: compiled.size,
+  };
+}
