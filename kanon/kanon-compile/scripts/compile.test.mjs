@@ -1005,6 +1005,18 @@ test('Deptrac parse: violations count, and a good example that reaches no layer 
   assert.deepEqual(judgeDeptrac({}), { proven: false, reason: 'No examples yet.' });
 });
 
+test('Deptrac prove: an example with a syntax error stays draft with the parse reason and is not run through Deptrac', () => {
+  const entrySpec = { layers: { from: ['A'], to: ['B'] }, proof_params: {} };
+  const run = () => ({ stdout: deptracReport({ violations: 1, allowed: 1 }), stderr: '' });
+  const broken = { id: 'D-001', entry: { rule: 'r.', examples: { bad: 'namespace A; class Bad { function f( {', good: 'namespace A; class Good {}' } } };
+  assert.deepEqual(proveDeptracEntry(broken, {}, entrySpec, run), { proven: false, reason: 'The bad example does not parse as PHP.' });
+  const goodBroken = { id: 'D-001', entry: { rule: 'r.', examples: { bad: 'namespace A; class Bad {}', good: 'namespace A; class Good { function f( {' } } };
+  const seen = [];
+  const judged = proveDeptracEntry(goodBroken, {}, entrySpec, (config) => (seen.push(config), { stdout: deptracReport({ violations: 1 }), stderr: '' }));
+  assert.equal(judged.reason, 'The good example does not parse as PHP.');
+  assert.equal(seen.length, 1);
+});
+
 test('prove: a fake PHPStan and Deptrac move the statuses, and a crash writes nothing', (t) => {
   const entries = [
     entry('S-001', 'PHPStan', { examples: { bad: 'namespace A; class Bad { function f() { getenv("X"); } }', good: 'namespace A; class Good {}' } }),

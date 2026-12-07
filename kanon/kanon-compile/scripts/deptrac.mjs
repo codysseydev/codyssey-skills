@@ -246,7 +246,13 @@ export function proveDeptracEntry({ id, entry }, spec, entrySpec, run = runDeptr
   const yaml = renderDeptrac([{ ids: [id], ...model }], { paths: ['./src'] });
   const imports = { ...spec.imports, ...entrySpec.imports };
   const { bad, good } = entry.examples ?? {};
-  const once = (code) => (code ? analyseDir(yaml, [['Example.php', buildExample(code, imports)]], run) : undefined);
+  const once = (code) => {
+    if (!code) return undefined;
+    const source = buildExample(code, imports);
+    // Deptrac prints a syntax error as text before its JSON and counts no error, so php -l decides.
+    if (!phpParses(source)) return { parsed: false };
+    return analyseDir(yaml, [['Example.php', source]], run);
+  };
   const own = judgeDeptrac({ bad: once(bad), good: once(good) });
   if (!own.proven || others.length === 0) return own;
   const sources = others.map((o) => [o.id, buildExample(o.good, o.imports)]).filter(([, code]) => phpParses(code));
