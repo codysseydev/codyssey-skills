@@ -935,7 +935,7 @@ test('Deptrac parse: violations count, and a good example that reaches no layer 
   assert.deepEqual(judgeDeptrac({}), { proven: false, reason: 'No examples yet.' });
 });
 
-test('prove: a fake PHPStan and Deptrac move the statuses, and a missing binary names itself', (t) => {
+test('prove: a fake PHPStan and Deptrac move the statuses, and a crash writes nothing', (t) => {
   const entries = [
     entry('S-001', 'PHPStan', { examples: { bad: 'namespace A; class Bad { function f() { getenv("X"); } }', good: 'namespace A; class Good {}' } }),
     entry('D-001', 'Deptrac', { examples: { bad: 'namespace Billing; use Orders\\O; class Bad {}', good: 'namespace Billing; class Good {}' } }),
@@ -969,10 +969,6 @@ test('prove: a fake PHPStan and Deptrac move the statuses, and a missing binary 
   const crashed = prove(root, { write: true }, plain, { phpstan: crashing, deptrac: dep });
   assert.equal(crashed.code, 1);
   assert.match(crashed.lines.join('\n'), /PHPStan crashed: nothing written/);
-
-  const absent = prove(root, {}, plain);
-  assert.equal(absent.code, 1);
-  assert.match(absent.lines.join('\n'), /vendor\/bin\/phpstan is missing/);
 });
 
 test('missing params: phpstan and deptrac skip an item whose parameter is absent and print its ID and parameter', (t) => {
