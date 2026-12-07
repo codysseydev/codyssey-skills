@@ -64,7 +64,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "Team::find() forwarded through Model::__callStatic is not reported without Larastan, and Team::query()->find() is not reported when query() returns a Builder|static union."
     },
     "AUTH-004": {
       "disallowed": {
@@ -148,7 +149,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "response()->noContent(403), response()->view(..., 403) and response('', 403) are not reported."
     },
     "AUTH-005": {
       "draft": "No spec yet."
@@ -706,7 +708,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "Model::create() forwarded through Model::__callStatic (Invoice::create([...])) is not reported without Larastan."
     },
     "TEST-010": {
       "disallowed": {
