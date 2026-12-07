@@ -336,7 +336,7 @@
           ],
           "examples": {
             "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
-            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
+            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
@@ -927,9 +927,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a thrown framework or generic exception (`NotFoundHttpException`, `RuntimeException`) in handler and model classes; `ModelNotFoundException` from `findOrFail()` stays allowed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Auth\\Access\\AuthorizationException;\nuse RuntimeException;\nuse Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = Order::findOrFail($command->orderId);\n\n        if ($order->isShipped()) {\n            throw new RuntimeException('Order already shipped');\n        }\n\n        if ($order->isArchived()) {\n            throw new NotFoundHttpException();\n        }\n\n        if ($order->isLocked()) {\n            throw new AuthorizationException();\n        }\n\n        abort_if($order->isDisputed(), 409);\n\n        $order->cancel();\n    }\n}",
+            "good": "namespace App\\Orders\\CancelOrder;\n\nuse DomainException;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->cancel();\n    }\n}\n\nfinal class Order extends Model\n{\n    public function cancel(): void\n    {\n        if ($this->shipped_at !== null) {\n            throw new OrderAlreadyShipped($this->id);\n        }\n    }\n}\n\nfinal class OrderAlreadyShipped extends DomainException {}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -991,9 +995,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ListInvoices;\n\nfinal readonly class ListInvoicesQueryHandler\n{\n    public function __invoke(ListInvoicesQuery $query): array\n    {\n        return $this->totals($query->lines);\n    }\n\n    private function totals(array $lines): array\n    {\n        return array_map(fn (InvoiceLine $line): int => $line->cents, $lines);\n    }\n}",
+            "good": "namespace App\\Billing\\ListInvoices;\n\nfinal readonly class ListInvoicesQueryHandler\n{\n    /**\n     * @return array<string, int>\n     */\n    public function __invoke(ListInvoicesQuery $query): array\n    {\n        return $this->totals($query->lines);\n    }\n\n    /**\n     * @param list<InvoiceLine> $lines\n     * @return array<string, int>\n     */\n    private function totals(array $lines): array\n    {\n        return array_map(fn (InvoiceLine $line): int => $line->cents, $lines);\n    }\n}"
+          },
           "status": "active"
         },
         {
