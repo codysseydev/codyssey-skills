@@ -24,6 +24,7 @@ import {
   renderFragment,
   renderProofConfig,
   renderRule,
+  setCheckStatus,
   writeStatuses,
 } from './compile.mjs';
 
@@ -661,4 +662,30 @@ test('cross-check: another entry\'s good example with no namespace is skipped', 
   const root2 = makeRoot(t, withNamespace, spec);
   const lines2 = prove(root2, { write: true }, fakeRun).lines.join('\n');
   assert.match(lines2, /L-001: draft reason: The rules trip on the good example of L-002\./);
+});
+
+test('status per tool: setCheckStatus and writeStatuses change only the named tool\'s check', (t) => {
+  const checks = [
+    { tool: 'PHPArkitect', coverage: 'a', status: 'draft' },
+    { tool: 'PHPStan', coverage: 'b', status: 'draft' },
+    { tool: 'Deptrac', coverage: 'c', status: 'draft' },
+  ];
+  const root = makeRoot(t, [entry('X-001', 'PHPArkitect', { checks }), entry('X-002', 'PHPStan')], {});
+  const file = path.join(root, 'kanon', 'catalog', 'mini.json');
+  const text = readFileSync(file, 'utf8');
+  const stan = setCheckStatus(text, 'X-001', 'verified', 'PHPStan');
+  const changed = stan.split('\n').filter((line, i) => line !== text.split('\n')[i]);
+  assert.equal(changed.length, 1);
+  assert.deepEqual(JSON.parse(stan).sections[0].entries[0].checks.map((c) => c.status), ['draft', 'verified', 'draft']);
+  assert.throws(() => setCheckStatus(text, 'X-002', 'verified', 'Deptrac'), /no Deptrac check status/);
+
+  const catalog = loadCatalog(root);
+  assert.deepEqual([...catalog.byTool.PHPStan.keys()], ['X-001', 'X-002']);
+  assert.deepEqual([...catalog.byTool.Deptrac.keys()], ['X-001']);
+  writeStatuses(root, catalog, [['X-001', 'verified', 'Deptrac'], ['X-002', 'verified', 'PHPStan']]);
+  const reloaded = loadCatalog(root);
+  assert.equal(reloaded.byTool.PHPArkitect.get('X-001').check.status, 'draft');
+  assert.equal(reloaded.byTool.PHPStan.get('X-001').check.status, 'draft');
+  assert.equal(reloaded.byTool.Deptrac.get('X-001').check.status, 'verified');
+  assert.equal(reloaded.byTool.PHPStan.get('X-002').check.status, 'verified');
 });

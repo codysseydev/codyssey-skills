@@ -12,6 +12,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  NOT_GENERATED, PER_TOKENS, STACKS, TOKEN, becauseText, buildExample, embeddedTokens, readJson, stacksOf, substitute, tokensIn,
+} from './shared.mjs';
+
+export { STACKS, becauseText, buildExample };
 
 const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CATALOG_DIR = 'kanon/catalog';
@@ -21,16 +26,8 @@ const TARGET_PHP = '8.5';
 const NEVER = '__kanon_never__';
 const PROBE_TAG = 'kanon-probe';
 const CENSUS_TAG = 'kanon-census';
-const NOT_GENERATED = /pest|arch\(|expect\(/i;
 const RULE_TAG = / \[rule (\d+)\]$/;
 const CROSS_TAG = / \[cross ([A-Za-z0-9-]+)\]$/;
-
-// The catalog scopes each stack takes. php-core and language-agnostic entries belong to both.
-export const STACKS = {
-  laravel: ['laravel', 'filament', 'php-core', 'language-agnostic'],
-  symfony: ['symfony', 'php-core', 'language-agnostic'],
-};
-const stacksOf = (scope) => Object.keys(STACKS).filter((stack) => STACKS[stack].includes(scope));
 
 // The class expressions of PHPArkitect 1.3 in Arkitect\Expression\ForClasses.
 export const EXPRESSIONS = new Set([
@@ -45,54 +42,44 @@ export const EXPRESSIONS = new Set([
 
 // ---- catalog and spec loading ------------------------------------------------------------
 
-const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+// The tools kanon-compile reads checks of, and the spec file each has.
+export const TOOLS = ['PHPArkitect', 'PHPStan', 'Deptrac'];
+export const SPEC_FILES = {
+  PHPArkitect: SPEC_FILE,
+  PHPStan: 'kanon/kanon-compile/phpstan.json',
+  Deptrac: 'kanon/kanon-compile/deptrac.json',
+};
 
-// Every catalog entry with a PHPArkitect check: `{ id, file, entry, check }`, plus the IDs of all entries,
-// the entries themselves and the IDs that carry more than one PHPArkitect check.
+// Every catalog entry with a check of one of the tools: `{ id, file, entry, check }` per tool in `byTool`, plus the IDs
+// of all entries, the entries themselves and, per tool, the IDs that carry more than one check of it. `phparkitect`
+// and `duplicates` are the PHPArkitect views.
 export function loadCatalog(root) {
   const dir = path.join(root, CATALOG_DIR);
   const names = readdirSync(dir).filter((f) => f.endsWith('.json') && !NOT_FAMILY_FILES.has(f)).sort();
-  const phparkitect = new Map();
+  const byTool = Object.fromEntries(TOOLS.map((tool) => [tool, new Map()]));
+  const dupesByTool = Object.fromEntries(TOOLS.map((tool) => [tool, new Set()]));
   const ids = new Set();
   const all = [];
-  const duplicates = new Set();
   for (const name of names) {
     const file = `${CATALOG_DIR}/${name}`;
     for (const section of readJson(path.join(root, file)).sections ?? []) {
       for (const entry of section.entries ?? []) {
         ids.add(entry.id);
         all.push({ id: entry.id, entry });
-        const checks = (entry.checks ?? []).filter((c) => c.tool === 'PHPArkitect');
-        if (checks.length > 1) duplicates.add(entry.id);
-        if (checks.length > 0) phparkitect.set(entry.id, { id: entry.id, file, entry, check: checks[0] });
+        for (const tool of TOOLS) {
+          const checks = (entry.checks ?? []).filter((c) => c.tool === tool);
+          if (checks.length > 1) dupesByTool[tool].add(entry.id);
+          if (checks.length > 0) byTool[tool].set(entry.id, { id: entry.id, file, entry, check: checks[0] });
+        }
       }
     }
   }
-  return { phparkitect, ids, all, duplicates };
+  return { byTool, dupesByTool, phparkitect: byTool.PHPArkitect, duplicates: dupesByTool.PHPArkitect, ids, all };
 }
 
 export const loadSpec = (root) => readJson(path.join(root, SPEC_FILE));
 
 // ---- spec check --------------------------------------------------------------------------
-
-const TOKEN = /\{([a-z_]+)\}/g;
-const PER_TOKENS = new Set(['item', 'others']);
-
-function tokensIn(value) {
-  if (typeof value === 'string') return [...value.matchAll(TOKEN)].map((m) => m[1]);
-  if (Array.isArray(value)) return value.flatMap(tokensIn);
-  if (value && typeof value === 'object') return Object.values(value).flatMap(tokensIn);
-  return [];
-}
-
-// Tokens written inside a longer string. Only a whole element is substituted, except {item}.
-function embeddedTokens(value) {
-  if (typeof value === 'string') {
-    return /^\{[a-z_]+\}$/.test(value) ? [] : [...value.matchAll(TOKEN)].map((m) => m[1]).filter((t) => t !== 'item');
-  }
-  if (Array.isArray(value)) return value.flatMap(embeddedTokens);
-  return [];
-}
 
 const expressionsOf = (list) => (Array.isArray(list) ? list : []).map((item) => {
   const keys = item && typeof item === 'object' && !Array.isArray(item) ? Object.keys(item) : [];
@@ -168,21 +155,6 @@ function checkEntrySpec(id, value, declared) {
 
 // ---- rules to PHP ------------------------------------------------------------------------
 
-// Replaces {item}, {others} and {param} in an argument list. A list parameter written as a whole
-// element of an array is spliced into it.
-function substitute(value, ctx) {
-  if (Array.isArray(value)) {
-    return value.flatMap((element) => {
-      const whole = typeof element === 'string' ? /^\{([a-z_]+)\}$/.exec(element) : null;
-      if (whole && whole[1] === 'others') return ctx.others;
-      if (whole && whole[1] !== 'item' && ctx.values[whole[1]] !== undefined) return ctx.values[whole[1]];
-      return [substitute(element, ctx)];
-    });
-  }
-  if (typeof value === 'string') return value.replace(/\{item\}/g, ctx.item);
-  return value;
-}
-
 const concrete = (list, ctx) => list.map((item) => {
   const [name] = Object.keys(item);
   return { name, args: substitute(item[name], ctx) };
@@ -224,18 +196,6 @@ export function phpValue(value) {
 }
 
 const phpNew = ({ name, args }) => `new ${name}(${args.map(phpValue).join(', ')})`;
-
-// Markdown stripped, and any clause that talks about Pest dropped: no generated file may mention it.
-export function becauseText(id, rule) {
-  const plain = rule
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const kept = plain.split(/(?<=[.;]) /).filter((clause) => !NOT_GENERATED.test(clause));
-  return `${id}: ${kept.join(' ').replace(/;$/, '.')}`;
-}
 
 export function renderRule(rule, because, { never = false, probe = false } = {}) {
   const selector = probe ? (rule.probe_that ?? rule.that) : rule.that;
@@ -336,37 +296,6 @@ export function renderCrossConfig({ rules, because, ids }) {
 
 // ---- examples to PHP ---------------------------------------------------------------------
 
-// Short names a fragment binds itself: `use` imports (or their aliases) and the types it declares.
-function boundNames(code) {
-  const names = new Set();
-  for (const m of code.matchAll(/^use\s+(?:function\s+|const\s+)?([^;]+);/gm)) {
-    const group = /^(.*?)\\\{(.*)\}$/s.exec(m[1]);
-    for (const part of (group ? group[2] : m[1]).split(',')) {
-      const alias = /\bas\s+(\w+)\s*$/i.exec(part);
-      names.add(alias ? alias[1] : part.trim().split('\\').pop());
-    }
-  }
-  for (const m of code.matchAll(/\b(?:class|interface|enum|trait)\s+(\w+)/g)) names.add(m[1]);
-  return names;
-}
-
-// The fragment as a PHP file: `<?php` (a leading one of its own is dropped), its `declare(strict_types=1);` line when it has
-// one (PHP wants it first), its first `namespace` line, `use` lines for the mapped short names it uses but neither
-// imports nor declares, then the rest. Without them a short name resolves into the fragment's own namespace.
-export function buildExample(fragment, imports) {
-  let body = fragment.replace(/\r\n/g, '\n').replace(/^\s*<\?php[ \t]*\n?/, '');
-  const declare = /^\s*declare\(\s*strict_types\s*=\s*1\s*\);[ \t]*\n?/.exec(body);
-  if (declare) body = body.slice(declare[0].length);
-  const namespace = /^namespace\s+[^;{\n]+;[ \t]*\n?/m.exec(body);
-  if (namespace) body = body.replace(namespace[0], '');
-  const bound = boundNames(body);
-  const prelude = Object.entries(imports)
-    .filter(([name]) => !bound.has(name) && new RegExp(`(?<![\\w\\\\$])${name}(?!\\w)`).test(body))
-    .map(([name, fqcn]) => (fqcn.split('\\').pop() === name ? `use ${fqcn};` : `use ${fqcn} as ${name};`));
-  return ['<?php', declare ? 'declare(strict_types=1);' : undefined, namespace ? namespace[0].trimEnd() : undefined, ...prelude, '', body]
-    .filter((line) => line !== undefined).join('\n');
-}
-
 // ---- PHPArkitect output ------------------------------------------------------------------
 
 // A parse error exits 1 like a violation and still prints `totalViolations: 0` on stdout; only stderr says
@@ -453,29 +382,29 @@ export function reconcile(rows) {
 
 // ---- writing statuses --------------------------------------------------------------------
 
-// Sets the PHPArkitect check's `status` of one entry in the catalog file's text and touches nothing else.
-export function setCheckStatus(text, id, status) {
+// Sets the `status` of one entry's check of the given tool in the catalog file's text and touches nothing else.
+export function setCheckStatus(text, id, status, tool = 'PHPArkitect') {
   const start = new RegExp(`"id":\\s*"${id}"`).exec(text);
   if (!start) throw new Error(`${id}: not found in the catalog file`);
   const from = start.index + start[0].length;
   const next = /"id":\s*"/g;
   next.lastIndex = from;
   const to = next.exec(text)?.index ?? text.length;
-  const check = /("tool":\s*"PHPArkitect"(?:(?!"tool")[\s\S])*?"status":\s*")[a-z]+(")/.exec(text.slice(from, to));
-  if (!check) throw new Error(`${id}: no PHPArkitect check status found`);
+  const check = new RegExp(`("tool":\\s*"${tool}"(?:(?!"tool")[\\s\\S])*?"status":\\s*")[a-z]+(")`).exec(text.slice(from, to));
+  if (!check) throw new Error(`${id}: no ${tool} check status found`);
   const at = from + check.index;
   return text.slice(0, at) + check[1] + status + check[2] + text.slice(at + check[0].length);
 }
 
 export function writeStatuses(root, catalog, changes) {
   const byFile = new Map();
-  for (const [id, status] of changes) {
-    const { file } = catalog.phparkitect.get(id);
-    byFile.set(file, [...(byFile.get(file) ?? []), [id, status]]);
+  for (const [id, status, tool = 'PHPArkitect'] of changes) {
+    const { file } = catalog.byTool[tool].get(id);
+    byFile.set(file, [...(byFile.get(file) ?? []), [id, status, tool]]);
   }
   for (const [file, list] of byFile) {
     const target = path.join(root, file);
-    writeFileSync(target, list.reduce((text, [id, status]) => setCheckStatus(text, id, status), readFileSync(target, 'utf8')));
+    writeFileSync(target, list.reduce((text, [id, status, tool]) => setCheckStatus(text, id, status, tool), readFileSync(target, 'utf8')));
   }
 }
 
