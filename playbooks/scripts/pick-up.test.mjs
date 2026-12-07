@@ -2057,6 +2057,7 @@ test('claim output carries parent and children: child issue, parent issue, plain
     issues: { [R]: [issue(1, ['factory', 'plan-approved'], { state: 'CLOSED', body: 'Children: #2, x/y#3' }), issue(2, ['factory'], { state: 'CLOSED' }), issue(3, ['factory'], { state: 'CLOSED' })] },
     labels: allLabels(),
   });
+  g.d.gh.issueState = () => 'CLOSED'; // the cross-repo child x/y#3 is not in the fake
   const parent = await cmdClaim(g.d, { repos: [R], runId: 'a', dryRun: false, only: { repo: R, issue: 1 } });
   assert.equal(parent.status, 'claimed');
   assert.equal(parent.action, 'archive');
