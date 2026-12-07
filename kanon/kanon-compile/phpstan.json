@@ -153,7 +153,8 @@
             ]
           }
         ]
-      }
+      },
+      "draft": "Item 2 of 2 reports nothing on the bad example."
     },
     "SYM-005": {
       "draft": "No spec yet."

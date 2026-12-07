@@ -551,17 +551,18 @@ function toolPlans(specs, run, runners) {
 }
 
 // `run` runs PHPArkitect; `runners` may replace the PHPStan and Deptrac runs.
-export function prove(root, { write }, run = runPhparkitect, runners = {}) {
+export function prove(root, { write, only }, run = runPhparkitect, runners = {}) {
   const catalog = loadCatalog(root);
   const specs = loadSpecs(root);
   const problems = checkAll(specs, catalog);
   if (problems.length > 0) return { lines: problems, code: 1 };
+  if (only && write) return { lines: ['--only cannot be combined with --write'], code: 2 };
   const plans = toolPlans(specs, run, runners).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
   const missing = plans.filter((plan) => plan.binMissing()).map((plan) => MISSING_BIN[plan.tool]());
   if (missing.length > 0) return { lines: missing, code: 1 };
   const rows = plans.map((plan) => ({
     plan,
-    rows: [...catalog.byTool[plan.tool].values()].map((item) => {
+    rows: [...catalog.byTool[plan.tool].values()].filter((item) => !only || only.has(item.id)).map((item) => {
       const entrySpec = plan.spec.entries[item.id];
       const result = plan.provable(entrySpec) ? plan.prove(item, entrySpec, othersOf(item, catalog, specs)) : undefined;
       return { id: item.id, status: item.check.status, spec: entrySpec, result };
@@ -682,7 +683,7 @@ function deptracCommand(root, options) {
 
 const USAGE = [
   'usage: compile.mjs check [--root <dir>]',
-  '       compile.mjs prove [--write] [--root <dir>]',
+  '       compile.mjs prove [--write | --only <ID,ID>] [--root <dir>]',
   '       compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]',
   '       compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]',
   '       compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]',
@@ -692,7 +693,7 @@ function parseArgs(argv) {
   const [command, ...rest] = argv;
   const compiling = ['phparkitect', 'phpstan', 'deptrac'];
   const flags = { check: [], prove: ['--write'], phparkitect: [], phpstan: [], deptrac: [] }[command];
-  const valued = compiling.includes(command) ? ['--root', '--params', '--out', '--stack'] : ['--root'];
+  const valued = compiling.includes(command) ? ['--root', '--params', '--out', '--stack'] : command === 'prove' ? ['--root', '--only'] : ['--root'];
   if (!flags) return {};
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
   for (let i = 0; i < rest.length; i += 1) {
@@ -702,6 +703,7 @@ function parseArgs(argv) {
   }
   if (compiling.includes(command) && (!options.params || !options.out || !Object.hasOwn(STACKS, options.stack))) return {};
   options.root = path.resolve(options.root);
+  if (options.only !== undefined) options.only = new Set(options.only.split(',').filter(Boolean));
   return { command, options };
 }
 
