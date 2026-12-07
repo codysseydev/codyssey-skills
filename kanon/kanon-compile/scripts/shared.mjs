@@ -1,5 +1,7 @@
 // Helpers shared by the PHPArkitect, PHPStan and Deptrac targets of kanon-compile.
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -151,4 +153,22 @@ export function crashText(tool, bin, { stdout, stderr }) {
   if (/ENOENT/.test(text)) return `vendor/bin/${bin} is missing: run "composer install --working-dir=kanon/kanon-compile"`;
   const line = text.split('\n').map((l) => l.trim()).find((l) => /error|exception|fatal/i.test(l));
   return line ?? `${tool} printed no report`;
+}
+
+// Whether `php -l` accepts the file text. Without php the answer is yes: the tool's own run then reports the crash.
+const lintCache = new Map();
+export function phpParses(code) {
+  if (!lintCache.has(code)) lintCache.set(code, lint(code));
+  return lintCache.get(code);
+}
+
+function lint(code) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-lint-'));
+  try {
+    writeFileSync(path.join(dir, 'Example.php'), code);
+    const run = spawnSync('php', ['-l', path.join(dir, 'Example.php')], { encoding: 'utf8' });
+    return run.error !== undefined || run.status === 0;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }

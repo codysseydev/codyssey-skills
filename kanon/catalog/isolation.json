@@ -27,6 +27,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's model\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function handle(Order $order): void\n    {\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nuse Framework\\Bus\\CommandHandler; // shared infrastructure\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nfinal readonly class IssueInvoiceCommandHandler implements CommandHandler\n{\n    public function onOrderPlaced(OrderPlaced $event): void\n    {\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -156,6 +160,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Invoices;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\BelongsTo;\nuse Orders\\Order\\Order; // another module's model\n\nfinal class Invoice extends Model\n{\n    public function order(): BelongsTo\n    {\n        return $this->belongsTo(Order::class);\n    }\n}",
+            "good": "namespace Billing\\Invoices;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Invoice extends Model\n{\n    // order_id is a plain ULID column; no relationship to the Orders module\n    protected $fillable = ['order_id', 'total_in_cents'];\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -251,6 +259,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Web\\Orders;\n\nuse Admin\\Users\\Models\\User; // another application's model\n\nfinal readonly class ListOrdersQueryHandler\n{\n    public function handle(User $user): array\n    {\n        return [];\n    }\n}",
+            "good": "namespace Web\\Orders;\n\nuse Illuminate\\Support\\Collection;\nuse Web\\Orders\\Models\\Order; // the same application\n\nfinal readonly class ListOrdersQueryHandler\n{\n    public function handle(string $customerId): Collection\n    {\n        return Order::query()->where('customer_id', $customerId)->get();\n    }\n}"
+          },
           "status": "active"
         },
         {
@@ -282,6 +294,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Admin\\Providers;\n\nuse Admin\\Listeners\\NotifyAdmins;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\nuse Web\\Orders\\Events\\OrderPlaced; // another application's event\n\nfinal class AdminEventServiceProvider extends EventServiceProvider\n{\n    protected $listen = [\n        OrderPlaced::class => [NotifyAdmins::class],\n    ];\n}",
+            "good": "namespace Admin\\Providers;\n\nuse Admin\\Events\\InvoiceVoided; // this application's own event\nuse Admin\\Listeners\\NotifyAdmins;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\n\nfinal class AdminEventServiceProvider extends EventServiceProvider\n{\n    protected $listen = [\n        InvoiceVoided::class => [NotifyAdmins::class],\n    ];\n}"
+          },
           "status": "active"
         },
         {

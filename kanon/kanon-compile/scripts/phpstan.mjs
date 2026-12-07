@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   COMPILE_DIR, STACKS, becauseText, buildExample, checkToolEntries, crashText, hasClass, isPlainObject, isStringList,
-  substitute, tokenProblems, tokensIn,
+  phpParses, substitute, tokenProblems, tokensIn,
 } from './shared.mjs';
 
 export const phpstanBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phpstan');
@@ -303,8 +303,14 @@ function proveWithCache({ id, entry }, spec, entrySpec, run, others, cache) {
   };
   const own = judgeStan({ bad: once(bad), good: once(good), units, goodHasClass: good ? hasClass(good) : false });
   if (!own.proven || others.length === 0) return own;
-  const { parsed, written } = stanDir(others.map((o) => [`${o.id}/Example.php`, buildExample(o.good, o.imports)]), config, run);
+  const sources = others.map((o) => [o.id, buildExample(o.good, o.imports)]).filter(([, code]) => phpParses(code));
+  if (sources.length === 0) return own;
+  const { parsed, written } = stanDir(sources.map(([id, code]) => [`${id}/Example.php`, code]), config, run);
   if (parsed.crashed) return { proven: false, crashed: true, reason: `PHPStan could not run the check: ${parsed.crashed}` };
+  const unparsed = written.filter((file) => !resultFor(parsed, file).parsed).map((file) => path.basename(path.dirname(file)));
+  if (unparsed.length > 0) {
+    return { proven: false, crashed: true, reason: `PHPStan could not parse the good example of ${unparsed.join(', ')}, so the cross-check is incomplete` };
+  }
   const conflicts = written
     .filter((file) => tallyOf(units, resultFor(parsed, file).identifiers).some((n) => n > 0))
     .map((file) => path.basename(path.dirname(file)))

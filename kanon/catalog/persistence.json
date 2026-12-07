@@ -155,7 +155,7 @@
           ],
           "examples": {
             "bad": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nclass InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n}",
-            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nfinal class InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n\n    public function paid(): static\n    {\n        return $this->state(fn (): array => ['paid_at' => now()]);\n    }\n}"
+            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nfinal class InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n\n    /**\n     * @return array<string, mixed>\n     */\n    public function definition(): array\n    {\n        return ['number' => fake()->unique()->numerify('INV-####'), 'paid_at' => null];\n    }\n\n    public function paid(): static\n    {\n        return $this->state(fn (): array => ['paid_at' => now()]);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
@@ -190,6 +190,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Reporting\\ExportRevenue;\n\nfinal readonly class ExportRevenueQueryHandler\n{\n    public function __invoke(ExportRevenueQuery $query): string\n    {\n        return env('REPORTS_DISK') . '/' . $query->month . '.csv';\n    }\n}",
+            "good": "namespace App\\Reporting\\ExportRevenue;\n\nfinal readonly class ExportRevenueQueryHandler\n{\n    public function __invoke(ExportRevenueQuery $query): string\n    {\n        return config('reports.disk') . '/' . $query->month . '.csv';\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
           ],

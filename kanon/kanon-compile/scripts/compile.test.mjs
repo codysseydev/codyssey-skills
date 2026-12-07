@@ -1040,3 +1040,21 @@ test('no Pest: no rendered neon or YAML holds pest, arch( or expect(, in any cas
     assert.doesNotMatch(compileStan(real, realSpecs.phpstan, {}, stack).neon, forbidden, stack);
   }
 });
+
+test('PHPStan cross-check fails closed on a good example that does not parse', () => {
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const entrySpec = { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } };
+  const run = (config, files) => ({
+    stdout: stanReport(Object.fromEntries(files.map((f) => {
+      const text = readFileSync(f, 'utf8');
+      return [f, text.includes('getenv') ? ['kanon.X001.1'] : text.includes('Oops') ? ['phpstan.parse'] : []];
+    }))),
+    stderr: files.some((f) => readFileSync(f, 'utf8').includes('Oops')) ? 'Result is incomplete because of severe errors.' : '',
+  });
+  const ok = proveStanEntry(entry, {}, entrySpec, run, [{ id: 'X-002', good: 'class Fine {}', imports: {} }]);
+  assert.deepEqual(ok, { proven: true });
+  const unparsed = parseStan({ stdout: stanReport({ '/a/X-002/Example.php': ['phpstan.parse'] }), stderr: 'Result is incomplete because of severe errors.' });
+  assert.equal(resultFor(unparsed, '/a/X-002/Example.php').parsed, false);
+  const filtered = proveStanEntry(entry, {}, entrySpec, run, [{ id: 'X-002', good: 'class { Oops', imports: {} }]);
+  assert.deepEqual(filtered, { proven: true });
+});

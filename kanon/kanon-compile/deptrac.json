@@ -1,28 +1,127 @@
 {
   "entries": {
     "AUTH-007": {
-      "draft": "No spec yet."
+      "layers": {
+        "from": "{admin_namespaces}",
+        "to": "{customer_role_enum_namespaces}"
+      },
+      "proof_params": {
+        "admin_namespaces": [
+          "Admin"
+        ],
+        "customer_role_enum_namespaces": [
+          "Web\\Auth\\CustomerRole"
+        ]
+      }
     },
     "INT-001": {
-      "draft": "No spec yet."
+      "layers": {
+        "from": "{handler_class_names}",
+        "to": "{vendor_sdk_namespaces}"
+      },
+      "proof_params": {
+        "handler_class_names": [
+          "*Handler",
+          "*Job"
+        ],
+        "vendor_sdk_namespaces": [
+          "Stripe",
+          "GuzzleHttp"
+        ]
+      }
     },
     "ISO-001": {
-      "draft": "No spec yet."
+      "layers": {
+        "per": "modules",
+        "shared": [
+          "Framework",
+          "Shared"
+        ],
+        "allow": "{cross_module_allowed}"
+      },
+      "proof_params": {
+        "modules": [
+          "Billing",
+          "Orders"
+        ],
+        "cross_module_allowed": [
+          "Orders\\PlaceOrder\\OrderPlaced"
+        ]
+      }
     },
     "ISO-005": {
-      "draft": "No spec yet."
+      "layers": {
+        "per": "modules",
+        "shared": [
+          "Framework",
+          "Shared"
+        ],
+        "allow": "{cross_module_allowed}"
+      },
+      "proof_params": {
+        "modules": [
+          "Billing",
+          "Orders"
+        ],
+        "cross_module_allowed": [
+          "Orders\\PlaceOrder\\OrderPlaced"
+        ]
+      }
     },
     "ISO-009": {
-      "draft": "No spec yet."
+      "layers": {
+        "per": "applications"
+      },
+      "proof_params": {
+        "applications": [
+          "Admin",
+          "Web"
+        ]
+      }
     },
     "ISO-011": {
-      "draft": "No spec yet."
+      "layers": {
+        "per": "applications"
+      },
+      "proof_params": {
+        "applications": [
+          "Admin",
+          "Web"
+        ]
+      }
     },
     "SYM-063": {
-      "draft": "No spec yet."
+      "layers": {
+        "from": "{admin_namespaces}",
+        "to": "{customer_role_enum_namespaces}"
+      },
+      "proof_params": {
+        "admin_namespaces": [
+          "*ListUsersController"
+        ],
+        "customer_role_enum_namespaces": [
+          "*CustomerRole"
+        ]
+      }
     },
     "SYM-101": {
-      "draft": "No spec yet."
+      "layers": {
+        "per": "modules",
+        "shared": [
+          "Framework"
+        ],
+        "allow": "{cross_module_allowed}"
+      },
+      "proof_params": {
+        "modules": [
+          "Billing",
+          "Orders"
+        ],
+        "cross_module_allowed": [
+          "Orders\\PlaceOrder\\OrderPlaced",
+          "Billing\\IssueInvoice\\OrderTotals"
+        ]
+      }
     }
   }
 }

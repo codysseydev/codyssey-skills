@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  COMPILE_DIR, STACKS, buildExample, checkToolEntries, crashText, isPlainObject, isStringList, substitute,
+  COMPILE_DIR, STACKS, buildExample, checkToolEntries, crashText, isPlainObject, isStringList, phpParses, substitute,
   tokenProblems, tokensIn,
 } from './shared.mjs';
 
@@ -128,15 +128,9 @@ const quote = (text) => `'${text.replace(/'/g, "''")}'`;
 function renderCollector(layer) {
   const lines = ['    - name: ' + quote(layer.name), '      collectors:'];
   const one = (regex, pad) => [`${pad}- type: classLike`, `${pad}  value: ${quote(regex)}`];
-  if (layer.include.length === 1 && layer.exclude.length === 0) return [...lines, ...one(layer.include[0], '        ')];
-  lines.push('        - type: bool', '          must:');
-  const includes = layer.include.length > 1
-    ? ['            - type: bool', '              should:', ...layer.include.flatMap((r) => one(r, '                '))]
-    : one(layer.include[0], '            ');
-  lines.push(...includes);
-  if (layer.exclude.length > 0) {
-    lines.push('          must_not:', ...layer.exclude.flatMap((r) => one(r, '            ')));
-  }
+  if (layer.exclude.length === 0) return [...lines, ...layer.include.flatMap((r) => one(r, '        '))];
+  lines.push('        - type: bool', '          must:', ...one(layer.include.join('|'), '            '));
+  lines.push('          must_not:', ...layer.exclude.flatMap((r) => one(r, '            ')));
   return lines;
 }
 
@@ -243,8 +237,11 @@ export function proveDeptracEntry({ id, entry }, spec, entrySpec, run = runDeptr
   const once = (code) => (code ? analyseDir(yaml, [['Example.php', buildExample(code, imports)]], run) : undefined);
   const own = judgeDeptrac({ bad: once(bad), good: once(good) });
   if (!own.proven || others.length === 0) return own;
-  const cross = analyseDir(yaml, others.map((o) => [`${o.id}/Example.php`, buildExample(o.good, o.imports)]), run);
+  const sources = others.map((o) => [o.id, buildExample(o.good, o.imports)]).filter(([, code]) => phpParses(code));
+  if (sources.length === 0) return own;
+  const cross = analyseDir(yaml, sources.map(([id, code]) => [`${id}/Example.php`, code]), run);
   if (cross.crashed) return { proven: false, crashed: true, reason: `Deptrac could not run the layers: ${cross.crashed}` };
+  if (!cross.parsed) return { proven: false, crashed: true, reason: 'Deptrac reported analysis errors on the good examples, so the cross-check is incomplete' };
   const conflicts = Object.entries(cross.files)
     .filter(([, count]) => count > 0)
     .map(([file]) => /\/src\/([^/]+)\/Example\.php$/.exec(file)?.[1])

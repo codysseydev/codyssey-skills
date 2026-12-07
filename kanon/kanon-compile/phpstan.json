@@ -1,13 +1,154 @@
 {
   "entries": {
     "AUTH-001": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Illuminate\\Http\\Request::input()",
+              "Illuminate\\Http\\Request::get()",
+              "Illuminate\\Http\\Request::query()",
+              "Illuminate\\Http\\Request::post()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "key",
+                "value": "user_id"
+              },
+              {
+                "position": 1,
+                "name": "key",
+                "value": "team_id"
+              },
+              {
+                "position": 1,
+                "name": "key",
+                "value": "role"
+              }
+            ],
+            "probe": [
+              "'user_id'"
+            ]
+          },
+          {
+            "method": "Illuminate\\Http\\Request::__get()",
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller"
+            ]
+          }
+        ]
+      },
+      "draft": "Does not flag a request property read such as $request->user_id. Item 2 of 2, the Request::__get() sentinel, reports nothing on the bad example."
     },
     "AUTH-003": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedStaticCalls": [
+          {
+            "method": "Illuminate\\Database\\Eloquent\\Model::find()",
+            "disallowInInstanceOf": [
+              "*Handler"
+            ]
+          }
+        ],
+        "disallowedMethodCalls": [
+          {
+            "method": "Illuminate\\Database\\Eloquent\\Builder::find()",
+            "disallowInInstanceOf": [
+              "*Handler"
+            ]
+          }
+        ]
+      }
     },
     "AUTH-004": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "abort()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "code",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "403"
+            ]
+          },
+          {
+            "function": [
+              "abort_if()",
+              "abort_unless()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "code",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "true",
+              "403"
+            ]
+          }
+        ],
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Illuminate\\Contracts\\Routing\\ResponseFactory::json()",
+              "Illuminate\\Contracts\\Routing\\ResponseFactory::make()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "[]",
+              "403"
+            ]
+          },
+          {
+            "method": [
+              "Illuminate\\Http\\JsonResponse::__construct()",
+              "Illuminate\\Http\\Response::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "[]",
+              "403"
+            ]
+          }
+        ]
+      }
     },
     "AUTH-005": {
       "draft": "No spec yet."
@@ -31,7 +172,16 @@
       "draft": "No spec yet."
     },
     "HTTP-009": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Illuminate\\Http\\Request::isMethod()",
+            "disallowInInstanceOf": [
+              "Illuminate\\Foundation\\Http\\FormRequest"
+            ]
+          }
+        ]
+      }
     },
     "HTTP-015": {
       "draft": "No spec yet."
@@ -46,7 +196,16 @@
       "draft": "No spec yet."
     },
     "INT-011": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "env()",
+            "allowIn": [
+              "config/*"
+            ]
+          }
+        ]
+      }
     },
     "ISO-013": {
       "draft": "Needs a custom PHPStan rule."
@@ -82,10 +241,64 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "MD-032": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedClasses": [
+          {
+            "class": [
+              "RuntimeException",
+              "LogicException",
+              "InvalidArgumentException",
+              "DomainException",
+              "UnexpectedValueException",
+              "Exception"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
+              "Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException",
+              "Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException",
+              "Symfony\\Component\\HttpKernel\\Exception\\HttpException"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
+              "Illuminate\\Auth\\Access\\AuthorizationException",
+              "Illuminate\\Http\\Exceptions\\HttpResponseException"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          }
+        ],
+        "disallowedFunctionCalls": [
+          {
+            "function": [
+              "abort()",
+              "abort_if()",
+              "abort_unless()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          }
+        ]
+      }
     },
     "MD-033": {
-      "draft": "No spec yet."
+      "level": 6,
+      "identifiers": [
+        "missingType.iterableValue"
+      ]
     },
     "PERF-003": {
       "draft": "No spec yet."
@@ -97,13 +310,41 @@
       "draft": "No spec yet."
     },
     "PERS-007": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "env()",
+            "allowIn": [
+              "config/*"
+            ]
+          }
+        ]
+      }
     },
     "PERS-009": {
       "draft": "No spec yet."
     },
     "PHP-001": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": [
+              "app()",
+              "resolve()"
+            ]
+          }
+        ],
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Illuminate\\Contracts\\Container\\Container::get()",
+              "Illuminate\\Contracts\\Container\\Container::make()",
+              "Psr\\Container\\ContainerInterface::get()"
+            ]
+          }
+        ]
+      },
+      "draft": "The check trips on the good example of SYM-005."
     },
     "PHP-002": {
       "draft": "No spec yet."
@@ -115,22 +356,86 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "PHP-018": {
-      "draft": "No spec yet."
+      "level": 6,
+      "identifiers": [
+        "missingType.iterableValue"
+      ]
     },
     "PHP-022": {
       "draft": "Needs a custom PHPStan rule."
     },
     "PHP-030": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "RuntimeException::__construct()",
+              "Symfony\\Component\\HttpKernel\\Exception\\*HttpException::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "{domain_class_names}"
+            ]
+          }
+        ]
+      },
+      "proof_params": {
+        "domain_class_names": [
+          "Booking\\Domain\\*"
+        ]
+      }
     },
     "PHP-041": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "DateTimeImmutable::__construct()",
+            "allowParamsAnywhereAnyValue": [
+              {
+                "position": 1,
+                "name": "datetime"
+              }
+            ]
+          },
+          {
+            "method": "DateTimeImmutable::__construct()",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 1,
+                "name": "datetime",
+                "value": "now"
+              }
+            ]
+          }
+        ],
+        "disallowedFunctionCalls": [
+          {
+            "function": "time()"
+          },
+          {
+            "function": "date()",
+            "allowParamsAnywhereAnyValue": [
+              {
+                "position": 2,
+                "name": "timestamp"
+              }
+            ]
+          }
+        ]
+      },
+      "draft": "Items 1, 3 and 4 of 4 report nothing on the bad example."
     },
     "PHP-043": {
       "draft": "No spec yet."
     },
     "SYM-001": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Psr\\Container\\ContainerInterface::get()"
+          }
+        ]
+      },
+      "draft": "The check trips on the good example of SYM-005."
     },
     "SYM-004": {
       "disallowed": {
@@ -157,7 +462,7 @@
       "draft": "Item 2 of 2 reports nothing on the bad example."
     },
     "SYM-005": {
-      "draft": "No spec yet."
+      "draft": "Narrows SYM-001, no check of its own."
     },
     "SYM-012": {
       "draft": "Needs a custom PHPStan rule."
@@ -175,7 +480,32 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-027": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Doctrine\\ORM\\EntityManagerInterface::flush()",
+              "Doctrine\\ORM\\EntityManagerInterface::wrapInTransaction()",
+              "Doctrine\\ORM\\EntityManagerInterface::beginTransaction()",
+              "Doctrine\\ORM\\EntityManagerInterface::commit()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller",
+              "{entity_namespaces}",
+              "{domain_class_names}"
+            ]
+          }
+        ]
+      },
+      "proof_params": {
+        "entity_namespaces": [
+          "Billing\\Invoice"
+        ],
+        "domain_class_names": [
+          "Billing\\Domain\\*"
+        ]
+      }
     },
     "SYM-029": {
       "draft": "Needs a custom PHPStan rule."
@@ -184,7 +514,17 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-039": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedClasses": [
+          {
+            "class": "Symfony\\Component\\Validator\\Validator\\ValidatorInterface",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example does not parse as PHP."
     },
     "SYM-048": {
       "draft": "Needs a custom PHPStan rule."
@@ -196,19 +536,85 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-059": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Doctrine\\ORM\\EntityRepository::find()",
+            "disallowInInstanceOf": [
+              "*Handler"
+            ]
+          }
+        ]
+      }
     },
     "SYM-060": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Symfony\\Component\\HttpFoundation\\Response::__construct()",
+              "Symfony\\Component\\HttpFoundation\\JsonResponse::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "status: 403"
+            ]
+          }
+        ]
+      }
     },
     "SYM-061": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedAttributes": [
+          {
+            "attribute": "Symfony\\Component\\Security\\Http\\Attribute\\IsGranted",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 1,
+                "name": "attribute",
+                "typeString": "string"
+              }
+            ],
+            "probe": [
+              "'post.publish'"
+            ]
+          }
+        ]
+      },
+      "draft": "The good example trips the check (1 finding(s))."
     },
     "SYM-066": {
       "draft": "No spec yet."
     },
     "SYM-069": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "RuntimeException::__construct()",
+              "Symfony\\Component\\HttpKernel\\Exception\\*HttpException::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "{entity_namespaces}"
+            ]
+          }
+        ]
+      },
+      "proof_params": {
+        "entity_namespaces": [
+          "Billing\\Subscription\\Subscription"
+        ]
+      }
     },
     "SYM-072": {
       "draft": "Needs a custom PHPStan rule."
@@ -223,19 +629,66 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-096": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Doctrine\\ORM\\EntityRepository::findAll()"
+          }
+        ]
+      }
     },
     "SYM-098": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedAttributes": [
+          {
+            "attribute": [
+              "Doctrine\\ORM\\Mapping\\OneToMany",
+              "Doctrine\\ORM\\Mapping\\ManyToOne",
+              "Doctrine\\ORM\\Mapping\\OneToOne",
+              "Doctrine\\ORM\\Mapping\\ManyToMany"
+            ],
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 4,
+                "name": "fetch",
+                "value": "EAGER"
+              }
+            ],
+            "probe": [
+              "fetch: 'EAGER'"
+            ]
+          }
+        ]
+      }
     },
     "SYM-108": {
       "draft": "No spec yet."
     },
     "SYM-111": {
-      "draft": "Needs a custom PHPStan rule."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Doctrine\\ORM\\EntityManagerInterface::persist()",
+            "allowExceptInInstanceOf": [
+              "*Test"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example trips nothing."
     },
     "SYM-116": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedStaticCalls": [
+          {
+            "method": "PHPUnit\\Framework\\Assert::assertEquals()",
+            "disallowInInstanceOf": [
+              "*Test"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example trips nothing."
     },
     "TEST-001": {
       "draft": "No spec yet."
@@ -244,10 +697,28 @@
       "draft": "No spec yet."
     },
     "TEST-005": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedStaticCalls": [
+          {
+            "method": "Illuminate\\Database\\Eloquent\\Model::create()",
+            "disallowInInstanceOf": [
+              "PHPUnit\\Framework\\TestCase"
+            ]
+          }
+        ]
+      }
     },
     "TEST-010": {
-      "draft": "No spec yet."
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "PHPUnit\\Framework\\Assert::assertEquals()",
+            "disallowInInstanceOf": [
+              "PHPUnit\\Framework\\TestCase"
+            ]
+          }
+        ]
+      }
     }
   }
 }
