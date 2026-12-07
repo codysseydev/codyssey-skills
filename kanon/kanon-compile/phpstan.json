@@ -153,25 +153,25 @@
       "draft": "response()->noContent(403), response()->view(..., 403) and response('', 403) are not reported."
     },
     "AUTH-005": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It needs the class's own declared methods, which no call ban sees."
     },
     "AUTH-006": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It inspects whether a middleware argument is a string literal."
     },
     "FIL-010": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks the declared type of a method's first parameter."
     },
     "FIL-011": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. A call ban scopes to a class, not to the getStats() method, and model calls are not resolvable without Larastan."
     },
     "FIL-012": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It reads the default value of a property declaration."
     },
     "FIL-014": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. A ban on TextInput::numeric() cannot tell an id field from another one."
     },
     "HTTP-004": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks the declared type of a controller action parameter."
     },
     "HTTP-009": {
       "disallowed": {
@@ -186,16 +186,16 @@
       }
     },
     "HTTP-015": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It follows validated() into create() or update()."
     },
     "HTTP-018": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks the declared return type of a controller action."
     },
     "HTTP-029": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It needs to know a class declares no $tries or $backoff property."
     },
     "INT-010": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks for a promoted constructor property by name."
     },
     "INT-011": {
       "disallowed": {
@@ -219,7 +219,7 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "MD-004": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. Core missingType.return flags every method, not only relationship methods."
     },
     "MD-005": {
       "draft": "Needs larastan, which this PR does not pin: PHPStan does not read the @use HasFactory generic without it."
@@ -303,13 +303,13 @@
       ]
     },
     "PERF-003": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. disallowedProperties covers property reads, not a property declaration."
     },
     "PERS-001": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It reads the body of a migration's down() method."
     },
     "PERS-004": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It needs the table a ->foreign() call references and who owns it."
     },
     "PERS-007": {
       "disallowed": {
@@ -324,7 +324,7 @@
       }
     },
     "PERS-009": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It reads a property declaration and the provider's discovery setting."
     },
     "PHP-001": {
       "disallowed": {
@@ -349,7 +349,7 @@
       "draft": "The check trips on the good example of SYM-005."
     },
     "PHP-002": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks for a static method declaration."
     },
     "PHP-014": {
       "draft": "Needs a custom PHPStan rule."
@@ -427,7 +427,7 @@
       "draft": "Items 1, 3 and 4 of 4 report nothing on the bad example."
     },
     "PHP-043": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks the name of a method that carries #[Test]."
     },
     "SYM-001": {
       "disallowed": {
@@ -476,7 +476,7 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-017": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks the declared return type of a bus handler by its tag."
     },
     "SYM-023": {
       "draft": "Needs a custom PHPStan rule."
@@ -664,7 +664,7 @@
       }
     },
     "SYM-108": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. The missing #[Test] attribute needs a rule, and a ban on it() alone covers half the coverage text."
     },
     "SYM-111": {
       "disallowed": {
@@ -693,10 +693,10 @@
       "draft": "The bad example trips nothing."
     },
     "TEST-001": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. The missing #[Test] attribute needs a rule, and a ban on it() and test() alone covers half the coverage text."
     },
     "TEST-003": {
-      "draft": "No spec yet."
+      "draft": "Needs a custom PHPStan rule. It checks the name of a method that carries #[Test]."
     },
     "TEST-005": {
       "disallowed": {
