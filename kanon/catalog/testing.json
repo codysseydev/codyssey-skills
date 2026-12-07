@@ -130,7 +130,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a Model::create(...) call inside a test class. It cannot tell whether a factory state exists for that model, so it over-flags.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {

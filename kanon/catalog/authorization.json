@@ -95,7 +95,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a `find()` call on a model inside a handler class. Cannot tell whether the model is owned or whether the check after it is an ownership check, so each finding needs review.",
-              "status": "verified"
+              "status": "draft"
             }
           ],
           "examples": {

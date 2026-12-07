@@ -65,7 +65,7 @@
           }
         ]
       },
-      "draft": "Team::find() forwarded through Model::__callStatic is not reported without Larastan, and Team::query()->find() is not reported when query() returns a Builder|static union."
+      "draft": "Team::find() forwarded through Model::__callStatic is not reported without Larastan."
     },
     "AUTH-004": {
       "disallowed": {
@@ -149,8 +149,7 @@
             ]
           }
         ]
-      },
-      "draft": "response()->noContent(403), response()->view(..., 403) and response('', 403) are not reported."
+      }
     },
     "AUTH-005": {
       "draft": "Needs a custom PHPStan rule. It needs the class's own declared methods, which no call ban sees."
@@ -177,7 +176,7 @@
       "disallowed": {
         "disallowedMethodCalls": [
           {
-            "method": "Illuminate\\Http\\Request::isMethod()",
+            "method": "Symfony\\Component\\HttpFoundation\\Request::isMethod()",
             "disallowInInstanceOf": [
               "Illuminate\\Foundation\\Http\\FormRequest"
             ]
@@ -486,7 +485,7 @@
         "disallowedMethodCalls": [
           {
             "method": [
-              "Doctrine\\ORM\\EntityManagerInterface::flush()",
+              "Doctrine\\Persistence\\ObjectManager::flush()",
               "Doctrine\\ORM\\EntityManagerInterface::wrapInTransaction()",
               "Doctrine\\ORM\\EntityManagerInterface::beginTransaction()",
               "Doctrine\\ORM\\EntityManagerInterface::commit()"

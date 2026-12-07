@@ -1,102 +1,195 @@
 <?php
 
 // Laravel and PHPUnit shells for the PHPStan proof runs (scanFiles, never emitted into a project). Only the
-// members the proofs read are declared. Symfony classes live in symfony.php, so the Illuminate response classes
-// here are standalone instead of extending them.
+// members the proofs read are declared, with the parents, signatures and docblocks of laravel/framework 12.x and
+// phpunit/phpunit 11 and 12. The Illuminate request and response classes extend the Symfony shells in symfony.php,
+// and the Container contract extends Psr\Container\ContainerInterface from the same file. `prove` scans every file in
+// this folder together, so the three files resolve each other.
 //
 // Needed by:
 //   AUTH-001  Illuminate\Http\Request (input, get, query, post, __get)
-//   AUTH-003  App\Teams\Team\Team, Eloquent Model and Builder (find)
+//   AUTH-003  App\Teams\Team\Team, Eloquent Model::query(), Model::__callStatic() and Builder::find()
 //   AUTH-004  abort(), abort_if(), abort_unless(), response(), ResponseFactory, Illuminate\Http\JsonResponse and Response
-//   HTTP-009  Illuminate\Foundation\Http\FormRequest, Request::isMethod()
+//   HTTP-009  Illuminate\Foundation\Http\FormRequest (isMethod() is declared on the Symfony Request in symfony.php)
 //   INT-011, PERS-007  env(), config()
 //   MD-032    Illuminate\Database\Eloquent\Model, Illuminate\Database\Eloquent\ModelNotFoundException
 //   PHP-001   app(), resolve(), Illuminate\Contracts\Container\Container
-//   TEST-005  App\Billing\Invoice\Invoice, Model::create(), PHPUnit\Framework\TestCase
+//   TEST-005  App\Billing\Invoice\Invoice, Model::__callStatic() (Invoice::create() has no static declaration),
+//             PHPUnit\Framework\TestCase
 //   TEST-010  PHPUnit\Framework\Assert::assertEquals() and assertSame()
 
 namespace Illuminate\Http {
-    class Request
+    class Request extends \Symfony\Component\HttpFoundation\Request
     {
-        public function input(?string $key = null, mixed $default = null): mixed {}
+        // Real: declared in the Concerns\InteractsWithInput trait that Request uses, with no native types.
+        /**
+         * @param  string|null  $key
+         * @param  mixed  $default
+         * @return mixed
+         */
+        public function input($key = null, $default = null) {}
+
+        /**
+         * @param  string|null  $key
+         * @param  string|array|null  $default
+         * @return string|array|null
+         */
+        public function query($key = null, $default = null) {}
+
+        /**
+         * @param  string|null  $key
+         * @param  string|array|null  $default
+         * @return string|array|null
+         */
+        public function post($key = null, $default = null) {}
 
         public function get(string $key, mixed $default = null): mixed {}
 
-        public function query(?string $key = null, mixed $default = null): mixed {}
-
-        public function post(?string $key = null, mixed $default = null): mixed {}
-
-        public function isMethod(string $method): bool {}
-
-        public function __get(string $key): mixed {}
+        /**
+         * @param  string  $key
+         * @return mixed
+         */
+        public function __get($key) {}
     }
 
-    class JsonResponse
+    class JsonResponse extends \Symfony\Component\HttpFoundation\JsonResponse
     {
-        public function __construct(mixed $data = null, int $status = 200, array $headers = []) {}
+        /**
+         * @param  mixed  $data
+         * @param  int  $status
+         * @param  array  $headers
+         * @param  int  $options
+         * @param  bool  $json
+         */
+        public function __construct($data = null, $status = 200, $headers = [], $options = 0, $json = false) {}
     }
 
-    class Response
+    class Response extends \Symfony\Component\HttpFoundation\Response
     {
-        public const HTTP_FORBIDDEN = 403;
-
-        public function __construct(mixed $content = '', int $status = 200, array $headers = []) {}
+        /**
+         * @param  mixed  $content
+         * @param  int  $status
+         * @param  array  $headers
+         */
+        public function __construct($content = '', $status = 200, array $headers = []) {}
     }
 }
 
 namespace Illuminate\Foundation\Http {
-    class FormRequest extends \Illuminate\Http\Request
-    {
-        public function authorize(): bool {}
-
-        public function rules(): array {}
-    }
+    class FormRequest extends \Illuminate\Http\Request {}
 }
 
 namespace Illuminate\Routing {
-    class Controller {}
+    abstract class Controller {}
+}
+
+namespace Illuminate\Contracts\Support {
+    interface Responsable {}
 }
 
 namespace Illuminate\Contracts\Routing {
     interface ResponseFactory
     {
-        public function json(mixed $data = [], int $status = 200, array $headers = [], int $options = 0): \Illuminate\Http\JsonResponse;
+        /**
+         * @param  array|string  $content
+         * @param  int  $status
+         * @param  array  $headers
+         * @return \Illuminate\Http\Response
+         */
+        public function make($content = '', $status = 200, array $headers = []);
 
-        public function make(mixed $content = '', int $status = 200, array $headers = []): \Illuminate\Http\Response;
+        /**
+         * @param  mixed  $data
+         * @param  int  $status
+         * @param  array  $headers
+         * @param  int  $options
+         * @return \Illuminate\Http\JsonResponse
+         */
+        public function json($data = [], $status = 200, array $headers = [], $options = 0);
     }
 }
 
 namespace Illuminate\Contracts\Container {
-    interface Container
+    interface Container extends \Psr\Container\ContainerInterface
     {
-        public function make(string $abstract, array $parameters = []): mixed;
+        /**
+         * @template TClass of object
+         *
+         * @param  string|class-string<TClass>  $id
+         * @return ($id is class-string<TClass> ? TClass : mixed)
+         */
+        public function get(string $id);
 
-        public function get(string $id): mixed;
+        /**
+         * @template TClass of object
+         *
+         * @param  string|class-string<TClass>  $abstract
+         * @param  array  $parameters
+         * @return ($abstract is class-string<TClass> ? TClass : mixed)
+         */
+        public function make($abstract, array $parameters = []);
     }
+}
+
+namespace Illuminate\Database {
+    class RecordsNotFoundException extends \RuntimeException {}
 }
 
 namespace Illuminate\Database\Eloquent {
-    class ModelNotFoundException extends \RuntimeException {}
+    /**
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     */
+    class ModelNotFoundException extends \Illuminate\Database\RecordsNotFoundException {}
 
+    /**
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     */
     class Builder
     {
-        public function find(mixed $id): ?Model {}
+        // Real return: ($id is (Arrayable|array) ? Collection<int, TModel> : TModel|null). Collection is not shelled.
+        /**
+         * @param  mixed  $id
+         * @param  array|string  $columns
+         * @return TModel|null
+         */
+        public function find($id, $columns = ['*']) {}
 
-        public function findOrFail(mixed $id): Model {}
+        /**
+         * @param  mixed  $id
+         * @param  array|string  $columns
+         * @return TModel
+         *
+         * @throws \Illuminate\Database\Eloquent\ModelNotFoundException<TModel>
+         */
+        public function findOrFail($id, $columns = ['*']) {}
     }
 
-    class Model
+    // Real Model declares no static find(), findOrFail() or create(). A static call goes through __callStatic, which
+    // forwards to a new instance's __call, which forwards to the Builder.
+    abstract class Model
     {
-        public static function query(): Builder {}
+        /**
+         * @return \Illuminate\Database\Eloquent\Builder<static>
+         */
+        public static function query() {}
 
-        public static function find(mixed $id): ?static {}
+        /**
+         * @param  string  $method
+         * @param  array  $parameters
+         * @return mixed
+         */
+        public function __call($method, $parameters) {}
 
-        public static function findOrFail(mixed $id): static {}
-
-        public static function create(array $attributes = []): static {}
+        /**
+         * @param  string  $method
+         * @param  array  $parameters
+         * @return mixed
+         */
+        public static function __callStatic($method, $parameters) {}
     }
 }
 
+// Fixture classes, not framework.
 namespace App\Teams\Team {
     class Team extends \Illuminate\Database\Eloquent\Model
     {
@@ -111,28 +204,72 @@ namespace App\Billing\Invoice {
 namespace PHPUnit\Framework {
     abstract class Assert
     {
-        public static function assertEquals(mixed $expected, mixed $actual, string $message = ''): void {}
+        final public static function assertEquals(mixed $expected, mixed $actual, string $message = ''): void {}
 
-        public static function assertSame(mixed $expected, mixed $actual, string $message = ''): void {}
+        final public static function assertSame(mixed $expected, mixed $actual, string $message = ''): void {}
     }
 
     abstract class TestCase extends Assert {}
 }
 
 namespace {
-    function abort(int $code, string $message = '', array $headers = []): never {}
+    /**
+     * @param  \Symfony\Component\HttpFoundation\Response|\Illuminate\Contracts\Support\Responsable|int  $code
+     * @param  string  $message
+     * @return never
+     */
+    function abort($code, $message = '', array $headers = []) {}
 
-    function abort_if(bool $boolean, int $code, string $message = '', array $headers = []): void {}
+    /**
+     * @param  bool  $boolean
+     * @param  \Symfony\Component\HttpFoundation\Response|\Illuminate\Contracts\Support\Responsable|int  $code
+     * @param  string  $message
+     */
+    function abort_if($boolean, $code, $message = '', array $headers = []): void {}
 
-    function abort_unless(bool $boolean, int $code, string $message = '', array $headers = []): void {}
+    /**
+     * @param  bool  $boolean
+     * @param  \Symfony\Component\HttpFoundation\Response|\Illuminate\Contracts\Support\Responsable|int  $code
+     * @param  string  $message
+     */
+    function abort_unless($boolean, $code, $message = '', array $headers = []): void {}
 
-    function response(mixed $content = '', int $status = 200, array $headers = []): \Illuminate\Contracts\Routing\ResponseFactory {}
+    /**
+     * @param  \Illuminate\Contracts\View\View|string|array|null  $content
+     * @param  int  $status
+     * @return ($content is null ? \Illuminate\Contracts\Routing\ResponseFactory : \Illuminate\Http\Response)
+     */
+    function response($content = null, $status = 200, array $headers = []): \Illuminate\Contracts\Routing\ResponseFactory|\Illuminate\Http\Response {}
 
-    function env(string $key, mixed $default = null): mixed {}
+    /**
+     * @param  string  $key
+     * @param  mixed  $default
+     * @return mixed
+     */
+    function env($key, $default = null) {}
 
-    function config(array|string|null $key = null, mixed $default = null): mixed {}
+    // Real return: ($key is null ? Illuminate\Config\Repository : ($key is string ? mixed : null)). Repository is not shelled.
+    /**
+     * @param  array<string, mixed>|string|null  $key
+     * @param  mixed  $default
+     * @return mixed
+     */
+    function config($key = null, $default = null) {}
 
-    function app(?string $abstract = null, array $parameters = []): mixed {}
+    // Real return: ($abstract is class-string<TClass> ? TClass : ($abstract is null ? Application : mixed)). Application is not shelled.
+    /**
+     * @template TClass of object
+     *
+     * @param  string|class-string<TClass>|null  $abstract
+     * @return ($abstract is class-string<TClass> ? TClass : mixed)
+     */
+    function app($abstract = null, array $parameters = []) {}
 
-    function resolve(string $name, array $parameters = []): mixed {}
+    /**
+     * @template TClass of object
+     *
+     * @param  string|class-string<TClass>  $name
+     * @return ($name is class-string<TClass> ? TClass : mixed)
+     */
+    function resolve($name, array $parameters = []) {}
 }
