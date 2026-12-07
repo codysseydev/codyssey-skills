@@ -1,6 +1,6 @@
 // The PHPStan target of kanon-compile: a check's spec becomes spaze/phpstan-disallowed-calls items and a core level.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -277,6 +277,126 @@ function stanDir(files, config, run) {
   }
 }
 
+// ---- probes ------------------------------------------------------------------------------
+//
+// An item that bans several names, or several classes, must trip for each of them. The bad example shows one, so
+// `prove` writes a probe class per name (in the item's first context) and per later context (with the first name), runs
+// them all with the check's own config, and each must raise the item's tag.
+
+const stubbedTypes = () => {
+  const found = new Map();
+  for (const file of safeStubFiles()) {
+    let namespace = '';
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      const ns = /^namespace\s+([\w\\]+)/.exec(line);
+      if (ns) namespace = ns[1];
+      else if (/^namespace\s*\{/.test(line)) namespace = '';
+      const type = /^\s*(?:abstract\s+|final\s+|readonly\s+)*(class|interface|enum|trait)\s+(\w+)/.exec(line);
+      if (type) found.set(namespace ? `${namespace}\\${type[2]}` : type[2], type[1]);
+    }
+  }
+  return found;
+};
+
+const CONTEXT_KEYS = ['disallowInInstanceOf', 'allowExceptInInstanceOf'];
+const asList = (value) => (Array.isArray(value) ? value : [value]);
+const bare = (name) => name.replace(/^\\/, '');
+
+// The statement a probe runs, for one banned name, or undefined when kanon-compile cannot write one for the section.
+function probeStatement(section, name, args) {
+  const wild = (text) => bare(text).replace(/\*/g, 'KanonProbe');
+  if (section === 'disallowedFunctionCalls') return { body: `\\${wild(name.replace(/\(\)$/, ''))}(${args});` };
+  if (section === 'disallowedMethodCalls' || section === 'disallowedStaticCalls') {
+    const [cls, method] = name.replace(/\(\)$/, '').split('::');
+    if (method === undefined) return section === 'disallowedMethodCalls' ? { body: `\\${wild(cls)}(${args});` } : undefined;
+    if (section === 'disallowedStaticCalls') return { body: `\\${wild(cls)}::${wild(method)}(${args});` };
+    if (method === '__construct') return { body: `new \\${wild(cls)}(${args});` };
+    return { params: `\\${wild(cls)} $subject`, body: `$subject->${wild(method)}(${args});` };
+  }
+  if (section === 'disallowedClasses' || section === 'disallowedNamespaces') return { body: `new \\${wild(name)}();` };
+  if (section === 'disallowedSuperglobals') return { body: `$value = ${name};` };
+  if (section === 'disallowedConstants') return { body: `$value = \\${wild(name)};` };
+  if (section === 'disallowedAttributes') return { attribute: `#[\\${wild(name)}(${args})]` };
+  return undefined;
+}
+
+// Probes of the items that list several names or several contexts: `{ n, label, statement, context }`.
+export function probesFor(items) {
+  const probes = [];
+  for (const { n, section, item } of items) {
+    const key = nameKeyOf(section, item);
+    const names = asList(item[key]);
+    const contexts = CONTEXT_KEYS.flatMap((k) => (item[k] === undefined ? [] : asList(item[k])));
+    if (names.length < 2 && contexts.length < 2) continue;
+    const args = (item.probe ?? []).join(', ');
+    const plan = [
+      ...names.map((name) => ({ name, context: contexts[0] })),
+      ...contexts.slice(1).map((context) => ({ name: names[0], context })),
+    ];
+    for (const { name, context } of plan) {
+      probes.push({
+        n,
+        name,
+        context,
+        label: `item ${n} name ${name}${context === undefined ? '' : ` context ${context}`}`,
+        statement: probeStatement(section, name, args),
+      });
+    }
+  }
+  return probes;
+}
+
+// The PHP files of the probes: a shell class for each context no stub declares, and one probe class per probe.
+export function probeFiles(probes, stubbed = stubbedTypes()) {
+  const files = [];
+  const shells = new Set();
+  const split = (fqcn) => {
+    const at = fqcn.lastIndexOf('\\');
+    return { namespace: at < 0 ? '' : fqcn.slice(0, at), short: fqcn.slice(at + 1) };
+  };
+  const declare = (namespace, body) => `<?php\n\ndeclare(strict_types=1);\n\nnamespace${namespace ? ` ${namespace}` : ''} {\n${body}\n}\n`;
+  probes.forEach((probe, i) => {
+    let parent = '';
+    if (probe.context !== undefined) {
+      const real = bare(probe.context);
+      const resolved = real.replace(/\*/g, 'KanonProbe');
+      if (!stubbed.has(resolved) && !shells.has(resolved)) {
+        shells.add(resolved);
+        const { namespace, short } = split(resolved);
+        files.push([`Shell${shells.size}.php`, declare(namespace, `class ${short} {}`)]);
+      }
+      parent = `${stubbed.get(resolved) === 'interface' ? ' implements' : ' extends'} \\${resolved}`;
+    }
+    const { statement } = probe;
+    if (!statement) return;
+    const cls = `Probe${i + 1}`;
+    const method = statement.attribute
+      ? ''
+      : `public function run(${statement.params ?? ''}): void { ${statement.body} }`;
+    files.push([`${cls}.php`, declare('KanonProbe', `${statement.attribute ?? ''}\nfinal class ${cls}${parent} { ${method} }`)]);
+  });
+  return files;
+}
+
+// The probes that report nothing for their item's tag, as reasons.
+function silentProbes(id, items, config, run) {
+  const probes = probesFor(items);
+  const unsupported = probes.filter((p) => !p.statement).map((p) => `The check has no probe for ${p.label}`);
+  if (unsupported.length > 0) return unsupported;
+  if (probes.length === 0) return [];
+  const files = probeFiles(probes);
+  const { parsed, written } = stanDir(files, config, run);
+  if (parsed.crashed) return [`PHPStan could not run the probes: ${parsed.crashed}`];
+  const failures = [];
+  const probeFile = (i) => written.find((f) => path.basename(f) === `Probe${i + 1}.php`);
+  probes.forEach((p, i) => {
+    const result = resultFor(parsed, probeFile(i));
+    if (!result.parsed) failures.push(`The probe of ${p.label} does not parse`);
+    else if (!result.identifiers.includes(stanTag(id, p.n))) failures.push(`The probe of ${p.label} reports nothing`);
+  });
+  return failures;
+}
+
 // others: `{ id, good, imports }` of the entries in the same stack. A check that proves on its own examples must
 // leave their good examples alone.
 export function proveStanEntry(item, spec, entrySpec, run = runPhpstan, others = []) {
@@ -302,7 +422,10 @@ function proveWithCache({ id, entry }, spec, entrySpec, run, others, cache) {
     return resultFor(parsed, written[0]);
   };
   const own = judgeStan({ bad: once(bad), good: once(good), units, goodHasClass: good ? hasClass(good) : false });
-  if (!own.proven || others.length === 0) return own;
+  if (!own.proven) return own;
+  const silent = silentProbes(id, items, config, run);
+  if (silent.length > 0) return { proven: false, reason: `${silent.join('; ')}.` };
+  if (others.length === 0) return own;
   const sources = others.map((o) => [o.id, buildExample(o.good, o.imports)]).filter(([, code]) => phpParses(code));
   if (sources.length === 0) return own;
   const { parsed, written } = stanDir(sources.map(([id, code]) => [`${id}/Example.php`, code]), config, run);

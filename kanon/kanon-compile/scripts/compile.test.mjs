@@ -30,7 +30,7 @@ import {
   writeStatuses,
 } from './compile.mjs';
 import { classRegex, compileDeptrac, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac } from './deptrac.mjs';
-import { compileStan, judgeStan, parseStan, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
+import { compileStan, expandStanEntry, judgeStan, parseStan, probeFiles, probesFor, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -1057,4 +1057,38 @@ test('PHPStan cross-check fails closed on a good example that does not parse', (
   assert.equal(resultFor(unparsed, '/a/X-002/Example.php').parsed, false);
   const filtered = proveStanEntry(entry, {}, entrySpec, run, [{ id: 'X-002', good: 'class { Oops', imports: {} }]);
   assert.deepEqual(filtered, { proven: true });
+});
+
+test('probes: one per name in the first context and one per later context, none for a plain item, and a silent one keeps the check draft', () => {
+  const spec = {
+    disallowed: {
+      disallowedMethodCalls: [{ method: ['A\\Em::flush()', 'A\\Em::commit()'], disallowInInstanceOf: ['*Handler', 'Billing\\Invoice', 'Stubbed\\Base'] }],
+      disallowedFunctionCalls: [{ function: 'getenv()' }],
+      disallowedClasses: [{ class: 'Resp', disallowInInstanceOf: ['*Controller'], probe: ['status: 403'] }],
+    },
+  };
+  const { items } = expandStanEntry(spec, {});
+  const probes = probesFor(items);
+  assert.deepEqual(probes.map((p) => [p.n, p.label]), [
+    [1, 'item 1 name A\\Em::flush() context *Handler'],
+    [1, 'item 1 name A\\Em::commit() context *Handler'],
+    [1, 'item 1 name A\\Em::flush() context Billing\\Invoice'],
+    [1, 'item 1 name A\\Em::flush() context Stubbed\\Base'],
+  ]);
+  const files = Object.fromEntries(probeFiles(probes, new Map([['Stubbed\\Base', 'interface']])));
+  assert.match(files['Shell1.php'], /namespace \{\nclass KanonProbeHandler \{\}/);
+  assert.match(files['Shell2.php'], /namespace Billing \{\nclass Invoice \{\}/);
+  assert.equal(Object.keys(files).filter((f) => f.startsWith('Shell')).length, 2);
+  assert.match(files['Probe1.php'], /final class Probe1 extends \\KanonProbeHandler \{ public function run\(\\A\\Em \$subject\): void \{ \$subject->flush\(\); \}/);
+  assert.match(files['Probe4.php'], /implements \\Stubbed\\Base/);
+
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const only = { disallowed: { disallowedFunctionCalls: [{ function: ['getenv()', 'putenv()'] }] } };
+  const run = (config, written) => ({
+    stdout: stanReport(Object.fromEntries(written.map((f) => [f, /getenv/.test(readFileSync(f, 'utf8')) ? ['kanon.X001.1'] : []]))),
+    stderr: '',
+  });
+  const result = proveStanEntry(entry, {}, only, run);
+  assert.equal(result.proven, false);
+  assert.match(result.reason, /The probe of item 1 name putenv\(\) reports nothing/);
 });
