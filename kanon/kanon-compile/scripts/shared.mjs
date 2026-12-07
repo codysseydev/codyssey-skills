@@ -142,7 +142,6 @@ export function tokenProblems(label, value, declared, used) {
 export const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const isStringList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string');
 
-// A file path of a temp tree, as the proofs lay it out: `<dir>/src/<ID>/Example.php`.
 export const hasClass = (code) => /\b(?:class|interface|enum|trait)\s+\w+/.test(code);
 
 // A tool that crashed: the first line that says why.
