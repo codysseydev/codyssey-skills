@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NOT_GENERATED, PER_TOKENS, STACKS, TOKEN, becauseText, buildExample, embeddedTokens, readJson, stacksOf, substitute, tokensIn,
+  NOT_GENERATED, PER_TOKENS, STACKS, becauseText, buildExample, embeddedTokens, readJson, stacksOf, substitute, tokensIn,
 } from './shared.mjs';
 
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   COMPILE_DIR, STACKS, becauseText, buildExample, checkToolEntries, crashText, hasClass, isPlainObject, isStringList,
-  phpParses, substitute, tokenProblems, tokensIn,
+  phpParses, tokenProblems, tokensIn,
 } from './shared.mjs';
 
 export const phpstanBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phpstan');
