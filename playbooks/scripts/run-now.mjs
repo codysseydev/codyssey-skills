@@ -40,7 +40,7 @@
 // the frontend dev server: the resumed run's `dev-server.mjs start` takes over :3000, and the frontend
 // lane tick reaps the same way before it claims.
 //
-// run is the wrapper: it fills playbooks/run-now.md, runs `claude -p` in the lane's run folder with
+// run is the wrapper: it fills playbooks/templates/run-now.md, runs `claude -p` in the lane's run folder with
 // stdout and stderr in $FACTORY_HOME/run-now/runs/, then releases the claim with the same run id
 // (not_claimed when the session already did) and, for the frontend lane, reaps the dev server.
 //
@@ -314,7 +314,7 @@ export function makeRunNowDeps(env = process.env) {
     node: process.execPath,
     claude,
     uuid: randomUUID,
-    readTemplate: () => readFileSync(join(scriptsDir, '..', 'run-now.md'), 'utf8'),
+    readTemplate: () => readFileSync(join(scriptsDir, '..', 'templates', 'run-now.md'), 'utf8'),
     runInstall() {
       try {
         const stdout = execFileSync(process.execPath, [join(scriptsDir, 'install.mjs'), '--source', source], {
