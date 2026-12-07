@@ -33,8 +33,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\IssueInvoice;\n\nuse Illuminate\\Contracts\\Container\\Container;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private Container $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $numbers = app(InvoiceNumbers::class);\n        $mailer = resolve(InvoiceMailer::class);\n        $clock = $this->container->get(Clock::class);\n\n        $mailer->send($numbers->next(), $clock->now());\n    }\n}",
-            "good": "namespace App\\Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private InvoiceNumbers $numbers,\n        private InvoiceMailer $mailer,\n        private Clock $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send($this->numbers->next(), $this->clock->now());\n    }\n}"
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Illuminate\\Contracts\\Container\\Container;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private Container $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $numbers = app(InvoiceNumbers::class);\n        $mailer = resolve(InvoiceMailer::class);\n        $clock = $this->container->get(Clock::class);\n\n        $mailer->send($numbers->next(), $clock->now());\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private InvoiceNumbers $numbers,\n        private InvoiceMailer $mailer,\n        private Clock $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send($this->numbers->next(), $this->clock->now());\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
@@ -579,7 +579,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -919,7 +919,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a thrown framework or generic exception in domain classes; the not-found exception of a plain id lookup stays allowed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

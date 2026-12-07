@@ -95,7 +95,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a `find()` call on a model inside a handler class. Cannot tell whether the model is owned or whether the check after it is an ownership check, so each finding needs review.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -166,7 +166,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a 403 status code passed to a response or abort call inside a controller class. Misses a 403 built in a helper the controller calls.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -279,7 +279,7 @@
             {
               "tool": "Deptrac",
               "coverage": "Forbids the admin panel layer from depending on the customer app's role enums. Does not see which guard a panel is configured with.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

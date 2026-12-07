@@ -24,7 +24,7 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -157,7 +157,7 @@
             {
               "tool": "Deptrac",
               "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -256,7 +256,7 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per application namespace, with no dependency allowed in either direction.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -291,7 +291,7 @@
             {
               "tool": "Deptrac",
               "coverage": "Catches a provider that names another application's event by `::class`. A listener registered by string FQCN is not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

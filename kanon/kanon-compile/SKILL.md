@@ -1,19 +1,20 @@
 ---
 name: kanon-compile
 description: >-
-  Compiles the Kanon's PHPArkitect checks into PHPArkitect rules for a Laravel or Symfony project, and
-  proves each check on the bad and good examples of its catalog entry. Use it when the user invokes
-  /kanon-compile, or asks to generate PHPArkitect rules from the Kanon, to enforce the Kanon in CI with
-  PHPArkitect, or to check that a catalog check still proves after an edit. It never generates Pest tests.
+  Compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config for a Laravel or Symfony
+  project (PHPArkitect rules, a PHPStan neon file, a Deptrac YAML file), and proves each check on the bad and
+  good examples of its catalog entry. Use it when the user invokes /kanon-compile, or asks to generate
+  PHPArkitect, PHPStan or Deptrac config from the Kanon, to enforce the Kanon in CI, or to check that a catalog
+  check still proves after an edit. It never generates Pest tests.
 ---
 
 # kanon-compile
 
-The Kanon catalog (`kanon/catalog/*.json`) marks some rules with a PHPArkitect check. `kanon-compile` turns those checks into PHPArkitect rules, and runs each check's rules on the entry's `bad` and `good` examples to prove them: the bad example must trip the rules, the good one must not. A check that proves gets `status: verified` in the catalog. One that cannot stays `draft`, with its reason in `phparkitect.json`. It never generates Pest.
+The Kanon catalog (`kanon/catalog/*.json`) marks some rules with a PHPArkitect, PHPStan or Deptrac check. `kanon-compile` turns those checks into PHPArkitect rules, PHPStan config (spaze/phpstan-disallowed-calls items and core levels) and Deptrac layers, and runs each check on the entry's `bad` and `good` examples to prove it: the bad example must trip the check, the good one must not. A check that proves gets `status: verified` in the catalog. One that cannot stays `draft`, with its reason in the tool's spec file (`phparkitect.json`, `phpstan.json`, `deptrac.json`). It never generates Pest.
 
 ## Setup
 
-Needs PHP 8.5 or newer, Composer and Node 22.18 or newer (or 24.2 or newer). It pins PHPArkitect 1.3.
+Needs PHP 8.5 or newer, Composer and Node 22.18 or newer (or 24.2 or newer). It pins PHPArkitect 1.3, PHPStan 2.4 with spaze/phpstan-disallowed-calls 4.15, and Deptrac 4.7.
 
 ```
 composer install --working-dir=kanon/kanon-compile
@@ -56,6 +57,19 @@ return static function (Config $config): void {
 };
 ```
 
+## Compile PHPStan and Deptrac config
+
+```
+node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel --params <json> --out <neon>
+node kanon/kanon-compile/scripts/compile.mjs deptrac --stack symfony --params <json> --out <yaml>
+```
+
+Same `--stack`, `--params` and skip rules as `phparkitect`, and the same `params` JSON serves all three tools. Only `active` entries whose check is `verified` are compiled. The last line is `wrote <file>: N item(s) from M check(s)`.
+
+- `phpstan` writes a neon file of disallowed-calls items. Each carries `errorIdentifier: kanon.<ID without hyphen>.<n>` and `message: <ID>: <rule text>`, so a finding names its rule. Core checks (MD-033, PHP-018) set `parameters.level` to the highest level among the compiled entries, which is project-wide. Include it after the extension in the project's `phpstan.neon`: `includes: [vendor/spaze/phpstan-disallowed-calls/extension.neon, kanon.neon]`. `allowIn` paths are relative to the PHPStan working directory.
+- `deptrac` writes layers and a ruleset with `analyser.types: [class, function, use]`, so an import counts as a dependency. It has no `paths`: import it from the project's `deptrac.yaml` (`imports: [kanon-deptrac.yaml]`) and set `deptrac.paths` there. With nothing to compile it writes no file and exits 1.
+- Two items with one disallowed name replace each other in a project neon, because spaze keys items by name.
+
 ## Prove the checks
 
 ```
@@ -64,11 +78,13 @@ node kanon/kanon-compile/scripts/compile.mjs prove --write
 node kanon/kanon-compile/scripts/compile.mjs check
 ```
 
-- `prove` runs every PHPArkitect check on its examples and compares the result to the catalog. It exits 0 and prints `prove ok: <n> verified, <m> draft of <total> PHPArkitect checks`, or exits 1 and prints one line per mismatch. It fails with a message if PHP or `vendor/bin/phparkitect` is missing, and exits 1 when PHPArkitect crashes on any check, draft or not (`prove --write` then writes nothing). The cross-check also skips an example that declares no `namespace`.
+- `prove` runs every PHPArkitect, PHPStan and Deptrac check on its examples and compares the result to the catalog. It exits 0 and prints `prove ok: <n> verified, <m> draft of <total> PHPArkitect checks` and one `prove ok: PHPStan <n> verified, <m> draft of <total>` line per other tool, or exits 1 and prints one line per mismatch. It fails with a message if PHP or a `vendor/bin/` tool is missing, and exits 1 when a tool crashes on any check, draft or not (`prove --write` then writes nothing). `prove --only ID,ID` proves just those checks and cannot be combined with `--write`. The cross-check also skips an example that declares no `namespace`.
 - A check is proven only if each rule in the entry's spec (each item of `rules`, before `per` expansion; for a `per` rule, at least one expanded rule) reports a violation on the bad example, the good example has none, and the rules still select a class in the good example. Then the cross-check runs the same rules over the good example of every other entry in the same stack (laravel stack: laravel, filament, php-core, language-agnostic; symfony stack: symfony, php-core, language-agnostic; php-core belongs to both). A violation there keeps the check `draft`, and the reason names that entry's ID. An example that does not parse or holds no class is skipped.
 - A mismatch line reads `<ID>: catalog status is "<status>" but the proof says "<status>" (<reason>)`. Either the example or the spec is wrong, or the status is stale. The reason says which: the bad example trips nothing, the good example trips the rules, an example does not parse, or an example lacks a class the rules select. Fix the example or the spec, never the rule text. A draft check without a `draft` reason in the spec is also a mismatch.
-- `prove --write` sets each check's `status` in the catalog to what the proof says and prints the draft reasons. It edits only the `status` lines.
-- `check` validates `phparkitect.json` against the catalog without PHP: every PHPArkitect check has a key, every parameter is declared, every expression exists, no entry carries two PHPArkitect checks, and no `{param}` sits inside a longer string (only a whole list element is substituted; `{item}` may sit in a string).
+- `prove --write` sets each check's `status` in the catalog to what the proof says and prints the draft reasons. It edits only the `status` lines, of the named tool's check.
+- PHPStan: one run per example with a generated neon (the entry's items, the `stubs/*.php` files in `scanFiles`, `phpVersion: 80500`). Only errors with the entry's own tag count. A check proves only when every item trips on the bad example and none trips on the good one. An item that bans several names or contexts also gets probe classes, one per name in its first `disallowInInstanceOf` context and one per later context, run with the check's own config: a silent probe keeps the check `draft` and the reason names the item and the name. An item that bans only some arguments carries a `probe` argument list (for example `["status: 403"]`), used by the probes and never emitted. The cross-check runs the check over the other entries' good examples in one run; an example that does not parse is left out, and any parse error in that run fails `prove`.
+- Deptrac: one run per example. The bad example must report a violation, the good one none, and the good one must reach a layer (an allowed or uncovered dependency).
+- `check` validates `phparkitect.json`, `phpstan.json` and `deptrac.json` against the catalog without PHP (every check of the tool has a key, a key holds a spec or a `draft` reason, only known disallowed-calls sections, declared parameters, `proof_params` complete). For `phparkitect.json`: every PHPArkitect check has a key, every parameter is declared, every expression exists, no entry carries two PHPArkitect checks, and no `{param}` sits inside a longer string (only a whole list element is substituted; `{item}` may sit in a string).
 
 ## The spec file
 
@@ -79,3 +95,5 @@ node kanon/kanon-compile/scripts/compile.mjs check
 - `entries`: one key per catalog ID that has a PHPArkitect check. Each holds either `rules` (a `that` and `should` list of PHPArkitect expressions, `{param}` tokens, optional `per` to emit one rule per list item) or a `draft` reason that says why no built-in expression covers the check. `proof_params` gives the values `prove` uses for the entry's parameters.
 
 To add a spec for a new catalog check: give the entry a PHPArkitect check in the catalog with `coverage` and `status: draft`, add `bad` and `good` examples, add its key under `entries`, run `prove`, then `prove --write`. If no rule fits, write the `draft` reason instead of `rules`.
+
+`phpstan.json` and `deptrac.json` share `imports` and `params` with `phparkitect.json`. In `phpstan.json` an entry holds `disallowed` (disallowed-calls sections as the extension reads them, `{param}` tokens as whole list elements, never `message` or `errorIdentifier`) or `level` with `identifiers` (a core check), plus optional `proof_params`, `imports` and `draft`. In `deptrac.json` an entry holds `layers`: `{per, shared, allow}` (one layer per item of a list parameter, no dependency between them, shared namespaces allowed from all, allowed classes kept in a `<module> (allowed)` layer) or `{from, to}` (one forbidden direction). Framework classes the proofs need are shells in `stubs/*.php`, loaded by `scanFiles` in proofs only and never emitted; each stub file lists the entries that need it.

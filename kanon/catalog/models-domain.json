@@ -927,7 +927,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a thrown framework or generic exception (`NotFoundHttpException`, `RuntimeException`) in handler and model classes; `ModelNotFoundException` from `findOrFail()` stays allowed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -995,7 +995,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

@@ -846,7 +846,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `flush()`, `wrapInTransaction()`, `beginTransaction()` and `commit()` calls in handlers, controllers, entities and domain services.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1650,12 +1650,12 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule flags EntityRepository::find() called inside a *Handler class. It over-flags handlers that read ownerless data.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Commerce\\CancelOrder;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private ServiceEntityRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->find($command->orderId);\n        if ($order->ownerId !== $command->actorId) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel();\n    }\n}",
-            "good": "namespace Commerce\\CancelOrder;\n\nuse Symfony\\Component\\Security\\Core\\Authorization\\AuthorizationCheckerInterface;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
+            "bad": "namespace Orders\\CancelOrder;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private ServiceEntityRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->find($command->orderId);\n        if ($order->ownerId !== $command->actorId) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel();\n    }\n}",
+            "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\Security\\Core\\Authorization\\AuthorizationCheckerInterface;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
           },
           "lane_note": "Laravel counterpart: AUTH-002, AUTH-003 (actor-scoped lookup, ownership gate).",
           "status": "active"
@@ -1677,12 +1677,12 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule flags the 403 status passed to a Response or JsonResponse inside a *Controller class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Commerce\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;\n\n#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __construct(private OrderQueries $orders) {}\n\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        if (!$this->orders->isOwnedBy($id, $user->id)) {\n            return new JsonResponse(['message' => 'Forbidden'], Response::HTTP_FORBIDDEN);\n        }\n    }\n}",
-            "good": "namespace Commerce\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\n\n#[WithHttpStatus(Response::HTTP_FORBIDDEN)]\nfinal class OrderAccessDeniedException extends CommerceException {}\n\n// the handler throws it, or a Voter denial raises AccessDeniedException;\n// the controller never builds a 403"
+            "bad": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;\n\n#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __construct(private OrderQueries $orders) {}\n\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        if (!$this->orders->isOwnedBy($id, $user->id)) {\n            return new JsonResponse(['message' => 'Forbidden'], Response::HTTP_FORBIDDEN);\n        }\n    }\n}",
+            "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\n\n#[WithHttpStatus(Response::HTTP_FORBIDDEN)]\nfinal class OrderAccessDeniedException extends CommerceException {}\n\n// the handler throws it, or a Voter denial raises AccessDeniedException;\n// the controller never builds a 403"
           },
           "lane_note": "Laravel counterpart: AUTH-004 (gate throws, renders as 403).",
           "status": "active"
@@ -1761,7 +1761,7 @@
             {
               "tool": "Deptrac",
               "coverage": "A layer rule bars the admin layer from depending on the customer role enums. It does not see the firewall wiring.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1953,7 +1953,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: a handler or entity throws a generic or framework exception.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2679,7 +2679,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags findAll() called on a repository in product code.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2724,7 +2724,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags fetch: 'EAGER' in #[ORM\\OneToMany], #[ORM\\ManyToOne], #[ORM\\OneToOne] and #[ORM\\ManyToMany] arguments. PHPArkitect cannot read attribute arguments.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2824,7 +2824,7 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2875,7 +2875,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "The association target is an import of another module, so the module rules catch it. A cross-module foreign key in a migration is not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

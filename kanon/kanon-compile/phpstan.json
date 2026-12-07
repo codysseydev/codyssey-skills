@@ -220,7 +220,7 @@
       "draft": "No spec yet."
     },
     "MD-005": {
-      "draft": "No spec yet."
+      "draft": "Needs larastan, which this PR does not pin: PHPStan does not read the @use HasFactory generic without it."
     },
     "MD-008": {
       "draft": "Needs a custom PHPStan rule."
@@ -508,7 +508,7 @@
       }
     },
     "SYM-029": {
-      "draft": "Needs a custom PHPStan rule."
+      "draft": "Needs a custom PHPStan rule: the coverage names a request body or hydration source, which a call ban cannot see."
     },
     "SYM-034": {
       "draft": "Needs a custom PHPStan rule."
@@ -593,7 +593,7 @@
       "draft": "The good example trips the check (1 finding(s))."
     },
     "SYM-066": {
-      "draft": "No spec yet."
+      "draft": "Needs phpstan-doctrine, which this PR does not pin: the Collection generics of an association are a Doctrine type check."
     },
     "SYM-069": {
       "disallowed": {
@@ -626,7 +626,7 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-086": {
-      "draft": "Needs a custom PHPStan rule."
+      "draft": "Needs a custom PHPStan rule: the coverage names a request body source, which a call ban cannot see."
     },
     "SYM-096": {
       "disallowed": {

@@ -243,7 +243,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a call to isMethod() inside a Form Request class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

@@ -20,7 +20,7 @@
             {
               "tool": "Deptrac",
               "coverage": "Flags a handler or job class that depends on a vendor SDK or HTTP client namespace instead of the gateway.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -230,7 +230,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags an env() call outside the config directory.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

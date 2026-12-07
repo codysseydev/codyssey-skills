@@ -187,7 +187,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags an env() call outside the config directory.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
