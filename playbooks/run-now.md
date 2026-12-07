@@ -8,7 +8,7 @@ This run:
 - RUN_ID: {{run_id}}
 - Code checkout: {{checkout}}
 
-The claim is already held under RUN_ID. Do not run a busy check, do not install and do not claim. Work this one issue and nothing else.
+The claim is already held under RUN_ID. Do not run a busy check, do not install and do not claim. Work this one issue and nothing else. Where the playbook says `<run id>`, for example in `dev-server.mjs start --run-id` and `dev-server.mjs release --run-id`, use this RUN_ID, so the dev-server port lock matches the claim.
 <!-- projects-lane:start -->
 
 This is a projects-lane repo. The product's brain vault (brief, bounded contexts, event model journey files under Architecture/event-model-generator/, backlog, build log) is `{{brain}}`, a separate repo (`{{brain_repo}}`). A repo's board state file is `{{brain}}/Architecture/event-model-generator/wb_state.json`.
