@@ -1,0 +1,628 @@
+#!/usr/bin/env node
+// Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
+//
+//   node findings.mjs --framework laravel|symfony --references <dir> [--references <dir>...]
+//     --families a,b,c|none [--note <text>]... [--kanon-yml <file>] --base <sha> --head <sha> --input <auditor.jsonl>
+//     --out-json <file> --out-report <file>
+//
+// Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.json');
+
+const BOLD_KEYWORD = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/;
+const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
+
+export const FRAMEWORK_FAMILIES = {
+  laravel: [
+    'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
+    'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'reliability', 'testing',
+  ],
+  symfony: ['symfony', 'php-core', 'reliability'],
+};
+
+// ---- schema validator: a copy of the subset in kanon/scripts/catalog.mjs ------------------
+const SCHEMA_KEYWORDS = new Set([
+  'type',
+  'required',
+  'properties',
+  'additionalProperties',
+  'enum',
+  'pattern',
+  'items',
+  'minItems',
+  'oneOf',
+  '$ref',
+  '$defs',
+]);
+
+// Walk the whole schema so a keyword the validator would skip is found even in a branch no data reaches.
+// Keys under `properties` and `$defs` are names, not keywords.
+function assertSupported(schema, where = '#') {
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
+    throw new Error(`schema ${where}: expected an object`);
+  }
+  for (const key of Object.keys(schema)) {
+    if (!SCHEMA_KEYWORDS.has(key)) {
+      throw new Error(`schema ${where}: keyword "${key}" is not implemented by the validator`);
+    }
+  }
+  for (const group of ['properties', '$defs']) {
+    for (const [name, sub] of Object.entries(schema[group] ?? {})) {
+      assertSupported(sub, `${where}/${group}/${name}`);
+    }
+  }
+  if (schema.items !== undefined) assertSupported(schema.items, `${where}/items`);
+  for (const [i, sub] of (schema.oneOf ?? []).entries()) assertSupported(sub, `${where}/oneOf/${i}`);
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') {
+    throw new Error(`schema ${where}: additionalProperties must be a boolean`);
+  }
+}
+
+function typeOf(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  if (Number.isInteger(value)) return 'integer';
+  return typeof value;
+}
+
+function resolveRef(root, ref) {
+  if (!ref.startsWith('#/')) throw new Error(`schema: $ref "${ref}" must start with "#/"`);
+  let node = root;
+  for (const part of ref.slice(2).split('/')) {
+    node = node?.[part.replaceAll('~1', '/').replaceAll('~0', '~')];
+  }
+  if (node === undefined) throw new Error(`schema: $ref "${ref}" does not resolve`);
+  return node;
+}
+
+function walk(root, schema, value, at, errors) {
+  if (schema.$ref !== undefined) walk(root, resolveRef(root, schema.$ref), value, at, errors);
+
+  if (schema.type !== undefined) {
+    const actual = typeOf(value);
+    const ok = actual === schema.type || (schema.type === 'number' && actual === 'integer');
+    if (!ok) {
+      errors.push({ path: at, message: `expected ${schema.type}, got ${actual}` });
+      return;
+    }
+  }
+  if (schema.enum !== undefined && !schema.enum.includes(value)) {
+    const list = schema.enum.map((v) => JSON.stringify(v)).join(', ');
+    errors.push({ path: at, message: `must be one of ${list} (got ${JSON.stringify(value)})` });
+  }
+  if (schema.pattern !== undefined && typeof value === 'string' && !new RegExp(schema.pattern).test(value)) {
+    errors.push({ path: at, message: `${JSON.stringify(value)} does not match pattern ${schema.pattern}` });
+  }
+
+  if (typeOf(value) === 'object') {
+    for (const key of schema.required ?? []) {
+      if (!Object.hasOwn(value, key)) errors.push({ path: at, message: `missing required property "${key}"` });
+    }
+    const known = schema.properties ?? {};
+    for (const [key, sub] of Object.entries(known)) {
+      if (Object.hasOwn(value, key)) walk(root, sub, value[key], [...at, key], errors);
+    }
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(value)) {
+        if (!Object.hasOwn(known, key)) errors.push({ path: at, message: `unknown property "${key}"` });
+      }
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      errors.push({ path: at, message: `must have at least ${schema.minItems} item(s)` });
+    }
+    if (schema.items !== undefined) {
+      for (const [i, item] of value.entries()) walk(root, schema.items, item, [...at, i], errors);
+    }
+  }
+
+  if (schema.oneOf !== undefined) {
+    const branches = schema.oneOf.map((sub) => {
+      const found = [];
+      walk(root, sub, value, at, found);
+      return found;
+    });
+    const matching = branches.filter((found) => found.length === 0).length;
+    if (matching > 1) errors.push({ path: at, message: 'matches more than one oneOf alternative' });
+    if (matching === 0) {
+      // Report the alternative that fits best, so a missing property is named instead of "no match".
+      const closest = branches.reduce((a, b) => (b.length < a.length ? b : a));
+      errors.push(...closest);
+    }
+  }
+}
+
+// Returns [{ path: [...], message }]. Throws when the schema uses a keyword this validator lacks.
+export function validate(schema, value) {
+  assertSupported(schema);
+  const errors = [];
+  walk(schema, schema, value, [], errors);
+  return errors;
+}
+
+const pathText = (p) => p.map((k) => (typeof k === 'number' ? `[${k}]` : `.${k}`)).join('').replace(/^\./, '') || '(root)';
+
+// Returns error strings that name the file. An empty list means the file is valid.
+export function validateFindingsFile(file, schemaPath = SCHEMA_PATH) {
+  let value;
+  try {
+    value = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    return [`${file}: not readable as JSON: ${error.message}`];
+  }
+  const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
+  return validate(schema, value).map((e) => `${file}: ${pathText(e.path)}: ${e.message}`);
+}
+
+// ---- rules from the generated references --------------------------------------------------
+
+// Returns Map id -> { family, keyword | null }. Family is the reference file name without .md.
+export function parseRules(dirs) {
+  const rules = new Map();
+  for (const dir of dirs) {
+    for (const name of readdirSync(dir).filter((n) => n.endsWith('.md')).sort()) {
+      const family = name.slice(0, -3);
+      for (const line of readFileSync(path.join(dir, name), 'utf8').split('\n')) {
+        const m = RULE_LINE.exec(line);
+        if (m === null || rules.has(m[1])) continue;
+        rules.set(m[1], { family, keyword: BOLD_KEYWORD.exec(line)?.[1] ?? null });
+      }
+    }
+  }
+  return rules;
+}
+
+// ---- .ai/kanon.yml subset ------------------------------------------------------------------
+// Mirrors parse_kanon_yml in kanon/standards-discovery/scripts/check-overlay.py, plus the checks its
+// schema makes (mode and effect values, known keys, no repeated ID).
+
+const YAML_WORDS = new Set(['off', 'on', 'yes', 'no', 'true', 'false', 'y', 'n', 'null', '~']);
+const ODD_BREAKS = new Map([
+  ['\u0085', 'U+0085'],
+  [' ', 'U+2028'],
+  [' ', 'U+2029'],
+  ['\r', 'a carriage return without a line feed'],
+]);
+const PLAIN = /^[A-Za-z_./][A-Za-z0-9_./+:-]*$/;
+// YAML's c-printable set without the line breaks: tab, printable ASCII, and the printable Unicode ranges.
+const NOT_PRINTABLE = /[^\t\x20-\x7e\x85\xa0-퟿-�\u{10000}-\u{10ffff}]/u;
+// What Python's str.strip removes among the characters that pass NOT_PRINTABLE (JS trim also removes U+FEFF).
+const SPACE = '[\\t\\x20\\xa0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]';
+const pyStrip = (s) => s.replace(new RegExp(`^${SPACE}+|${SPACE}+$`, 'gu'), '');
+const pyLstrip = (s) => s.replace(new RegExp(`^${SPACE}+`, 'u'), '');
+const pyRstrip = (s) => s.replace(new RegExp(`${SPACE}+$`, 'u'), '');
+
+function scalar(raw, n) {
+  const fail = (why) => {
+    throw new Error(`.ai/kanon.yml line ${n}: ${why}`);
+  };
+  const text = pyStrip(raw);
+  if (text.startsWith('"')) {
+    for (const m of text.slice(1, -1).matchAll(/\\(.)/gu)) {
+      if (m[1] !== '"' && m[1] !== '\\') fail('a double-quoted string may only escape \\" and \\\; use a single-quoted string');
+    }
+    let value;
+    try {
+      value = JSON.parse(text);
+    } catch (error) {
+      fail(`bad double-quoted string: ${error.message}`);
+    }
+    if (typeof value !== 'string') fail('not a string');
+    return value;
+  }
+  if (text.startsWith("'")) {
+    if (text.length < 2 || !text.endsWith("'")) fail('unclosed single-quoted string');
+    const inner = text.slice(1, -1);
+    if (inner.replaceAll("''", '').includes("'")) fail('a quote inside a single-quoted string must be doubled');
+    return inner.replaceAll("''", "'");
+  }
+  if (YAML_WORDS.has(text.toLowerCase()) || !PLAIN.test(text) || text.endsWith(':') || /^\.[0-9]/.test(text)) {
+    fail(`quote this value: ${text}`);
+  }
+  return text;
+}
+
+// Returns { mode: string | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
+export function parseKanonYml(text) {
+  const out = { mode: null, overlay: [] };
+  const seenTop = new Set();
+  const ids = new Map();
+  const starts = [];
+  let top = null;
+  let item = null;
+  let listKey = null;
+  for (const [i, rawLine] of text.split('\n').entries()) {
+    const n = i + 1;
+    const fail = (why) => {
+      throw new Error(`.ai/kanon.yml line ${n}: ${why}`);
+    };
+    let line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    for (const [ch, name] of ODD_BREAKS) {
+      if (line.includes(ch)) fail(`${name} is a line break to some YAML readers and not to others`);
+    }
+    const odd = NOT_PRINTABLE.exec(line);
+    if (odd) fail(`U+${odd[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0')} is not a printable YAML character`);
+    line = pyRstrip(line);
+    if (pyStrip(line) === '' || pyLstrip(line).startsWith('#')) continue;
+    if (line.slice(0, line.length - pyLstrip(line).length).includes('\t')) fail('tab in the indent, use spaces');
+
+    const setKey = (target, key, value) => {
+      if (key in target) fail(`${key} given twice in one entry`);
+      if (!['id', 'effect', 'rule', 'evidence'].includes(key)) fail(`unknown key "${key}"`);
+      if (value === '') {
+        target[key] = [];
+        listKey = key;
+        if (key !== 'evidence') fail(`${key} needs a value`);
+        return;
+      }
+      listKey = null;
+      const v = scalar(value, n);
+      if (key === 'effect' && !['adopt', 'change', 'off'].includes(v)) fail(`effect must be adopt, change or off (got ${JSON.stringify(v)})`);
+      if (key === 'evidence') fail('evidence is a list');
+      target[key] = v;
+    };
+
+    let m;
+    if ((m = /^([a-z_]+):(?: (.*))?$/u.exec(line))) {
+      const key = m[1];
+      const value = pyStrip(m[2] ?? '');
+      if (seenTop.has(key)) fail(`${key} given twice`);
+      seenTop.add(key);
+      item = null;
+      listKey = null;
+      if (key === 'mode') {
+        if (value === '') fail('mode needs a value');
+        const v = scalar(value, n);
+        if (v !== 'canon-first' && v !== 'project-first') fail(`mode must be canon-first or project-first (got ${JSON.stringify(v)})`);
+        out.mode = v;
+        top = null;
+      } else if (key === 'overlay') {
+        if (value !== '') fail('overlay is a list');
+        top = 'overlay';
+      } else {
+        fail(`unknown top-level key "${key}"`);
+      }
+    } else if (top === 'overlay' && (m = /^ {2}- ([a-z_]+):(?: (.*))?$/u.exec(line))) {
+      item = {};
+      out.overlay.push(item);
+      starts.push(n);
+      setKey(item, m[1], pyStrip(m[2] ?? ''));
+    } else if (item !== null && (m = /^ {4}([a-z_]+):(?: (.*))?$/u.exec(line))) {
+      setKey(item, m[1], pyStrip(m[2] ?? ''));
+    } else if (item !== null && listKey === 'evidence' && (m = /^ {6}- (.*)$/u.exec(line))) {
+      item.evidence.push(scalar(m[1], n));
+    } else {
+      fail(`not in the .ai/kanon.yml form: ${pyStrip(line)}`);
+    }
+  }
+  for (const [i, entry] of out.overlay.entries()) {
+    const at = starts[i];
+    for (const key of ['id', 'effect']) {
+      if (typeof entry[key] !== 'string') throw new Error(`.ai/kanon.yml line ${at}: overlay item is missing ${key}`);
+    }
+    if (ids.has(entry.id)) throw new Error(`.ai/kanon.yml line ${at}: ${entry.id} is named twice (first at line ${ids.get(entry.id)})`);
+    ids.set(entry.id, at);
+  }
+  if (seenTop.has('overlay') && out.overlay.length === 0) throw new Error('.ai/kanon.yml: overlay has no items');
+  return out;
+}
+
+// ---- classification ------------------------------------------------------------------------
+
+export function moduleOf(file) {
+  const f = file.replace(/^\.\//, '');
+  const modules = /^(?:app|src)\/Modules\/([^/]+)\//.exec(f);
+  if (modules) return modules[1];
+  const top = /^(?:app|src)\/([^/]+)\//.exec(f);
+  return top ? top[1] : null;
+}
+
+export function severityOf(keyword, justification) {
+  if (keyword === 'MUST' || keyword === 'MUST NOT') return 'high';
+  if (keyword === 'SHOULD' || keyword === 'SHOULD NOT') return justification ? 'low' : 'med';
+  return 'low';
+}
+
+const normalizeFile = (file) => file.replace(/^(?:\.\/)+/, '');
+
+// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number.
+export function readAuditorLines(text, file) {
+  const out = [];
+  for (const [i, raw] of text.split('\n').entries()) {
+    if (raw.trim() === '') continue;
+    const where = `${file} line ${i + 1}`;
+    let value;
+    try {
+      value = JSON.parse(raw);
+    } catch (error) {
+      throw new Error(`${where}: not valid JSON: ${error.message}`);
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where}: expected a JSON object`);
+    for (const key of ['id', 'file', 'why', 'fix']) {
+      if (typeof value[key] !== 'string' || value[key] === '') throw new Error(`${where}: "${key}" must be a non-empty string`);
+    }
+    if (!Number.isInteger(value.line) || value.line < 1) throw new Error(`${where}: "line" must be an integer of 1 or more`);
+    value.file = normalizeFile(value.file);
+    if (value.file === '') throw new Error(`${where}: "file" must be a path`);
+    if ('justification' in value && typeof value.justification !== 'string') throw new Error(`${where}: "justification" must be a string`);
+    out.push(value);
+  }
+  return out;
+}
+
+// Families present in the loaded references.
+export const loadedFamilies = (rules) => new Set([...rules.values()].map((r) => r.family));
+
+// Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
+export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [] }) {
+  const mode = overlay?.mode ?? 'canon-first';
+  const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
+  const inScope = new Set(FRAMEWORK_FAMILIES[framework]);
+  const findings = [];
+  const dropped = [];
+  const seen = new Set();
+  for (const raw of lines) {
+    const line = { ...raw, file: normalizeFile(raw.file) };
+    const drop = (reason) => dropped.push({ id: line.id, file: line.file, line: line.line, reason });
+    const key = `${line.id}\u0000${line.file}\u0000${line.line}`;
+    if (seen.has(key)) {
+      drop(`duplicate of ${line.id} at ${line.file}:${line.line}`);
+      continue;
+    }
+    const rule = rules.get(line.id);
+    if (rule === undefined) {
+      drop('ID is in no reference');
+    } else if (!inScope.has(rule.family)) {
+      drop(`family ${rule.family} is not part of a ${framework} audit`);
+    } else if (rule.keyword === null) {
+      drop(`rule has no MUST, SHOULD or MAY keyword in ${rule.family}`);
+    } else {
+      seen.add(key);
+      const entry = effects.get(line.id);
+      const effect = entry?.effect ?? null;
+      const finding = {
+        id: line.id,
+        family: rule.family,
+        file: line.file,
+        line: line.line,
+        module: moduleOf(line.file),
+        keyword: rule.keyword,
+        severity: severityOf(rule.keyword, line.justification),
+        kind: mode === 'project-first' && (effect === 'change' || effect === 'off') ? 'suggestion' : 'finding',
+        overlay: effect,
+        why: line.why,
+        fix: line.fix,
+      };
+      if (line.justification) finding.justification = line.justification;
+      findings.push(finding);
+    }
+  }
+  return {
+    run: { mode, mode_source: modeSource, framework, families_audited: families, base, head, notes },
+    findings,
+    dropped,
+  };
+}
+
+// ---- report --------------------------------------------------------------------------------
+
+function groups(items) {
+  const byKey = new Map();
+  for (const f of items) {
+    const key = `${f.id}\u0000${f.why}\u0000${f.fix}\u0000${f.justification ?? ''}`;
+    if (!byKey.has(key)) byKey.set(key, []);
+    byKey.get(key).push(f);
+  }
+  return [...byKey.values()];
+}
+
+const flat = (text) => text.replace(/\s+/g, ' ').trim();
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export function renderReport(result, overlay = null) {
+  const { run } = result;
+  const entries = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
+  const real = result.findings.filter((f) => f.kind === 'finding');
+  const suggestions = result.findings.filter((f) => f.kind === 'suggestion');
+  const out = [`## Kanon audit - ${run.base}...${run.head}`, ''];
+  const intro = `Mode: ${run.mode} (${run.mode_source}). Framework: ${run.framework}.`;
+  out.push(
+    run.mode === 'canon-first'
+      ? `${intro} Canon-only review: the project's own conventions were not used as an excuse.`
+      : `${intro} Overlay change and off rules are reported as suggestions, not findings.`
+  );
+  const nothing = run.families_audited.length === 0;
+  out.push(`Families audited: ${nothing ? 'none' : run.families_audited.join(', ')}.`);
+  if (nothing) out.push('Nothing was in scope for the Kanon: no audit ran.');
+  for (const note of run.notes) out.push(`Note: ${note}`);
+  out.push('');
+  const locations = (g) => g.map((f) => `\`${f.file}:${f.line}\``).join(', ');
+  const body = (g) => {
+    const f = g[0];
+    let text = `- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${flat(f.why)} Fix: ${flat(f.fix)}`;
+    if (f.justification) text += ` Justification: "${flat(f.justification)}"`;
+    const entry = entries.get(f.id);
+    if (f.overlay !== null && f.kind === 'finding') {
+      text += ` Overlay entry: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}, still a finding in ${run.mode}.`;
+    }
+    return text;
+  };
+  const counts = {};
+  for (const [severity, title] of [['high', 'High (MUST violations)'], ['med', 'Med (SHOULD deviations)'], ['low', 'Low (advisory or justified deviations)']]) {
+    const items = real.filter((f) => f.severity === severity);
+    counts[severity] = items.length;
+    if (items.length === 0) continue;
+    out.push(`### ${title}`, '', ...groups(items).map(body), '');
+  }
+  if (suggestions.length > 0) {
+    out.push('### Suggestions (project rule wins)', '');
+    for (const g of groups(suggestions)) {
+      const f = g[0];
+      const entry = entries.get(f.id);
+      out.push(`- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${flat(f.why)} Project overlay: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}. Kanon fix: ${flat(f.fix)}`);
+    }
+    out.push('');
+  }
+  if (result.dropped.length > 0) {
+    out.push('### Dropped', '', ...result.dropped.map((d) => `- ${d.id} \`${d.file}:${d.line}\` - ${d.reason}`), '');
+  }
+  const total = real.length;
+  let verdict;
+  if (total > 0) verdict = `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
+  else if (nothing) verdict = 'nothing in scope';
+  else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
+  if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
+  if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
+  out.push(`**Verdict:** ${verdict}`, '');
+  return out.join('\n');
+}
+
+// ---- CLI -----------------------------------------------------------------------------------
+
+function parseArgs(argv) {
+  const args = { references: [], notes: [] };
+  const flags = new Set(['framework', 'references', 'kanon-yml', 'base', 'head', 'input', 'out-json', 'out-report', 'families', 'note']);
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i]?.replace(/^--/, '');
+    if (!argv[i]?.startsWith('--') || !flags.has(key) || argv[i + 1] === undefined) {
+      throw new Error(`bad argument ${JSON.stringify(argv[i])}; see the usage at the top of findings.mjs`);
+    }
+    if (argv[i + 1].startsWith('--')) throw new Error(`--${key} has no value (got ${JSON.stringify(argv[i + 1])})`);
+    if (key !== 'references' && key !== 'note') {
+      if (seen.has(key)) throw new Error(`--${key} given twice`);
+      seen.add(key);
+    }
+    if (key === 'references') args.references.push(argv[i + 1]);
+    else if (key === 'note') args.notes.push(argv[i + 1]);
+    else args[key] = argv[i + 1];
+  }
+  for (const key of ['framework', 'base', 'head', 'input', 'out-json', 'out-report', 'families']) {
+    if (args[key] === undefined) throw new Error(`missing --${key}`);
+  }
+  if (args.references.length === 0) throw new Error('missing --references');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel or symfony');
+  const known = FRAMEWORK_FAMILIES[args.framework];
+  args.familyList = [];
+  if (args.families !== 'none') {
+    for (const name of args.families.split(',').map((s) => s.trim())) {
+      if (!known.includes(name)) throw new Error(`--families: "${name}" is not a ${args.framework} family (one of ${known.join(', ')}, or none)`);
+      if (!args.familyList.includes(name)) args.familyList.push(name);
+    }
+  }
+  return args;
+}
+
+// A first, lenient pass over argv: the paths named by --out-json, --out-report, --input and --kanon-yml.
+function pathsIn(argv) {
+  const paths = {};
+  for (const [i, arg] of argv.entries()) {
+    const key = arg.replace(/^--/, '');
+    if (arg.startsWith('--') && ['out-json', 'out-report', 'input', 'kanon-yml'].includes(key) && typeof argv[i + 1] === 'string' && !argv[i + 1].startsWith('--')) {
+      paths[key] = path.resolve(argv[i + 1]);
+    }
+  }
+  return paths;
+}
+
+// `options.schemaPath` is for tests. Exit 0 ok, 1 output failed the schema or an unexpected error, 2 bad input.
+export function main(argv, options = {}) {
+  try {
+    return run(argv, options);
+  } catch (error) {
+    console.error(`findings.mjs: unexpected error: ${String(error?.message ?? error).split('\n')[0]}`);
+    return 1;
+  }
+}
+
+function run(argv, options) {
+  const named = pathsIn(argv);
+  const outs = ['out-json', 'out-report'].filter((k) => named[k] !== undefined);
+  const clash = outs.find((k) => ['input', 'kanon-yml', ...outs.filter((o) => o !== k)].some((other) => named[other] === named[k]));
+  if (clash !== undefined) {
+    console.error(`findings.mjs: --${clash} resolves to the same path as another file argument (${named[clash]}); nothing was changed`);
+    return 2;
+  }
+  for (const key of outs) {
+    try {
+      rmSync(named[key], { force: true });
+    } catch (error) {
+      console.error(`findings.mjs: cannot remove the old output ${named[key]}: ${error.message}`);
+      return 2;
+    }
+  }
+  let args;
+  let result;
+  let overlay = null;
+  try {
+    args = parseArgs(argv);
+    const rules = parseRules(args.references);
+    const have = loadedFamilies(rules);
+    const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
+    if (missing.length > 0) {
+      throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (laravel-kanon, and symfony-kanon for Symfony)`);
+    }
+    let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
+    const notes = [...args.notes];
+    if (args['kanon-yml'] !== undefined) {
+      if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
+      const text = readFileSync(args['kanon-yml'], 'utf8');
+      overlay = parseKanonYml(text);
+      modeSource =
+        text.trim() === ''
+          ? `.ai/kanon.yml at ${args.base} is empty, canon-first by default`
+          : overlay.mode === null
+            ? `.ai/kanon.yml at ${args.base} has no mode key, canon-first by default`
+            : `.ai/kanon.yml at ${args.base}`;
+      for (const entry of overlay.overlay) {
+        if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
+      }
+    }
+    const lines = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
+    if (args.familyList.length === 0 && lines.length > 0) {
+      throw new Error(`${args.input} has ${lines.length} finding line(s) while --families is none: no family was audited`);
+    }
+    result = buildFindings({
+      framework: args.framework,
+      rules,
+      overlay,
+      lines,
+      base: args.base,
+      head: args.head,
+      modeSource,
+      families: args.familyList,
+      notes,
+    });
+  } catch (error) {
+    console.error(`findings.mjs: ${error.message}`);
+    return 2;
+  }
+  try {
+    writeFileSync(args['out-json'], JSON.stringify(result, null, 2) + '\n');
+  } catch (error) {
+    console.error(`findings.mjs: cannot write ${args['out-json']}: ${error.message}`);
+    return 2;
+  }
+  const errors = validateFindingsFile(args['out-json'], options.schemaPath);
+  if (errors.length > 0) {
+    for (const e of errors) console.error(e);
+    rmSync(args['out-json'], { force: true });
+    return 1;
+  }
+  try {
+    writeFileSync(args['out-report'], renderReport(result, overlay));
+  } catch (error) {
+    console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
+    return 2;
+  }
+  return 0;
+}
+
+const isMain = import.meta.main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href);
+if (isMain) process.exitCode = main(process.argv.slice(2));

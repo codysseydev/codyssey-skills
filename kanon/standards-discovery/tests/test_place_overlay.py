@@ -1,5 +1,4 @@
 import contextlib
-import datetime
 import io
 import json
 import os
@@ -18,6 +17,9 @@ from fixture_support import (
 ALLOWING = os.path.join(RECORDS, "allowing.md")
 ALLOWING_COMMIT = os.path.join(RECORDS_DISCOVERY, "allowing-commit.md")
 FORBIDDING = os.path.join(RECORDS, "forbidding.md")
+BRANCH = "standards-discovery/probe"
+SUBJECT = "docs(ai): project overlay from standards-discovery"
+NAMED = ("--branch", BRANCH, "--subject", SUBJECT)
 OVERLAY_FILES = [".ai/kanon.yml", ".ai/rules/project/testing.md", ".ai/standards-report.md"]
 
 
@@ -85,7 +87,7 @@ class ForbiddingRecordWritesNothing(Placement):
 
     def test_a_blobless_clone_keeps_its_bytes_and_mtimes_and_fetches_nothing(self):
         for name in ("A", "B"):
-            put(self.repo, f"app/Orders/{name}Handler.php", "<?php\n")
+            put(self.repo, f"app/Orders/{name}Handler.php", f"<?php\nclass {name}Handler {{}}\n")
             git(self.repo, "add", "-A")
             git(self.repo, "commit", "-q", "-m", f"feat: add {name}")
         # A rename in history gives git log rename detection work, which needs old blobs.
@@ -112,7 +114,7 @@ class ForbiddingRecordWritesNothing(Placement):
     def test_a_broken_index_is_never_read(self):
         put(self.repo, ".git/index", b"not an index")
         self.assertEqual(self.place()[1]["result"], "kept-in-brain")
-        code, out = self.place(ALLOWING_COMMIT)
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
         self.assertEqual((code, out["result"]), (0, "placed"), out)
 
     def test_the_work_folder_is_left_as_it_was(self):
@@ -125,22 +127,22 @@ class AllowingRecordMakesABranch(Placement):
     def test_a_branch_with_one_commit_holding_exactly_the_overlay_and_the_report(self):
         put(self.repo, "CLAUDE.md", "an uncommitted edit\n")
         head = git(self.repo, "rev-parse", "HEAD")
-        code, out = self.place(ALLOWING_COMMIT)
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
         self.assertEqual((code, out["result"]), (0, "placed"))
-        branch = "standards-discovery/" + datetime.date.today().isoformat()
+        branch = BRANCH
         self.assertEqual(out["branch"], branch)
         self.assertEqual(git(self.repo, "rev-list", "--count", f"{head}..{branch}"), "1")
         self.assertEqual(git(self.repo, "rev-parse", f"{branch}~1"), head)
         changed = git(self.repo, "diff-tree", "--no-commit-id", "--name-only", "-r", branch).splitlines()
         self.assertEqual(sorted(changed), OVERLAY_FILES)
-        self.assertEqual(git(self.repo, "log", "-1", "--format=%s", branch), "docs(ai): project overlay from standards-discovery")
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s", branch), SUBJECT)
         self.assertEqual(git(self.repo, "show", f"{branch}:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
         self.assertEqual(git(self.repo, "show", f"{branch}:.ai/standards-report.md"), read(self.work, "standards-report.md").strip())
 
     def test_the_owners_checkout_keeps_its_branch_head_and_uncommitted_edit(self):
         put(self.repo, "CLAUDE.md", "an uncommitted edit\n")
         head = git(self.repo, "rev-parse", "HEAD")
-        self.place(ALLOWING_COMMIT)
+        self.place(ALLOWING_COMMIT, *NAMED)
         self.assertEqual(git(self.repo, "rev-parse", "--abbrev-ref", "HEAD"), "main")
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
         self.assertEqual(self.status(self.repo), "M CLAUDE.md")
@@ -153,18 +155,47 @@ class AllowingRecordMakesABranch(Placement):
         self.assertEqual((code, out["branch"]), (0, "chore/ai-overlay"))
         self.assertEqual(git(self.repo, "log", "-1", "--format=%s", "chore/ai-overlay"), "chore(ai): add project overlay")
 
-    def test_a_rerun_is_a_no_op(self):
-        self.place(ALLOWING_COMMIT)
-        branch = "standards-discovery/" + datetime.date.today().isoformat()
-        tip = git(self.repo, "rev-parse", branch)
+    def test_a_yes_record_needs_a_branch_and_a_subject(self):
+        before = snapshot(self.repo)
+        for extra, missing in (((), "--branch"), (("--branch", BRANCH), "--subject"), (("--subject", SUBJECT), "--branch")):
+            code, out, err = run_script(
+                "place-overlay.py", "place", "--record", ALLOWING_COMMIT, "--model", MODEL, "--work", self.work, "--repo", self.repo, *extra,
+            )
+            self.assertEqual(code, 2, (extra, out))
+            self.assertIn(missing, err)
+            self.assertEqual(out, "")
+        self.assertEqual(snapshot(self.repo), before)
+        self.assertEqual(git(self.repo, "branch", "--list", "standards-discovery/*"), "")
+
+    def test_a_no_record_places_without_a_branch_or_a_subject(self):
+        before = snapshot(self.repo)
+        code, out = self.place(ALLOWING)
+        self.assertEqual((code, out["result"]), (0, "kept-in-brain"))
+        self.assertEqual(snapshot(self.repo), before)
+
+    def test_a_no_record_still_refuses_a_bad_branch_name_when_one_is_given(self):
+        code, out, err = run_script(
+            "place-overlay.py", "place", "--record", ALLOWING, "--model", MODEL, "--work", self.work, "--repo", self.repo, "--branch", "bad..name",
+        )
+        self.assertEqual(code, 2)
+
+    def test_the_failing_checks_come_before_the_missing_flags(self):
+        put(self.work, ".ai/kanon.yml", read(self.work, ".ai/kanon.yml").replace("effect: adopt", "effect: enable", 1))
         code, out = self.place(ALLOWING_COMMIT)
+        self.assertEqual((code, out["result"]), (1, "stop"))
+
+    def test_a_rerun_is_a_no_op(self):
+        self.place(ALLOWING_COMMIT, *NAMED)
+        branch = BRANCH
+        tip = git(self.repo, "rev-parse", branch)
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
         self.assertEqual((code, out["result"]), (0, "already-placed"))
         self.assertEqual(git(self.repo, "rev-parse", branch), tip)
 
     def test_a_branch_of_that_name_with_other_files_stops(self):
-        self.place(ALLOWING_COMMIT)
+        self.place(ALLOWING_COMMIT, *NAMED)
         put(self.work, ".ai/rules/project/testing.md", read(self.work, ".ai/rules/project/testing.md") + "\n- More.\n")
-        code, out = self.place(ALLOWING_COMMIT)
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
         self.assertEqual((code, out["result"]), (1, "stop"))
         self.assertIn("standards-discovery/", out["reason"])
 
@@ -182,7 +213,7 @@ class AllowingRecordMakesABranch(Placement):
         git(self.repo, "config", "user.name", "")
         done = subprocess.run(
             [sys.executable, os.path.join(fs.SCRIPTS, "place-overlay.py"), "place", "--record", ALLOWING_COMMIT, "--model", MODEL,
-             "--work", self.work, "--repo", self.repo],
+             "--work", self.work, "--repo", self.repo, *NAMED],
             env=fs.GIT_ENV, capture_output=True, text=True,
         )
         self.assertEqual(done.returncode, 1, done.stderr)
@@ -237,7 +268,7 @@ class PlaceUsesPlumbing(Placement):
     def place_yes(self, *extra, env=None):
         done = subprocess.run(
             [sys.executable, os.path.join(fs.SCRIPTS, "place-overlay.py"), "place", "--record", ALLOWING_COMMIT, "--model", MODEL,
-             "--work", self.work, "--repo", self.repo, "--branch", "sd/probe", *extra],
+             "--work", self.work, "--repo", self.repo, "--branch", "sd/probe", "--subject", SUBJECT, *extra],
             env=env or fs.GIT_ENV, capture_output=True, text=True,
         )
         return done.returncode, json.loads(done.stdout), done.stderr
@@ -307,6 +338,9 @@ class PlaceUsesPlumbing(Placement):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "chore: overlay already there")
         self.rebuild_work()
+        # The committed rule file is an instruction file at Read at, so the report accounts for it.
+        report = read(self.work, "standards-report.md")
+        put(self.work, "standards-report.md", report.replace("- AGENTS.md\n", "- AGENTS.md\n- .ai/rules/project/testing.md\n", 1))
         for rel in (".ai/kanon.yml", ".ai/rules/project/testing.md"):
             self.assertEqual(read_bytes(os.path.join(self.work, rel)), read_bytes(os.path.join(self.repo, rel)))
         code, out, _ = self.place_yes()
@@ -328,7 +362,7 @@ class PlaceUsesPlumbing(Placement):
         with mock.patch.object(module, "git", side_effect=with_extra_path), \
                 mock.patch.dict(os.environ, fs.GIT_ENV), contextlib.redirect_stdout(out):
             code = module.main([
-                "place", "--record", ALLOWING_COMMIT, "--model", MODEL, "--work", self.work, "--repo", self.repo, "--branch", "sd/probe",
+                "place", "--record", ALLOWING_COMMIT, "--model", MODEL, "--work", self.work, "--repo", self.repo, "--branch", "sd/probe", "--subject", SUBJECT,
             ])
         result = json.loads(out.getvalue())
         self.assertEqual((code, result["result"]), (1, "stop"))
@@ -341,7 +375,7 @@ class PlaceUsesPlumbing(Placement):
         with mock.patch.object(module, "read_bytes", side_effect=PermissionError("denied")), \
                 mock.patch.dict(os.environ, fs.GIT_ENV), contextlib.redirect_stdout(out):
             code = module.main([
-                "place", "--record", ALLOWING_COMMIT, "--model", MODEL, "--work", self.work, "--repo", self.repo, "--branch", "sd/probe",
+                "place", "--record", ALLOWING_COMMIT, "--model", MODEL, "--work", self.work, "--repo", self.repo, "--branch", "sd/probe", "--subject", SUBJECT,
             ])
         self.assertEqual(code, 1)
         result = json.loads(out.getvalue())
@@ -386,6 +420,91 @@ class PlaceRefuses(Placement):
     def test_a_branch_is_never_made_for_a_forbidding_record(self):
         self.place(FORBIDDING)
         self.assertEqual(git(self.repo, "branch", "--list", "standards-discovery/*"), "")
+
+
+class LoadCommandIsAbsolute(Placement):
+    def printed_command(self, cwd, record, work, repo, *extra):
+        code, out, err = run_script(
+            "place-overlay.py", "place", "--record", record, "--model", MODEL, "--work", work, "--repo", repo, *extra, cwd=cwd,
+        )
+        self.assertEqual(code, 0, (out, err))
+        text = json.loads(out)["next"]
+        return shlex.split(text.split("run: ", 1)[1])
+
+    def test_the_load_command_names_absolute_paths_for_relative_arguments(self):
+        base = self.tmp()
+        record = os.path.join(base, "record.md")
+        shutil.copy(ALLOWING, record)
+        work = os.path.join(base, "work-copy")
+        shutil.copytree(self.work, work)
+        shutil.move(self.repo, os.path.join(base, "client"))
+        words = self.printed_command(base, "record.md", "work-copy", "client")
+        base = os.path.realpath(base)
+        for flag in ("--record", "--work", "--repo"):
+            value = words[words.index(flag) + 1]
+            self.assertTrue(os.path.isabs(value), (flag, value))
+        self.assertEqual(os.path.realpath(words[words.index("--work") + 1]), os.path.join(base, "work-copy"))
+        self.assertEqual(os.path.realpath(words[words.index("--repo") + 1]), os.path.join(base, "client"))
+        self.assertEqual(os.path.realpath(words[words.index("--record") + 1]), os.path.join(base, "record.md"))
+        self.assertTrue(os.path.isabs(words[1]))
+
+    def test_the_printed_command_runs_and_loads_the_overlay(self):
+        words = self.printed_command(self.tmp(), ALLOWING, self.work, self.repo)
+        done = subprocess.run(words, env=fs.GIT_ENV, capture_output=True, text=True, cwd=self.tmp())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout)["result"], "loaded")
+
+    def test_a_kanon_root_and_a_tool_given_to_place_are_passed_on(self):
+        root = self.tmp()
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references"):
+            shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
+        words = self.printed_command(self.tmp(), ALLOWING, self.work, self.repo, "--kanon-root", root, "--tool", "claude-code")
+        self.assertEqual(words[words.index("--kanon-root") + 1], os.path.abspath(root))
+
+
+class BuildFolderIsNeverPlaced(Placement):
+    """The agent's own helper files live in <work>/_build/. Neither place nor load copies it, and the check ignores it."""
+
+    def add_build_files(self):
+        put(self.work, "_build/gen.py", "print('helper')\n")
+        put(self.work, "_build/.ai/kanon.yml", "mode: canon-first\n")
+        put(self.work, "_build/.ai/rules/project/stray.md", "---\npaths:\n  - \"x\"\n---\n# stray\n")
+        put(self.work, "_build/standards-report.md", "not the report\n")
+        put(self.work, "_build/notes/g1.md", "app/A.php:1 \"x\" convention\n")
+
+    def test_the_check_ignores_the_folder(self):
+        self.add_build_files()
+        code, out = run_json("check-overlay.py", "--work", self.work, "--repo", self.repo, "--kanon-root", REPO_ROOT)
+        self.assertEqual((code, out["result"]), (0, "ok"), out)
+
+    def test_place_on_a_branch_commits_none_of_it(self):
+        self.add_build_files()
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        self.assertEqual(out["files"], OVERLAY_FILES)
+        tree = git(self.repo, "ls-tree", "-r", "--name-only", BRANCH).splitlines()
+        self.assertFalse([path for path in tree if "_build" in path or path.endswith("stray.md")], tree)
+        self.assertEqual(git(self.repo, "show", f"{BRANCH}:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
+
+    def test_load_copies_none_of_it(self):
+        self.add_build_files()
+        code, out = self.load()
+        self.assertEqual((code, out["result"]), (0, "loaded"), out)
+        self.assertEqual(sorted(out["files"]), [".ai/kanon.yml", ".ai/rules/project/testing.md"])
+        found = sorted(
+            os.path.relpath(os.path.join(folder, name), self.repo)
+            for folder, _, names in os.walk(os.path.join(self.repo, ".ai")) for name in names
+        )
+        self.assertEqual(found, [".ai/kanon.yml", ".ai/rules/project/testing.md"])
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "_build")))
+        self.assertEqual(self.status(self.repo), "")
+
+    def test_the_work_folder_is_unchanged_by_place_and_load(self):
+        self.add_build_files()
+        before = snapshot(self.work)
+        self.place()
+        self.load()
+        self.assertEqual(snapshot(self.work), before)
 
 
 class Load(Placement):

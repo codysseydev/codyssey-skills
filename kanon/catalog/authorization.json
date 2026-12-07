@@ -28,6 +28,14 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+          ],
           "status": "active"
         },
         {
@@ -48,6 +56,11 @@
               "fetch by id, then check"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         }
       ]
@@ -81,6 +94,49 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "AUTH-008",
+          "family": "authorization",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "The ownership gate **MUST** run before any state check, so a non-owner learns nothing about the resource's state.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the order of checks in `findByIdFor*OrFail()` methods and their callers.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "AUTH-009",
+          "family": "authorization",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "An ownership comparison **MUST** be strict (`!==`) on integer-cast id columns, never loose `==`.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags loose `==` or `!=` comparisons against `user_id` in models and policies.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -104,6 +160,11 @@
               "coverage": "Flags a 403 status code passed to a response or abort call inside a controller class. Misses a 403 built in a helper the controller calls.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
           "status": "active"
         }
@@ -138,6 +199,12 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+          ],
           "duplicate_of": "ORCH-025",
           "status": "active"
         }
@@ -168,6 +235,14 @@
               "coverage": "Flags an `abilities:` middleware argument that is one whole string literal. Misses a string built from a variable that is not a constant.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
           "status": "active"
         },

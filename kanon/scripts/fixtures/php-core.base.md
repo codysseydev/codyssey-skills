@@ -15,27 +15,81 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 - Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs.
 - Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.
+- Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.
+- `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
+- A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.
+- Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.
+- An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.
+- A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.
 
 ## Immutability
 
 - A readonly class **SHOULD** hold immutable collections or copies, not mutable objects that callers can change. `readonly` only freezes the property, not the object behind it.
+- Date-time values held by domain objects, DTOs and events **MUST** be immutable types (`DateTimeImmutable`, `CarbonImmutable`).
 
 ## Commands and queries
 
 - A method **SHOULD NOT** both change state and return data for display. A command **MAY** return the id it created or the outcome or decision of the change (see the handler Result DTO rule in `orchestration-di.md` and the command/query slices in `architecture.md`).
+- A handler **MUST NOT** call another handler; use cases chain through an event.
+- A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.
 
 ## Naming
 
 ## File shape
 
+- A class **MUST** be `final` unless the framework needs a base class or it is built as an extension point.
+- A method that overrides a parent method **MUST** carry `#[\Override]`.
+- A class **MUST NOT** extend a vendor class to override its protected internals; use the documented extension point or wrap it.
+
 ## Domain model
+
+- Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry
+  timings) **SHOULD** be named constants, not bare literals.
+- A service class **MUST** be stateless: no mutable state kept between calls.
+- A Null Object **MUST NOT** stand in where absence is a real problem (payments, authorization).
+- A template **MUST NOT** restate a business rule; it **MUST** ask the domain
+  object (`$reservation->canBeCancelled($now)`) or show a value the handler or
+  read model already decided.
+- Business code **MUST NOT** branch on a specific row id; per-customer behaviour
+  **MUST** come from a stored attribute, capability or setting.
 
 ## Boundaries and integrations
 
+- A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.
+- Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only.
+- In a codebase being migrated, a new capability **MUST** be built as a new
+  slice in a module folder in the target shape; code for it **MUST NOT** be
+  added to legacy service classes, fat controllers, or a model that already
+  carries unrelated responsibilities (no new feature method on the god model).
+- The module boundaries (ISO-001, ISO-002) **MUST** be enforced by an automated
+  architecture check (PHPArkitect or Deptrac) that fails the build on a
+  forbidden cross-module import; each permitted exception **MUST** be listed in
+  that check's configuration.
+- In a codebase being migrated, replacing a legacy route or operation with a new
+  slice **SHOULD** sit behind a feature flag that defaults to the legacy path,
+  with one class (or route entry) that decides old or new, so that rolling back
+  is a flag flip.
+- In a codebase being migrated, once a new slice carries 100% of traffic and is
+  stable, the legacy path, its flag and the code only that path called **MUST**
+  be deleted; a legacy route or method **MUST NOT** be kept alive 'just in case'
+  after its replacement is live.
+
 ## Input and authorization
+
+- A check that needs stored state beyond a field's own `unique` or `exists` rule
+  (room availability, overlapping bookings) **MUST NOT** run in the request
+  layer; it **MUST** run in the handler or entity that every entry point calls.
 
 ## Time and caching
 
 ## Events
 
+- A listener **MUST NOT** call another listener; ordered or all-or-nothing work stays in the handler.
+
 ## Testing
+
+- A test **SHOULD** assert outcomes through a fake or spy, not call counts or private methods; a mock fits only when the call sequence is the contract.
+- In a codebase being migrated, legacy code without tests **SHOULD** get
+  characterization tests that pin its current behavior, including odd or buggy
+  cases, before any of it is moved or restructured; the tests **SHOULD** stay
+  green through the move.

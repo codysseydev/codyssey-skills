@@ -19,6 +19,7 @@ import argparse
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -31,9 +32,11 @@ SOURCES = ("written down", "configured", "pattern in code")
 FRAMEWORKS = ("laravel", "symfony")
 SYMFONY_FAMILIES = ("symfony", "php-core", "reliability")
 HEADER = ["Convention", "Evidence", "Source", "Kanon rule", "Effect"]
+NO_CONVENTION = "Read, no convention"
 OVERLAY = ".ai/kanon.yml"
 RULES_DIR = ".ai/rules/project"
 MAX_SPAN = 20
+SIBLING_COUNT = re.compile(r"\b([0-9]{1,4}) of ([0-9]{1,4})\b")
 
 
 def _sibling(name):
@@ -236,15 +239,17 @@ def default_kanon_root(skill_dir):
 
 
 def root_problem(root, work, repo):
-    """Why a --kanon-root cannot be used, or None. A root inside the work folder or the repo is text
+    """Why the Kanon root, passed or defaulted, cannot be used, or None. A root inside the work folder or the repo is text
     the model or the client wrote, so it would let them define the rules they are checked against."""
     if not os.path.isfile(os.path.join(root, FAMILIES)):
         return f"no {FAMILIES} under {root}: pass --kanon-root"
     real = os.path.realpath(root)
     for name, folder in (("--work", work), ("--repo", repo)):
+        if folder is None:
+            continue
         inside = os.path.realpath(folder)
         if os.path.commonpath([real, inside]) == inside:
-            return f"--kanon-root {root} is inside {name} {folder}; use the installed skill folder or a codyssey-skills checkout"
+            return f"the Kanon root {root} is inside {name} {folder}; use the installed skill folder or a codyssey-skills checkout"
     return None
 
 
@@ -370,13 +375,13 @@ def loose_citations(text, number):
 
 
 def parse_report(text):
-    """(report, problems). report: read_at, framework, rows, silent, loose (citations outside the evidence cells)."""
+    """(report, problems). report: read_at, framework, rows, silent, read_no_convention, loose (citations outside the evidence cells)."""
     problems = []
 
     def add(where, problem):
         problems.append({"where": where, "problem": problem})
 
-    report = {"read_at": None, "framework": None, "rows": [], "silent": [], "loose": []}
+    report = {"read_at": None, "framework": None, "rows": [], "silent": [], "read_no_convention": [], "loose": []}
     lines = text.splitlines()
     for line in lines:
         for field, name in (("read_at", "Read at"), ("framework", "Framework")):
@@ -389,7 +394,8 @@ def parse_report(text):
         add("Framework", f"the report needs `Framework: laravel` or `Framework: symfony` (got {report['framework']})")
 
     headings = {line.strip(): number for number, line in enumerate(lines) if line.startswith("## ")}
-    for name in ("Conventions", "Silent on"):
+    heading_lines = [number for number, line in enumerate(lines) if line.startswith("## ")]
+    for name in ("Conventions", NO_CONVENTION, "Silent on"):
         if sum(1 for line in lines if line.startswith("## ") and line.strip() == f"## {name}") > 1:
             add(name, f"the report has more than one `## {name}` section")
     if "## Conventions" not in headings:
@@ -401,7 +407,7 @@ def parse_report(text):
         start = headings.get(name)
         if start is None:
             return []
-        end = min([n for n in headings.values() if n > start], default=len(lines))
+        end = min([n for n in heading_lines if n > start], default=len(lines))
         return list(enumerate(lines[start + 1:end], start + 2))
 
     body = [(number, line) for number, line in section("## Conventions") if line.strip()]
@@ -436,7 +442,7 @@ def parse_report(text):
             for cell in (convention, source, rule_cell, effect):
                 report["loose"].extend(loose_citations(cell, number))
             row = {"line": number, "where": where, "convention": convention, "citations": [], "source": source,
-                   "rule": {"kind": "none"}, "effect": effect, "ok": True}
+                   "rule": {"kind": "none"}, "effect": effect, "ok": True, "count": None}
             if not convention:
                 add(where, "the convention is empty")
             citations, error = parse_citations(evidence)
@@ -445,6 +451,13 @@ def parse_report(text):
                 add(where, f"evidence: {error}")
             if source not in SOURCES:
                 add(where, f"source must be one of: {', '.join(SOURCES)} (got {source})")
+            elif source == "pattern in code" and any(item["kind"] == "file" for item in citations):
+                count = SIBLING_COUNT.search(convention)
+                if count is None or not 1 <= int(count.group(1)) <= int(count.group(2)):
+                    shown = f" (got {count.group(0)})" if count else ""
+                    add(where, f"a pattern in code row states how many siblings show it, as `n of m` with 1 <= n <= m, at most 4 digits each, in the Convention cell{shown}")
+                else:
+                    row["count"] = (int(count.group(1)), int(count.group(2)))
             rule, error = parse_rule_cell(rule_cell)
             if error:
                 add(where, error)
@@ -463,6 +476,14 @@ def parse_report(text):
             report["silent"].append(bullet.group(1))
         else:
             add("Silent on", f"line {number}: one bullet per family, `- <family>`")
+    for number, line in section(f"## {NO_CONVENTION}"):
+        if not line.strip():
+            continue
+        bullet = re.fullmatch(r"- `?([^`]+?)`?", line.strip())
+        if bullet:
+            report["read_no_convention"].append(bullet.group(1))
+        else:
+            add(NO_CONVENTION, f"line {number}: one bullet per path, `- <path>`")
     return report, problems
 
 
@@ -573,6 +594,17 @@ def _read(path):
         return handle.read()
 
 
+def sibling_total(found, citations):
+    """How many code files at Read at (tracked, not ignored, not config) sit in the folders of the files the row cites.
+
+    A folder is the directory a cited file is in, without its subfolders. This is the narrowest bound the listing
+    supports: found["siblings"] keeps only 3 files per kind, so it cannot say how many exist, and a bound by kind
+    would reject `6 of 6` for six models of six different names.
+    """
+    folders = {posixpath.dirname(item["path"]) for item in citations if item["kind"] == "file"}
+    return sum(1 for path in found["code"] if posixpath.dirname(path) in folders)
+
+
 def check_work(work, repo, kanon_root):
     """(problems, read_at): every problem in the work folder as [{"where", "problem"}], and the full sha
     of the report's `Read at` when it resolved and matched inventory.json, else None."""
@@ -640,13 +672,15 @@ def check_work(work, repo, kanon_root):
         elif listing is not None and sha != inventory_read_at:
             add("Read at", f"{sha} differs from read_at in inventory.json ({inventory_read_at})")
             sha = None
-    ignored, listed = set(), set()
+    ignored, listed, instruction_files, found = set(), set(), [], None
     if sha:
         try:
             committed = inventory.ignore_files_at(repo, sha)
             inventory.require_same_ignore_files(repo, committed)
             ignored = inventory.ignored_paths(repo, sha, committed)
-            listed = inventory.listed_paths(inventory.listing(repo, sha, ignored))
+            found = inventory.listing(repo, sha, ignored)
+            listed = inventory.listed_paths(found)
+            instruction_files = found["sources"]["instructions"]
         except inventory.Stop as stop:
             add("ignore files", str(stop))
             sha = None
@@ -719,6 +753,10 @@ def check_work(work, repo, kanon_root):
                 problem = check_citation(repo, sha, item, ignored, listed)
                 if problem:
                     add(where, problem)
+        if sha and found and row.get("count"):
+            total = sibling_total(found, row["citations"])
+            if row["count"][1] > total:
+                add(where, f"`n of m` states m = {row['count'][1]}, but Read at has {total} code {'file' if total == 1 else 'files'} in the folders the row cites (m is bounded by the code files of those folders)")
         if not row["ok"]:
             continue
         key = rule_key(row["rule"])
@@ -749,6 +787,16 @@ def check_work(work, repo, kanon_root):
         if key not in row_keys:
             add(f"{OVERLAY} overlay[{index}]", f"{rule_label(key)} has no row in the report")
 
+    # instruction files: each is cited in a row or named as read without a convention
+    if sha:
+        cited_paths = {item["path"] for row in report["rows"] for item in row["citations"] if item["kind"] == "file"}
+        unaccounted = [path for path in instruction_files if path not in cited_paths and path not in report["read_no_convention"]]
+        if unaccounted:
+            add(NO_CONVENTION, "instruction files neither cited in a row nor named under `## Read, no convention`: " + ", ".join(unaccounted))
+        for bullet in report["read_no_convention"]:
+            if bullet not in instruction_files:
+                add(NO_CONVENTION, f"{bullet} is not an instruction file at Read at (an ignored path, a path outside the repo and any other file is not listed here)")
+
     # Silent on
     if report["framework"] in FRAMEWORKS:
         want, have = silent_set(kanon, report["framework"], touched), set(report["silent"])
@@ -772,7 +820,7 @@ def main(argv=None):
     if root is None:
         print(f"no {FAMILIES} under the skill folder or the repo root: pass --kanon-root", file=sys.stderr)
         return 2
-    problem = root_problem(root, args.work, args.repo) if args.kanon_root else None
+    problem = root_problem(root, args.work, args.repo)
     if problem:
         print(problem, file=sys.stderr)
         return 2

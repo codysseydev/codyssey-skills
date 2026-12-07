@@ -15,6 +15,9 @@ kind, decoded external payloads, classes that consume config values.
 - The gateway **SHOULD** be fronted by an interface when more than one module
   consumes it or when tests need a fake; the consumer defines that interface (see
   `isolation.md`).
+- The interface a handler depends on for an integration **MUST** be named for
+  the domain role (`Mailer`, `Payments`), never for the vendor; vendor names
+  stay on the classes behind it (adapter, connector, requests).
 
 ## Inbound data
 

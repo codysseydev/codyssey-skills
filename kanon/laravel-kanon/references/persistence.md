@@ -10,6 +10,7 @@ Applies to: migrations, model factories, config files, service providers, schedu
 - `PERS-002` PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, morph types); use plain string identifiers and a morph map.
 - `PERS-003` Lifecycle state **MUST** be a `status` string column cast to a backed enum, with an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).
 - `PERS-004` Cross-module references **MUST** be plain id columns with no `->foreign()`; a same-module foreign key **MAY** exist. A migration **MUST NOT** touch a table owned by another module (see `isolation.md`).
+- `PERS-012` A new required column on a populated table **SHOULD** land in three steps: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required.
 - `PERS-005` New domain tables **MUST** use primary keys consistent with the project's non-enumerable public-id strategy (ULID/UUIDv7/snowflake).
 - Facades, helpers, and `Schema`/`DB` are fine inside migrations.
 

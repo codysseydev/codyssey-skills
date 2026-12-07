@@ -28,8 +28,28 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails on any class in the `App\\Services`, `App\\Repositories` or `App\\Actions` namespace. Does not judge whether a module namespace names a business capability.",
-              "status": "draft"
+              "status": "verified"
             }
+          ],
+          "examples": {
+            "bad": "namespace App\\Services;\n\nfinal readonly class SubscriptionRenewer\n{\n    public function renew(string $subscriptionId): void\n    {\n    }\n}",
+            "good": "namespace App\\Subscriptions\\RenewSubscription;\n\nuse App\\Subscriptions\\Subscription;\n\nfinal readonly class RenewSubscriptionCommandHandler\n{\n    public function __invoke(RenewSubscriptionCommand $command): void\n    {\n        Subscription::findOrFail($command->subscriptionId)->renew();\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/coupling-and-cohesion",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
           "status": "active"
         },
@@ -39,6 +59,13 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A module **MUST** be named after the business capability in the domain's own language, not after a technical role.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+          ],
           "status": "active"
         },
         {
@@ -56,8 +83,15 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails on a `*Command` or `*CommandHandler` class in a namespace the project lists as read-only. Needs that list, and does not catch event dispatch.",
-              "status": "draft"
+              "status": "verified"
             }
+          ],
+          "examples": {
+            "bad": "namespace App\\Reporting\\CloseOrder;\n\nuse App\\Orders\\Order;\n\nfinal readonly class CloseOrderCommand\n{\n    public function __construct(public string $orderId) {}\n}\n\nfinal readonly class CloseOrderCommandHandler\n{\n    public function __invoke(CloseOrderCommand $command): void\n    {\n        Order::findOrFail($command->orderId)->close();\n    }\n}",
+            "good": "namespace App\\Reporting\\RevenueByMonth;\n\nuse App\\Reporting\\RevenueReadModel;\n\nfinal readonly class RevenueByMonthQueryHandler\n{\n    public function __construct(private RevenueReadModel $revenue) {}\n\n    public function __invoke(RevenueByMonthQuery $query): array\n    {\n        return $this->revenue->forYear($query->year);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
           ],
           "status": "active"
         },
@@ -97,6 +131,19 @@
               "**/*QueryHandler.php"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code"
+          ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`; class-shape and single-action rules by `orchestration-di.md`.",
           "status": "active"
         },
@@ -112,6 +159,9 @@
               "coverage": "An architecture test (`tests/Architecture/SliceCompletenessTest.php`) fails on an action folder that holds a `*Controller` but neither a `*Command` and `*CommandHandler` pair nor a `*QueryHandler`. It skips `Tests/` folders. Does not check that the handler does real work.",
               "status": "verified"
             }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
           ],
           "status": "active"
         },
@@ -135,8 +185,21 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails on a class in a `Controllers`, `Requests`, `Resources`, `Enums`, `Events` or `Listeners` namespace segment inside a module.",
-              "status": "draft"
+              "status": "verified"
             }
+          ],
+          "examples": {
+            "bad": "namespace App\\Subscriptions\\Controllers;\n\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommand;\nuse App\\Subscriptions\\CancelSubscription\\CancelSubscriptionCommandHandler;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}",
+            "good": "namespace App\\Subscriptions\\CancelSubscription;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class CancelSubscriptionController\n{\n    public function __construct(private CancelSubscriptionCommandHandler $handler) {}\n\n    public function __invoke(string $subscriptionId): JsonResponse\n    {\n        ($this->handler)(new CancelSubscriptionCommand($subscriptionId));\n\n        return new JsonResponse(null, 204);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
           "status": "active"
         },
@@ -146,6 +209,30 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Entity concept folders: a model **MUST** live in a folder with its factory, its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ARCH-017",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A console command **MUST** live in the slice folder of the capability it triggers and **MUST** be registered by that capability's module, not left in `app/Console/Commands`.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep command classes under `app/Console/Commands`; review that each command sits in an action folder and is registered by its module",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
+          ],
           "status": "active"
         },
         {
@@ -167,6 +254,14 @@
               "Bus::map("
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+          ],
           "status": "active"
         },
         {
@@ -196,6 +291,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A slice **MUST** live in the context that owns the capability. If a slice needs to import or instantiate another module's classes to do its job, it is in the wrong place or the collaboration **MUST** become a contract or event (see `isolation.md`).",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
+          ],
           "lane_note": "Isolation import/FK rules are owned by `isolation.md`.",
           "status": "active"
         },
@@ -213,9 +312,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails on a `*Command` or `*CommandHandler` class in a namespace the project lists as read-only or reporting. Needs that list.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Reporting\\ArchiveReport;\n\nuse App\\Reports\\Report;\n\nfinal readonly class ArchiveReportCommand\n{\n    public function __construct(public string $reportId) {}\n}\n\nfinal readonly class ArchiveReportCommandHandler\n{\n    public function __invoke(ArchiveReportCommand $command): void\n    {\n        Report::findOrFail($command->reportId)->archive();\n    }\n}",
+            "good": "namespace App\\Reporting\\RevenueByMonth;\n\nfinal readonly class RevenueByMonthQuery\n{\n    public function __construct(public int $year) {}\n}"
+          },
           "duplicate_of": "ARCH-003",
           "status": "active"
         }
@@ -239,6 +342,16 @@
             "events",
             "routes",
             "abilities"
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/introduction-why-most-codebases-rot",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes"
           ],
           "lane_note": "Route naming/middleware/status rules are owned by `http-api.md`.",
           "status": "active"
@@ -268,8 +381,19 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails on a class name ending in one of the listed terms. Does not cover method or route names, or whether a domain term exists.",
-              "status": "draft"
+              "status": "verified"
             }
+          ],
+          "examples": {
+            "bad": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}",
+            "good": "namespace App\\Billing\\IssueInvoice;\n\nuse App\\Billing\\Invoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        Invoice::findOrFail($command->invoiceId)->issue();\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/introduction-why-most-codebases-rot",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code"
           ],
           "status": "active"
         },

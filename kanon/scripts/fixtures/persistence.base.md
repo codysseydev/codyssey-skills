@@ -14,6 +14,9 @@ tasks.
 - Cross-module references **MUST** be plain id columns with no `->foreign()`; a
   same-module foreign key **MAY** exist. A migration **MUST NOT** touch a table
   owned by another module (see `isolation.md`).
+- A new required column on a populated table **SHOULD** land in three steps: add it
+  nullable, backfill it (a one-off command when the data sits in another module's
+  table), then make it required.
 - New domain tables **MUST** use primary keys consistent with the project's
   non-enumerable public-id strategy (ULID/UUIDv7/snowflake).
 - Facades, helpers, and `Schema`/`DB` are fine inside migrations.

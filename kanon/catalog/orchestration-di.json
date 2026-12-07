@@ -16,6 +16,19 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Application-layer classes **MUST** be orchestrators, not executors: resolve dependencies, delegate to a domain method, dispatch events/commands. Nothing else.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
+          ],
           "status": "active"
         },
         {
@@ -30,6 +43,15 @@
             "create related records inline (looping over children calling `create()`) instead of one aggregate method;",
             "call an external system (HTTP, filesystem, PDF, mail transport) directly instead of a dedicated infrastructure class."
           ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
+          ],
           "status": "active"
         },
         {
@@ -38,6 +60,18 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Business logic **MUST** live in domain model methods (`Team::createPersonal()`, `$subscription->recordRenewal()`); infrastructure **MUST** live in dedicated service classes.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
+          ],
           "status": "active"
         },
         {
@@ -47,6 +81,10 @@
           "keyword": "MAY",
           "rule": "Guard clauses on coordination data (null payload, empty list), parsing inbound payloads into typed values, and routing an external event to the right domain method **MAY** stay in the orchestrator; that is coordination, not business logic.",
           "why": "that is coordination, not business logic",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
+          ],
           "status": "active"
         }
       ]
@@ -62,6 +100,18 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Condition-plus-action **MUST** live on the model: `$sub->recoverIfPastDue()`, never `if ($sub->isPastDue()) { $sub->activate(); }` in a handler.",
+          "sources": [
+            "https://codyssey.dev/quick-tips/tell-dont-ask",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
+          ],
           "status": "active"
         },
         {
@@ -70,6 +120,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. Custom exceptions are for genuine domain errors.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -78,6 +132,14 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Comparisons **SHOULD** hide behind intention-revealing methods on the owning object (`$achievement->isEarnedAtLevel($level)`, `$a->isHigherThan($b)`), not raw attribute comparisons in an orchestrator. A primitive validity guard on a single scalar **MAY** stay inline.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+          ],
           "status": "active"
         }
       ]
@@ -104,6 +166,24 @@
             "`response()->json()` -> `new JsonResponse(...)`",
             "`app()`, `resolve()`, `collect()`: production classes **MUST NOT** call them. `app()` and `resolve()` are the Laravel form of the no-service-location rule in `php-core.md`."
           ],
+          "sources": [
+            "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
+            "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/behavior-driven-development",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-null-object-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+          ],
           "status": "active"
         },
         {
@@ -112,6 +192,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Regular classes **MUST** use constructor injection; queued jobs **MUST** use method injection on `handle()`.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+          ],
           "status": "active"
         },
         {
@@ -120,6 +206,53 @@
           "scope": "laravel",
           "keyword": "MAY",
           "rule": "Facades and helpers **MAY** be used in: blade views, route files, migrations, service providers, factories, and tests. Filament pages and widgets have their own sanctioned `App::make(Dispatcher::class)` exception (see `filament.md`).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-040",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A production class **MUST NOT** receive the container itself (`Container`, `ContainerInterface`) in its constructor.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `Container $` and `ContainerInterface $` in constructor signatures of app code.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-041",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A class bound as a container singleton **MUST NOT** hold per-request or per-job state; such a class is bound with `scoped()`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads each `singleton(` binding and checks the bound class for state set during a request or job.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
+          ],
           "status": "active"
         }
       ]
@@ -135,6 +268,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "`declare(strict_types=1);` **MUST** open every PHP file. This family owns the file-shape rules for the whole codebase (models, migrations, factories, config, tests included).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -144,6 +280,15 @@
           "keyword": "MUST",
           "rule": "Controllers, handlers, listeners, events, DTOs **MUST** be `final readonly class`. Queued jobs **MUST** be `final` but **MAY** drop `readonly` (queue interaction mutates state). The same applies to queued listeners that use `InteractsWithQueue`, whose untyped `$job` property a readonly class cannot hold.",
           "why": "queue interaction mutates state",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+          ],
           "status": "active"
         },
         {
@@ -153,6 +298,11 @@
           "keyword": "MUST NOT",
           "rule": "Controllers **MUST NOT** extend the framework base `Controller` class; a single-action controller needs nothing from it, and PHP forbids a `readonly` class extending a non-readonly parent, so the extend itself blocks the shape rule. Import any needed concern explicitly instead.",
           "why": "PHP forbids a `readonly` class extending a non-readonly parent",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-resource-controllers-that-never-get-split"
+          ],
           "status": "active"
         },
         {
@@ -185,6 +335,10 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Comments **MUST NOT** narrate what the next line does and **MUST NOT** form step-by-step blocks. A brief why-comment (workaround, ordering constraint) or a short class-level PHPDoc **MAY** exist.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/recording-the-why"
+          ],
           "status": "active"
         }
       ]
@@ -200,6 +354,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Controllers **MUST** be single-action (`__invoke()` only), never multi-action resource controllers.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/action-domain-responder",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-resource-controllers-that-never-get-split"
+          ],
           "status": "active"
         },
         {
@@ -208,6 +372,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A handler **MUST** expose exactly one public `handle(Command|Query): ReturnType`.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+          ],
           "status": "active"
         },
         {
@@ -216,6 +385,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Handlers **MUST** return typed Result DTOs, never associative arrays. A handler with nothing to return **MAY** return `void`.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
+          ],
           "status": "active"
         },
         {
@@ -225,6 +404,17 @@
           "keyword": "MUST",
           "rule": "A handler **MUST** receive the acting user as a parameter on its command; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).",
           "why": "Queued jobs and console commands have no logged-in user",
+          "sources": [
+            "https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-auth-user-inside-the-use-case"
+          ],
           "status": "active"
         },
         {
@@ -241,6 +431,13 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.",
+          "sources": [
+            "https://codyssey.dev/quick-tips/never-inject-a-controller-into-another-controller",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-controllers-calling-other-controllers"
+          ],
           "status": "active"
         },
         {
@@ -249,6 +446,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Controllers **MUST** return an API Resource or `JsonResponse` with an explicit status, never a bare array.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -257,6 +460,16 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render themselves (see `models-domain.md`).",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+          ],
           "duplicate_of": "MD-029",
           "status": "active"
         },
@@ -266,6 +479,112 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Validation **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-resource-controllers-that-never-get-split"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-043",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A command or query object **MUST NOT** carry an Eloquent model; it carries ids, scalars and value objects.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags Eloquent model types on the properties and constructor parameters of command and query classes.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-auth-user-inside-the-use-case"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-044",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "All pipes of one bus **MUST** be registered in a single `pipeThrough()` call, because each call replaces the list.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Lists every `pipeThrough(` call site and flags a bus that is configured at more than one.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-047",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A controller **MUST** only turn the validated request into a command or query, dispatch it and build the response; it **MUST NOT** hold business rules or construct or call domain entities or models.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Static check: a class in a controller namespace imports a domain entity or model, or calls a method on one. Review check: controller body longer than build command or query, dispatch, return response.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-048",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review: a console command or queued job that calls a model or repository directly while a handler for the same action exists, or that dispatches a different command, query or handler than the controller does; two entry points that contain the same sequence of domain calls",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-controllers-and-the-second-caller"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-049",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A command or query **MUST** declare one typed constructor property per input field and the controller **MUST** fill each from the request by name; a command or query **MUST NOT** carry a request-shaped `array` of attributes.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep `public array` or `array $attributes|$data|$payload` in a `*Command` or `*Query` constructor; grep `validated()` or `all()` passed into a command",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request"
+          ],
           "status": "active"
         }
       ]
@@ -281,6 +600,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Domain events **MUST** be dispatched from the application layer. A model **MUST NOT** dispatch events and **MUST NOT** receive a `Dispatcher`; the model returns a value/decision, the orchestrator dispatches. Repeated decide-then-dispatch logic **SHOULD** be extracted into one small application-layer service.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
+          ],
           "status": "active"
         },
         {
@@ -289,6 +618,13 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Audit/history records **MUST NOT** be written inline in handlers, jobs, or model methods. Pattern: state change -> domain event -> a dedicated `final readonly` listener records it.",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
+          ],
           "status": "active"
         },
         {
@@ -297,6 +633,37 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event.",
+          "sources": [
+            "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-042",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never runs before the transaction commits.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags listener classes that implement `ShouldQueue` without `ShouldQueueAfterCommit`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
           "status": "active"
         }
       ]
@@ -312,6 +679,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Time-consuming or external work (HTTP calls, emails, heavy processing) **MUST** run in a `ShouldQueue` job, never synchronously in a handler or controller.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+          ],
           "status": "active"
         },
         {
@@ -320,6 +691,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default.",
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
+          ],
           "status": "active"
         },
         {
@@ -328,6 +702,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Jobs that talk to external systems **MUST** declare explicit `$tries` and `$backoff`.",
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
+          ],
           "status": "active"
         },
         {
@@ -337,6 +714,50 @@
           "keyword": "MUST NOT",
           "rule": "Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small DTO with the values the job needs. Same rule as events (see `models-domain.md`): a serialized model goes stale and drags its loaded state into the queue payload.",
           "why": "a serialized model goes stale and drags its loaded state into the queue payload",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-039",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "Queued notifications and queued listeners **MUST** follow the queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads classes that implement `ShouldQueue` and extend `Notification` or handle an event.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-046",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A queued job **MUST** fail at once on a domain failure a retry cannot fix (the `FailOnException` job middleware) and let infrastructure errors propagate so the queue retries.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the `handle()` method and the `middleware()` list of each job for catch blocks that hide an infrastructure error or retry a domain failure.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
+          ],
           "status": "active"
         }
       ]
@@ -360,6 +781,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Cache keys, tags, and TTLs **MUST** come from centralized enum/key classes, never raw strings or hardcoded integers.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
+          ],
           "status": "active"
         },
         {
@@ -376,6 +801,24 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Logging around a query handler **SHOULD** live in a decorator, like caching, not inside the handler. A handler **MAY** still log a domain decision only it knows.",
+          "status": "active"
+        },
+        {
+          "id": "ORCH-045",
+          "family": "orchestration-di",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "Every class stored in the cache, nested classes included, **MUST** be listed in `cache.serializable_classes`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Compares the DTO and value object classes written to the cache against `serializable_classes` in `config/cache.php`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
+          ],
           "status": "active"
         }
       ]

@@ -57,6 +57,10 @@ jobs, application services, middleware.
 - Facades and helpers **MAY** be used in: blade views, route files, migrations,
   service providers, factories, and tests. Filament pages and widgets have their own
   sanctioned `App::make(Dispatcher::class)` exception (see `filament.md`).
+- A production class **MUST NOT** receive the container itself (`Container`,
+  `ContainerInterface`) in its constructor.
+- A class bound as a container singleton **MUST NOT** hold per-request or
+  per-job state; such a class is bound with `scoped()`.
 
 ## Class shape
 
@@ -107,6 +111,18 @@ jobs, application services, middleware.
   (`['required', 'string']`), never inline `$request->validate([...])` and never
   string-pipe rules. Every Form Request **MUST** define both `authorize()` and
   `rules()`.
+- A command or query object **MUST NOT** carry an Eloquent model; it carries
+  ids, scalars and value objects.
+- All pipes of one bus **MUST** be registered in a single `pipeThrough()` call,
+  because each call replaces the list.
+- A controller **MUST** only turn the validated request into a command or query,
+  dispatch it and build the response; it **MUST NOT** hold business rules or
+  construct or call domain entities or models.
+- A console command or queued job **MUST NOT** duplicate use-case logic; it
+  dispatches the same command or query the controller uses, to the same handler.
+- A command or query **MUST** declare one typed constructor property per input field
+  and the controller **MUST** fill each from the request by name; a command or query
+  **MUST NOT** carry a request-shaped `array` of attributes.
 
 ## Events, side effects, and audit
 
@@ -120,6 +136,8 @@ jobs, application services, middleware.
 - Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via
   an injected `Mailer`, never the `Mail` facade and never inline from a command
   handler. Email is a side effect of a domain event.
+- A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never
+  runs before the transaction commits.
 
 ## Queues and slow work
 
@@ -133,6 +151,13 @@ jobs, application services, middleware.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small
   DTO with the values the job needs. Same rule as events (see `models-domain.md`):
   a serialized model goes stale and drags its loaded state into the queue payload.
+- Queued notifications and queued listeners **MUST** follow the queued-job rules: the
+  queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which
+  Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when
+  they reach an external system, and they carry ids instead of models.
+- A queued job **MUST** fail at once on a domain failure a retry cannot fix (the
+  `FailOnException` job middleware) and let infrastructure errors propagate so
+  the queue retries.
 
 ## Caching and logging
 
@@ -145,6 +170,8 @@ jobs, application services, middleware.
   never baked into a shared cached entry.
 - Logging around a query handler **SHOULD** live in a decorator, like caching, not
   inside the handler. A handler **MAY** still log a domain decision only it knows.
+- Every class stored in the cache, nested classes included, **MUST** be listed
+  in `cache.serializable_classes`.
 
 ## Middleware
 

@@ -23,6 +23,9 @@ This file owns what the rules accept and how input reaches the handler.
 - Route parameters **MUST** be plain ids resolved inside the query/command handler.
   Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips
   the ownership gate, and couples routes to Eloquent.
+- Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`,
+  `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the
+  controller's typed parameter.
 - Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`;
   route files only apply them by name, they do not define them.
 
@@ -35,6 +38,8 @@ This file owns what the rules accept and how input reaches the handler.
   carry a `throttle:` limiter.
 - Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`)
   referencing a typed constant, never a magic string (see `authorization.md`).
+- A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a
+  taken and a new email get the same status and body.
 
 ## Form Request input
 
@@ -43,6 +48,8 @@ This file owns what the rules accept and how input reaches the handler.
 - Every field the handler reads **MUST** be `required`, or `required` plus
   `nullable`, or given an explicit default in the Form Request; `sometimes`
   **MUST NOT** be used for a field the handler reads.
+- A partial-update Form Request **MAY** use `sometimes` when the handler receives a
+  changes object whose `null` means "not sent".
 - Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422
   instead of a silent 204.
 - Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit
@@ -50,6 +57,9 @@ This file owns what the rules accept and how input reaches the handler.
 - Client-chosen sort and filter columns **MUST** be validated with `Rule::enum()`
   and mapped to columns you chose to expose; raw input never reaches `orderBy()` or
   `where()` as a column name.
+- A controller **MUST** convert an enum-validated field into its enum case
+  (`$request->enum()`) before it builds the command or query; a handler **MUST NOT**
+  receive a raw wire string for a field that has an enum type.
 - A field rule **MUST** stay in the Form Request even when a value object also
   enforces it, so form users get a field-level 422 instead of a 500 (the value
   object's invariants are in `models-domain.md`).
@@ -78,6 +88,9 @@ This file owns what the rules accept and how input reaches the handler.
   with no `data` wrapper.
 - Dates **MUST** serialize via `->toIso8601String()`.
 - Optional/relation fields **MUST** be conditional (`when(...)`, `whenLoaded(...)`).
+- A resource **MUST** name every key it returns; it **MUST NOT** spread
+  `parent::toArray()` or the model's attributes, with or without `Arr::except()`. A
+  spread response leaks every new column, secrets included.
 
 ## API documentation
 
@@ -89,6 +102,7 @@ This file owns what the rules accept and how input reaches the handler.
 - The `#[Response]` example **MUST** match the resource's actual output shape,
   with realistic example data; a documented shape that lies is worse than none.
 - Every route parameter **MUST** have a matching `#[UrlParam]`.
+- Every query parameter an endpoint reads **MUST** have a matching `#[QueryParam]`.
 
 ## Inbound webhooks
 

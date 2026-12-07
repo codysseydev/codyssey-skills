@@ -1,0 +1,1 @@
+{"id":"ORCH-008","file":"app/Modules/Billing/Features/RenewSubscription/RenewSubscriptionHandler.php","line":22,"why":"The handler logs through the Log facade instead of an injected Psr\\Log\\LoggerInterface.","fix":"Inject Psr\\Log\\LoggerInterface in the constructor and call it instead of Log::info."}

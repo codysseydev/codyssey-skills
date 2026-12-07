@@ -20,12 +20,27 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
 - Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc
   generic.
+- A model that lives outside `App\Models` **MUST** wire its factory explicitly and the
+  factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be
+  relied on.
 - Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds
   simple domain methods, finders, invariants, and state transitions; logic spanning
   multiple aggregates **MUST** live in a handler instead.
+- A model method **MAY** take a module-owned contract as a parameter when its rule needs
+  another module's answer (`$office->remove($activeReservations)`), so the rule stays on
+  the model and the handler has no branch.
 - A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be
   updated by a listener reacting to a domain event. This holds alongside the rule
   above: the handler coordinates, and the second aggregate changes in a listener.
+- A handler that writes more than one row of an aggregate **MUST** wrap the writes in
+  one transaction through the injected `ConnectionInterface`.
+- A controller, console command or job **MUST NOT** open a transaction around a
+  handler call; a transaction, where MD-036 requires one, is opened inside the
+  handler.
+- A pricing or other domain-rule class (not a Laravel authorization Policy) **MUST NOT**
+  take an Eloquent model as a parameter to read attributes; it **MUST** receive the
+  values or value objects it computes from, and the caller that loaded the model passes
+  them in.
 - Model observers and model events **MUST NOT** call `save()` on the row that
   triggered them; decide every column first and write once. "Model events" means
   Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a
@@ -83,6 +98,11 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
   in a value object's constructor, not only in Form Request rules. Why: Form
   Requests never run for imports, jobs or console input. The field rule itself
   still stays in the Form Request (see `http-api.md`).
+- Money **MUST** be stored and computed as integer minor units, rounded explicitly in
+  PHP before the write; a float **MUST NOT** reach a money column.
+- A money amount **SHOULD** carry its currency as an ISO 4217 code wherever it is
+  stored, passed or returned: a currency column beside every minor-unit column, and a
+  `Money` value object holding both, never a bare integer of cents.
 - Domain objects **SHOULD** be created through a named constructor that returns a
   valid object, not `new` plus setters. This extends the read-model static-factory
   rule to all domain objects.
@@ -108,6 +128,8 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
   throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()`
   and its `ModelNotFoundException` stay allowed (see the not-found rule above and
   the Tell, Don't Ask lookup rule in `orchestration-di.md`).
+- A domain exception for a rule the current state breaks (already cancelled, has active
+  reservations) **SHOULD** render 409; 422 stays for invalid input.
 
 ## Shape
 

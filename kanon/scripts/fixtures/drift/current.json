@@ -1,0 +1,155 @@
+{
+  "run": {
+    "mode": "project-first",
+    "mode_source": ".ai/kanon.yml at ccc333",
+    "framework": "laravel",
+    "families_audited": [
+      "authorization",
+      "persistence",
+      "testing"
+    ],
+    "base": "ccc333",
+    "head": "ddd444",
+    "notes": []
+  },
+  "findings": [
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Http/ShowInvoice.php",
+      "line": 10,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-002.",
+      "fix": "Fix AUTH-002 as the rule says."
+    },
+    {
+      "id": "AUTH-002",
+      "family": "authorization",
+      "file": "app/Modules/Orders/Http/ShowOrder.php",
+      "line": 12,
+      "module": "Orders",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-002.",
+      "fix": "Fix AUTH-002 as the rule says."
+    },
+    {
+      "id": "AUTH-003",
+      "family": "authorization",
+      "file": "app/Modules/Billing/Handlers/RefundInvoice.php",
+      "line": 25,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-003.",
+      "fix": "Fix AUTH-003 as the rule says."
+    },
+    {
+      "id": "AUTH-003",
+      "family": "authorization",
+      "file": "app/Modules/Orders/Handlers/CancelOrder.php",
+      "line": 7,
+      "module": "Orders",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-003.",
+      "fix": "Fix AUTH-003 as the rule says."
+    },
+    {
+      "id": "AUTH-003",
+      "family": "authorization",
+      "file": "app/Modules/Orders/Handlers/ShipOrder.php",
+      "line": 31,
+      "module": "Orders",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of AUTH-003.",
+      "fix": "Fix AUTH-003 as the rule says."
+    },
+    {
+      "id": "PERS-004",
+      "family": "persistence",
+      "file": "app/Modules/Billing/Database/Migrations/2026_01_01_add_order_id.php",
+      "line": 18,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of PERS-004.",
+      "fix": "Fix PERS-004 as the rule says."
+    },
+    {
+      "id": "PERS-004",
+      "family": "persistence",
+      "file": "app/Modules/Billing/Database/Migrations/2026_02_01_add_plan_id.php",
+      "line": 40,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of PERS-004.",
+      "fix": "Fix PERS-004 as the rule says."
+    },
+    {
+      "id": "TEST-003",
+      "family": "testing",
+      "file": "tests/Feature/InvoiceTest.php",
+      "line": 14,
+      "module": null,
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of TEST-003.",
+      "fix": "Fix TEST-003 as the rule says."
+    },
+    {
+      "id": "TEST-003",
+      "family": "testing",
+      "file": "tests/Feature/OrderTest.php",
+      "line": 30,
+      "module": null,
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "Fixture violation of TEST-003.",
+      "fix": "Fix TEST-003 as the rule says."
+    },
+    {
+      "id": "PERS-003",
+      "family": "persistence",
+      "file": "app/Modules/Billing/Models/Invoice.php",
+      "line": 12,
+      "module": "Billing",
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "suggestion",
+      "overlay": "change",
+      "why": "Fixture violation of PERS-003.",
+      "fix": "Fix PERS-003 as the rule says."
+    }
+  ],
+  "dropped": [
+    {
+      "id": "AUTH-002",
+      "file": "app/Modules/Billing/Http/ExportInvoices.php",
+      "line": 50,
+      "reason": "duplicate of AUTH-002 at app/Modules/Billing/Http/ExportInvoices.php:50"
+    }
+  ]
+}

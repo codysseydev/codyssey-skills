@@ -27,6 +27,9 @@
               "Route::prefix('api')->middleware('api')->group(...)"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+          ],
           "status": "active"
         },
         {
@@ -36,6 +39,10 @@
           "keyword": "MUST",
           "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body. One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "why": "One endpoint serving several intents forces a single authorization rule to cover all of them.",
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "https://codyssey.dev/quick-tips/give-each-intent-its-own-endpoint"
+          ],
           "status": "active"
         },
         {
@@ -52,6 +59,14 @@
               "{module}.{resource}.{action}"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -68,6 +83,32 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "HTTP-031",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the controller's typed parameter.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags route definitions whose id parameter has no `where*` constraint.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -81,6 +122,13 @@
               "bootstrap/app.php"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         }
       ]
@@ -105,6 +153,10 @@
               "verified"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -124,6 +176,9 @@
               "throttle:"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -138,7 +193,32 @@
               "can:"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "duplicate_of": "AUTH-006",
+          "status": "active"
+        },
+        {
+          "id": "HTTP-034",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads the register and sign-in actions; a feature test posts a taken and a new email and compares status and body.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+          ],
           "status": "active"
         }
       ]
@@ -166,6 +246,12 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/quick-tips/one-form-request-per-write-action",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -182,7 +268,22 @@
               "sometimes"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
+          "status": "active"
+        },
+        {
+          "id": "HTTP-033",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MAY",
+          "rule": "A partial-update Form Request **MAY** use `sometimes` when the handler receives a changes object whose `null` means \"not sent\".",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         },
         {
@@ -197,6 +298,9 @@
               "prohibited"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -213,6 +317,11 @@
               "date"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/quick-tips/the-date-rule-accepts-dates-your-query-doesnt",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -229,7 +338,29 @@
               "where()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough",
+            "https://codyssey.dev/quick-tips/allowlist-sort-columns-with-an-enum"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
+          "status": "active"
+        },
+        {
+          "id": "HTTP-035",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A controller **MUST** convert an enum-validated field into its enum case (`$request->enum()`) before it builds the command or query; a handler **MUST NOT** receive a raw wire string for a field that has an enum type.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep `Rule::enum(` in a Form Request whose controller passes the raw input into a command or query; review string-typed properties where an enum exists",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
+          ],
           "status": "active"
         },
         {
@@ -239,6 +370,15 @@
           "keyword": "MUST",
           "rule": "A field rule **MUST** stay in the Form Request even when a value object also enforces it, so form users get a field-level 422 instead of a 500 (the value object's invariants are in `models-domain.md`).",
           "why": "form users get a field-level 422 instead of a 500",
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         },
@@ -263,6 +403,14 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/quick-tips/dont-spread-validated-into-create",
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request"
+          ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
         }
@@ -285,6 +433,10 @@
               "->response()->setStatusCode(201)"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
+          ],
           "status": "active"
         },
         {
@@ -293,6 +445,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "State changes and deletes **MUST** return 204 with no body.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
           "status": "active"
         },
         {
@@ -326,6 +483,9 @@
               "status": "draft"
             }
           ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+          ],
           "status": "active"
         },
         {
@@ -340,6 +500,10 @@
               "::collection()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -348,6 +512,14 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A resource **MUST** read typed DTO/model properties, never associative-array keys; the feeding handler returns a Result DTO.",
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
+          ],
           "status": "active"
         },
         {
@@ -378,6 +550,11 @@
               "->toIso8601String()"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -392,6 +569,32 @@
               "whenLoaded(...)"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "HTTP-030",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A resource **MUST** name every key it returns; it **MUST NOT** spread `parent::toArray()` or the model's attributes, with or without `Arr::except()`. A spread response leaks every new column, secrets included.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `parent::toArray(` in `*Resource.php` files.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         }
       ]
@@ -418,6 +621,13 @@
               "knuckleswtf/scribe"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -432,6 +642,11 @@
               "#[Response]"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         },
         {
@@ -445,6 +660,29 @@
               "#[UrlParam]"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "HTTP-032",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "Every query parameter an endpoint reads **MUST** have a matching `#[QueryParam]`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Compares the Form Request's rule keys with the controller's `#[QueryParam]` attributes.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+          ],
           "status": "active"
         }
       ]

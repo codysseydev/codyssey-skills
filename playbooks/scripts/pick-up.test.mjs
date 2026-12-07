@@ -493,6 +493,17 @@ test('stale: two claims sweeping one lock comment, label and post once', async (
   assert.deepEqual(events.map((e) => e.event), ['expired']);
 });
 
+test('stale sweep leaves the dev-server port locks under ports/ alone', async () => {
+  const { d, stateDir } = fake({ nowMs: OLD, issues: { [R]: [] } });
+  writeLock(stateDir, R, 4, 'old', ISO0);
+  const holder = join(stateDir, 'ports', '3000', 'holder.json');
+  mkdirSync(join(stateDir, 'ports', '3000'), { recursive: true });
+  writeFileSync(holder, JSON.stringify({ run_id: 'old', repo: R, issue: 4 }));
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.equal(out.stale.length, 1);
+  assert.equal(readFileSync(holder, 'utf8'), JSON.stringify({ run_id: 'old', repo: R, issue: 4 }));
+});
+
 test('stale: a gh error after the take puts the lock back and throws', async () => {
   for (const content of [JSON.stringify({ repo: R, issue: 4, action: 'plan', run_id: 'old', claimed_at: ISO0 }), undefined]) {
     const { d, stateDir } = fake({ nowMs: OLD, issues: { [R]: [] } });
@@ -1219,17 +1230,45 @@ test('expired: a folder whose issue a live claim holds again is removed with no 
   assert.deepEqual(events, []);
 });
 
-for (const labels of [['factory', 'needs-plan-approval'], ['factory', 'factory-failed']]) {
-  test(`expired: a folder whose issue has ${labels[1]} and no factory-running is removed with no gh write`, async () => {
-    const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: { [R]: [issue(4, labels)] } });
-    const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
-    const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
-    assert.deepEqual(out.stale, []);
-    assert.equal(existsSync(dir), false);
-    assert.deepEqual(ghWrites(calls), []);
-    assert.deepEqual(events, []);
-  });
-}
+test('expired: a folder whose issue has needs-plan-approval and no factory-running is removed with no gh write', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'needs-plan-approval'])] } });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(out.stale, []);
+  assert.equal(existsSync(dir), false);
+  assert.deepEqual(ghWrites(calls), []);
+  assert.deepEqual(events, []);
+});
+
+test('expired: a folder whose issue has factory-failed and no factory-running is listed with the expired event and no gh write', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'factory-failed'])] } });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(out.stale, [{ lock: 'o-r-4', repo: R, issue: 4, run_id: 'old', claimed_at: ISO0, dashboard: 'sent' }]);
+  assert.equal(existsSync(dir), false);
+  assert.deepEqual(ghWrites(calls), []);
+  assert.deepEqual(events.map((e) => [e.event, e.run_id]), [['expired', 'old']]);
+});
+
+test('expired: dry-run lists a folder whose issue has factory-failed and changes nothing', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'factory-failed'])] } });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: true });
+  assert.deepEqual(out.stale, [{ lock: 'o-r-4', repo: R, issue: 4, run_id: 'old', claimed_at: ISO0 }]);
+  assert.equal(existsSync(dir), true);
+  assert.deepEqual(ghWrites(calls), []);
+  assert.deepEqual(events, []);
+});
+
+test('expired: an unreadable folder whose issue has factory-failed and no factory-running is listed with no event and no gh write', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'factory-failed'])] } });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, undefined);
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(out.stale, [{ lock: 'o-r-4', repo: R, issue: 4, reason: 'no claim.json', changed_at: ISO0 }]);
+  assert.equal(existsSync(dir), false);
+  assert.deepEqual(ghWrites(calls), []);
+  assert.deepEqual(events, []);
+});
 
 test('expired: a gh error puts the folder back under its old name and the next tick retries', async () => {
   const { d, stateDir } = fake({ nowMs: LATER, issues: stuck() });
@@ -1339,6 +1378,30 @@ for (const [name, setup] of [
 }
 
 const labelNamesOf = (d, n) => d.gh.getIssue(R, n).labels.map((l) => l.name);
+
+test('expired: a confirming read that fails once is reported by the next tick with no gh write', async () => {
+  const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: stuck(), labels: allLabels() });
+  const dir = expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
+  const getIssue = d.gh.getIssue;
+  let reads = 0;
+  d.gh.getIssue = (...a) => {
+    reads += 1;
+    if (reads === 2) throw new Error('HTTP 502');
+    return getIssue(...a);
+  };
+  // Tick 1: the re-take read is read 1, the confirming read after the label writes is read 2 and throws.
+  await assert.rejects(cmdClaim(d, { repos: [R], runId: 'new', dryRun: false }), /HTTP 502/);
+  assert.deepEqual(events, []);
+  assert.equal(existsSync(join(dir, 'claim.json')), true);
+  const writes = ghWrites(calls).length;
+  assert.equal(writes, 3);
+  // Tick 2, same clock: factory-failed is on, factory-running is gone, no lock holds the issue.
+  const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(out.stale, [{ lock: 'o-r-4', repo: R, issue: 4, run_id: 'old', claimed_at: ISO0, dashboard: 'sent' }]);
+  assert.equal(ghWrites(calls).length, writes);
+  assert.deepEqual(events.map((e) => [e.event, e.run_id]), [['expired', 'old']]);
+  assert.deepEqual(readdirSync(join(stateDir, 'expired')), []);
+});
 
 test('expired: dry-run neither lists nor removes a folder whose issue moved on', async () => {
   const { d, calls, stateDir } = fake({ nowMs: LATER, issues: { [R]: [issue(4, ['factory', 'needs-plan-approval'])] } });

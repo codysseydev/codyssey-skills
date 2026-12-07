@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "required": ["run", "findings", "dropped"],
+  "additionalProperties": false,
+  "properties": {
+    "run": {
+      "type": "object",
+      "required": ["mode", "mode_source", "framework", "families_audited", "base", "head", "notes"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["canon-first", "project-first"] },
+        "mode_source": { "type": "string" },
+        "framework": { "enum": ["laravel", "symfony"] },
+        "families_audited": { "type": "array", "items": { "type": "string" } },
+        "base": { "type": "string" },
+        "head": { "type": "string" },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "dropped": { "type": "array", "items": { "$ref": "#/$defs/dropped" } }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": ["id", "family", "file", "line", "module", "keyword", "severity", "kind", "overlay", "why", "fix"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
+        "family": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer" },
+        "module": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "keyword": { "enum": ["MUST", "MUST NOT", "SHOULD", "SHOULD NOT", "MAY"] },
+        "severity": { "enum": ["high", "med", "low"] },
+        "kind": { "enum": ["finding", "suggestion"] },
+        "overlay": { "oneOf": [{ "enum": ["adopt", "change", "off"] }, { "type": "null" }] },
+        "why": { "type": "string" },
+        "fix": { "type": "string" },
+        "justification": { "type": "string" }
+      }
+    },
+    "dropped": {
+      "type": "object",
+      "required": ["id", "file", "line", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "file": { "type": "string" },
+        "line": { "type": "integer" },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

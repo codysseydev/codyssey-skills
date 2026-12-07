@@ -37,6 +37,9 @@
               "Bus::map([...])"
             ]
           },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
+          ],
           "status": "active"
         },
         {
@@ -272,9 +275,13 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a panel enum that does not implement HasLabel and HasColor.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Filament\\Subscriptions;\n\nenum SubscriptionStatus: string\n{\n    case Active = 'active';\n    case Cancelled = 'cancelled';\n\n    public function label(): string\n    {\n        return ucfirst($this->value);\n    }\n}",
+            "good": "namespace App\\Filament\\Subscriptions;\n\nuse Filament\\Support\\Contracts\\HasColor;\nuse Filament\\Support\\Contracts\\HasLabel;\n\nenum SubscriptionStatus: string implements HasLabel, HasColor\n{\n    case Active = 'active';\n    case Cancelled = 'cancelled';\n\n    public function getLabel(): string\n    {\n        return ucfirst($this->value);\n    }\n\n    public function getColor(): string\n    {\n        return match ($this) {\n            self::Active => 'success',\n            self::Cancelled => 'danger',\n        };\n    }\n}"
+          },
           "status": "active"
         },
         {

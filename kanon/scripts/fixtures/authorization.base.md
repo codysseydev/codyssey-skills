@@ -20,6 +20,10 @@ rule.
   `Team::findByIdForMemberOrFail($teamId, $userId)` for reads,
   `findByIdForAdminOrFail(...)` or an `*AsAdmin(...)` write method for privileged
   writes. Never `find()` plus a manual check in the handler.
+- The ownership gate **MUST** run before any state check, so a non-owner learns nothing
+  about the resource's state.
+- An ownership comparison **MUST** be strict (`!==`) on integer-cast id columns, never
+  loose `==`.
 - The gate **MUST** throw a domain exception that renders itself as 403. Controllers
   **MUST NOT** build 403 responses inline.
 

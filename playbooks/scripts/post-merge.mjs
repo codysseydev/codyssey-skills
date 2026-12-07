@@ -11,8 +11,10 @@
 // tree_equals_head is true only when the merge commit's tree equals that commit's tree.
 // merge_method is merge (two parents), squash, or rebase (one parent, more than one PR commit, and a
 // subject that does not end with ` (#<n>)`). `deploy` is null without --deploy-check, else
-// {name, state, completed_at} with state success, failure, pending, not_exercised or none. facts
-// only fetches into the checkout. It never changes its working tree, index or branch.
+// {name, state, completed_at} with state success, failure, pending, not_exercised or none, plus
+// `reason: 'github-actions'` when the name matches only GitHub Actions check runs, which facts ignores
+// (the factory never uses GitHub Actions). facts only fetches into the checkout. It never changes
+// its working tree, index or branch.
 //
 // revert makes a temporary worktree from origin/<base>, creates branch factory/revert-<n>, runs
 // `git revert --no-edit` (with `-m 1` for a merge commit), pushes the branch with `-u origin`,
@@ -52,12 +54,20 @@ export function checkRunState(run) {
   return ['failure', 'timed_out'].includes(run.conclusion) ? 'failure' : 'not_exercised';
 }
 
+// A check run created by a GitHub Actions workflow. The factory never uses Actions, so such a run
+// is never the deploy check. Only a positive slug excludes a run: no `app` object keeps it.
+const isActionsRun = (r) => r.app?.slug === 'github-actions';
+
 // Check runs on a commit -> {name, state, completed_at} for the run with this exact name.
-// With several runs of that name (a rerun), the newest one counts.
+// Runs from GitHub Actions are ignored. When the name matches only Actions runs, the result is
+// {name, state: 'not_exercised', completed_at: null, reason: 'github-actions'}.
+// With several runs of that name (a rerun), the newest non-Actions one counts.
 export function deployFromCheckRuns(runs, name) {
   const named = (runs ?? []).filter((r) => r.name === name);
   if (!named.length) return { name, state: 'none', completed_at: null };
-  const newest = named.reduce((a, b) => {
+  const counted = named.filter((r) => !isActionsRun(r));
+  if (!counted.length) return { name, state: 'not_exercised', completed_at: null, reason: 'github-actions' };
+  const newest = counted.reduce((a, b) => {
     const ta = Date.parse(a.started_at ?? a.completed_at ?? '') || 0;
     const tb = Date.parse(b.started_at ?? b.completed_at ?? '') || 0;
     return tb > ta || (tb === ta && (b.id ?? 0) > (a.id ?? 0)) ? b : a;
