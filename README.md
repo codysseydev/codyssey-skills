@@ -180,6 +180,15 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   so two runs never share a port: another run waits `--lock-wait` seconds (default 1200), then
   exits 3, and `release` frees it. Its test `scripts/dev-server.test.mjs` runs in this repo's
   recipe.
+- `scripts/run-now.mjs`: the Run now dispatcher. `tick` (launchd, every 5 minutes) finds open
+  `factory,run-now` issues the owner labelled, drops ineligible ones with a comment, claims one per
+  free lane (running or paused locks block it) and starts a detached `claude -p` run on it, claimed
+  without `hand_started` so a lane tick can resume it after a usage limit, in which case the wrapper
+  does not release; `run` is that run's wrapper; `install-agent`
+  and `uninstall-agent` manage the launchd job. Works while disarmed. Its test is `scripts/run-now.test.mjs`.
+- `scripts/lanes.mjs`: the dispatcher's lane table (repos, checkouts, run folders, lane lock check).
+  Its test is `scripts/lanes.test.mjs`.
+- `run-now.md`: the prompt template the Run now wrapper fills for a run whose claim is already held.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.
