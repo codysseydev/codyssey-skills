@@ -704,10 +704,9 @@ export function parseArgs(argv, env = process.env) {
     } else throw new UsageError(`unknown flag: ${f}`);
   }
   const lockFlags = ['--run-id', '--lane', '--lock-wait'];
-  const accepts = { start: lockFlags, lock: lockFlags, release: ['--run-id'], stop: [], reap: [] }[cmd];
-  for (const f of lockFlags) if (given.has(f) && !accepts.includes(f)) throw new UsageError(`${cmd} does not take ${f}`);
+  const accepts = { start: [...lockFlags, '--timeout'], lock: lockFlags, release: ['--run-id'], stop: [], reap: [] }[cmd];
+  for (const f of [...lockFlags, '--timeout']) if (given.has(f) && !accepts.includes(f)) throw new UsageError(`${cmd} does not take ${f}`);
   if (cmd === 'lock' || cmd === 'release') {
-    if (given.has('--timeout')) throw new UsageError(`${cmd} does not take --timeout`);
     if (!o.runId) throw new UsageError('--run-id is required');
     if (!given.has('--port')) throw new UsageError('--port is required');
     for (const f of ['--evidence', '--worktree']) if (given.has(f)) throw new UsageError(`${cmd} does not take ${f}`);

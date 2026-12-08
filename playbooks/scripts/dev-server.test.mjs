@@ -1198,27 +1198,33 @@ test('parseArgs takes a canonical port from 1 to 65535, and --timeout only on st
     assert.throws(() => parseArgs(['lock', '--run-id', 'r', '--port', port], env), UsageError, `--port ${JSON.stringify(port)}`);
   }
   for (const port of ['1', '3000', '65535']) assert.equal(parseArgs(['release', '--run-id', 'r', '--port', port], env).port, Number(port));
-  for (const cmd of ['lock', 'release']) {
-    assert.throws(() => parseArgs([cmd, '--run-id', 'r', '--port', '3000', '--timeout', '5'], env), UsageError, `${cmd} --timeout`);
+  for (const args of [['lock', '--run-id', 'r', '--port', '3000'], ['release', '--run-id', 'r', '--port', '3000'], ['stop', '--evidence', '/e'], ['reap']]) {
+    assert.doesNotThrow(() => parseArgs(args, env), args[0]);
+    assert.throws(() => parseArgs([...args, '--timeout', '5'], env), UsageError, `${args[0]} --timeout`);
   }
   const wt = tmp();
   assert.equal(parseArgs(['start', '--worktree', wt, '--evidence', '/e', '--timeout', '30', '--', 'x'], env).timeoutS, 30);
   rmSync(wt, { recursive: true });
 });
 
-test('CLI: a bad --port, or --timeout on lock or release, exits 2 with a usage error', () => {
+test('CLI: a bad --port, or --timeout on any command but start, exits 2 with a usage error', () => {
   const h = lockHome();
   claim(h, 'r', 167, new Date().toISOString());
+  const evidence = tmp();
   const run = (...args) => {
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: h.home } });
     return { code: r.status, out: r.stdout ? JSON.parse(r.stdout) : undefined };
   };
-  for (const args of [['lock', '--port', '65536'], ['lock', '--port', '1e3'], ['lock', '--port', '03'], ['release', '--port', '65536'],
-    ['lock', '--port', String(UNUSED_PORT), '--timeout', '5'], ['release', '--port', String(UNUSED_PORT), '--timeout', '5']]) {
-    const r = run(args[0], '--run-id', 'r', ...args.slice(1));
+  const port = String(UNUSED_PORT);
+  for (const args of [['lock', '--run-id', 'r', '--port', '65536'], ['lock', '--run-id', 'r', '--port', '1e3'], ['lock', '--run-id', 'r', '--port', '03'],
+    ['release', '--run-id', 'r', '--port', '65536'],
+    ['lock', '--run-id', 'r', '--port', port, '--timeout', '5'], ['release', '--run-id', 'r', '--port', port, '--timeout', '5'],
+    ['stop', '--evidence', evidence, '--port', port, '--timeout', '5'], ['reap', '--port', port, '--timeout', '5']]) {
+    const r = run(...args);
     assert.deepEqual([r.code, r.out?.reason], [2, 'usage'], args.join(' '));
   }
   assert.equal(existsSync(h.ports), false, 'a rejected lock must not take a port');
+  rmSync(evidence, { recursive: true });
   rmSync(h.home, { recursive: true });
 });
 
