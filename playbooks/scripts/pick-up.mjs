@@ -8,6 +8,7 @@
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //   node pick-up.mjs busy    --repo <owner/name> [--repo ...]
 //   node pick-up.mjs family  --repo <owner/name> --issue <n>
+//   node pick-up.mjs builds-on --repo <owner/name> --issue <n>
 //   node pick-up.mjs lint    --repo <owner/name> [--repo ...]
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
@@ -66,6 +67,30 @@
 // eligible. A plan-approved issue without the line still gets `implement` (the run that files the
 // children, or a normal issue). claim's `claimed` output carries `parent` (`owner/name#n` or null) and
 // `children` (array of `owner/name#n`); a resumed claim whose issue read failed omits both.
+//
+// Builds on an open PR: an open issue body may carry `Builds on: owner/name#n`, one ref in another
+// repo (a ref in the issue's own repo is unparseable). It is opt-in and separate from `Depends on:`,
+// which keeps meaning "merged first". The ref is an open PR, or an issue with exactly one open PR that
+// closes it. That PR's head must be in the ref's own repo and its author an OWNER, MEMBER or
+// COLLABORATOR, else the issue waits (`builds on <ref>: <why>`). A merged PR or a closed issue counts
+// as done. Only the open plan and implement path reads it, after the `Depends on:` loop; an issue with
+// a `Children:` line and the archive paths skip it (a split issue's children carry their own line).
+// For an issue ref only an open PR whose base repo is the ref's repo counts. `builds_on` has one shape
+// per state:
+//   null                                        no `Builds on:` line, or the action does not read it
+//                                               (archive, an issue with a `Children:` line)
+//   {ref, open: false}                          the ref is merged or closed; serve origin/main
+//   {ref, open: true, pr, head_ref, head_sha}   branch mode; serve the PR head
+//   {ref, blocked: <reason>}                    the line is present but does not qualify now, also
+//                                               when unreadable; for an unparseable line
+//                                               `{ref: null, blocked: 'unparseable Builds on: ...'}`
+//   absent                                      a resumed claim whose issue read failed, as `parent`
+//                                               and `children` are absent then
+// claim and list output the first three. On a normal or --only claim and in list a blocked verdict
+// makes the issue not eligible. A resumed claim reads the ref again and may carry the blocked shape,
+// because the run already holds the issue; a run that gets `blocked` stops with a question and never
+// falls back to origin/main. `builds-on` prints {repo, issue, builds_on} for one issue, as a claim
+// would give it, and writes nothing (no label, comment, lock or dashboard post).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -148,7 +173,17 @@ export function parseChildren(body, repo) {
 // `Parent:` line -> {ref: {repo, number} | null, invalid: [token]}. No line or `none` -> ref null.
 // More than one ref token on the line is invalid: the extra tokens go to `invalid`.
 export function parseParent(body, repo) {
-  const m = /^[ \t]*Parent:(.*)$/im.exec(body ?? '');
+  return parseOneRef(body, repo, 'Parent');
+}
+
+// `Builds on:` line, same shape and token rules as `Parent:`. A ref in `repo` itself (a bare `#n`
+// too, compared case-insensitively) is invalid: the factory does not stack PRs in one repo.
+export function parseBuildsOn(body, repo) {
+  return parseOneRef(body, repo, 'Builds on', true);
+}
+
+function parseOneRef(body, repo, key, otherRepoOnly = false) {
+  const m = new RegExp(`^[ \\t]*${key}:(.*)$`, 'im').exec(body ?? '');
   if (!m) return { ref: null, invalid: [] };
   let ref = null;
   const invalid = [];
@@ -156,7 +191,8 @@ export function parseParent(body, repo) {
     const tok = raw.trim();
     if (!tok || tok.toLowerCase() === 'none') continue;
     const x = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/.exec(tok);
-    if (x && !ref) ref = { repo: x[1] ?? repo, number: Number(x[2]) };
+    const own = x && (x[1] ?? repo).toLowerCase() === repo.toLowerCase();
+    if (x && !ref && !(otherRepoOnly && own)) ref = { repo: x[1] ?? repo, number: Number(x[2]) };
     else invalid.push(tok);
   }
   return { ref, invalid };
@@ -164,6 +200,34 @@ export function parseParent(body, repo) {
 
 // A ref as `owner/name#n`, the form `priority_from` uses.
 export const refName = (ref) => `${ref.repo}#${ref.number}`;
+
+// Facts from gh.buildsOn -> {status: 'done'} | {status: 'open', pr, head_ref, head_sha} |
+// {status: 'blocked', reason}. Missing or malformed facts are unreadable.
+export function buildsOnVerdict(ref, facts) {
+  const name = refName(ref);
+  const blocked = (why) => ({ status: 'blocked', reason: `builds on ${name}: ${why}` });
+  const candidate = (number, c) => {
+    if (!c.head_repo || c.head_repo.toLowerCase() !== ref.repo.toLowerCase()) return blocked('head is a fork');
+    if (!TRUSTED_ASSOCIATIONS.includes(c.author_association)) {
+      return blocked(`untrusted author ${c.author_association ?? 'unknown'}`);
+    }
+    return { status: 'open', pr: `${ref.repo}#${number}`, head_ref: c.head_ref, head_sha: c.head_sha };
+  };
+  if (facts?.kind === 'pr') {
+    if (facts.merged || facts.state === 'MERGED') return { status: 'done' };
+    if (facts.state === 'CLOSED') return blocked('is a PR closed without merging');
+    if (facts.state === 'OPEN') return candidate(ref.number, facts);
+  } else if (facts?.kind === 'issue') {
+    if (facts.state === 'CLOSED') return { status: 'done' };
+    if (facts.state === 'OPEN') {
+      const prs = facts.open_prs ?? [];
+      if (!prs.length) return blocked('no open PR');
+      if (prs.length > 1) return blocked('several open PRs');
+      return candidate(prs[0].number, prs[0]);
+    }
+  }
+  return blocked('unreadable');
+}
 
 export function lockName(repo, issue) {
   return `${repo.replace('/', '-')}-${issue}`;
@@ -261,12 +325,14 @@ export function byPickUpOrder(a, b) {
 // issue: {number, title, state: 'OPEN'|'CLOSED', labels, body, author: {login}, authorAssociation}
 // A missing authorAssociation fails closed.
 // hasLock: boolean. depState: (ref) => 'OPEN' | 'CLOSED' | 'MERGED' | 'CLOSED_UNMERGED' | undefined.
+// buildsOn: (ref) => buildsOnVerdict result; it is called only for an open plan or implement issue with
+// a `Builds on:` line. An eligible result carries `builds_on` (see the header) for that path.
 // closedByMergedPr (optional): (issue) => boolean, true when a PR that closed the issue merged. It is
 // asked only for a CLOSED issue with `needs-pr-read`; true lifts that one skip label, so the issue
 // reaches the closed-issue logic below (archive or the Children: rule). The caller makes it true only
 // when no open old-flow archive PR (head branch factory/<n>-archive) exists for the issue. Absent or
 // false keeps the skip.
-export function evaluateIssue(issue, repo, { hasLock, depState, closedByMergedPr }) {
+export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closedByMergedPr }) {
   const labels = labelNames(issue);
   if (!labels.includes('factory')) return { eligible: false, reason: 'missing label factory' };
   const assoc = issue.authorAssociation;
@@ -304,7 +370,32 @@ export function evaluateIssue(issue, repo, { hasLock, depState, closedByMergedPr
     return { eligible: false, reason: `dependency ${name} unreadable` };
   }
   if (children?.present) return childrenVerdict(children, depState);
-  return { eligible: true, action: approved ? 'implement' : 'plan' };
+  const builds = parseBuildsOn(issue.body, repo);
+  if (builds.invalid.length) return { eligible: false, reason: `unparseable Builds on: ${builds.invalid.join(' ')}` };
+  const action = approved ? 'implement' : 'plan';
+  if (!builds.ref) return { eligible: true, action, builds_on: null };
+  const v = buildsOn(builds.ref);
+  if (v.status === 'blocked') return { eligible: false, reason: v.reason };
+  return { eligible: true, action, builds_on: verdictToBuildsOn(builds.ref, v) };
+}
+
+// A non-blocked `Builds on:` verdict -> the `builds_on` open or done shape.
+function verdictToBuildsOn(ref, v) {
+  const name = refName(ref);
+  if (v.status === 'done') return { ref: name, open: false };
+  return { ref: name, open: true, pr: v.pr, head_ref: v.head_ref, head_sha: v.head_sha };
+}
+
+// Whether the `Builds on:` line is read at all. `evaluateIssue` reaches its parse only on this path:
+// not an archive action, not a closed plan-approved issue, not the post-merge-check archive of an open
+// plan-approved issue, not a plan-approved issue with a `Children:` line. `buildsOnState` asks here so
+// a resumed claim and `builds-on` answer as a fresh claim does. `action` is the claim's, or undefined.
+function readsBuildsOn(issue, repo, action) {
+  if (action === 'archive') return false;
+  const labels = labelNames(issue);
+  if (!labels.includes('plan-approved')) return true;
+  if (String(issue.state).toUpperCase() === 'CLOSED') return false;
+  return !labels.includes('post-merge-check') && !parseChildren(issue.body, repo).present;
 }
 
 // The Children: rule for a plan-approved issue: archive once every child is closed.
@@ -325,6 +416,19 @@ export function attemptFromTimeline(events) {
 }
 
 // ---------- boundary (gh + filesystem + clock) ----------
+
+const PR_FIELDS = 'state headRefName headRefOid authorAssociation headRepository { nameWithOwner } baseRepository { nameWithOwner }';
+// The read fails closed: any extra open closing PR (a fork PR saying `Closes #n` included) gives
+// `several open PRs`, and closing PRs past the first 10 are not seen.
+const BUILDS_ON_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: $number) {
+      __typename
+      ... on PullRequest { merged ${PR_FIELDS} }
+      ... on Issue { state closedByPullRequestsReferences(first: 10, includeClosedPrs: false) { nodes { number ${PR_FIELDS} } } }
+    }
+  }
+}`;
 
 export function makeGh(run = defaultRun) {
   // `gh issue list/view --json` has no author association field, so issues come from the
@@ -375,6 +479,31 @@ export function makeGh(run = defaultRun) {
       if (i.state !== 'closed') throw new Error(`unknown state ${i.state} for ${repo}#${n}`);
       if (!i.pull_request) return 'CLOSED';
       return i.pull_request.merged_at ? 'MERGED' : 'CLOSED_UNMERGED';
+    },
+    // One GraphQL read of a `Builds on:` ref: raw facts for buildsOnVerdict. A failed read throws.
+    buildsOn(ref) {
+      const [owner, name] = ref.repo.split('/');
+      const out = JSON.parse(run([
+        'api', 'graphql', '-f', `query=${BUILDS_ON_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${ref.number}`,
+      ]));
+      if (out?.errors?.length) throw new Error(`builds on read of ${refName(ref)} failed: ${out.errors[0]?.message}`);
+      const node = out?.data?.repository?.issueOrPullRequest;
+      const head = (p) => ({
+        head_ref: p.headRefName,
+        head_sha: p.headRefOid,
+        head_repo: p.headRepository?.nameWithOwner ?? null,
+        author_association: p.authorAssociation,
+      });
+      if (node?.__typename === 'PullRequest') {
+        return { kind: 'pr', state: node.state, merged: Boolean(node.merged), ...head(node) };
+      }
+      if (node?.__typename === 'Issue') {
+        const open_prs = (node.closedByPullRequestsReferences?.nodes ?? [])
+          .filter((p) => p?.state === 'OPEN' && p.baseRepository?.nameWithOwner?.toLowerCase() === ref.repo.toLowerCase())
+          .map((p) => ({ number: p.number, ...head(p) }));
+        return { kind: 'issue', state: node.state, open_prs };
+      }
+      throw new Error(`${refName(ref)} is not an issue or pull request`);
     },
     listLabels: (repo) => JSON.parse(run(['label', 'list', '--repo', repo, '--limit', '1000', '--json', 'name']) || '[]').map((l) => l.name),
     createLabel(repo, { name, color, description }) {
@@ -636,6 +765,15 @@ function gatherIssues(d, repos) {
   return rows;
 }
 
+// The verdict for a `Builds on:` ref; a read that throws is unreadable.
+function readBuildsOn(d, ref) {
+  try {
+    return buildsOnVerdict(ref, d.gh.buildsOn(ref));
+  } catch {
+    return buildsOnVerdict(ref, undefined);
+  }
+}
+
 function evaluateRows(d, rows) {
   const cache = new Map();
   const depState = (ref) => {
@@ -650,6 +788,12 @@ function evaluateRows(d, rows) {
       cache.set(key, s);
     }
     return cache.get(key);
+  };
+  const buildsCache = new Map();
+  const buildsOn = (ref) => {
+    const key = refName(ref).toLowerCase();
+    if (!buildsCache.has(key)) buildsCache.set(key, readBuildsOn(d, ref));
+    return buildsCache.get(key);
   };
   // True when a closing PR of the issue merged and no old-flow archive PR (factory/<n>-archive) is open.
   // The archive lookup runs only after a merged closing PR. Any failure reads as false (the issue stays skipped).
@@ -673,6 +817,7 @@ function evaluateRows(d, rows) {
     result: evaluateIssue(r.issue, r.repo, {
       hasLock: existsSync(lockPath(d, r.repo, r.issue.number)),
       depState,
+      buildsOn,
       closedByMergedPr: (issue) => closedByMergedPr(issue, r.repo),
     }),
   }));
@@ -689,6 +834,7 @@ export function cmdList(d, { repos }) {
         issue: e.issue.number,
         title: e.issue.title,
         action: e.result.action,
+        builds_on: e.result.builds_on ?? null,
         priority: e.priority,
         effective_priority: e.effective_priority,
         ...(e.priority_from ? { priority_from: e.priority_from } : {}),
@@ -792,6 +938,30 @@ function familyOf(body, repo) {
   return { parent: ref ? refName(ref) : null, children: parseChildren(body, repo).refs.map(refName) };
 }
 
+// The `builds_on` value for an issue body, read fresh because the PR head may have moved. Paths that
+// do not read the line (see `readsBuildsOn`) give null, garbled line or not.
+function buildsOnState(d, issue, repo, action) {
+  if (!readsBuildsOn(issue, repo, action)) return null;
+  const { ref, invalid } = parseBuildsOn(issue.body, repo);
+  if (invalid.length) return { ref: null, blocked: `unparseable Builds on: ${invalid.join(' ')}` };
+  if (!ref) return null;
+  const v = readBuildsOn(d, ref);
+  if (v.status === 'blocked') return { ref: refName(ref), blocked: v.reason };
+  return verdictToBuildsOn(ref, v);
+}
+
+// `builds-on` prints one issue's `builds_on`, open or closed. A missing issue or a PR throws.
+export function cmdBuildsOn(d, { repo, issue }) {
+  let found;
+  try {
+    found = d.gh.getIssue(repo, issue);
+  } catch (e) {
+    throw isNotFound(e) ? new Error(`${repo}#${issue} not found`) : new Error(oneLine(e));
+  }
+  if (!found) throw new Error(`${repo}#${issue} not found`);
+  return { repo, issue, builds_on: buildsOnState(d, found, repo) };
+}
+
 // Takes over a resumable lock for a new run: {status: 'claimed', resumed: true, ...} or undefined when
 // another claim adopted it first (EEXIST on adopted-<old run id>). Same repo, issue, action and
 // attempt; new run_id and claimed_at; `resumed_from` names the old run.
@@ -810,12 +980,16 @@ async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
   }
   let title;
   let family; // {parent, children} from the same read; omitted when the read failed
+  let buildsOn; // {builds_on} from a fresh read of the ref; omitted when the issue read failed
   try {
     const read = d.gh.getIssue(repo, issue);
     title = read?.title;
-    if (read) family = familyOf(read.body, repo);
+    if (read) {
+      family = familyOf(read.body, repo);
+      buildsOn = { builds_on: buildsOnState(d, read, repo, claim.action) };
+    }
   } catch {
-    /* the title and family are only a convenience */
+    /* the title, family and builds_on are only a convenience */
   }
   const next = { ...claim, run_id: runId, claimed_at: adoptedAt, resumed_from: oldRunId };
   const writeClaim = (value) => {
@@ -857,6 +1031,7 @@ async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
     issue,
     ...(title === undefined ? {} : { title }),
     ...(family ?? {}),
+    ...(buildsOn ?? {}),
     action: next.action,
     attempt: next.attempt,
     run_id: runId,
@@ -1007,6 +1182,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Bo
       issue: e.issue.number,
       title: e.issue.title,
       ...familyOf(e.issue.body, e.repo),
+      builds_on: e.result.builds_on ?? null,
       action,
       attempt,
       run_id: runId,
@@ -1170,8 +1346,8 @@ const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release', 'busy', 'family', 'lint'].includes(cmd)) {
-    throw new UsageError('command must be list, claim, release, busy, family or lint');
+  if (!['list', 'claim', 'release', 'busy', 'family', 'builds-on', 'lint'].includes(cmd)) {
+    throw new UsageError('command must be list, claim, release, busy, family, builds-on or lint');
   }
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
@@ -1197,15 +1373,15 @@ export function parseArgs(argv) {
     else throw new UsageError(`unknown flag: ${f}`);
   }
   if (!o.repos.length) throw new UsageError('at least one --repo is required');
-  if (cmd === 'family') {
+  if (cmd === 'family' || cmd === 'builds-on') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
-    if (o.repos.length !== 1) throw new UsageError('family takes exactly one --repo');
-    if (o.only || o.dryRun || o.runId) throw new UsageError('family takes only --repo and --issue');
+    if (o.repos.length !== 1) throw new UsageError(`${cmd} takes exactly one --repo`);
+    if (o.only || o.dryRun || o.runId) throw new UsageError(`${cmd} takes only --repo and --issue`);
   }
   if (cmd === 'lint' && (o.only || o.dryRun || o.runId || o.issue !== undefined)) {
     throw new UsageError('lint takes only --repo');
   }
-  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && cmd !== 'lint' && !o.runId) throw new UsageError('--run-id is required');
+  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && cmd !== 'builds-on' && cmd !== 'lint' && !o.runId) throw new UsageError('--run-id is required');
   if (cmd === 'release') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError('release takes exactly one --repo');
@@ -1233,6 +1409,7 @@ export async function main(argv, d = makeDeps()) {
   if (o.cmd === 'list') return cmdList(d, o);
   if (o.cmd === 'busy') return await cmdBusy(d, o);
   if (o.cmd === 'family') return cmdFamily(d, { repo: o.repos[0], issue: o.issue });
+  if (o.cmd === 'builds-on') return cmdBuildsOn(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'lint') return cmdLint(d, o);
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
