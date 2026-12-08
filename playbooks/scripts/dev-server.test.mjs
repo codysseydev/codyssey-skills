@@ -1185,3 +1185,39 @@ test('a lock by the run that holds a stale holder returns at once and keeps the 
   assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 }))).taken, true);
   rmSync(h.home, { recursive: true });
 });
+
+// ---------- #195: a future-dated takeover mutex is stale ----------
+
+test('release does not wait on a takeover mutex with a future-dated owner file', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const w = lockWorld();
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  // A clock stepped back after the take, or a skewed file system: the owner file is an hour ahead.
+  holdMutex(h, T0 + 60 * 60 * 1000);
+  w.onSleep = async () => {
+    if (w.sleeps.length >= 10) assert.fail(`release polled ${w.sleeps.length} times on a future-dated owner file`);
+  };
+  const released = (await cmdRelease(w.sys, lockOpts(h, 'run-a'))).released;
+  assert.equal(released, true);
+  assert.deepEqual(readdirSync(h.ports), []);
+  assert.ok(w.sleeps.length <= 1, `release slept ${w.sleeps.length} times`);
+  rmSync(h.home, { recursive: true });
+});
+
+test('takeOverStale clears a future-dated mutex and a mutex up to 30 seconds ahead is kept', async () => {
+  const { h, w, judged } = await staleHolderWorld();
+  // 20 seconds ahead is within the 30 second allowance: a live owner, left alone.
+  holdMutex(h, T0 + 20_000);
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), false);
+  assert.equal(existsSync(mutexPath(h)), true);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  // Past the allowance it is cleared like an old one, then the next call takes the stale holder over.
+  clearMutex(h);
+  holdMutex(h, T0 + TAKEOVER_MUTEX_MS + 1000);
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), false);
+  assert.equal(existsSync(mutexPath(h)), false);
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), true);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
+  rmSync(h.home, { recursive: true });
+});
