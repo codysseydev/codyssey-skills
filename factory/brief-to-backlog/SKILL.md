@@ -30,7 +30,7 @@ A line ending in `(simulated)` counts only with `--dry-run`. In real mode, refus
 - A feature that spans two repos becomes one issue per repo, linked in each body ("Pair: #N" or "Pair: D4"). "Pair:" is a link, not a dependency: each paired issue keeps its own dependency edge in the breakdown table.
 - Dependencies follow what is needed to run the acceptance check. An issue depends on every issue whose output its checks need.
 - Merge features that share one screen and one request pair in the same repo into one issue, but only while the merged issue stays within the size budget below. Split only when a feature can ship and be checked alone.
-- Size budget: an issue that holds 2 or more slices that can each ship and be checked alone, or whose estimated diff would be over about 400 changed lines (tests included), is split before filing. One issue per slice, chained with `Depends on:`.
+- Size budget: an issue whose estimated diff would be over about 400 changed lines (tests included) is split before filing, along slices that can each ship and be checked alone. An issue under the budget stays whole, even when it holds several slices. Chain the split issues with `Depends on:`.
 - Each split issue leaves main releasable. A slice whose user-facing part is unfinished stays unreachable (no route, link or menu entry) until the slice that turns it on.
 - Each issue is a vertical slice: the outcome end to end, not one layer.
 - If the target repo plans changes before code (a spec or proposal folder, an RFC folder, a design-doc step), default to one issue that produces both the spec and the code, run by the per-issue loop's own plan step, and say so in the issue body. Add a separate spec issue first only when the user asks for it.
@@ -92,7 +92,7 @@ Run these on the approved breakdown and fix or report failures before writing:
 4. Every issue has at least one acceptance check and one negative case.
 5. Phase order holds: no issue depends on an issue from a later phase.
 6. Every release-order or operator step (keys, config, feature cutoff, rollout order, secrets) has an owner: a `Depends on:` line, or a checklist item under a `## Release steps` section on one named issue.
-7. Every issue is within the size budget: one shippable slice, estimated at or under about 400 changed lines, tests included. An issue over it is split before filing, or the user keeps it whole and the issue body says why.
+7. Every issue is within the size budget: estimated at or under about 400 changed lines, tests included. An issue over it is split before filing, or the user keeps it whole and the issue body says why.
 
 ## Dry run
 
