@@ -240,12 +240,12 @@ The first install runs the script from the checkout. Later runs use the installe
 from the commit, not the working tree, so a dirty checkout does not matter. It copies
 `playbooks/` into `~/.agents/playbooks/`, each of those skills into `~/.claude/skills/<name>/` and
 each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md` and `factory/session/` into
-`~/.factory/session/.claude/`, writes the commit sha to
+`~/.factory/session/.claude/`, copies the `factory-shell` agent from that profile to `~/.claude/agents/factory-shell.md` too (only that file, so hand-started `/factory-run` sessions know the type), writes the commit sha to
 `~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file. A file that a skill later drops or renames stays installed, so remove it by hand.
 It writes a task prompt only when the task folder exists, which Claude Desktop creates with the
 task, and lists a missing one under `skipped`. It creates the session profile folder itself. It refuses with exit 3 while a claim lock in
-`~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
-or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
+`~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`,
+`FACTORY_CLAUDE_AGENTS_DIR` (default `~/.claude/agents`) or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
 `.agents/playbooks/` by hand instead.
 
 After each PStack upgrade, run PStack's `check-playbooks.mjs` from the repository root. It

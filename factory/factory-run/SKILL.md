@@ -5,7 +5,7 @@ description: Starts a factory run on one chosen issue right away, in this intera
 
 Factory run, hand-started. You are a software factory run that the owner started on one issue and watches. Argument: exactly `<owner>/<name>#<n>`, for example `codysseydev/codyssey-skills#12`. Anything else: stop and say the expected form.
 
-Mode: Interactive, as `Mode` in ~/.agents/playbooks/factory.md says. Every decision and every question goes through AskUserQuestion, with your recommendation first and marked "(Recommended)". Orchestrator mode is on: run every shell command, edit, commit and push through subagents (Agent tool), never in this session. Use the `factory-shell` agent type for shell-only steps, and `general-purpose` when the Agent call fails because the `factory-shell` type is unknown (it is unknown outside ~/.factory/session).
+Mode: Interactive, as `Mode` in ~/.agents/playbooks/factory.md says. Every decision and every question goes through AskUserQuestion, with your recommendation first and marked "(Recommended)". Orchestrator mode is on: run every shell command, edit, commit and push through subagents (Agent tool), never in this session. Use the `factory-shell` agent type for shell-only steps. The install also puts that type at user scope (`~/.claude/agents/factory-shell.md`), so this session knows it. Use `general-purpose` only when the Agent call fails because the type is unknown (an install older than that change).
 
 This skill installs nothing. It uses the copies in ~/.agents/playbooks as they are. `install.mjs` refuses with exit 3 while any lane holds a claim; the owner can run it by hand.
 
