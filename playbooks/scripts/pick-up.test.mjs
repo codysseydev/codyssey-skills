@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
-  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
+  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
 } from './pick-up.mjs';
 
 const R = 'o/r';
@@ -2088,4 +2088,120 @@ test('resumed claim carries parent and children; both are omitted when the issue
   assert.equal('title' in out2, false);
   assert.equal('parent' in out2, false);
   assert.equal('children' in out2, false);
+});
+
+// ---------- family ----------
+
+const runCli = async (argv, d) => {
+  const out = [];
+  const err = [];
+  const code = await cli(argv, d, { stdout: (l) => out.push(l), stderr: (l) => err.push(l) });
+  return { code, out, err };
+};
+
+test('family on a parent prints its children in Children: order with state and labels', async () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(9, ['factory'], { body: 'Children: #12, #11' }),
+    issue(11, ['factory', 'plan-approved']),
+    issue(12, ['factory'], { state: 'CLOSED' }),
+  ] } });
+  const r = await runCli(['family', '--repo', R, '--issue', '9'], d);
+  assert.equal(r.code, 0);
+  assert.deepEqual(JSON.parse(r.out[0]), {
+    ref: 'o/r#9', title: 't9', state: 'open', parent: null,
+    children: [
+      { ref: 'o/r#12', number: 12, title: 't12', state: 'closed', labels: ['factory'] },
+      { ref: 'o/r#11', number: 11, title: 't11', state: 'open', labels: ['factory', 'plan-approved'] },
+    ],
+    invalid: { parent: [], children: [] },
+  });
+});
+
+test('family on a child prints its parent, which may live in another repo', () => {
+  const { d } = fake({ issues: {
+    [R]: [issue(11, ['factory'], { body: 'Parent: x/y#9' })],
+    'x/y': [issue(9, ['factory'])],
+  } });
+  const out = cmdFamily(d, { repo: R, issue: 11 });
+  assert.deepEqual(out.parent, { ref: 'x/y#9', number: 9, title: 't9', state: 'open', labels: ['factory'] });
+  assert.deepEqual(out.children, []);
+});
+
+test('family on a plain issue has parent null and no children', () => {
+  const { d } = fake({ issues: { [R]: [issue(5)] } });
+  const out = cmdFamily(d, { repo: R, issue: 5 });
+  assert.equal(out.parent, null);
+  assert.deepEqual(out.children, []);
+});
+
+test('family marks an unreadable child and still succeeds', async () => {
+  const { d } = fake({ issues: { [R]: [issue(9, ['factory'], { body: 'Children: #11, #12' }), issue(11)] } });
+  const real = d.gh.getIssue;
+  d.gh.getIssue = (repo, n) => {
+    if (n === 12) throw new Error('gh: HTTP 500\nsecond line');
+    return real(repo, n);
+  };
+  const r = await runCli(['family', '--repo', R, '--issue', '9'], d);
+  assert.equal(r.code, 0);
+  const kids = JSON.parse(r.out[0]).children;
+  assert.equal(kids[0].state, 'open');
+  assert.deepEqual(kids[1], { ref: 'o/r#12', number: 12, state: 'unreadable', error: 'gh: HTTP 500' });
+});
+
+test('family marks a missing child unreadable', () => {
+  const { d } = fake({ issues: { [R]: [issue(9, ['factory'], { body: 'Parent: #77' })] } });
+  const out = cmdFamily(d, { repo: R, issue: 9 });
+  assert.equal(out.parent.state, 'unreadable');
+  assert.equal(out.parent.number, 77);
+});
+
+test('family reports bad tokens in invalid next to the refs that parse', () => {
+  const body = 'Parent: #9 nope more\nChildren: #11, bad, #12x';
+  const { d } = fake({ issues: { [R]: [issue(5, ['factory'], { body }), issue(9), issue(11)] } });
+  const out = cmdFamily(d, { repo: R, issue: 5 });
+  assert.equal(out.parent.number, 9);
+  assert.deepEqual(out.children.map((c) => c.number), [11]);
+  assert.deepEqual(out.invalid, { parent: ['nope', 'more'], children: ['bad', '#12x'] });
+});
+
+test('family on an issue that does not exist exits 1 with one stderr line and no stdout', async () => {
+  const { d } = fake({ issues: { [R]: [issue(5)] } });
+  const r = await runCli(['family', '--repo', R, '--issue', '999'], d);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, []);
+  assert.deepEqual(r.err, ['pick-up failed: o/r#999 not found']);
+});
+
+test('family on a gh 404 exits 1 with the same not-found line', async () => {
+  const { d } = fake();
+  d.gh.getIssue = () => { throw Object.assign(new Error('Command failed'), { stderr: 'gh: Not Found (HTTP 404)\n' }); };
+  const r = await runCli(['family', '--repo', R, '--issue', '999'], d);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, []);
+  assert.deepEqual(r.err, ['pick-up failed: o/r#999 not found']);
+});
+
+test('family on a pull request number is not found', async () => {
+  const { d } = fake();
+  d.gh.getIssue = () => null;
+  const r = await runCli(['family', '--repo', R, '--issue', '3'], d);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.err, ['pick-up failed: o/r#3 not found']);
+});
+
+test('family on another gh error exits 1 with one stderr line', async () => {
+  const { d } = fake();
+  d.gh.getIssue = () => { throw Object.assign(new Error('x'), { stderr: 'gh: HTTP 502\nmore' }); };
+  const r = await runCli(['family', '--repo', R, '--issue', '3'], d);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, []);
+  assert.deepEqual(r.err, ['pick-up failed: gh: HTTP 502']);
+});
+
+test('family usage errors exit 2', async () => {
+  const { d } = fake();
+  for (const argv of [['family', '--repo', R], ['family', '--repo', R, '--repo', 'o/s', '--issue', '1'], ['family', '--repo', R, '--issue', '1', '--dry-run']]) {
+    assert.throws(() => parseArgs(argv), UsageError);
+    assert.equal((await runCli(argv, d)).code, 2);
+  }
 });

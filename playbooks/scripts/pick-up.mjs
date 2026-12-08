@@ -7,6 +7,7 @@
 //     (--issue <n> with one --repo is the hand-started form used by the /factory-run skill; it behaves like --only)
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //   node pick-up.mjs busy    --repo <owner/name> [--repo ...]
+//   node pick-up.mjs family  --repo <owner/name> --issue <n>
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
 // (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
@@ -1017,13 +1018,51 @@ export async function cmdBusy(d, { repos }) {
   return busy ?? { busy: false };
 }
 
+// `family` prints one issue's parent (its `Parent:` line) and children (its `Children:` line, in
+// that order). A relative that cannot be read is printed with state `unreadable` and a one-line
+// error. Bad tokens on those two lines go to `invalid`. A missing issue or a PR throws.
+const oneLine = (e) => String(e?.stderr || e?.message || e).trim().split('\n')[0];
+const isNotFound = (e) => /HTTP 404|Not Found/i.test(`${e?.stderr ?? ''} ${e?.message ?? ''}`);
+
+export function cmdFamily(d, { repo, issue }) {
+  let found;
+  try {
+    found = d.gh.getIssue(repo, issue);
+  } catch (e) {
+    throw isNotFound(e) ? new Error(`${repo}#${issue} not found`) : new Error(oneLine(e));
+  }
+  if (!found) throw new Error(`${repo}#${issue} not found`);
+  const relative = (ref) => {
+    const base = { ref: refName(ref), number: ref.number };
+    try {
+      const r = d.gh.getIssue(ref.repo, ref.number);
+      if (!r) return { ...base, state: 'unreadable', error: 'not an issue (a pull request or missing)' };
+      return { ...base, title: r.title, state: r.state.toLowerCase(), labels: labelNames(r) };
+    } catch (e) {
+      return { ...base, state: 'unreadable', error: oneLine(e) };
+    }
+  };
+  const parent = parseParent(found.body, repo);
+  const children = parseChildren(found.body, repo);
+  return {
+    ref: `${repo}#${issue}`,
+    title: found.title,
+    state: found.state.toLowerCase(),
+    parent: parent.ref && relative(parent.ref),
+    children: children.refs.map(relative),
+    invalid: { parent: parent.invalid, children: children.invalid },
+  };
+}
+
 // ---------- CLI ----------
 
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release', 'busy'].includes(cmd)) throw new UsageError('command must be list, claim, release or busy');
+  if (!['list', 'claim', 'release', 'busy', 'family'].includes(cmd)) {
+    throw new UsageError('command must be list, claim, release, busy or family');
+  }
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
     const f = rest[i];
@@ -1048,7 +1087,12 @@ export function parseArgs(argv) {
     else throw new UsageError(`unknown flag: ${f}`);
   }
   if (!o.repos.length) throw new UsageError('at least one --repo is required');
-  if (cmd !== 'list' && cmd !== 'busy' && !o.runId) throw new UsageError('--run-id is required');
+  if (cmd === 'family') {
+    if (o.issue === undefined) throw new UsageError('--issue is required');
+    if (o.repos.length !== 1) throw new UsageError('family takes exactly one --repo');
+    if (o.only || o.dryRun || o.runId) throw new UsageError('family takes only --repo and --issue');
+  }
+  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && !o.runId) throw new UsageError('--run-id is required');
   if (cmd === 'release') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError('release takes exactly one --repo');
@@ -1075,19 +1119,29 @@ export async function main(argv, d = makeDeps()) {
   const o = parseArgs(argv);
   if (o.cmd === 'list') return cmdList(d, o);
   if (o.cmd === 'busy') return await cmdBusy(d, o);
+  if (o.cmd === 'family') return cmdFamily(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Runs one command line. Returns the exit code: 0 on success, 1 on an unexpected error, 2 on bad usage.
+export async function cli(argv, d, io) {
   try {
-    console.log(JSON.stringify(await main(process.argv.slice(2))));
+    io.stdout(JSON.stringify(await main(argv, d)));
+    return 0;
   } catch (e) {
     if (e instanceof UsageError) {
-      console.error(`usage error: ${e.message}`);
-      process.exit(2);
+      io.stderr(`usage error: ${e.message}`);
+      return 2;
     }
-    console.error(`pick-up failed: ${e?.stderr || e?.message || e}`);
-    process.exit(1);
+    io.stderr(`pick-up failed: ${e?.stderr || e?.message || e}`);
+    return 1;
   }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  process.exitCode = await cli(process.argv.slice(2), makeDeps(), {
+    stdout: (line) => console.log(line),
+    stderr: (line) => console.error(line),
+  });
 }
