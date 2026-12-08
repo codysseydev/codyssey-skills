@@ -22,7 +22,7 @@ function issue(number, labels = ['factory'], extra = {}) {
   };
 }
 
-function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', closing = {} } = {}) {
+function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', closing = {}, archive = {} } = {}) {
   const stateDir = mkdtempSync(join(tmpdir(), 'pickup-'));
   if (armed) writeFileSync(join(stateDir, 'armed'), '');
   const calls = [];
@@ -51,6 +51,11 @@ function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = tr
     comment: rec('comment', () => {}),
     closingPrs: rec('closingPrs', (repo, n) => {
       const v = closing[`${repo}#${n}`];
+      if (v instanceof Error) throw v;
+      return v ?? [];
+    }),
+    openArchivePrs: rec('openArchivePrs', (repo, n) => {
+      const v = archive[`${repo}#${n}`];
       if (v instanceof Error) throw v;
       return v ?? [];
     }),
@@ -2421,6 +2426,7 @@ const prEntry = (number, state) => ({ ...issue(number, ['factory']), state });
 const closedRead = (n, labels = []) => issue(n, ['factory', 'plan-approved', 'needs-pr-read', ...labels], CLOSED);
 const claimOnly = (f, n) => cmdClaim(f.d, { repos: [R], runId: 'a', only: { repo: R, issue: n }, dryRun: true });
 const lookups = (f) => f.calls.filter(([n]) => n === 'closingPrs');
+const archiveLookups = (f) => f.calls.filter(([n]) => n === 'openArchivePrs');
 
 test('evaluateIssue: needs-pr-read on a closed issue is lifted only when closedByMergedPr is true', () => {
   const i = closedRead(1);
@@ -2448,6 +2454,44 @@ test('claim: closed + needs-pr-read + merged closing PR is archive', async () =>
   const out = await claimOnly(f, 1);
   assert.equal(out.status, 'claimed');
   assert.equal(out.action, 'archive');
+  assert.deepEqual(archiveLookups(f), [['openArchivePrs', R, 1]]);
+});
+
+test('claim: closed + needs-pr-read + merged closing PR + open old-flow archive PR stays skipped', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+    archive: { [`${R}#1`]: [950] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  assert.deepEqual(archiveLookups(f), [['openArchivePrs', R, 1]]);
+});
+
+test('claim: a throwing archive-PR read fails closed without throwing', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+    archive: { [`${R}#1`]: new Error('gh down') },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  const listedOut = cmdList(f.d, { repos: [R] });
+  assert.deepEqual(listedOut.skipped.map((x) => x.reason), ['has label needs-pr-read']);
+});
+
+test('claim: the archive-PR lookup is not called unless a closing PR merged', async () => {
+  const unmerged = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'CLOSED_UNMERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  assert.equal((await claimOnly(unmerged, 1)).reason, 'has label needs-pr-read');
+  assert.equal(archiveLookups(unmerged).length, 0);
+  const none = fake({ issues: { [R]: [closedRead(1)] } });
+  assert.equal((await claimOnly(none, 1)).reason, 'has label needs-pr-read');
+  assert.equal(archiveLookups(none).length, 0);
 });
 
 test('claim: closed + needs-pr-read, one merged and one unmerged closing PR is archive', async () => {
@@ -2569,4 +2613,16 @@ test('makeGh closingPrs parses closedByPullRequestsReferences into repo and numb
   assert.deepEqual(seen, [['issue', 'view', '226', '--repo', 'codysseydev/codyssey-skills', '--json', 'closedByPullRequestsReferences']]);
   assert.deepEqual(makeGh(() => '{"closedByPullRequestsReferences":[]}').closingPrs(R, 1), []);
   assert.throws(() => makeGh(() => { throw new Error('gh down'); }).closingPrs(R, 1), /gh down/);
+});
+
+test('makeGh openArchivePrs lists open PRs whose head branch is factory/<n>-archive', () => {
+  const seen = [];
+  const gh = makeGh((args) => {
+    seen.push(args);
+    return '[{"number":950},{"number":951}]';
+  });
+  assert.deepEqual(gh.openArchivePrs('codysseydev/codyssey', 917), [950, 951]);
+  assert.deepEqual(seen, [['pr', 'list', '--repo', 'codysseydev/codyssey', '--state', 'open', '--head', 'factory/917-archive', '--json', 'number']]);
+  assert.deepEqual(makeGh(() => '[]').openArchivePrs(R, 1), []);
+  assert.throws(() => makeGh(() => { throw new Error('gh down'); }).openArchivePrs(R, 1), /gh down/);
 });
