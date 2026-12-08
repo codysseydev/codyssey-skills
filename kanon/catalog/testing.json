@@ -133,6 +133,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Tests\\Billing\\PayInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class PayInvoiceTest extends TestCase\n{\n    #[Test]\n    public function it_pays_an_invoice(): void\n    {\n        $invoice = Invoice::create(['number' => 'INV-0001', 'paid_at' => null]);\n\n        $this->postJson('/invoices/' . $invoice->id . '/pay')->assertOk();\n    }\n}",
+            "good": "namespace Tests\\Billing\\PayInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class PayInvoiceTest extends TestCase\n{\n    #[Test]\n    public function it_pays_an_invoice(): void\n    {\n        $invoice = Invoice::factory()->unpaid()->create();\n\n        $this->postJson('/invoices/' . $invoice->id . '/pay')->assertOk();\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
           ],
@@ -235,9 +239,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags an assertEquals call in a test class. The rule covers database-state assertions in tests that change data, so it over-flags other assertEquals calls.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Tests\\Billing\\PayInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class PayInvoiceTest extends TestCase\n{\n    #[Test]\n    public function it_stores_the_payment(): void\n    {\n        $this->postJson('/invoices/1/pay')->assertOk();\n\n        $this->assertEquals(1, Invoice::query()->whereNotNull('paid_at')->count());\n    }\n}",
+            "good": "namespace Tests\\Billing\\PayInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class PayInvoiceTest extends TestCase\n{\n    #[Test]\n    public function it_stores_the_payment(): void\n    {\n        $this->postJson('/invoices/1/pay')->assertOk();\n\n        $this->assertSame(1, Invoice::query()->whereNotNull('paid_at')->count());\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],

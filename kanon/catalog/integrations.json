@@ -20,9 +20,13 @@
             {
               "tool": "Deptrac",
               "coverage": "Flags a handler or job class that depends on a vendor SDK or HTTP client namespace instead of the gateway.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\ChargeCustomer;\n\nuse Stripe\\StripeClient; // a vendor SDK called inline\n\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private StripeClient $stripe)\n    {\n    }\n\n    public function handle(ChargeCustomerCommand $command): void\n    {\n        $this->stripe->paymentIntents->create(['amount' => $command->amountInCents]);\n    }\n}",
+            "good": "namespace Billing\\ChargeCustomer;\n\nuse Billing\\Gateways\\PaymentGateway; // the gateway owned by the module\n\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private PaymentGateway $payments)\n    {\n    }\n\n    public function handle(ChargeCustomerCommand $command): void\n    {\n        $this->payments->charge($command->customerId, $command->amountInCents);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern",
@@ -226,9 +230,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags an env() call outside the config directory.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ChargeInvoice;\n\nfinal readonly class ChargeInvoiceCommandHandler\n{\n    public function __construct(private StripeGateway $gateway) {}\n\n    public function __invoke(ChargeInvoiceCommand $command): void\n    {\n        $this->gateway->charge($command->invoiceId, env('STRIPE_SECRET'));\n    }\n}",
+            "good": "namespace App\\Billing\\ChargeInvoice;\n\nfinal readonly class ChargeInvoiceCommandHandler\n{\n    public function __construct(private StripeGateway $gateway) {}\n\n    public function __invoke(ChargeInvoiceCommand $command): void\n    {\n        $this->gateway->charge($command->invoiceId, config('services.stripe.secret'));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
           ],

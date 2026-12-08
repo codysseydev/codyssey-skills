@@ -32,6 +32,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Illuminate\\Contracts\\Container\\Container;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private Container $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $numbers = app(InvoiceNumbers::class);\n        $mailer = resolve(InvoiceMailer::class);\n        $clock = $this->container->get(Clock::class);\n\n        $mailer->send($numbers->next(), $clock->now());\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private InvoiceNumbers $numbers,\n        private InvoiceMailer $mailer,\n        private Clock $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send($this->numbers->next(), $this->clock->now());\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
@@ -575,7 +579,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Report array parameters and return types that have no PHPDoc value type.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -915,12 +919,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a thrown framework or generic exception in domain classes; the not-found exception of a plain id lookup stays allowed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function cancel(): void\n{\n    if ($this->status === ReservationStatus::CANCELLED) {\n        throw new \\RuntimeException('Already cancelled.');\n    }\n}",
-            "good": "final class ReservationAlreadyCancelled extends \\DomainException {}\n\npublic function cancel(): void\n{\n    if ($this->status === ReservationStatus::CANCELLED) {\n        throw new ReservationAlreadyCancelled($this->id);\n    }\n}"
+            "bad": "namespace Booking\\Domain;\n\nfinal class Reservation\n{\n    private ReservationStatus $status;\n\n    public function cancel(): void\n    {\n        if ($this->status === ReservationStatus::CANCELLED) {\n            throw new \\RuntimeException('Already cancelled.');\n        }\n    }\n}",
+            "good": "namespace Booking\\Domain;\n\nfinal class ReservationAlreadyCancelled extends \\DomainException {}\n\nfinal class Reservation\n{\n    private ReservationId $id;\n\n    private ReservationStatus $status;\n\n    public function cancel(): void\n    {\n        if ($this->status === ReservationStatus::CANCELLED) {\n            throw new ReservationAlreadyCancelled($this->id);\n        }\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",

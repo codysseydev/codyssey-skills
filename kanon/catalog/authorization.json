@@ -28,6 +28,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Teams\\InviteMember;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class InviteMemberController\n{\n    public function __construct(private InviteMemberCommandHandler $handler) {}\n\n    public function __invoke(Request $request): void\n    {\n        $this->handler->__invoke(new InviteMemberCommand(\n            teamId: $request->input('team_id'),\n            invitedBy: $request->user_id,\n            role: $request->input('role'),\n            email: $request->input('email'),\n        ));\n    }\n}",
+            "good": "namespace App\\Teams\\InviteMember;\n\nuse Illuminate\\Http\\Request;\n\nfinal readonly class InviteMemberController\n{\n    public function __construct(private InviteMemberCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $teamId): void\n    {\n        $this->handler->__invoke(new InviteMemberCommand(\n            teamId: $teamId,\n            invitedBy: $request->user()->id,\n            email: $request->input('email'),\n        ));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -94,6 +98,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Teams\\ShowTeam;\n\nuse App\\Teams\\Team\\Team;\n\nfinal readonly class ShowTeamQueryHandler\n{\n    public function __invoke(ShowTeamQuery $query): Team\n    {\n        $team = Team::find($query->teamId);\n        $parent = Team::query()->find($query->parentTeamId);\n\n        if (! $team->hasMember($query->userId) || ! $parent->hasMember($query->userId)) {\n            throw new TeamAccessDenied();\n        }\n\n        return $team;\n    }\n}",
+            "good": "namespace App\\Teams\\ShowTeam;\n\nuse App\\Teams\\Team\\Team;\n\nfinal readonly class ShowTeamQueryHandler\n{\n    public function __invoke(ShowTeamQuery $query): Team\n    {\n        return Team::findByIdForMemberOrFail($query->teamId, $query->userId);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -158,9 +166,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a 403 status code passed to a response or abort call inside a controller class. Misses a 403 built in a helper the controller calls.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Http\\Response;\n\nfinal readonly class CancelOrderController\n{\n    public function __invoke(Request $request, string $orderId): JsonResponse\n    {\n        if ($request->user() === null) {\n            abort(403);\n        }\n\n        abort_unless($request->user()->owns($orderId), Response::HTTP_FORBIDDEN);\n\n        if ($request->user()->isSuspended()) {\n            return response()->json(['message' => 'Forbidden'], 403);\n        }\n\n        if ($request->user()->isLocked()) {\n            return response('', 403);\n        }\n\n        if ($request->user()->isDisabled()) {\n            return response()->noContent(403);\n        }\n\n        if ($request->user()->isExpired()) {\n            return response()->view('v', [], 403);\n        }\n\n        if ($request->user()->isBanned()) {\n            return new JsonResponse(['message' => 'Forbidden'], Response::HTTP_FORBIDDEN);\n        }\n\n        return response()->json(['status' => 'cancelled'], 200);\n    }\n}",
+            "good": "namespace App\\Orders\\CancelOrder;\n\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CancelOrderCommandHandler $handler) {}\n\n    public function __invoke(Request $request, string $orderId): JsonResponse\n    {\n        $this->handler->__invoke(new CancelOrderCommand($orderId, $request->user()->id));\n\n        return response()->json(['status' => 'cancelled'], 200);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -267,9 +279,13 @@
             {
               "tool": "Deptrac",
               "coverage": "Forbids the admin panel layer from depending on the customer app's role enums. Does not see which guard a panel is configured with.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Admin\\Filament;\n\nuse Web\\Auth\\CustomerRole; // the customer app's role enum\n\nfinal readonly class UserResourceAccess\n{\n    public function canAccess(string $role): bool\n    {\n        return $role === CustomerRole::Admin->value;\n    }\n}",
+            "good": "namespace Admin\\Filament;\n\nuse Admin\\Auth\\AdminRole; // the admin panel's own role enum\nuse Filament\\Panel;\n\nfinal readonly class UserResourceAccess\n{\n    public function canAccessPanel(Panel $panel, AdminRole $role): bool\n    {\n        return $role === AdminRole::ManageUsers;\n    }\n}"
+          },
           "status": "active"
         }
       ]

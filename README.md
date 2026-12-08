@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel and Symfony (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect checks into rules | Any Laravel, Symfony or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel and Symfony (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -180,6 +180,15 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   so two runs never share a port: another run waits `--lock-wait` seconds (default 1200), then
   exits 3, and `release` frees it. Its test `scripts/dev-server.test.mjs` runs in this repo's
   recipe.
+- `scripts/run-now.mjs`: the Run now dispatcher. `tick` (launchd, every 5 minutes) finds open
+  `factory,run-now` issues the owner labelled, drops ineligible ones with a comment, claims one per
+  free lane (running or paused locks block it) and starts a detached `claude -p` run on it, claimed
+  without `hand_started` so a lane tick can resume it after a usage limit, in which case the wrapper
+  does not release; `run` is that run's wrapper; `install-agent`
+  and `uninstall-agent` manage the launchd job. Works while disarmed. Its test is `scripts/run-now.test.mjs`.
+- `scripts/lanes.mjs`: the dispatcher's lane table (repos, checkouts, run folders, lane lock check).
+  Its test is `scripts/lanes.test.mjs`.
+- `templates/run-now.md`: the prompt template the Run now wrapper fills for a run whose claim is already held. It lives in a subfolder because every top-level `.md` in `playbooks/` must be a playbook: pstack's `check-playbooks.mjs` checks the installed folder and stops a factory run otherwise.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.

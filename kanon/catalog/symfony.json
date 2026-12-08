@@ -28,6 +28,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Psr\\Container\\ContainerInterface;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $invoices = $this->container->get(InvoiceRepository::class);\n        $invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/inject-symfony-services-dont-fetch-them",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
@@ -133,7 +137,7 @@
           ],
           "examples": {
             "bad": "final readonly class PaymentMethodSelector\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->container->get($method);\n    }\n}",
-            "good": "final readonly class PaymentMethodSelector\n{\n    public function __construct(\n        #[AutowireLocator(['card' => CardPayment::class, 'bank' => BankTransfer::class])]\n        private ServiceLocator $methods,\n    ) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->methods->get($method);\n    }\n}"
+            "good": "namespace Billing\\Payment;\n\nfinal readonly class PaymentMethodSelector\n{\n    public function __construct(\n        #[AutowireLocator(['card' => CardPayment::class, 'bank' => BankTransfer::class])]\n        private ServiceLocator $methods,\n    ) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->methods->get($method);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
@@ -842,12 +846,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags `flush()`, `wrapInTransaction()`, `beginTransaction()` and `commit()` calls in handlers, controllers, entities and domain services.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(IssueInvoiceCommand $command): void\n{\n    $this->entityManager->wrapInTransaction(function () use ($command): void {\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    });\n}",
-            "good": "public function __invoke(IssueInvoiceCommand $command): void\n{\n    // command.bus runs doctrine_transaction: it flushes and commits after this returns\n    $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n}"
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private InvoiceRepository $invoices,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->entityManager->wrapInTransaction(function () use ($command): void {\n            $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n        });\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        // command.bus runs doctrine_transaction: it flushes and commits after this returns\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
@@ -1646,12 +1650,12 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule flags EntityRepository::find() called inside a *Handler class. It over-flags handlers that read ownerless data.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(CancelOrderCommand $command): void\n{\n    $order = $this->orders->find($command->orderId);\n    if ($order->ownerId !== $command->actorId) {\n        throw new OrderAccessDeniedException();\n    }\n    $order->cancel();\n}",
-            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
+            "bad": "namespace Orders\\CancelOrder;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private ServiceEntityRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->find($command->orderId);\n        if ($order->ownerId !== $command->actorId) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel();\n    }\n}",
+            "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\Security\\Core\\Authorization\\AuthorizationCheckerInterface;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
           },
           "lane_note": "Laravel counterpart: AUTH-002, AUTH-003 (actor-scoped lookup, ownership gate).",
           "status": "active"
@@ -1673,12 +1677,12 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule flags the 403 status passed to a Response or JsonResponse inside a *Controller class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        if (!$this->orders->isOwnedBy($id, $user->id)) {\n            return new JsonResponse(['message' => 'Forbidden'], Response::HTTP_FORBIDDEN);\n        }\n    }\n}",
-            "good": "#[WithHttpStatus(Response::HTTP_FORBIDDEN)]\nfinal class OrderAccessDeniedException extends CommerceException {}\n\n// the handler throws it, or a Voter denial raises AccessDeniedException;\n// the controller never builds a 403"
+            "bad": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;\n\n#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __construct(private OrderQueries $orders) {}\n\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        if (!$this->orders->isOwnedBy($id, $user->id)) {\n            return new JsonResponse(['message' => 'Forbidden'], Response::HTTP_FORBIDDEN);\n        }\n    }\n}",
+            "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\n\n#[WithHttpStatus(Response::HTTP_FORBIDDEN)]\nfinal class OrderAccessDeniedException extends CommerceException {}\n\n// the handler throws it, or a Voter denial raises AccessDeniedException;\n// the controller never builds a 403"
           },
           "lane_note": "Laravel counterpart: AUTH-004 (gate throws, renders as 403).",
           "status": "active"
@@ -1757,7 +1761,7 @@
             {
               "tool": "Deptrac",
               "coverage": "A layer rule bars the admin layer from depending on the customer role enums. It does not see the firewall wiring.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1949,12 +1953,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: a handler or entity throws a generic or framework exception.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n\n    if ($subscription->isCancelled()) {\n        throw new \\RuntimeException('Already cancelled.');\n    }\n}",
-            "good": "// BillingException is the module base: abstract class BillingException extends \\DomainException\n#[WithHttpStatus(409)]\nfinal class SubscriptionAlreadyCancelled extends BillingException\n{\n}\n\n// In the entity:\npublic function cancel(): void\n{\n    if (SubscriptionStatus::Cancelled === $this->status) {\n        throw new SubscriptionAlreadyCancelled('Subscription is already cancelled.');\n    }\n}"
+            "bad": "namespace Billing\\CancelSubscription;\n\nfinal readonly class CancelSubscriptionHandler\n{\n    public function __construct(private SubscriptionRepository $subscriptions) {}\n\n    public function __invoke(CancelSubscriptionCommand $command): void\n    {\n        $subscription = $this->subscriptions->get($command->subscriptionId);\n\n        if ($subscription->isCancelled()) {\n            throw new \\RuntimeException('Already cancelled.');\n        }\n    }\n}",
+            "good": "namespace Billing\\Subscription;\n\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\n\n// BillingException is the module base\nabstract class BillingException extends \\DomainException {}\n\n#[WithHttpStatus(409)]\nfinal class SubscriptionAlreadyCancelled extends BillingException\n{\n}\n\nfinal class Subscription\n{\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled('Subscription is already cancelled.');\n        }\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
@@ -2675,12 +2679,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags findAll() called on a repository in product code.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "$overdue = array_filter(\n    $this->invoices->findAll(),\n    static fn (Invoice $invoice): bool => $invoice->isOverdue($now),\n);",
-            "good": "return $this->entityManager->createQueryBuilder()\n    ->select('i')->from(Invoice::class, 'i')\n    ->where('i.dueAt < :now')->andWhere('i.paidAt IS NULL')\n    ->setParameter('now', $now)\n    ->getQuery()->getResult();"
+            "bad": "namespace Billing\\Invoice;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class OverdueInvoices\n{\n    public function __construct(private ServiceEntityRepository $invoices) {}\n\n    /** @return list<Invoice> */\n    public function at(\\DateTimeImmutable $now): array\n    {\n        $overdue = array_filter(\n            $this->invoices->findAll(),\n            static fn (Invoice $invoice): bool => $invoice->isOverdue($now),\n        );\n\n        return $overdue;\n    }\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class OverdueInvoices\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    /** @return list<Invoice> */\n    public function at(\\DateTimeImmutable $now): array\n    {\n        return $this->entityManager->createQueryBuilder()\n            ->select('i')->from(Invoice::class, 'i')\n            ->where('i.dueAt < :now')->andWhere('i.paidAt IS NULL')\n            ->setParameter('now', $now)\n            ->getQuery()->getResult();\n    }\n}"
           },
           "lane_note": "Laravel counterpart: PERF-001 (filter in the database).",
           "status": "active"
@@ -2720,12 +2724,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags fetch: 'EAGER' in #[ORM\\OneToMany], #[ORM\\ManyToOne], #[ORM\\OneToOne] and #[ORM\\ManyToMany] arguments. PHPArkitect cannot read attribute arguments.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "#[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\nprivate Collection $lines; // loaded on every query, read or not",
-            "good": "#[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\nprivate Collection $lines;\n\n// the repository joins them for the one query that reads them\n$this->entityManager->createQuery(\n    'SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l WHERE o.id = :id',\n);"
+            "bad": "namespace Billing\\Order;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\n    private Collection $lines; // loaded on every query, read or not\n}",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\n    private Collection $lines;\n}\n\nfinal readonly class OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    // the repository joins them for the one query that reads them\n    public function withLines(string $id): mixed\n    {\n        return $this->entityManager->createQuery(\n            'SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l WHERE o.id = :id',\n        );\n    }\n}"
           },
           "lane_note": "Laravel counterpart: PERF-003 (no `$with` default).",
           "status": "active"
@@ -2820,7 +2824,7 @@
             {
               "tool": "Deptrac",
               "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -2871,12 +2875,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "The association target is an import of another module, so the module rules catch it. A cross-module foreign key in a migration is not covered.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\Invoice;\n\nuse Members\\Member\\Member;\n\n#[ORM\\ManyToOne(targetEntity: Member::class)]\nprivate Member $member;",
-            "good": "namespace Billing\\Invoice;\n\n#[ORM\\Column(type: 'ulid')]\nprivate Ulid $memberId; // the other module's id, no association"
+            "bad": "namespace Billing\\Invoice;\n\nuse Members\\Member\\Member;\n\nfinal class Invoice\n{\n    #[ORM\\ManyToOne(targetEntity: Member::class)]\n    private Member $member;\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse Symfony\\Component\\Uid\\Ulid;\n\nfinal class Invoice\n{\n    #[ORM\\Column(type: 'ulid')]\n    private Ulid $memberId; // the other module's id, no association\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"

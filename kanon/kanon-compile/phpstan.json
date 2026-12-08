@@ -1,0 +1,777 @@
+{
+  "entries": {
+    "AUTH-001": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Illuminate\\Http\\Request::input()",
+              "Illuminate\\Http\\Request::get()",
+              "Illuminate\\Http\\Request::query()",
+              "Illuminate\\Http\\Request::post()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "key",
+                "value": "user_id"
+              },
+              {
+                "position": 1,
+                "name": "key",
+                "value": "team_id"
+              },
+              {
+                "position": 1,
+                "name": "key",
+                "value": "role"
+              }
+            ],
+            "probe": [
+              "'user_id'"
+            ]
+          },
+          {
+            "method": "Illuminate\\Http\\Request::__get()",
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller"
+            ]
+          }
+        ]
+      },
+      "draft": "Does not flag a request property read such as $request->user_id. Item 2 of 2, the Request::__get() sentinel, reports nothing on the bad example."
+    },
+    "AUTH-003": {
+      "disallowed": {
+        "disallowedStaticCalls": [
+          {
+            "method": "Illuminate\\Database\\Eloquent\\Model::find()",
+            "disallowInInstanceOf": [
+              "*Handler"
+            ]
+          }
+        ],
+        "disallowedMethodCalls": [
+          {
+            "method": "Illuminate\\Database\\Eloquent\\Builder::find()",
+            "disallowInInstanceOf": [
+              "*Handler"
+            ]
+          }
+        ]
+      },
+      "draft": "Team::find() forwarded through Model::__callStatic is not reported without Larastan."
+    },
+    "AUTH-004": {
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "abort()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "code",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "403"
+            ]
+          },
+          {
+            "function": [
+              "abort_if()",
+              "abort_unless()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "code",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "true",
+              "403"
+            ]
+          },
+          {
+            "function": "response()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "''",
+              "403"
+            ]
+          }
+        ],
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Illuminate\\Contracts\\Routing\\ResponseFactory::json()",
+              "Illuminate\\Contracts\\Routing\\ResponseFactory::make()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "[]",
+              "403"
+            ]
+          },
+          {
+            "method": "Illuminate\\Contracts\\Routing\\ResponseFactory::noContent()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "403"
+            ]
+          },
+          {
+            "method": "Illuminate\\Contracts\\Routing\\ResponseFactory::view()",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 3,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "'v'",
+              "[]",
+              "403"
+            ]
+          },
+          {
+            "method": [
+              "Illuminate\\Http\\JsonResponse::__construct()",
+              "Illuminate\\Http\\Response::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "[]",
+              "403"
+            ]
+          }
+        ]
+      }
+    },
+    "AUTH-005": {
+      "draft": "Needs a custom PHPStan rule. It needs the class's own declared methods, which no call ban sees."
+    },
+    "AUTH-006": {
+      "draft": "Needs a custom PHPStan rule. It inspects whether a middleware argument is a string literal."
+    },
+    "FIL-010": {
+      "draft": "Needs a custom PHPStan rule. It checks the declared type of a method's first parameter."
+    },
+    "FIL-011": {
+      "draft": "Needs a custom PHPStan rule. A call ban scopes to a class, not to the getStats() method, and model calls are not resolvable without Larastan."
+    },
+    "FIL-012": {
+      "draft": "Needs a custom PHPStan rule. It reads the default value of a property declaration."
+    },
+    "FIL-014": {
+      "draft": "Needs a custom PHPStan rule. A ban on TextInput::numeric() cannot tell an id field from another one."
+    },
+    "HTTP-004": {
+      "draft": "Needs a custom PHPStan rule. It checks the declared type of a controller action parameter."
+    },
+    "HTTP-009": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Symfony\\Component\\HttpFoundation\\Request::isMethod()",
+            "disallowInInstanceOf": [
+              "Illuminate\\Foundation\\Http\\FormRequest"
+            ]
+          }
+        ]
+      }
+    },
+    "HTTP-015": {
+      "draft": "Needs a custom PHPStan rule. It follows validated() into create() or update()."
+    },
+    "HTTP-018": {
+      "draft": "Needs a custom PHPStan rule. It checks the declared return type of a controller action."
+    },
+    "HTTP-029": {
+      "draft": "Needs a custom PHPStan rule. It needs to know a class declares no $tries or $backoff property."
+    },
+    "INT-010": {
+      "draft": "Needs a custom PHPStan rule. It checks for a promoted constructor property by name."
+    },
+    "INT-011": {
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "env()",
+            "allowIn": [
+              "config/*"
+            ]
+          }
+        ]
+      }
+    },
+    "ISO-013": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-001": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-002": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-004": {
+      "draft": "Needs a custom PHPStan rule. Core missingType.return flags every method, not only relationship methods."
+    },
+    "MD-005": {
+      "draft": "Needs larastan, which this PR does not pin: PHPStan does not read the @use HasFactory generic without it."
+    },
+    "MD-008": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-009": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-012": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-017": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-022": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-023": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "MD-032": {
+      "disallowed": {
+        "disallowedClasses": [
+          {
+            "class": [
+              "RuntimeException",
+              "LogicException",
+              "InvalidArgumentException",
+              "DomainException",
+              "UnexpectedValueException",
+              "Exception"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
+              "Symfony\\Component\\HttpKernel\\Exception\\NotFoundHttpException",
+              "Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException",
+              "Symfony\\Component\\HttpKernel\\Exception\\HttpException"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          },
+          {
+            "class": [
+              "Illuminate\\Auth\\Access\\AuthorizationException",
+              "Illuminate\\Http\\Exceptions\\HttpResponseException"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          }
+        ],
+        "disallowedFunctionCalls": [
+          {
+            "function": [
+              "abort()",
+              "abort_if()",
+              "abort_unless()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "Illuminate\\Database\\Eloquent\\Model"
+            ]
+          }
+        ]
+      }
+    },
+    "MD-033": {
+      "level": 6,
+      "identifiers": [
+        "missingType.iterableValue"
+      ]
+    },
+    "PERF-003": {
+      "draft": "Needs a custom PHPStan rule. disallowedProperties covers property reads, not a property declaration."
+    },
+    "PERS-001": {
+      "draft": "Needs a custom PHPStan rule. It reads the body of a migration's down() method."
+    },
+    "PERS-004": {
+      "draft": "Needs a custom PHPStan rule. It needs the table a ->foreign() call references and who owns it."
+    },
+    "PERS-007": {
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "env()",
+            "allowIn": [
+              "config/*"
+            ]
+          }
+        ]
+      }
+    },
+    "PERS-009": {
+      "draft": "Needs a custom PHPStan rule. It reads a property declaration and the provider's discovery setting."
+    },
+    "PHP-001": {
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": [
+              "app()",
+              "resolve()"
+            ]
+          }
+        ],
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Illuminate\\Contracts\\Container\\Container::get()",
+              "Illuminate\\Contracts\\Container\\Container::make()",
+              "Psr\\Container\\ContainerInterface::get()"
+            ]
+          }
+        ]
+      },
+      "draft": "The check trips on the good example of SYM-005."
+    },
+    "PHP-002": {
+      "draft": "Needs a custom PHPStan rule. It checks for a static method declaration."
+    },
+    "PHP-014": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-016": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-018": {
+      "level": 6,
+      "identifiers": [
+        "missingType.iterableValue"
+      ]
+    },
+    "PHP-022": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "PHP-030": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "RuntimeException::__construct()",
+              "Symfony\\Component\\HttpKernel\\Exception\\*HttpException::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "{domain_class_names}"
+            ]
+          }
+        ]
+      },
+      "proof_params": {
+        "domain_class_names": [
+          "Booking\\Domain\\*"
+        ]
+      }
+    },
+    "PHP-041": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "DateTimeImmutable::__construct()",
+            "allowParamsAnywhereAnyValue": [
+              {
+                "position": 1,
+                "name": "datetime"
+              }
+            ]
+          },
+          {
+            "method": "DateTimeImmutable::__construct()",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 1,
+                "name": "datetime",
+                "value": "now"
+              }
+            ]
+          }
+        ],
+        "disallowedFunctionCalls": [
+          {
+            "function": "time()"
+          },
+          {
+            "function": "date()",
+            "allowParamsAnywhereAnyValue": [
+              {
+                "position": 2,
+                "name": "timestamp"
+              }
+            ]
+          }
+        ]
+      },
+      "draft": "Items 1, 3 and 4 of 4 report nothing on the bad example."
+    },
+    "PHP-043": {
+      "draft": "Needs a custom PHPStan rule. It checks the name of a method that carries #[Test]."
+    },
+    "SYM-001": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Psr\\Container\\ContainerInterface::get()"
+          }
+        ]
+      },
+      "draft": "The check trips on the good example of SYM-005."
+    },
+    "SYM-004": {
+      "disallowed": {
+        "disallowedFunctionCalls": [
+          {
+            "function": "getenv()",
+            "allowInInstanceOf": [
+              "Framework\\*"
+            ]
+          }
+        ],
+        "disallowedSuperglobals": [
+          {
+            "superglobal": [
+              "$_ENV",
+              "$_SERVER"
+            ],
+            "allowInInstanceOf": [
+              "Framework\\*"
+            ]
+          }
+        ]
+      },
+      "draft": "Item 2 of 2 reports nothing on the bad example."
+    },
+    "SYM-005": {
+      "draft": "Narrows SYM-001, no check of its own."
+    },
+    "SYM-012": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-013": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-016": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-017": {
+      "draft": "Needs a custom PHPStan rule. It checks the declared return type of a bus handler by its tag."
+    },
+    "SYM-023": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-027": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Doctrine\\Persistence\\ObjectManager::flush()",
+              "Doctrine\\ORM\\EntityManagerInterface::wrapInTransaction()",
+              "Doctrine\\ORM\\EntityManagerInterface::beginTransaction()",
+              "Doctrine\\ORM\\EntityManagerInterface::commit()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "*Controller",
+              "{entity_namespaces}",
+              "{domain_class_names}"
+            ]
+          }
+        ]
+      },
+      "proof_params": {
+        "entity_namespaces": [
+          "Billing\\Invoice"
+        ],
+        "domain_class_names": [
+          "Billing\\Domain\\*"
+        ]
+      }
+    },
+    "SYM-029": {
+      "draft": "Needs a custom PHPStan rule: the coverage names a request body or hydration source, which a call ban cannot see."
+    },
+    "SYM-034": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-039": {
+      "disallowed": {
+        "disallowedClasses": [
+          {
+            "class": "Symfony\\Component\\Validator\\Validator\\ValidatorInterface",
+            "disallowInInstanceOf": [
+              "*Controller"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example does not parse as PHP."
+    },
+    "SYM-048": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-053": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-057": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-059": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Doctrine\\ORM\\EntityRepository::find()",
+            "disallowInInstanceOf": [
+              "*Handler"
+            ]
+          }
+        ]
+      }
+    },
+    "SYM-060": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "Symfony\\Component\\HttpFoundation\\Response::__construct()",
+              "Symfony\\Component\\HttpFoundation\\JsonResponse::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "*Controller"
+            ],
+            "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "status",
+                "value": 403
+              }
+            ],
+            "probe": [
+              "status: 403"
+            ]
+          }
+        ]
+      }
+    },
+    "SYM-061": {
+      "disallowed": {
+        "disallowedAttributes": [
+          {
+            "attribute": "Symfony\\Component\\Security\\Http\\Attribute\\IsGranted",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 1,
+                "name": "attribute",
+                "typeString": "string"
+              }
+            ],
+            "probe": [
+              "'post.publish'"
+            ]
+          }
+        ]
+      },
+      "draft": "The good example trips the check (1 finding(s))."
+    },
+    "SYM-066": {
+      "draft": "Needs phpstan-doctrine, which this PR does not pin: the Collection generics of an association are a Doctrine type check."
+    },
+    "SYM-069": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": [
+              "RuntimeException::__construct()",
+              "Symfony\\Component\\HttpKernel\\Exception\\*HttpException::__construct()"
+            ],
+            "disallowInInstanceOf": [
+              "*Handler",
+              "{entity_namespaces}"
+            ]
+          }
+        ]
+      },
+      "proof_params": {
+        "entity_namespaces": [
+          "Billing\\Subscription\\Subscription"
+        ]
+      }
+    },
+    "SYM-072": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-078": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-080": {
+      "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-086": {
+      "draft": "Needs a custom PHPStan rule: the coverage names a request body source, which a call ban cannot see."
+    },
+    "SYM-096": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Doctrine\\ORM\\EntityRepository::findAll()"
+          }
+        ]
+      }
+    },
+    "SYM-098": {
+      "disallowed": {
+        "disallowedAttributes": [
+          {
+            "attribute": [
+              "Doctrine\\ORM\\Mapping\\OneToMany",
+              "Doctrine\\ORM\\Mapping\\ManyToOne",
+              "Doctrine\\ORM\\Mapping\\OneToOne",
+              "Doctrine\\ORM\\Mapping\\ManyToMany"
+            ],
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 4,
+                "name": "fetch",
+                "value": "EAGER"
+              }
+            ],
+            "probe": [
+              "fetch: 'EAGER'"
+            ]
+          }
+        ]
+      }
+    },
+    "SYM-108": {
+      "draft": "Needs a custom PHPStan rule. The missing #[Test] attribute needs a rule, and a ban on it() alone covers half the coverage text."
+    },
+    "SYM-111": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "Doctrine\\ORM\\EntityManagerInterface::persist()",
+            "allowExceptInInstanceOf": [
+              "*Test"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example trips nothing."
+    },
+    "SYM-116": {
+      "disallowed": {
+        "disallowedStaticCalls": [
+          {
+            "method": "PHPUnit\\Framework\\Assert::assertEquals()",
+            "disallowInInstanceOf": [
+              "*Test"
+            ]
+          }
+        ]
+      },
+      "draft": "The bad example trips nothing."
+    },
+    "TEST-001": {
+      "draft": "Needs a custom PHPStan rule. The missing #[Test] attribute needs a rule, and a ban on it() and test() alone covers half the coverage text."
+    },
+    "TEST-003": {
+      "draft": "Needs a custom PHPStan rule. It checks the name of a method that carries #[Test]."
+    },
+    "TEST-005": {
+      "disallowed": {
+        "disallowedStaticCalls": [
+          {
+            "method": "Illuminate\\Database\\Eloquent\\Model::create()",
+            "disallowInInstanceOf": [
+              "PHPUnit\\Framework\\TestCase"
+            ]
+          }
+        ]
+      },
+      "draft": "Model::create() forwarded through Model::__callStatic (Invoice::create([...])) is not reported without Larastan."
+    },
+    "TEST-010": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "PHPUnit\\Framework\\Assert::assertEquals()",
+            "disallowInInstanceOf": [
+              "PHPUnit\\Framework\\TestCase"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
