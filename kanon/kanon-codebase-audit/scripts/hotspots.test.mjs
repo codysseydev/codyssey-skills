@@ -1,7 +1,7 @@
 // node --test kanon/kanon-codebase-audit/scripts/hotspots.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -131,11 +131,11 @@ const writeJson = (name, value) => {
 const detectFile = writeJson('detect.json', DETECT);
 const routesFile = writeJson('routes.json', ROUTES);
 
-const cli = (args) => spawnSync('node', [script, ...args], { encoding: 'utf8' });
+const cli = (args, env = process.env) => spawnSync('node', [script, ...args], { encoding: 'utf8', env });
 
-function plan(repo, extra = [], { framework = 'laravel', detect = detectFile, routes = routesFile } = {}) {
+function plan(repo, extra = [], { framework = 'laravel', detect = detectFile, routes = routesFile, env } = {}) {
   const out = path.join(fresh('out'), 'coverage.json');
-  const result = cli(['plan', '--repo', repo, '--framework', framework, '--detect', detect, '--routes', routes, ...extra, '--out', out]);
+  const result = cli(['plan', '--repo', repo, '--framework', framework, '--detect', detect, '--routes', routes, ...extra, '--out', out], env);
   assert.equal(result.status, 0, result.stderr);
   return { coverage: JSON.parse(readFileSync(out, 'utf8')), out };
 }
@@ -314,7 +314,7 @@ test('a dirty working tree is flagged and its content is not read', () => {
   const md = path.join(fresh('md'), 'c.md');
   const { out } = plan(dir);
   cli(['report', '--coverage', out, '--out', md]);
-  assert.match(readFileSync(md, 'utf8'), /working tree is dirty/);
+  assert.match(readFileSync(md, 'utf8'), /differs from HEAD/);
 });
 
 test('a shallow clone is flagged', () => {
@@ -558,6 +558,105 @@ test('a findings.mjs that exists but fails to load is not reported as a missing 
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stderr, /skill is missing/);
   }
+});
+
+// ---- untrusted repo hardening -------------------------------------------------------------
+// Each trap writes a marker file when git runs repo-controlled code. A positive control proves the
+// trap fires under plain git, so a broken trap cannot pass silently.
+function markerScript(body = '') {
+  const dir = fresh('trap');
+  const marker = path.join(dir, 'marker');
+  const file = path.join(dir, 'trap.sh');
+  writeFileSync(file, `#!/bin/sh\necho ran >> '${marker}'\n${body}`);
+  chmodSync(file, 0o755);
+  return { file, marker };
+}
+
+test('hardening: a repo core.fsmonitor command is not run', () => {
+  const dir = mainFixture();
+  const { file, marker } = markerScript();
+  git(dir, ['config', 'core.fsmonitor', file]);
+  git(dir, ['status', '--porcelain']);
+  assert.ok(existsSync(marker), 'positive control: plain git status runs the fsmonitor trap');
+  rmSync(marker);
+  plan(dir);
+  assert.equal(existsSync(marker), false);
+});
+
+test('hardening: a repo clean filter is not run', () => {
+  const dir = initRepo();
+  const { file, marker } = markerScript('cat\n');
+  git(dir, ['config', 'filter.x.clean', file]);
+  commit(dir, { '.gitattributes': '*.php filter=x\n', 'app/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
+  const stale = new Date('2030-01-01T00:00:00Z');
+  utimesSync(path.join(dir, 'app/A.php'), stale, stale);
+  rmSync(marker, { force: true });
+  git(dir, ['status', '--porcelain']);
+  assert.ok(existsSync(marker), 'positive control: plain git status runs the clean filter trap');
+  rmSync(marker);
+  utimesSync(path.join(dir, 'app/A.php'), stale, new Date('2031-01-01T00:00:00Z'));
+  plan(dir);
+  assert.equal(existsSync(marker), false);
+});
+
+test('hardening: caller GIT_* variables do not redirect or configure git', () => {
+  const audited = mainFixture();
+  const other = initRepo();
+  commit(other, { 'app/Other.php': php('class Other {}') }, '2025-03-01T12:00:00Z');
+  const { file, marker } = markerScript();
+  const env = {
+    ...process.env,
+    GIT_DIR: path.join(other, '.git'),
+    GIT_INDEX_FILE: path.join(other, '.git', 'index'),
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.fsmonitor',
+    GIT_CONFIG_VALUE_0: file,
+  };
+  const control = spawnSync('git', ['-C', audited, 'status', '--porcelain'], { env, encoding: 'utf8' });
+  assert.equal(control.status, 0, control.stderr);
+  assert.ok(existsSync(marker), 'positive control: the GIT_CONFIG_* trap fires for plain git');
+  rmSync(marker);
+  const { coverage } = plan(audited, [], { env });
+  assert.equal(coverage.head, git(audited, ['rev-parse', 'HEAD']).trim());
+  assert.equal(existsSync(marker), false);
+});
+
+test('dirty: compares in-scope files with HEAD bytes', () => {
+  const clean = initRepo();
+  commit(clean, { 'app/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
+  assert.equal(plan(clean).coverage.dirty, false);
+
+  write(clean, 'app/Untracked.php', php('class U {}'));
+  write(clean, 'README.md', 'untracked and out of scope\n');
+  assert.equal(plan(clean).coverage.dirty, false, 'untracked files do not count');
+
+  write(clean, 'app/A.php', php('class A { }'));
+  assert.equal(plan(clean).coverage.dirty, true, 'a modified in-scope file counts');
+});
+
+test('dirty: a symlink in place of an in-scope file counts and is not read through', () => {
+  const outside = path.join(fresh('outside'), 'secret.php');
+  const body = php('class A {}');
+  writeFileSync(outside, body);
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': body }, '2025-01-01T12:00:00Z');
+  rmSync(path.join(dir, 'app/A.php'));
+  symlinkSync(outside, path.join(dir, 'app/A.php'));
+  assert.equal(plan(dir).coverage.dirty, true, 'same bytes behind the link still count as different');
+
+  const nested = initRepo();
+  commit(nested, { 'app/Sub/B.php': body }, '2025-01-01T12:00:00Z');
+  rmSync(path.join(nested, 'app/Sub'), { recursive: true });
+  symlinkSync(path.dirname(outside), path.join(nested, 'app/Sub'));
+  writeFileSync(path.join(path.dirname(outside), 'B.php'), body);
+  assert.equal(plan(nested).coverage.dirty, true, 'a symlinked folder counts');
+});
+
+test('dirty: a missing in-scope file counts', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
+  rmSync(path.join(dir, 'app/A.php'));
+  assert.equal(plan(dir).coverage.dirty, true);
 });
 
 // ---- the real data -----------------------------------------------------------------------

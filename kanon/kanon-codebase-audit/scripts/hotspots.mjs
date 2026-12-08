@@ -7,7 +7,7 @@
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -77,8 +77,15 @@ function countOccurrences(text, needle) {
 }
 
 // ---- git -------------------------------------------------------------------------------
+// The audited repo is untrusted, so git() is the only place git runs and it is locked down:
+// no GIT_* variable of the caller reaches git, replace refs and lazy fetches from a promisor
+// remote are off, and the repo's fsmonitor, hooks, split index and signature checks never run.
+const GIT_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false', '-c', 'log.showSignature=false'];
+
 function git(repo, args, input, badInput = false) {
-  const result = spawnSync('git', ['-C', repo, ...args], { input, maxBuffer: 1 << 30 });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  Object.assign(env, { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' });
+  const result = spawnSync('git', ['--no-optional-locks', ...GIT_CONFIG, '-C', repo, ...args], { input, maxBuffer: 1 << 30, env });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     const Failure = badInput ? InputError : Error;
@@ -109,17 +116,33 @@ function listTree(repo) {
 
 function readBlobs(repo, shas) {
   const out = git(repo, ['cat-file', '--batch'], shas.join('\n') + '\n');
-  const texts = new Map();
+  const blobs = new Map();
   let pos = 0;
   for (const sha of shas) {
     const eol = out.indexOf(0x0a, pos);
     const [, type, size] = out.toString('utf8', pos, eol).split(' ');
     if (type !== 'blob') throw new Error(`git cat-file returned ${type} for ${sha}`);
     const start = eol + 1;
-    texts.set(sha, out.toString('utf8', start, start + Number(size)));
+    blobs.set(sha, out.subarray(start, start + Number(size)));
     pos = start + Number(size) + 1;
   }
-  return texts;
+  return blobs;
+}
+
+// True when the working-tree file at file is not a regular file holding the bytes of blob.
+// A symlink at file or above it counts as different, so nothing is read through one.
+function differsFromHead(repo, file, blob) {
+  let here = repo;
+  try {
+    for (const part of file.split('/')) {
+      here = path.join(here, part);
+      if (lstatSync(here).isSymbolicLink()) return true;
+    }
+    if (!lstatSync(here).isFile()) return true;
+    return !readFileSync(here).equals(blob);
+  } catch {
+    return true;
+  }
 }
 
 export function monthsBefore(isoDate, months) {
@@ -283,7 +306,6 @@ export function plan(args) {
   const roots = gitText(repo, ['log', '--no-show-signature', '--max-parents=0', '--format=%ct', 'HEAD']).split('\n').map(Number);
   const shallow = gitText(repo, ['rev-parse', '--is-shallow-repository']) === 'true';
   const fullHistory = !shallow && Math.min(...roots) >= Date.parse(`${since}T00:00:00Z`) / 1000;
-  const dirty = gitText(repo, ['status', '--porcelain']) !== '';
 
   const tree = listTree(repo);
   const counts = churn(repo, since, new Set(tree.map((f) => f.path)));
@@ -295,11 +317,12 @@ export function plan(args) {
     .slice(0, cut);
   const hotspots = new Set(ranked);
 
-  const texts = readBlobs(repo, [...new Set(tree.map((f) => f.sha))]);
+  const blobs = readBlobs(repo, [...new Set(tree.map((f) => f.sha))]);
+  const dirty = tree.some((f) => differsFromHead(repo, f.path, blobs.get(f.sha)));
   const files = [];
   const deep = {};
   for (const { path: file, sha } of tree) {
-    const { families, hits } = routeFile(file, texts.get(sha), rules, fallbacks);
+    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks);
     const isHotspot = hotspots.has(file);
     const verdict = decide(isHotspot, families, hits);
     files.push({ path: file, commits: counts.get(file) ?? 0, hotspot: isHotspot, ...verdict, families, hits });
@@ -356,7 +379,7 @@ export function renderCoverage(coverage) {
   out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
-  if (coverage.dirty) out.push('', 'The working tree is dirty. Only content at HEAD was read; uncommitted changes were excluded.');
+  if (coverage.dirty) out.push('', 'An in-scope file differs from HEAD (edited, missing, replaced by a symlink, or not a regular file). Only content at HEAD was read; the working-tree versions were excluded.');
 
   const fallbackFamilies = Object.entries(coverage.fallback_families ?? {});
   const dead = coverage.dead_detect ?? [];

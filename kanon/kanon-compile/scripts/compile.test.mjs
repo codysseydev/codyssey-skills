@@ -10,6 +10,7 @@ import {
   EXPRESSIONS,
   becauseText,
   buildExample,
+  checkAll,
   checkSpec,
   compileProject,
   expandEntry,
@@ -17,6 +18,7 @@ import {
   judge,
   loadCatalog,
   loadSpec,
+  loadSpecs,
   parseRun,
   prove,
   proveEntry,
@@ -24,8 +26,11 @@ import {
   renderFragment,
   renderProofConfig,
   renderRule,
+  setCheckStatus,
   writeStatuses,
 } from './compile.mjs';
+import { classRegex, compileDeptrac, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac } from './deptrac.mjs';
+import { batchByDeclaredClass, compileStan, declaredNames, expandStanEntry, judgeStan, parseStan, probeFiles, probesFor, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -36,7 +41,7 @@ function entry(id, tool = 'PHPArkitect', extra = {}) {
 }
 
 // A temp root holding a one-section catalog file and the spec, in the layout compile.mjs reads.
-function makeRoot(t, entries, spec) {
+function makeRoot(t, entries, spec, extra = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'kanon-compile-test-'));
   mkdirSync(path.join(root, 'kanon', 'catalog'), { recursive: true });
   mkdirSync(path.join(root, 'kanon', 'kanon-compile'), { recursive: true });
@@ -45,6 +50,9 @@ function makeRoot(t, entries, spec) {
     JSON.stringify({ family: 'mini', sections: [{ entries }] }, null, 2) + '\n',
   );
   writeFileSync(path.join(root, 'kanon', 'kanon-compile', 'phparkitect.json'), JSON.stringify(spec, null, 2) + '\n');
+  for (const [name, value] of Object.entries(extra)) {
+    writeFileSync(path.join(root, 'kanon', 'kanon-compile', `${name}.json`), JSON.stringify(value, null, 2) + '\n');
+  }
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -206,7 +214,7 @@ const MINI_SPEC = {
     'X-002': { draft: 'Needs a custom expression.' },
   },
 };
-const MINI_ENTRIES = [entry('X-001'), entry('X-002'), entry('X-003', 'PHPStan')];
+const MINI_ENTRIES = [entry('X-001'), entry('X-002'), entry('X-003', 'Pint')];
 
 test('spec check: a valid spec passes', (t) => {
   const catalog = loadCatalog(makeRoot(t, MINI_ENTRIES, MINI_SPEC));
@@ -661,4 +669,540 @@ test('cross-check: another entry\'s good example with no namespace is skipped', 
   const root2 = makeRoot(t, withNamespace, spec);
   const lines2 = prove(root2, { write: true }, fakeRun).lines.join('\n');
   assert.match(lines2, /L-001: draft reason: The rules trip on the good example of L-002\./);
+});
+
+test('status per tool: setCheckStatus and writeStatuses change only the named tool\'s check', (t) => {
+  const checks = [
+    { tool: 'PHPArkitect', coverage: 'a', status: 'draft' },
+    { tool: 'PHPStan', coverage: 'b', status: 'draft' },
+    { tool: 'Deptrac', coverage: 'c', status: 'draft' },
+  ];
+  const root = makeRoot(t, [entry('X-001', 'PHPArkitect', { checks }), entry('X-002', 'PHPStan')], {});
+  const file = path.join(root, 'kanon', 'catalog', 'mini.json');
+  const text = readFileSync(file, 'utf8');
+  const stan = setCheckStatus(text, 'X-001', 'verified', 'PHPStan');
+  const changed = stan.split('\n').filter((line, i) => line !== text.split('\n')[i]);
+  assert.equal(changed.length, 1);
+  assert.deepEqual(JSON.parse(stan).sections[0].entries[0].checks.map((c) => c.status), ['draft', 'verified', 'draft']);
+  assert.throws(() => setCheckStatus(text, 'X-002', 'verified', 'Deptrac'), /no Deptrac check status/);
+
+  const catalog = loadCatalog(root);
+  assert.deepEqual([...catalog.byTool.PHPStan.keys()], ['X-001', 'X-002']);
+  assert.deepEqual([...catalog.byTool.Deptrac.keys()], ['X-001']);
+  writeStatuses(root, catalog, [['X-001', 'verified', 'Deptrac'], ['X-002', 'verified', 'PHPStan']]);
+  const reloaded = loadCatalog(root);
+  assert.equal(reloaded.byTool.PHPArkitect.get('X-001').check.status, 'draft');
+  assert.equal(reloaded.byTool.PHPStan.get('X-001').check.status, 'draft');
+  assert.equal(reloaded.byTool.Deptrac.get('X-001').check.status, 'verified');
+  assert.equal(reloaded.byTool.PHPStan.get('X-002').check.status, 'verified');
+});
+
+// ---- PHPStan and Deptrac ------------------------------------------------------------------
+
+const withTool = (tool, status = 'verified') => [{ tool, coverage: 'c', status }];
+const STAN_PARAMS = { params: { entity_namespaces: 'Entities.', modules: 'Modules.', cross_module_allowed: 'Allowed.', admin: 'Admin.' }, entries: {} };
+
+const STAN_ENTRIES = [
+  entry('X-001', 'PHPStan', { rule: 'Use `config()`, never `getenv()`; keep 100% of it.', scope: 'symfony', checks: withTool('PHPStan') }),
+  entry('X-002', 'PHPStan', { rule: 'No flush in handlers.', scope: 'symfony', checks: withTool('PHPStan') }),
+  entry('X-003', 'PHPStan', { rule: 'Type the arrays.', scope: 'php-core', checks: withTool('PHPStan') }),
+  entry('X-004', 'PHPStan', { rule: 'Same as one.', scope: 'symfony', checks: withTool('PHPStan') }),
+  entry('X-005', 'PHPStan', { rule: 'Draft.', scope: 'symfony', checks: withTool('PHPStan', 'draft') }),
+];
+
+const STAN_SPEC = {
+  entries: {
+    'X-001': {
+      disallowed: {
+        disallowedFunctionCalls: [{ function: 'getenv()', allowInInstanceOf: ['Framework\\*'] }],
+        disallowedSuperglobals: [{ superglobal: ['$_ENV', '$_SERVER'] }],
+      },
+    },
+    'X-002': {
+      disallowed: {
+        disallowedMethodCalls: [{ method: ['Doctrine\\ORM\\EntityManagerInterface::flush()'], disallowInInstanceOf: ['*Handler', '{entity_namespaces}'] }],
+        disallowedClasses: [{ class: 'Symfony\\Component\\HttpFoundation\\Response', allowExceptParamsInAllowed: [{ position: 1, name: 'status', value: 403 }] }],
+      },
+    },
+    'X-003': { level: 6, identifiers: ['missingType.iterableValue'] },
+    'X-004': { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()', allowInInstanceOf: ['Framework\\*'] }] } },
+    'X-005': { disallowed: { disallowedFunctionCalls: [{ function: 'eval()' }] }, draft: 'Silent.' },
+  },
+};
+
+const NEON = `# Generated by kanon/kanon-compile from the Kanon catalog. Do not edit.
+# Include it from phpstan.neon, after vendor/spaze/phpstan-disallowed-calls/extension.neon.
+# X-003 need PHPStan level 6 or higher. Set the level in your phpstan.neon.
+# X-003: level 6, identifiers missingType.iterableValue
+parameters:
+    disallowedFunctionCalls:
+        # X-001, X-004
+        -
+            function: 'getenv()'
+            allowInInstanceOf:
+                - 'Framework\\*'
+            message: 'X-001: Use config(), never getenv(); keep 100%% of it. X-004: Same as one.'
+            errorIdentifier: 'kanon.X001.1'
+    disallowedSuperglobals:
+        # X-001
+        -
+            superglobal:
+                - '$_ENV'
+                - '$_SERVER'
+            message: 'X-001: Use config(), never getenv(); keep 100%% of it.'
+            errorIdentifier: 'kanon.X001.2'
+    disallowedMethodCalls:
+        # X-002
+        -
+            method:
+                - 'Doctrine\\ORM\\EntityManagerInterface::flush()'
+            disallowInInstanceOf:
+                - '*Handler'
+                - 'Billing\\*\\Invoice'
+            message: 'X-002: No flush in handlers.'
+            errorIdentifier: 'kanon.X002.1'
+    disallowedClasses:
+        # X-002
+        -
+            class: 'Symfony\\Component\\HttpFoundation\\Response'
+            allowExceptParamsInAllowed:
+                -
+                    position: 1
+                    name: 'status'
+                    value: 403
+            message: 'X-002: No flush in handlers.'
+            errorIdentifier: 'kanon.X002.2'
+`;
+
+test('neon render: items with their tags and messages, a param, a level and a merged duplicate (golden)', (t) => {
+  const root = makeRoot(t, STAN_ENTRIES, STAN_PARAMS, { phpstan: STAN_SPEC });
+  const { neon, items, checks, skipped } = compileStan(loadCatalog(root), loadSpecs(root).phpstan, { entity_namespaces: ['Billing\\*\\Invoice'] }, 'symfony');
+  assert.deepEqual(skipped, []);
+  assert.equal(items, 5);
+  assert.equal(checks, 4);
+  assert.equal(neon, NEON);
+  assert.doesNotMatch(neon, /X-005|eval/);
+});
+
+test('neon render: a core check sets no level, and the note names the level the project needs', (t) => {
+  const root = makeRoot(t, STAN_ENTRIES, STAN_PARAMS, { phpstan: STAN_SPEC });
+  const { neon, levelNote } = compileStan(loadCatalog(root), loadSpecs(root).phpstan, {}, 'laravel');
+  assert.doesNotMatch(neon, /^\s*level:/m);
+  assert.equal(levelNote, 'note: X-003 need PHPStan level 6 or higher. Set it in your phpstan.neon.');
+  assert.doesNotMatch(neon, /disallowed[A-Z]/);
+});
+
+test('yaml render: per layers with shared and allow (golden)', () => {
+  const model = expandLayers(
+    { per: 'modules', shared: ['Framework'], allow: '{cross_module_allowed}' },
+    { modules: ['Billing', 'Orders'], cross_module_allowed: ['Orders\\PlaceOrder\\OrderPlaced'] },
+  );
+  const yaml = renderDeptrac([{ ids: ['ISO-001', 'ISO-005'], ...model }]);
+  assert.equal(yaml, `# Generated by kanon/kanon-compile from the Kanon catalog. Do not edit.
+deptrac:
+  analyser:
+    types: [class, function, use]
+  layers:
+    # ISO-001, ISO-005
+    - name: 'Billing'
+      collectors:
+        - type: classLike
+          value: '^Billing(\\\\.*)?$'
+    # ISO-001, ISO-005
+    - name: 'Orders'
+      collectors:
+        - type: bool
+          must:
+            - type: classLike
+              value: '^Orders(\\\\.*)?$'
+          must_not:
+            - type: classLike
+              value: '^Orders\\\\PlaceOrder\\\\OrderPlaced$'
+    # ISO-001, ISO-005
+    - name: 'Orders (allowed)'
+      collectors:
+        - type: classLike
+          value: '^Orders\\\\PlaceOrder\\\\OrderPlaced$'
+    # ISO-001, ISO-005
+    - name: 'Framework'
+      collectors:
+        - type: classLike
+          value: '^Framework(\\\\.*)?$'
+  ruleset:
+    'Billing':
+      - 'Framework'
+      - 'Orders (allowed)'
+    'Orders':
+      - 'Framework'
+      - 'Orders (allowed)'
+    'Orders (allowed)':
+      - 'Orders'
+      - 'Framework'
+    'Framework':
+      - 'Billing'
+      - 'Orders'
+      - 'Orders (allowed)'
+`);
+  assert.equal(classRegex('*ListUsersController'), '^.*ListUsersController$');
+  assert.equal(classRegex('\\Admin\\*'), '^Admin\\\\.*$');
+});
+
+test('yaml render: a from and to pair makes one forbidden direction', () => {
+  const model = expandLayers({ from: '{admin}', to: ['*Role'] }, { admin: ['Admin'] });
+  assert.deepEqual(model.rules, { From: [], To: ['From'] });
+  assert.deepEqual(model.layers.map((l) => [l.name, l.include]), [['From', ['^Admin(\\\\.*)?$']], ['To', ['^.*Role$']]]);
+  assert.deepEqual(expandLayers({ from: '{admin}', to: ['*Role'] }, {}).missing, ['admin']);
+});
+
+test('yaml render: two from and to entries keep their own layers and ruleset (golden)', () => {
+  const auth = expandLayers({ from: '{admin}', to: ['Web\\Auth\\CustomerRole'] }, { admin: ['Admin'] }, 'AUTH-007');
+  const int = expandLayers({ from: ['*Handler'], to: ['Stripe'] }, {}, 'INT-001');
+  assert.equal(renderDeptrac([{ ids: ['AUTH-007'], ...auth }, { ids: ['INT-001'], ...int }]), `# Generated by kanon/kanon-compile from the Kanon catalog. Do not edit.
+deptrac:
+  analyser:
+    types: [class, function, use]
+  layers:
+    # AUTH-007
+    - name: 'AUTH-007_From'
+      collectors:
+        - type: classLike
+          value: '^Admin(\\\\.*)?$'
+    # AUTH-007
+    - name: 'AUTH-007_To'
+      collectors:
+        - type: classLike
+          value: '^Web\\\\Auth\\\\CustomerRole(\\\\.*)?$'
+    # INT-001
+    - name: 'INT-001_From'
+      collectors:
+        - type: classLike
+          value: '^.*Handler$'
+    # INT-001
+    - name: 'INT-001_To'
+      collectors:
+        - type: classLike
+          value: '^Stripe(\\\\.*)?$'
+  ruleset:
+    'AUTH-007_From':
+      - 'AUTH-007_From'
+      - 'INT-001_From'
+      - 'INT-001_To'
+    'AUTH-007_To':
+      - 'AUTH-007_From'
+      - 'AUTH-007_To'
+      - 'INT-001_From'
+      - 'INT-001_To'
+    'INT-001_From':
+      - 'INT-001_From'
+      - 'AUTH-007_From'
+      - 'AUTH-007_To'
+    'INT-001_To':
+      - 'INT-001_From'
+      - 'INT-001_To'
+      - 'AUTH-007_From'
+      - 'AUTH-007_To'
+`);
+});
+
+test('yaml render: two per-module entries with different allow lists keep their own excludes', () => {
+  const spec = { per: 'modules', allow: '{cross_module_allowed}' };
+  const one = expandLayers(spec, { modules: ['Billing', 'Orders'], cross_module_allowed: ['Orders\\PlaceOrder\\OrderPlaced'] }, 'ISO-001');
+  const two = expandLayers(spec, { modules: ['Billing', 'Orders'], cross_module_allowed: ['Billing\\IssueInvoice\\OrderTotals'] }, 'SYM-101');
+  const yaml = renderDeptrac([{ ids: ['ISO-001'], ...one }, { ids: ['SYM-101'], ...two }]);
+  const layer = (name) => yaml.split('\n    - name: ').find((block) => block.startsWith(`'${name}'`));
+  assert.match(layer('ISO-001_Orders'), /must_not:\n\s+- type: classLike\n\s+value: '\^Orders\\\\PlaceOrder\\\\OrderPlaced\$'/);
+  assert.doesNotMatch(layer('ISO-001_Billing'), /must_not/);
+  assert.match(layer('SYM-101_Billing'), /must_not:\n\s+- type: classLike\n\s+value: '\^Billing\\\\IssueInvoice\\\\OrderTotals\$'/);
+  assert.doesNotMatch(layer('SYM-101_Orders'), /must_not/);
+  assert.match(yaml, /'ISO-001_Billing':\n(?:\s+- '[^']+'\n)*?\s+- 'ISO-001_Orders \(allowed\)'/);
+  assert.match(yaml, /'SYM-101_Orders':\n(?:\s+- '[^']+'\n)*?\s+- 'SYM-101_Billing \(allowed\)'/);
+});
+
+test('yaml render: a layer defined twice is refused', () => {
+  const model = expandLayers({ from: ['A'], to: ['B'] }, {});
+  assert.throws(() => renderDeptrac([{ ids: ['X-001'], ...model }, { ids: ['X-002'], ...model }]), /"From" is defined twice/);
+});
+
+test('spec check: each PHPStan and Deptrac problem exits 1 and names the ID', (t) => {
+  const entries = [entry('S-001', 'PHPStan'), entry('S-002', 'PHPStan'), entry('D-001', 'Deptrac'), entry('D-002', 'Deptrac')];
+  const shared = { params: { modules: 'Modules.' }, entries: {} };
+  const ban = (extra) => ({ disallowed: { disallowedFunctionCalls: [{ function: 'x()', ...extra }] } });
+  const good = { phpstan: { entries: { 'S-001': ban({}), 'S-002': { draft: 'x' } } }, deptrac: { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['A'] } }, 'D-002': { draft: 'x' } } } };
+  assert.deepEqual(checkAll({ shared, ...good }, loadCatalog(makeRoot(t, entries, shared, good))), []);
+  const cases = [
+    ['unknown section', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': { disallowed: { disallowedMagic: [{ function: 'x()' }] } } } } }, /unknown disallowed-calls section "disallowedMagic"/],
+    ['no key', 'S-002', { phpstan: { entries: { 'S-001': ban({}) } } }, /no key in kanon\/kanon-compile\/phpstan\.json/],
+    ['no spec and no draft', 'S-002', { phpstan: { entries: { ...good.phpstan.entries, 'S-002': {} } } }, /needs a spec or a "draft" reason/],
+    ['undeclared param', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{nope}'] }) } } }, /undeclared parameter "nope"/],
+    ['proof_params gap', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{modules}'] }) } } }, /proof_params has no value for parameter "modules"/],
+    ['an ID without the tool', 'D-001', { phpstan: { entries: { ...good.phpstan.entries, 'D-001': { draft: 'x' } } } }, /no PHPStan check/],
+    ['deptrac per undeclared', 'D-001', { deptrac: { entries: { ...good.deptrac.entries, 'D-001': { layers: { per: 'apps' } } } } }, /layers\.per names undeclared parameter "apps"/],
+    ['deptrac no key', 'D-002', { deptrac: { entries: { 'D-001': good.deptrac.entries['D-001'] } } }, /no key in kanon\/kanon-compile\/deptrac\.json/],
+    ['deptrac from without to', 'D-001', { deptrac: { entries: { ...good.deptrac.entries, 'D-001': { layers: { from: ['A'] } } } } }, /layers needs "to"/],
+  ];
+  for (const [name, id, change, pattern] of cases) {
+    const specs = { shared, phpstan: good.phpstan, deptrac: good.deptrac, ...change };
+    const problems = checkAll(specs, loadCatalog(makeRoot(t, entries, shared, { phpstan: specs.phpstan, deptrac: specs.deptrac })));
+    assert.ok(problems.some((p) => p.startsWith(`${id}:`) && pattern.test(p)), `${name}: ${problems.join(' | ')}`);
+    const run = cli('check', '--root', makeRoot(t, entries, shared, { phpstan: specs.phpstan, deptrac: specs.deptrac }));
+    assert.equal(run.code, 1, name);
+    assert.match(run.out, new RegExp(`^${id}: `, 'm'), name);
+  }
+});
+
+const stanReport = (files) => JSON.stringify({
+  totals: { errors: 0, file_errors: 1 },
+  files: Object.fromEntries(Object.entries(files).map(([file, ids]) => [file, { errors: ids.length, messages: ids.map((identifier) => ({ message: 'm', line: 1, ignorable: true, identifier })) }])),
+  errors: [],
+});
+
+test('PHPStan parse: only the entry tags and listed identifiers count, noise does not, parse errors are read', () => {
+  const units = unitsOf('SYM-004', {}, [{ n: 1 }, { n: 2 }]);
+  assert.equal(stanTag('SYM-004', 2), 'kanon.SYM004.2');
+  const noisy = parseStan({ stdout: stanReport({ '/a.php': ['class.notFound', 'kanon.SYM004.1', 'return.missing', 'kanon.SYM005.1'] }), stderr: 'banner' });
+  const result = resultFor(noisy, '/a.php');
+  assert.equal(result.parsed, true);
+  const bad = judgeStan({ bad: result, good: resultFor(noisy, '/none.php'), units, goodHasClass: true });
+  assert.equal(bad.proven, false);
+  assert.match(bad.reason, /Item 2 of 2 reports nothing on the bad example/);
+
+  const both = resultFor(parseStan({ stdout: stanReport({ '/a.php': ['kanon.SYM004.1', 'kanon.SYM004.2', 'class.notFound'] }), stderr: '' }), '/a.php');
+  const clean = resultFor(parseStan({ stdout: stanReport({ '/g.php': ['class.notFound', 'property.notFound'] }), stderr: '' }), '/g.php');
+  assert.deepEqual(judgeStan({ bad: both, good: clean, units, goodHasClass: true }), { proven: true });
+  assert.match(judgeStan({ bad: both, good: clean, units, goodHasClass: false }).reason, /holds no class/);
+  assert.match(judgeStan({ bad: both, good: both, units, goodHasClass: true }).reason, /good example trips the check \(2 finding/);
+  assert.match(judgeStan({ bad: clean, good: clean, units, goodHasClass: true }).reason, /trips nothing/);
+
+  const broken = resultFor(parseStan({ stdout: stanReport({ '/b.php': ['phpstan.parse'] }), stderr: '' }), '/b.php');
+  assert.equal(broken.parsed, false);
+  assert.match(judgeStan({ bad: broken, good: clean, units, goodHasClass: true }).reason, /bad example does not parse/);
+
+  const core = unitsOf('MD-033', { identifiers: ['missingType.iterableValue'] }, []);
+  const hit = resultFor(parseStan({ stdout: stanReport({ '/a.php': ['missingType.iterableValue'] }), stderr: '' }), '/a.php');
+  assert.deepEqual(judgeStan({ bad: hit, good: clean, units: core, goodHasClass: true }), { proven: true });
+
+  const crash = parseStan({ stdout: 'Fatal error: out of memory', stderr: '' });
+  assert.match(judgeStan({ bad: resultFor(crash, '/a.php'), good: clean, units, goodHasClass: true }).reason, /could not run the check/);
+  assert.match(parseStan({ stdout: JSON.stringify({ files: {}, errors: ['No files found to analyse.'] }), stderr: '' }).crashed, /No files found/);
+});
+
+const deptracReport = ({ violations = 0, allowed = 0, uncovered = 0, errors = 0, files = {} }) => JSON.stringify({
+  Report: { Violations: violations, 'Skipped violations': 0, Uncovered: uncovered, Allowed: allowed, Warnings: 0, Errors: errors },
+  files,
+});
+
+test('Deptrac parse: violations count, and a good example that reaches no layer is not proven', () => {
+  const bad = parseDeptrac({ stdout: deptracReport({ violations: 2, files: { '/x/src/Example.php': { violations: 2, messages: [] } } }), stderr: '' });
+  assert.equal(bad.violations, 2);
+  const good = parseDeptrac({ stdout: deptracReport({ allowed: 3 }), stderr: '' });
+  assert.deepEqual(judgeDeptrac({ bad, good }), { proven: true });
+  const empty = parseDeptrac({ stdout: deptracReport({}), stderr: '' });
+  assert.match(judgeDeptrac({ bad, good: empty }).reason, /reaches no layer/);
+  assert.match(judgeDeptrac({ bad: empty, good }).reason, /bad example reports no violation/);
+  assert.match(judgeDeptrac({ bad, good: bad }).reason, /good example trips the layers \(2 violation/);
+  assert.match(judgeDeptrac({ bad: parseDeptrac({ stdout: deptracReport({ errors: 1 }), stderr: '' }), good }).reason, /bad example does not parse/);
+  assert.match(judgeDeptrac({ bad: parseDeptrac({ stdout: '', stderr: 'env: php: No such file or directory' }), good }).reason, /php is missing/);
+  assert.deepEqual(judgeDeptrac({}), { proven: false, reason: 'No examples yet.' });
+});
+
+test('Deptrac prove: an example with a syntax error stays draft with the parse reason and is not run through Deptrac', () => {
+  const entrySpec = { layers: { from: ['A'], to: ['B'] }, proof_params: {} };
+  const run = () => ({ stdout: deptracReport({ violations: 1, allowed: 1 }), stderr: '' });
+  const broken = { id: 'D-001', entry: { rule: 'r.', examples: { bad: 'namespace A; class Bad { function f( {', good: 'namespace A; class Good {}' } } };
+  assert.deepEqual(proveDeptracEntry(broken, {}, entrySpec, run), { proven: false, reason: 'The bad example does not parse as PHP.' });
+  const goodBroken = { id: 'D-001', entry: { rule: 'r.', examples: { bad: 'namespace A; class Bad {}', good: 'namespace A; class Good { function f( {' } } };
+  const seen = [];
+  const judged = proveDeptracEntry(goodBroken, {}, entrySpec, (config) => (seen.push(config), { stdout: deptracReport({ violations: 1 }), stderr: '' }));
+  assert.equal(judged.reason, 'The good example does not parse as PHP.');
+  assert.equal(seen.length, 1);
+});
+
+test('prove: a fake PHPStan and Deptrac move the statuses, and a crash writes nothing', (t) => {
+  const entries = [
+    entry('S-001', 'PHPStan', { examples: { bad: 'namespace A; class Bad { function f() { getenv("X"); } }', good: 'namespace A; class Good {}' } }),
+    entry('D-001', 'Deptrac', { examples: { bad: 'namespace Billing; use Orders\\O; class Bad {}', good: 'namespace Billing; class Good {}' } }),
+  ];
+  const shared = { params: { modules: 'Modules.' }, entries: {} };
+  const specs = {
+    phpstan: { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } } } },
+    deptrac: { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['Billing', 'Orders'] } } } },
+  };
+  const root = makeRoot(t, entries, shared, specs);
+  const stan = (config, files) => ({ stdout: stanReport(Object.fromEntries(files.map((f) => [f, readFileSync(f, 'utf8').includes('getenv') ? ['kanon.S001.1'] : []]))), stderr: '' });
+  const dep = (config) => {
+    const own = path.join(path.dirname(config), 'src', 'Example.php');
+    const bad = existsSync(own) && readFileSync(own, 'utf8').includes('Orders');
+    return { stdout: deptracReport({ violations: bad ? 1 : 0, allowed: bad ? 0 : 1 }), stderr: '' };
+  };
+  const plain = () => ({ stdout: JSON.stringify({ totalViolations: 0, details: {} }), stderr: '' });
+  const stale = prove(root, {}, plain, { phpstan: stan, deptrac: dep });
+  assert.equal(stale.code, 1);
+  assert.match(stale.lines.join('\n'), /S-001: catalog status is "draft" but the proof says "verified"/);
+  assert.match(stale.lines.join('\n'), /D-001: catalog status is "draft" but the proof says "verified"/);
+
+  const written = prove(root, { write: true }, plain, { phpstan: stan, deptrac: dep });
+  assert.equal(written.code, 0);
+  assert.match(written.lines.join('\n'), /S-001: PHPStan status set to verified/);
+  const ok = prove(root, {}, plain, { phpstan: stan, deptrac: dep });
+  assert.deepEqual(ok.lines, ['prove ok: PHPStan 1 verified, 0 draft of 1', 'prove ok: Deptrac 1 verified, 0 draft of 1']);
+  assert.equal(ok.code, 0);
+
+  const crashing = () => ({ stdout: 'PHP Fatal error: boom', stderr: '' });
+  const crashed = prove(root, { write: true }, plain, { phpstan: crashing, deptrac: dep });
+  assert.equal(crashed.code, 1);
+  assert.match(crashed.lines.join('\n'), /PHPStan crashed: nothing written/);
+});
+
+test('missing params: phpstan and deptrac skip an item whose parameter is absent and print its ID and parameter', (t) => {
+  const entries = [
+    entry('S-001', 'PHPStan', { scope: 'symfony', checks: withTool('PHPStan') }),
+    entry('D-001', 'Deptrac', { checks: withTool('Deptrac') }),
+  ];
+  const shared = { params: { entity_namespaces: 'E.', other: 'O.', modules: 'M.' }, entries: {} };
+  const specs = {
+    phpstan: {
+      entries: {
+        'S-001': {
+          disallowed: {
+            disallowedFunctionCalls: [{ function: 'a()' }, { function: 'b()', disallowInInstanceOf: ['{entity_namespaces}'] }, { function: 'c()', disallowInInstanceOf: ['{entity_namespaces}', '{other}'] }],
+          },
+          proof_params: { entity_namespaces: ['E'], other: ['O'] },
+        },
+      },
+    },
+    deptrac: { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['A'] } } } },
+  };
+  const root = makeRoot(t, entries, shared, specs);
+  const params = path.join(root, 'params.json');
+  const neon = path.join(root, 'kanon.neon');
+  const yaml = path.join(root, 'deptrac.yaml');
+  writeFileSync(params, JSON.stringify({}));
+
+  const stan = cli('phpstan', '--stack', 'symfony', '--params', params, '--out', neon, '--root', root);
+  assert.equal(stan.code, 0);
+  assert.match(stan.out, /S-001: skipped, no value for parameter "entity_namespaces"/);
+  assert.match(stan.out, /S-001: skipped, no value for parameter "other"/);
+  assert.match(stan.out, /wrote .*kanon\.neon: 1 item\(s\) from 1 check\(s\)/);
+  assert.match(readFileSync(neon, 'utf8'), /a\(\)/);
+  assert.doesNotMatch(readFileSync(neon, 'utf8'), /b\(\)|c\(\)/);
+
+  const none = cli('deptrac', '--stack', 'laravel', '--params', params, '--out', yaml, '--root', root);
+  assert.equal(none.code, 1);
+  assert.match(none.out, /D-001: skipped, no value for parameter "modules"/);
+  assert.equal(existsSync(yaml), false);
+
+  writeFileSync(params, JSON.stringify({ modules: ['Billing'], entity_namespaces: ['E'], other: ['O'] }));
+  assert.equal(cli('deptrac', '--stack', 'laravel', '--params', params, '--out', yaml, '--root', root).code, 0);
+  assert.match(readFileSync(yaml, 'utf8'), /types: \[class, function, use\]/);
+  assert.equal(cli('phpstan', '--stack', 'nope', '--params', params, '--out', neon, '--root', root).code, 2);
+});
+
+test('no Pest: no rendered neon or YAML holds pest, arch( or expect(, in any case', (t) => {
+  const pest = 'Use PHPUnit; Pest **MUST NOT** be used. Pest-style `it(...)` and `expect(...)` are violations.';
+  const entries = [
+    entry('S-001', 'PHPStan', { rule: pest, scope: 'symfony', checks: withTool('PHPStan') }),
+    entry('D-001', 'Deptrac', { rule: pest, checks: withTool('Deptrac') }),
+  ];
+  const shared = { params: { modules: 'M.' }, entries: {} };
+  const specs = {
+    phpstan: { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: 'x()' }] } } } },
+    deptrac: { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['A'] } } } },
+  };
+  const root = makeRoot(t, entries, shared, specs);
+  const catalog = loadCatalog(root);
+  const forbidden = /pest|arch\(|expect\(/i;
+  const { neon } = compileStan(catalog, specs.phpstan, {}, 'symfony');
+  assert.match(neon, /S-001: Use PHPUnit\./);
+  assert.doesNotMatch(neon, forbidden);
+  assert.doesNotMatch(compileDeptrac(catalog, specs.deptrac, { modules: ['A'] }, 'laravel').yaml, forbidden);
+
+  const real = loadCatalog(repoRoot);
+  const realSpecs = loadSpecs(repoRoot);
+  for (const stack of ['laravel', 'symfony']) {
+    assert.doesNotMatch(compileStan(real, realSpecs.phpstan, {}, stack).neon, forbidden, stack);
+  }
+});
+
+test('PHPStan cross-check fails closed on a good example that does not parse', () => {
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const entrySpec = { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } };
+  const run = (config, files) => ({
+    stdout: stanReport(Object.fromEntries(files.map((f) => {
+      const text = readFileSync(f, 'utf8');
+      return [f, text.includes('getenv') ? ['kanon.X001.1'] : text.includes('Oops') ? ['phpstan.parse'] : []];
+    }))),
+    stderr: files.some((f) => readFileSync(f, 'utf8').includes('Oops')) ? 'Result is incomplete because of severe errors.' : '',
+  });
+  const ok = proveStanEntry(entry, {}, entrySpec, run, [{ id: 'X-002', good: 'class Fine {}', imports: {} }]);
+  assert.deepEqual(ok, { proven: true });
+  const unparsed = parseStan({ stdout: stanReport({ '/a/X-002/Example.php': ['phpstan.parse'] }), stderr: 'Result is incomplete because of severe errors.' });
+  assert.equal(resultFor(unparsed, '/a/X-002/Example.php').parsed, false);
+  const filtered = proveStanEntry(entry, {}, entrySpec, run, [{ id: 'X-002', good: 'class { Oops', imports: {} }]);
+  assert.deepEqual(filtered, { proven: true });
+});
+
+test('PHPStan internal errors: an analysed file with phpstan.internal is an incomplete result, not a pass', () => {
+  const report = { files: { '/p/Example.php': { messages: [{ identifier: 'phpstan.internal', message: 'boom' }] }, '/p/Ok.php': { messages: [] } } };
+  const parsed = parseStan({ stdout: JSON.stringify(report), stderr: '' });
+  assert.match(resultFor(parsed, '/p/Example.php').crashed, /internal error on Example\.php/);
+  assert.equal(resultFor(parsed, '/p/Example.php').identifiers, undefined);
+  assert.equal(resultFor(parsed, '/p/Ok.php').crashed, undefined);
+  const judged = judgeStan({ bad: resultFor(parsed, '/p/Example.php'), good: resultFor(parsed, '/p/Ok.php'), units: [], goodHasClass: true });
+  assert.equal(judged.crashed, true);
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const entrySpec = { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } };
+  const run = (config, files) => ({
+    stdout: stanReport(Object.fromEntries(files.map((f) => {
+      const text = readFileSync(f, 'utf8');
+      return [f, text.includes('getenv') ? ['kanon.X001.1'] : text.includes('Boom') ? ['phpstan.internal'] : []];
+    }))),
+    stderr: '',
+  });
+  const cross = proveStanEntry(entry, {}, entrySpec, run, [{ id: 'X-002', good: 'class Boom {}', imports: {} }]);
+  assert.equal(cross.proven, false);
+  assert.equal(cross.crashed, true);
+  assert.match(cross.reason, /internal error/);
+});
+
+test('PHPStan cross-check: good examples that declare the same class run in separate batches', () => {
+  const handler = '<?php\nnamespace Billing\\IssueInvoice;\nfinal class IssueInvoiceHandler {}\n';
+  const other = '<?php\nnamespace Billing\\Other;\nfinal class IssueInvoiceHandler {}\n';
+  assert.deepEqual([...declaredNames(handler)], ['Billing\\IssueInvoice\\IssueInvoiceHandler']);
+  assert.deepEqual([...declaredNames('<?php\nnamespace A { final readonly class X {} interface Y {} }\nnamespace { enum Z {} }')], ['A\\X', 'A\\Y', 'Z']);
+  const batches = batchByDeclaredClass([['A-1', handler], ['A-2', other], ['A-3', handler], ['A-4', '<?php final class Plain {}'], ['A-5', handler]]);
+  assert.deepEqual(batches.map((b) => b.map(([id]) => id)), [['A-1', 'A-2', 'A-4'], ['A-3'], ['A-5']]);
+});
+
+test('probes: one per name in the first context and one per later context, none for a plain item, and a silent one keeps the check draft', () => {
+  const spec = {
+    disallowed: {
+      disallowedMethodCalls: [{ method: ['A\\Em::flush()', 'A\\Em::commit()'], disallowInInstanceOf: ['*Handler', 'Billing\\Invoice', 'Stubbed\\Base'] }],
+      disallowedFunctionCalls: [{ function: 'getenv()' }],
+      disallowedClasses: [{ class: 'Resp', disallowInInstanceOf: ['*Controller'], probe: ['status: 403'] }],
+    },
+  };
+  const { items } = expandStanEntry(spec, {});
+  const probes = probesFor(items);
+  assert.deepEqual(probes.map((p) => [p.n, p.label]), [
+    [1, 'item 1 name A\\Em::flush() context *Handler'],
+    [1, 'item 1 name A\\Em::commit() context *Handler'],
+    [1, 'item 1 name A\\Em::flush() context Billing\\Invoice'],
+    [1, 'item 1 name A\\Em::flush() context Stubbed\\Base'],
+  ]);
+  const files = Object.fromEntries(probeFiles(probes, new Map([['Stubbed\\Base', 'interface']])));
+  assert.match(files['Shell1.php'], /namespace \{\nclass KanonProbeHandler \{\}/);
+  assert.match(files['Shell2.php'], /namespace Billing \{\nclass Invoice \{\}/);
+  assert.equal(Object.keys(files).filter((f) => f.startsWith('Shell')).length, 2);
+  assert.match(files['Probe1.php'], /final class Probe1 extends \\KanonProbeHandler \{ public function run\(\\A\\Em \$subject\): void \{ \$subject->flush\(\); \}/);
+  assert.match(files['Probe4.php'], /implements \\Stubbed\\Base/);
+
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const only = { disallowed: { disallowedFunctionCalls: [{ function: ['getenv()', 'putenv()'] }] } };
+  const run = (config, written) => ({
+    stdout: stanReport(Object.fromEntries(written.map((f) => [f, /getenv/.test(readFileSync(f, 'utf8')) ? ['kanon.X001.1'] : []]))),
+    stderr: '',
+  });
+  const result = proveStanEntry(entry, {}, only, run);
+  assert.equal(result.proven, false);
+  assert.match(result.reason, /The probe of item 1 name putenv\(\) reports nothing/);
 });

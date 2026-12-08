@@ -24,6 +24,9 @@
     "ORM": "Doctrine\\ORM\\Mapping",
     "Collection": "Doctrine\\Common\\Collections\\Collection",
     "Connection": "Doctrine\\DBAL\\Connection",
+    "IsGranted": "Symfony\\Component\\Security\\Http\\Attribute\\IsGranted",
+    "ServiceLocator":"Symfony\\Component\\DependencyInjection\\ServiceLocator",
+    "AutowireLocator": "Symfony\\Component\\DependencyInjection\\Attribute\\AutowireLocator",
     "PersistentObjectFactory": "Zenstruck\\Foundry\\Persistence\\PersistentObjectFactory"
   },
   "params": {
@@ -40,7 +43,11 @@
     "read_model_query_namespaces": "Namespaces of read-model query classes, which may use Doctrine\\DBAL\\Connection. An empty list allows none.",
     "adapter_namespaces": "Namespaces of the adapters, where vendor SDKs are allowed. An empty list allows none.",
     "vendor_sdk_namespaces": "Namespaces of the vendor SDKs and HTTP clients behind adapters, for example Stripe.",
-    "test_namespaces": "Namespaces of the test classes, for example Tests, App\\Tests."
+    "test_namespaces": "Namespaces of the test classes, for example Tests, App\\Tests.",
+    "domain_class_names": "Class name patterns of the domain services and aggregates, for example Billing\\Domain\\*.",
+    "admin_namespaces": "Namespaces or class patterns of the admin panel classes, for example App\\Filament\\Admin.",
+    "customer_role_enum_namespaces": "Namespaces or class patterns of the customer application's role enums, for example Web\\Auth\\CustomerRole.",
+    "handler_class_names": "Class name patterns of the handlers and jobs, for example *Handler, *Job."
   },
   "entries": {
     "ARCH-001": {
@@ -530,8 +537,7 @@
       "proof_params": {
         "modules": ["Billing", "Orders", "Members", "Reporting"],
         "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals"]
-      },
-      "draft": "The bad and good examples put attributes and properties at the top level of the fragment, so they do not parse as PHP."
+      }
     },
     "SYM-105": {
       "rules": [
