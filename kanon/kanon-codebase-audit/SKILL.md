@@ -36,7 +36,7 @@ git rev-parse HEAD
 git status --porcelain
 ```
 
-`<head-sha>` is the `git rev-parse HEAD` output. The audit reads committed content at HEAD only, never the working tree. If the tree is dirty, uncommitted changes are excluded; the plan records it in `coverage.json` and the Coverage section says so. Tell the user. Do not stop.
+`<head-sha>` is the `git rev-parse HEAD` output. The audit reads committed content at HEAD only, never the working tree. `dirty` in `coverage.json` is true when an in-scope file at HEAD differs from the working tree. Untracked files and out-of-scope files do not count. Only HEAD content is read either way, and the Coverage section says when it is true. Tell the user. Do not stop.
 
 ### 2. Find the framework
 

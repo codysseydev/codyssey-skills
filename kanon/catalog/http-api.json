@@ -243,9 +243,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a call to isMethod() inside a Form Request class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\SaveInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class SaveInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        if ($this->isMethod('POST')) {\n            return ['number' => ['required', 'string']];\n        }\n\n        return ['paid_at' => ['required', 'date']];\n    }\n}",
+            "good": "namespace App\\Billing\\CreateInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class CreateInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return ['number' => ['required', 'string']];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/one-form-request-per-write-action",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
