@@ -122,3 +122,7 @@ No journey: this is internal factory tooling, as for #167 and #170. No journey f
 ## Checks for this change (tier 2)
 
 Recipe gates from a clean-clone proof, the trusted-commands guard (`playbooks/factory.md` is not a trusted-commands path, and the failure-sim gate command in stage 5 is not edited), one independent diff review on the default model, and the acceptance run (checks 1 to 6 above as gate rows). No `## Review` fan-out (the project file names none), no Kanon audit (no PHP), no dry run (nothing under `factory/bootstrap/`), no UI capture (origin/main has no `.factory/ui-capture.json`), no test-first gate (not a bug fix), and the failure-sim gate decides from the diff.
+
+## Fix round 1
+
+The tier 2 review found that the parking text never said who removes `needs-pr-read`, which pick-up also skips on, and left the order of the stage event and the `waiting` event open, while the inbox drops a run on any later event. The bullet now sends the `Parked on <ref>.` stage event first and the `waiting` event last, and says that the dashboard's Merge button removes `needs-pr-read`, or the owner removes it by hand after a merge on GitHub, as stage 8 says for the revert PR. The missing-recipe stop now numbers its two options.
