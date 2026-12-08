@@ -2469,10 +2469,28 @@ test('builds-on prints builds_on for each state and writes nothing', async () =>
   assert.deepEqual(readdirSync(f.stateDir).sort(), ['armed']);
 });
 
-test('builds-on reads a closed issue and a done ref', async () => {
-  const f = fake({ issues: { [R]: [issue(1, ['factory', 'plan-approved'], { body: BUILDS_BODY, state: 'CLOSED' })] }, builds: { [`${BE}#7`]: prFacts({ state: 'MERGED', merged: true }) } });
+test('builds-on reads a done ref', async () => {
+  const f = fake({ issues: { [R]: [issue(1, ['factory'], { body: BUILDS_BODY, state: 'CLOSED' })] }, builds: { [`${BE}#7`]: prFacts({ state: 'MERGED', merged: true }) } });
   const r = await runCli(['builds-on', '--repo', R, '--issue', '1'], f.d);
   assert.deepEqual(JSON.parse(r.out[0]), { repo: R, issue: 1, builds_on: { ref: `${BE}#7`, open: false } });
+});
+
+test('builds-on and a resumed claim give null where a fresh claim never reads the line', async () => {
+  const garbled = 'Children: #2, #3\nBuilds on: soon';
+  const archives = [
+    issue(1, ['factory', 'plan-approved'], { body: garbled }),
+    issue(2, ['factory', 'plan-approved', 'post-merge-check'], { body: BUILDS_BODY }),
+    issue(3, ['factory', 'plan-approved'], { body: BUILDS_BODY, state: 'CLOSED' }),
+  ];
+  const f = fake({ issues: { [R]: archives }, builds: { [`${BE}#7`]: prFacts() } });
+  for (const n of [1, 2, 3]) {
+    const r = await runCli(['builds-on', '--repo', R, '--issue', String(n)], f.d);
+    assert.deepEqual(JSON.parse(r.out[0]), { repo: R, issue: n, builds_on: null });
+  }
+  assert.deepEqual(f.calls.filter(([n]) => n === 'buildsOn'), []);
+  const g = fake({ issues: { [R]: [issue(1, ['factory', 'factory-running', 'plan-approved'], { body: garbled })] }, labels: allLabels(), nowMs: T0 });
+  limitLock(g, resumable());
+  assert.equal((await cmdClaim(g.d, { repos: [R], runId: NEW_RUN, dryRun: false })).builds_on, null);
 });
 
 test('builds-on exits 1 when the issue read fails and 2 on bad usage', async () => {

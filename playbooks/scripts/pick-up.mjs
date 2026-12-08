@@ -78,8 +78,8 @@
 // claim and list output the first three. On a normal or --only claim and in list a blocked verdict
 // makes the issue not eligible. A resumed claim reads the ref again and may carry the blocked shape,
 // because the run already holds the issue; a run that gets `blocked` stops with a question and never
-// falls back to origin/main. `builds-on` prints {repo, issue, builds_on} for one issue, open or
-// closed, and writes nothing (no label, comment, lock or dashboard post).
+// falls back to origin/main. `builds-on` prints {repo, issue, builds_on} for one issue, as a claim
+// would give it, and writes nothing (no label, comment, lock or dashboard post).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -358,9 +358,26 @@ export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn }) {
   if (!builds.ref) return { eligible: true, action, builds_on: null };
   const v = buildsOn(builds.ref);
   if (v.status === 'blocked') return { eligible: false, reason: v.reason };
-  const ref = refName(builds.ref);
-  if (v.status === 'done') return { eligible: true, action, builds_on: { ref, open: false } };
-  return { eligible: true, action, builds_on: { ref, open: true, pr: v.pr, head_ref: v.head_ref, head_sha: v.head_sha } };
+  return { eligible: true, action, builds_on: verdictToBuildsOn(builds.ref, v) };
+}
+
+// A non-blocked `Builds on:` verdict -> the `builds_on` open or done shape.
+function verdictToBuildsOn(ref, v) {
+  const name = refName(ref);
+  if (v.status === 'done') return { ref: name, open: false };
+  return { ref: name, open: true, pr: v.pr, head_ref: v.head_ref, head_sha: v.head_sha };
+}
+
+// Whether the `Builds on:` line is read at all. `evaluateIssue` reaches its parse only on this path:
+// not an archive action, not a closed plan-approved issue, not the post-merge-check archive of an open
+// plan-approved issue, not a plan-approved issue with a `Children:` line. `buildsOnState` asks here so
+// a resumed claim and `builds-on` answer as a fresh claim does. `action` is the claim's, or undefined.
+function readsBuildsOn(issue, repo, action) {
+  if (action === 'archive') return false;
+  const labels = labelNames(issue);
+  if (!labels.includes('plan-approved')) return true;
+  if (String(issue.state).toUpperCase() === 'CLOSED') return false;
+  return !labels.includes('post-merge-check') && !parseChildren(issue.body, repo).present;
 }
 
 // The Children: rule for a plan-approved issue: archive once every child is closed.
@@ -383,6 +400,8 @@ export function attemptFromTimeline(events) {
 // ---------- boundary (gh + filesystem + clock) ----------
 
 const PR_FIELDS = 'state headRefName headRefOid authorAssociation headRepository { nameWithOwner } baseRepository { nameWithOwner }';
+// The read fails closed: any extra open closing PR (a fork PR saying `Closes #n` included) gives
+// `several open PRs`, and closing PRs past the first 10 are not seen.
 const BUILDS_ON_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) {
@@ -866,19 +885,16 @@ function familyOf(body, repo) {
   return { parent: ref ? refName(ref) : null, children: parseChildren(body, repo).refs.map(refName) };
 }
 
-// The `builds_on` value for an issue body, read fresh because the PR head may have moved. `action`
-// 'archive' never reads the line; neither does an issue with a `Children:` line.
+// The `builds_on` value for an issue body, read fresh because the PR head may have moved. Paths that
+// do not read the line (see `readsBuildsOn`) give null, garbled line or not.
 function buildsOnState(d, issue, repo, action) {
-  const { body } = issue;
-  const { ref, invalid } = parseBuildsOn(body, repo);
+  if (!readsBuildsOn(issue, repo, action)) return null;
+  const { ref, invalid } = parseBuildsOn(issue.body, repo);
   if (invalid.length) return { ref: null, blocked: `unparseable Builds on: ${invalid.join(' ')}` };
-  const split = labelNames(issue).includes('plan-approved') && parseChildren(body, repo).present;
-  if (!ref || action === 'archive' || split) return null;
-  const name = refName(ref);
+  if (!ref) return null;
   const v = readBuildsOn(d, ref);
-  if (v.status === 'blocked') return { ref: name, blocked: v.reason };
-  if (v.status === 'done') return { ref: name, open: false };
-  return { ref: name, open: true, pr: v.pr, head_ref: v.head_ref, head_sha: v.head_sha };
+  if (v.status === 'blocked') return { ref: refName(ref), blocked: v.reason };
+  return verdictToBuildsOn(ref, v);
 }
 
 // `builds-on` prints one issue's `builds_on`, open or closed. A missing issue or a PR throws.
