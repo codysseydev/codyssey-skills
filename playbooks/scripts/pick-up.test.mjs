@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, parseBuildsOn, buildsOnVerdict, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
-  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
+  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
 } from './pick-up.mjs';
 
 const R = 'o/r';
@@ -22,7 +22,7 @@ function issue(number, labels = ['factory'], extra = {}) {
   };
 }
 
-function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', builds = {} } = {}) {
+function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', builds = {}, closing = {}, archive = {} } = {}) {
   const stateDir = mkdtempSync(join(tmpdir(), 'pickup-'));
   if (armed) writeFileSync(join(stateDir, 'armed'), '');
   const calls = [];
@@ -49,6 +49,16 @@ function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = tr
       if (i) i.labels = i.labels.filter((l) => l.name !== name);
     }),
     comment: rec('comment', () => {}),
+    closingPrs: rec('closingPrs', (repo, n) => {
+      const v = closing[`${repo}#${n}`];
+      if (v instanceof Error) throw v;
+      return v ?? [];
+    }),
+    openArchivePrs: rec('openArchivePrs', (repo, n) => {
+      const v = archive[`${repo}#${n}`];
+      if (v instanceof Error) throw v;
+      return v ?? [];
+    }),
     timeline: rec('timeline', (repo, n) => timelines[`${repo}#${n}`] ?? []),
     // builds: `owner/name#n` -> facts for buildsOnVerdict, or an Error to throw
     buildsOn: rec('buildsOn', (ref) => {
@@ -2171,6 +2181,13 @@ test('cli runs an existing command: exit 0 and one JSON line on stdout', async (
   assert.deepEqual(r.err, []);
 });
 
+test('cli list with a non-empty candidate list exits 0', async () => {
+  const { d } = fake({ issues: { [R]: [issue(5), issue(6)] } });
+  const r = await runCli(['list', '--repo', R], d);
+  assert.ok(JSON.parse(r.out[0]).candidates.length > 0);
+  assert.equal(r.code, 0);
+});
+
 test('cli turns a non-usage error from a command into exit 1 and a pick-up failed line', async () => {
   const { d } = fake({ issues: { [R]: [issue(5)] } });
   d.gh.listOpen = () => { throw new Error('gh down'); };
@@ -2502,4 +2519,388 @@ test('builds-on exits 1 when the issue read fails and 2 on bad usage', async () 
     assert.throws(() => parseArgs(argv), UsageError);
     assert.equal((await runCli(argv, d)).code, 2);
   }
+});
+
+// ---------- lint ----------
+
+const lintCli = (d, ...repos) => runCli(['lint', ...repos.flatMap((r) => ['--repo', r])], d);
+const lintOut = (r) => JSON.parse(r.out[0]);
+
+test('lint prints [] and exits 0 for repos with no problems', async () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2, #3\nDepends on: none' }),
+    issue(2, ['factory'], { body: 'Parent: #1' }),
+    issue(3, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+    issue(4),
+  ] } });
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, ['[]']);
+});
+
+test('lint reports Parent: soon as unparseable with the bad tokens', async () => {
+  const { d } = fake({ issues: { [R]: [issue(1, ['factory'], { body: 'Parent: soon' })] } });
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lintOut(r), [{ kind: 'unparseable', ref: 'o/r#1', line: 'Parent', tokens: ['soon'] }]);
+});
+
+test('lint reports Children: #2 later as unparseable and still checks #2', async () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2 later' }),
+    issue(2, ['factory']),
+  ] } });
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lintOut(r), [
+    { kind: 'parent-mismatch', ref: 'o/r#1', child: 'o/r#2', child_parent: null },
+    { kind: 'unparseable', ref: 'o/r#1', line: 'Children', tokens: ['later'] },
+  ]);
+});
+
+test('lint still checks the ref on a Parent: line that also has bad tokens', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: none' }),
+    issue(2, ['factory'], { body: 'Parent: #1 soon' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [
+    { kind: 'missing-from-parent', ref: 'o/r#2', parent: 'o/r#1' },
+    { kind: 'unparseable', ref: 'o/r#2', line: 'Parent', tokens: ['soon'] },
+  ]);
+});
+
+test('lint reports an unparseable Depends on: line', () => {
+  const { d } = fake({ issues: { [R]: [issue(1, ['factory'], { body: 'Depends on: #2, someday' })] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [{ kind: 'unparseable', ref: 'o/r#1', line: 'Depends on', tokens: ['someday'] }]);
+});
+
+test('lint reports a child missing from its parent Children: line', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #3' }),
+    issue(2, ['factory'], { body: 'Parent: #1' }),
+    issue(3, ['factory'], { body: 'Parent: #1' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [{ kind: 'missing-from-parent', ref: 'o/r#2', parent: 'o/r#1' }]);
+});
+
+test('lint reports a child whose parent has no Children: line', () => {
+  const { d } = fake({ issues: { [R]: [issue(1), issue(2, ['factory'], { body: 'Parent: #1' })] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [{ kind: 'missing-from-parent', ref: 'o/r#2', parent: 'o/r#1' }]);
+});
+
+test('lint reports a listed child whose Parent: names another issue, or none', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2, #3' }),
+    issue(2, ['factory'], { body: 'Parent: #5' }),
+    issue(3, ['factory']),
+    issue(5, ['factory'], { body: 'Children: #2' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [
+    { kind: 'parent-mismatch', ref: 'o/r#1', child: 'o/r#2', child_parent: 'o/r#5' },
+    { kind: 'parent-mismatch', ref: 'o/r#1', child: 'o/r#3', child_parent: null },
+  ]);
+});
+
+test('lint reports an unreadable relative once, whether gh throws or the number is a PR', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #7' }),
+    issue(2, ['factory'], { body: 'Parent: #8' }),
+    issue(3, ['factory'], { body: 'Parent: #8' }),
+  ] } });
+  d.gh.getIssue = (repo, n) => {
+    if (n === 7) throw Object.assign(new Error('x'), { stderr: 'gh: HTTP 502\nmore' });
+    return null;
+  };
+  const out = cmdLint(d, { repos: [R] });
+  assert.deepEqual(out, [
+    { kind: 'unreadable', ref: 'o/r#7', error: 'gh: HTTP 502' },
+    { kind: 'unreadable', ref: 'o/r#8', error: 'not an issue (a pull request or missing)' },
+  ]);
+});
+
+test('lint reads each relative once', () => {
+  const { d, calls } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2, #3' }),
+    issue(4, ['factory'], { body: 'Children: #2' }),
+    issue(2, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+    issue(3, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+  ] } });
+  cmdLint(d, { repos: [R] });
+  assert.deepEqual(calls.filter(([n]) => n === 'getIssue').map(([, , n]) => n).sort(), [2, 3]);
+});
+
+test('lint does not flag a closed child that is consistent', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2' }),
+    issue(2, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), []);
+});
+
+test('lint checks a cross-repo parent across two --repo flags', async () => {
+  const { d } = fake({ issues: {
+    [R]: [issue(1, ['factory'], { body: 'Children: x/y#2' })],
+    'x/y': [issue(2, ['factory'], { body: 'Parent: o/r#1' }), issue(3, ['factory'], { body: 'Parent: o/r#1' })],
+  } });
+  const r = await lintCli(d, R, 'x/y');
+  assert.equal(r.code, 1);
+  assert.deepEqual(lintOut(r), [{ kind: 'missing-from-parent', ref: 'x/y#3', parent: 'o/r#1' }]);
+});
+
+test('lint reads a relative in a repo that is not passed as --repo', () => {
+  const { d } = fake({ issues: {
+    [R]: [issue(2, ['factory'], { body: 'Parent: x/y#9' })],
+    'x/y': [issue(9, ['factory'], { body: 'Children: o/r#2' })],
+  } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), []);
+});
+
+test('lint sorts by repo, then issue number, then kind', () => {
+  const { d } = fake({ issues: {
+    [R]: [
+      issue(10, ['factory'], { body: 'Parent: soon' }),
+      issue(9, ['factory'], { body: 'Parent: later' }),
+    ],
+    'a/b': [issue(20, ['factory'], { body: 'Parent: never' })],
+  } });
+  assert.deepEqual(cmdLint(d, { repos: [R, 'a/b'] }).map((p) => p.ref), ['a/b#20', 'o/r#9', 'o/r#10']);
+});
+
+test('lint sorts the kinds of one issue', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Parent: #2 soon\nChildren: #3' }),
+    issue(2),
+    issue(3),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }).map((p) => p.kind), ['missing-from-parent', 'parent-mismatch', 'unparseable']);
+});
+
+test('lint with a listOpen failure exits 1 with a stderr line and no stdout', async () => {
+  const { d } = fake();
+  d.gh.listOpen = () => { throw Object.assign(new Error('x'), { stderr: 'gh: HTTP 500' }); };
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, []);
+  assert.deepEqual(r.err, ['pick-up failed: gh: HTTP 500']);
+});
+
+test('lint usage errors exit 2', async () => {
+  const { d } = fake();
+  for (const argv of [
+    ['lint'], ['lint', '--repo', R, '--run-id', 'x'], ['lint', '--repo', R, '--issue', '1'],
+    ['lint', '--repo', R, '--only', 'o/r#1'], ['lint', '--repo', R, '--dry-run'],
+  ]) {
+    assert.throws(() => parseArgs(argv), UsageError);
+    const r = await runCli(argv, d);
+    assert.equal(r.code, 2);
+    assert.deepEqual(r.out, []);
+  }
+});
+
+// ---------- needs-pr-read on a closed issue whose PR merged ----------
+
+const CLOSED = { state: 'CLOSED' };
+const prEntry = (number, state) => ({ ...issue(number, ['factory']), state });
+const closedRead = (n, labels = []) => issue(n, ['factory', 'plan-approved', 'needs-pr-read', ...labels], CLOSED);
+const claimOnly = (f, n) => cmdClaim(f.d, { repos: [R], runId: 'a', only: { repo: R, issue: n }, dryRun: true });
+const lookups = (f) => f.calls.filter(([n]) => n === 'closingPrs');
+const archiveLookups = (f) => f.calls.filter(([n]) => n === 'openArchivePrs');
+
+test('evaluateIssue: needs-pr-read on a closed issue is lifted only when closedByMergedPr is true', () => {
+  const i = closedRead(1);
+  assert.equal(evaluateIssue(i, R, { ...ok, closedByMergedPr: () => true }).action, 'archive');
+  for (const dep of [undefined, () => false]) {
+    const r = evaluateIssue(i, R, { ...ok, closedByMergedPr: dep });
+    assert.deepEqual(r, { eligible: false, reason: 'has label needs-pr-read' });
+  }
+});
+
+test('evaluateIssue: closedByMergedPr is not asked for an open issue or another skip label', () => {
+  let asked = 0;
+  const dep = () => (asked++, true);
+  const open = issue(1, ['factory', 'plan-approved', 'needs-pr-read']);
+  assert.equal(evaluateIssue(open, R, { ...ok, closedByMergedPr: dep }).reason, 'has label needs-pr-read');
+  assert.equal(evaluateIssue(issue(2, ['factory', 'needs-decision'], CLOSED), R, { ...ok, closedByMergedPr: dep }).reason, 'has label needs-decision');
+  assert.equal(asked, 0);
+});
+
+test('claim: closed + needs-pr-read + merged closing PR is archive', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.action, 'archive');
+  assert.deepEqual(archiveLookups(f), [['openArchivePrs', R, 1]]);
+});
+
+test('claim: closed + needs-pr-read + merged closing PR + open old-flow archive PR stays skipped', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+    archive: { [`${R}#1`]: [950] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  assert.deepEqual(archiveLookups(f), [['openArchivePrs', R, 1]]);
+});
+
+test('claim: a throwing archive-PR read fails closed without throwing', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+    archive: { [`${R}#1`]: new Error('gh down') },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  const listedOut = cmdList(f.d, { repos: [R] });
+  assert.deepEqual(listedOut.skipped.map((x) => x.reason), ['has label needs-pr-read']);
+});
+
+test('claim: the archive-PR lookup is not called unless a closing PR merged', async () => {
+  const unmerged = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'CLOSED_UNMERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  assert.equal((await claimOnly(unmerged, 1)).reason, 'has label needs-pr-read');
+  assert.equal(archiveLookups(unmerged).length, 0);
+  const none = fake({ issues: { [R]: [closedRead(1)] } });
+  assert.equal((await claimOnly(none, 1)).reason, 'has label needs-pr-read');
+  assert.equal(archiveLookups(none).length, 0);
+});
+
+test('claim: closed + needs-pr-read, one merged and one unmerged closing PR is archive', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(8, 'CLOSED_UNMERGED'), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 8 }, { repo: R, number: 9 }] },
+  });
+  assert.equal((await claimOnly(f, 1)).action, 'archive');
+});
+
+test('claim: closed + needs-pr-read, closing PR in another repo that merged, is archive', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1)], 'o/other': [prEntry(5, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: 'o/other', number: 5 }] },
+  });
+  assert.equal((await claimOnly(f, 1)).action, 'archive');
+});
+
+test('claim without --only: closed + needs-pr-read + merged PR is picked up as archive', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await cmdClaim(f.d, { repos: [R], runId: 'a', dryRun: true });
+  assert.equal(out.action, 'archive');
+  assert.equal(out.issue, 1);
+});
+
+test('claim: closed + needs-pr-read + closing PR closed unmerged stays skipped', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'CLOSED_UNMERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+});
+
+test('claim: closed + needs-pr-read + no linked PR stays skipped', async () => {
+  const f = fake({ issues: { [R]: [closedRead(1)] } });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  assert.equal(lookups(f).length, 1);
+});
+
+test('claim: open + needs-pr-read stays skipped and the closing-PR lookup is not called', async () => {
+  const f = fake({
+    issues: { [R]: [issue(1, ['factory', 'plan-approved', 'needs-pr-read']), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  assert.equal(lookups(f).length, 0);
+});
+
+test('claim: factory-failed still wins over a merged PR', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1, ['factory-failed']), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label factory-failed');
+  assert.equal(lookups(f).length, 0);
+});
+
+test('claim: a throwing closing-PR read fails closed without throwing', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1)] },
+    closing: { [`${R}#1`]: new Error('gh down') },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'has label needs-pr-read');
+  const listedOut = cmdList(f.d, { repos: [R] });
+  assert.deepEqual(listedOut.skipped.map((x) => x.reason), ['has label needs-pr-read']);
+});
+
+test('claim: a throwing PR state read fails closed', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1)] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 404 }] },
+  });
+  f.d.gh.issueState = () => { throw new Error('gh down'); };
+  assert.equal((await claimOnly(f, 1)).reason, 'has label needs-pr-read');
+});
+
+test('list: shows the same verdicts for needs-pr-read issues', () => {
+  const f = fake({
+    issues: { [R]: [
+      closedRead(1), prEntry(91, 'MERGED'),
+      closedRead(2), prEntry(92, 'CLOSED_UNMERGED'),
+      issue(3, ['factory', 'plan-approved', 'needs-pr-read']),
+      closedRead(4, ['factory-failed']),
+    ] },
+    closing: {
+      [`${R}#1`]: [{ repo: R, number: 91 }],
+      [`${R}#2`]: [{ repo: R, number: 92 }],
+      [`${R}#3`]: [{ repo: R, number: 91 }],
+      [`${R}#4`]: [{ repo: R, number: 91 }],
+    },
+  });
+  const out = cmdList(f.d, { repos: [R] });
+  assert.deepEqual(out.candidates.map((c) => [c.issue, c.action]), [[1, 'archive']]);
+  const skipped = Object.fromEntries(out.skipped.map((x) => [x.issue, x.reason]));
+  assert.deepEqual(skipped, { 2: 'has label needs-pr-read', 3: 'has label needs-pr-read', 4: 'has label factory-failed' });
+  assert.deepEqual(lookups(f).map(([, , n]) => n), [1, 2]);
+});
+
+test('makeGh closingPrs parses closedByPullRequestsReferences into repo and number', () => {
+  const seen = [];
+  const gh = makeGh((args) => {
+    seen.push(args);
+    return '{"closedByPullRequestsReferences":[{"id":"PR_kwDOVLkPhM8AAAABU-o0iQ","number":229,"repository":{"id":"R_kgDOVLkPhA","name":"codyssey-skills","owner":{"id":"O_kgDOCoc52A","login":"codysseydev"}},"url":"https://github.com/codysseydev/codyssey-skills/pull/229"}]}';
+  });
+  assert.deepEqual(gh.closingPrs('codysseydev/codyssey-skills', 226), [{ repo: 'codysseydev/codyssey-skills', number: 229 }]);
+  assert.deepEqual(seen, [['issue', 'view', '226', '--repo', 'codysseydev/codyssey-skills', '--json', 'closedByPullRequestsReferences']]);
+  assert.deepEqual(makeGh(() => '{"closedByPullRequestsReferences":[]}').closingPrs(R, 1), []);
+  assert.throws(() => makeGh(() => { throw new Error('gh down'); }).closingPrs(R, 1), /gh down/);
+});
+
+test('makeGh openArchivePrs lists open PRs whose head branch is factory/<n>-archive', () => {
+  const seen = [];
+  const gh = makeGh((args) => {
+    seen.push(args);
+    return '[{"number":950},{"number":951}]';
+  });
+  assert.deepEqual(gh.openArchivePrs('codysseydev/codyssey', 917), [950, 951]);
+  assert.deepEqual(seen, [['pr', 'list', '--repo', 'codysseydev/codyssey', '--state', 'open', '--head', 'factory/917-archive', '--json', 'number']]);
+  assert.deepEqual(makeGh(() => '[]').openArchivePrs(R, 1), []);
+  assert.throws(() => makeGh(() => { throw new Error('gh down'); }).openArchivePrs(R, 1), /gh down/);
 });
