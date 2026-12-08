@@ -255,7 +255,9 @@ export function byPickUpOrder(a, b) {
 // hasLock: boolean. depState: (ref) => 'OPEN' | 'CLOSED' | 'MERGED' | 'CLOSED_UNMERGED' | undefined.
 // closedByMergedPr (optional): (issue) => boolean, true when a PR that closed the issue merged. It is
 // asked only for a CLOSED issue with `needs-pr-read`; true lifts that one skip label, so the issue
-// reaches the closed-issue logic below (archive or the Children: rule). Absent or false keeps the skip.
+// reaches the closed-issue logic below (archive or the Children: rule). The caller makes it true only
+// when no open old-flow archive PR (head branch factory/<n>-archive) exists for the issue. Absent or
+// false keeps the skip.
 export function evaluateIssue(issue, repo, { hasLock, depState, closedByMergedPr }) {
   const labels = labelNames(issue);
   if (!labels.includes('factory')) return { eligible: false, reason: 'missing label factory' };
@@ -353,6 +355,11 @@ export function makeGh(run = defaultRun) {
         repo: `${p.repository.owner.login}/${p.repository.name}`,
         number: p.number,
       }));
+    },
+    // Open PRs whose head branch is factory/<n>-archive (the stage 8 old-flow archive PR); returns PR numbers.
+    openArchivePrs(repo, n) {
+      const j = JSON.parse(run(['pr', 'list', '--repo', repo, '--state', 'open', '--head', `factory/${n}-archive`, '--json', 'number']));
+      return j.map((p) => p.number);
     },
     issueState(repo, n) {
       const i = JSON.parse(run(['api', `repos/${repo}/issues/${n}`]));
@@ -636,14 +643,16 @@ function evaluateRows(d, rows) {
     }
     return cache.get(key);
   };
-  // True when a closing PR of the issue merged. Any failure reads as false (the issue stays skipped).
+  // True when a closing PR of the issue merged and no old-flow archive PR (factory/<n>-archive) is open.
+  // The archive lookup runs only after a merged closing PR. Any failure reads as false (the issue stays skipped).
   const closingCache = new Map();
   const closedByMergedPr = (issue, repo) => {
     const key = `${repo}#${issue.number}`;
     if (!closingCache.has(key)) {
       let merged;
       try {
-        merged = d.gh.closingPrs(repo, issue.number).some((pr) => depState(pr) === 'MERGED');
+        merged = d.gh.closingPrs(repo, issue.number).some((pr) => depState(pr) === 'MERGED')
+          && d.gh.openArchivePrs(repo, issue.number).length === 0;
       } catch {
         merged = false;
       }
