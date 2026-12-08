@@ -9,7 +9,7 @@ Give each auditor:
 - the base and head shas, and the instruction to read `git diff <base>...<head> -- <files>` (or `git diff <base> -- <files>` when uncommitted changes are in scope) to see which lines changed. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
 - the contract in `auditor-contract.md`, verbatim.
 
-Reference files live in the `references/` folder of `laravel-kanon` (every family except `symfony`) and of `symfony-kanon` (`symfony.md`). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
+Reference files live in the `references/` folder of `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
 
 ## Laravel
 
@@ -17,10 +17,10 @@ Reference files live in the `references/` folder of `laravel-kanon` (every famil
 |---|---|---|
 | Architecture & slices | `architecture.md` | new feature folders, slice completeness and co-location, module layout, placement, naming |
 | Orchestration & DI | `orchestration-di.md` | `*Controller`, `*Handler`, `*Job`, `*Listener`, console commands, services, middleware |
-| PHP core | `php-core.md` | every changed PHP file, production code and tests |
+| PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Models & domain objects | `models-domain.md` | Eloquent models, observers, accessors, casts, enums, events, DTOs, value objects, specifications, exceptions, read models |
 | Performance | `performance.md` | Eloquent and query-builder queries, report and list query handlers, models declaring `$with` |
-| Reliability | `reliability.md` | batch imports, bulk jobs, console commands that process many rows; only when the diff touches batch or bulk processing |
+| Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk jobs, console commands that process many rows; only when the diff touches batch or bulk processing |
 | Isolation | `isolation.md` | cross-module imports, foreign keys and writes, application-surface boundaries, guards |
 | HTTP & serialization | `http-api.md` | route files, middleware, statuses, `*Resource`, `*Request` field rules, webhooks |
 | Authorization | `authorization.md` | ownership gates, principal-vs-input, abilities, Form Request `authorize()` |
@@ -34,10 +34,19 @@ Reference files live in the `references/` folder of `laravel-kanon` (every famil
 | Auditor | Reference | Mostly covers |
 |---|---|---|
 | Symfony | `symfony.md` (in `symfony-kanon`) | controllers, services, Messenger message handlers, console commands, `services.yaml`, bundle config |
-| PHP core | `php-core.md` (in `laravel-kanon`) | every changed PHP file, production code and tests |
-| Reliability | `reliability.md` (in `laravel-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
+| PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
+| Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
 
 The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symfony code; `symfony.md` points at them where a Symfony form of a rule exists.
+
+## Plain PHP
+
+A repo whose `composer.json` requires neither `laravel/framework` nor `symfony/framework-bundle`.
+
+| Auditor | Reference | Mostly covers |
+|---|---|---|
+| PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
+| Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands and `bin/` scripts that process many rows; only when the diff touches batch or bulk processing |
 
 ## Conditional families
 
@@ -48,4 +57,4 @@ The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symf
 
 ## Collecting the output
 
-Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. Pass it to `scripts/findings.mjs` with `--references` once for the `laravel-kanon` folder and, for Symfony, once more for the `symfony-kanon` folder.
+Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. Pass it to `scripts/findings.mjs` with `--references` once for the `php-kanon` folder and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder.

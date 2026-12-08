@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
-//   node findings.mjs --framework laravel|symfony --references <dir> [--references <dir>...]
+//   node findings.mjs --framework laravel|symfony|php --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file>] --base <sha> --head <sha> --input <auditor.jsonl>
 //     --out-json <file> --out-report <file>
 //
@@ -22,6 +22,7 @@ export const FRAMEWORK_FAMILIES = {
     'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'reliability', 'testing',
   ],
   symfony: ['symfony', 'php-core', 'reliability'],
+  php: ['php-core', 'reliability'],
 };
 
 // ---- schema validator: a copy of the subset in kanon/scripts/catalog.mjs ------------------
@@ -507,7 +508,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
   }
   if (args.references.length === 0) throw new Error('missing --references');
-  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel or symfony');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony or php');
   const known = FRAMEWORK_FAMILIES[args.framework];
   args.familyList = [];
   if (args.families !== 'none') {
@@ -566,7 +567,7 @@ function run(argv, options) {
     const have = loadedFamilies(rules);
     const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
     if (missing.length > 0) {
-      throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (laravel-kanon, and symfony-kanon for Symfony)`);
+      throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (php-kanon always, plus laravel-kanon for Laravel or symfony-kanon for Symfony)`);
     }
     let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
     const notes = [...args.notes];

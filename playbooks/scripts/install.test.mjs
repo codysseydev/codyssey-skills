@@ -7,7 +7,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, install, makeDeps } from './install.mjs';
+import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, MOVED_FILES, install, makeDeps } from './install.mjs';
 
 // The real ~/.claude/scheduled-tasks holds the live Desktop task prompts. Every run below gets its
 // own FACTORY_TASKS_DIR; this default only catches a run that forgets it.
@@ -55,9 +55,9 @@ const baseFiles = (v) => [
   ...KANON_SKILLS.map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/standards-discovery/scripts/check-policy.py', `check-policy ${v}\n`],
   ['kanon/catalog/families.json', `families ${v}\n`],
-  ['kanon/laravel-kanon/references/php-core.md', `php-core ${v}\n`],
+  ['kanon/php-kanon/references/php-core.md', `php-core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ...['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ...['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
   ['kanon/kanon-drift/scripts/drift.mjs', `drift ${v}\n`],
   ['kanon/not-listed/SKILL.md', 'not listed\n'],
@@ -153,7 +153,7 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
   for (const name of [...FACTORY_SKILLS, ...KANON_SKILLS]) assert.equal(read(f.skillsDir, name, 'SKILL.md'), `${name} v1\n`);
   assert.equal(read(f.skillsDir, 'standards-discovery/scripts/check-policy.py'), 'check-policy v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/catalog/families.json'), 'families v1\n');
-  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'), 'php-core v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'), 'php-core v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'), 'symfony v1\n');
   assert.equal(read(f.skillsDir, 'event-model/scripts/check.py'), 'check v1\n');
   assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), `${f.sha1}\n`);
@@ -169,14 +169,14 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
 });
 
 test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
-  assert.deepEqual([...KANON_SKILLS].sort(), ['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'standards-discovery', 'symfony-kanon']);
+  assert.deepEqual([...KANON_SKILLS].sort(), ['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
   assert.deepEqual(
     [
-      readOrNull(f.skillsDir, 'laravel-kanon/references/php-core.md'),
-      readOrNull(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'php-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'),
     ],
     ['php-core v1\n', 'php-core v1\n'],
   );
@@ -187,6 +187,7 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
     ],
     ['symfony v1\n', 'symfony v1\n'],
   );
+  assert.equal(readOrNull(f.skillsDir, 'php-kanon/SKILL.md'), 'php-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
@@ -700,4 +701,53 @@ test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {
   assert.match(front[1], /^tools: Bash$/m);
   assert.match(front[1], /^omitClaudeMd: true$/m);
   assert.doesNotMatch(front[1], /^(hooks|permissionMode|mcpServers):/m);
+});
+
+const MOVED = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
+const seedLaravelRefs = (f) => {
+  for (const name of ['php-core.md', 'reliability.md', 'testing.md']) put(f.skillsDir, `laravel-kanon/references/${name}`, `old ${name}\n`);
+};
+
+test('MOVED_FILES names exactly the two files that moved to php-kanon', () => {
+  assert.deepEqual([...MOVED_FILES].sort(), MOVED);
+});
+
+test('the install deletes the two moved files from laravel-kanon, keeps the rest, and a second run removes nothing', () => {
+  const f = fixture();
+  seedLaravelRefs(f);
+  const first = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(first.code, 0);
+  assert.deepEqual([...first.out.removed].sort(), MOVED.map((p) => join(f.skillsDir, p)));
+  for (const p of MOVED) assert.ok(!existsSync(join(f.skillsDir, p)), `${p} removed`);
+  assert.equal(read(f.skillsDir, 'laravel-kanon/references/testing.md'), 'old testing.md\n');
+  assert.equal(read(f.skillsDir, 'php-kanon/references/php-core.md'), 'php-core v1\n');
+  const second = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(second.code, 0);
+  assert.deepEqual(second.out.removed, []);
+  assert.deepEqual(second.out.changed, []);
+});
+
+test('a symlinked laravel-kanon folder is refused and the link target keeps its files', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  put(elsewhere, 'references/php-core.md', 'precious\n');
+  symlinkSync(elsewhere, join(f.skillsDir, 'laravel-kanon'));
+  const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 1);
+  assert.match(stderr, /symlink/);
+  assert.equal(read(elsewhere, 'references/php-core.md'), 'precious\n');
+});
+
+test('a symlinked laravel-kanon/references folder is not deleted through', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  put(elsewhere, 'php-core.md', 'precious\n');
+  put(elsewhere, 'reliability.md', 'precious\n');
+  mkdirSync(join(f.skillsDir, 'laravel-kanon'));
+  symlinkSync(elsewhere, join(f.skillsDir, 'laravel-kanon/references'));
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual(out.removed, []);
+  assert.equal(read(elsewhere, 'php-core.md'), 'precious\n');
+  assert.equal(read(elsewhere, 'reliability.md'), 'precious\n');
 });

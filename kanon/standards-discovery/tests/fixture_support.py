@@ -71,7 +71,7 @@ def run_script(name, *args, cwd=None):
 def skill_copy_in(folder):
     """Copy the Kanon and this skill into folder/kanon, as a client repo that vendors them would hold. Returns the copied skill folder."""
     kanon = os.path.join(folder, "kanon")
-    for rel in ("catalog", "laravel-kanon/references", "symfony-kanon/references"):
+    for rel in ("catalog", "laravel-kanon/references", "symfony-kanon/references", "php-kanon/references"):
         shutil.copytree(os.path.join(REPO_ROOT, "kanon", rel), os.path.join(kanon, rel))
     skill = os.path.join(kanon, "standards-discovery")
     shutil.copytree(SKILL, skill, ignore=shutil.ignore_patterns("tests", "__pycache__"))

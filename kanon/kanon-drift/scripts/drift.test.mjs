@@ -176,6 +176,25 @@ test('a framework mismatch exits 2 and names both frameworks', (t) => {
   assert.equal(existsSync(out), false);
 });
 
+test('php: two php runs compare cleanly, php against laravel exits 2 and names both frameworks', (t) => {
+  const dir = scratch(t);
+  const php = (file) => {
+    const run = read(file);
+    run.run.framework = 'php';
+    return run;
+  };
+  const out = path.join(dir, 'report.md');
+  const ok = drift(['--previous', writeJson(dir, 'p.json', php(PREVIOUS)), '--current', writeJson(dir, 'c.json', php(CURRENT)), '--out', out]);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.equal(existsSync(out), true);
+  const bad = path.join(dir, 'bad.md');
+  const r = drift(['--previous', PREVIOUS, '--current', writeJson(dir, 'php.json', php(CURRENT)), '--out', bad]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /laravel/);
+  assert.match(r.stderr, /php/);
+  assert.equal(existsSync(bad), false);
+});
+
 test('a mode or family difference warns and still counts; equal runs print no warning', (t) => {
   const dir = scratch(t);
   const same = read(PREVIOUS);
