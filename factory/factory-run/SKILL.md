@@ -31,7 +31,16 @@ This skill installs nothing. It uses the copies in ~/.agents/playbooks as they a
    node ~/.agents/playbooks/scripts/pick-up.mjs claim --repo <repo> --issue <issue> --run-id "$RUN_ID"
    Keep RUN_ID for the whole session: every later claim and release uses it.
    - A non-zero exit code: end the run. Your final message starts with "pick-up error" and quotes the output.
-   - Status `none`: tell the owner the `reason` and end the run.
+   - Status `none`: this session holds no claim, so it writes nothing for this issue, not even a small fix such as merging main into a conflicting PR or posting a missing stop comment. Before ending, through ONE `factory-shell` subagent on `haiku`, run these two read-only commands and return their output verbatim and their exit codes:
+     gh issue view <issue> --repo <repo> --json labels,state
+     gh pr list --repo <repo> --state open --limit 200 --json number,state,mergeable,headRefName,headRefOid
+     Keep the PRs whose `headRefName` matches `^factory/<issue>(-a[0-9]+|-archive)?$`. Then end the run. Your final message gives the `reason`, the issue's labels, each kept PR (number, state, mergeable, head sha) or "no open factory PR", the owner's way forward, and the line "This session did no work on <repo>#<issue>." The way forward by reason:
+     - `has label needs-pr-read`: remove `needs-pr-read` to send the PR back (the next claim returns `implement`), or read and merge the PR.
+     - `has label needs-plan-approval`: approve the plan (swap `needs-plan-approval` for `plan-approved`).
+     - `has label needs-decision`: answer the question on the issue and remove `needs-decision`.
+     - `has label factory-running` or `locked`: another run holds the lock; wait for it to release.
+     - `has label factory-failed`: remove `factory-failed` to retry.
+     - Any other reason: quote it; this skill names no way forward for it.
    - For each entry in the JSON `stale` array that names `repo` and `issue`, whatever the status: call the `mcp__report-stage__report_stage` tool (load it with ToolSearch first if it is only listed as deferred) with repo = the entry's repo, issue_number = the entry's issue, stage "failed", summary "Factory run <entry run_id> held the claim since <entry claimed_at> for more than 4 hours without releasing it. Marked factory-failed; remove the label to retry." If the tool is missing, use the fallback in the Dashboard events section of ~/.agents/playbooks/factory.md. A `stale` entry with only `lock` is reported in the final message, not as an event.
 
 3. Work. On status `claimed`, the JSON names repo, issue, action (`plan`, `implement` or `archive`) and attempt. Work that one issue and nothing else:
@@ -52,7 +61,7 @@ This skill installs nothing. It uses the copies in ~/.agents/playbooks as they a
      This session never makes the Accept commit and never merges an ADR PR.
    Then re-claim with the same RUN_ID, through ONE `factory-shell` subagent:
    node ~/.agents/playbooks/scripts/pick-up.mjs claim --repo <repo> --issue <issue> --run-id "$RUN_ID"
-   and go on from the action it returns (step 3). If the re-claim returns `none` (for example a lane tick claimed the issue first), end the run and say so. On "later": end the run. The claim is already released, and the owner or a lane picks the issue up later.
+   and go on from the action it returns (step 3). If the re-claim returns `none` (for example a lane tick claimed the issue first), this session holds no claim, so it writes nothing more for this issue, not even a small fix such as merging main into a conflicting PR or posting a missing stop comment. End the run and say so. On "later": end the run. The claim is already released, and the owner or a lane picks the issue up later.
 
 5. Release. Whenever this session holds a claim and ends for any reason (done, failed, give-up, error), also after a failure: through ONE `factory-shell` subagent, run
    node ~/.agents/playbooks/scripts/pick-up.mjs release --repo <repo> --issue <issue> --run-id <RUN_ID>
