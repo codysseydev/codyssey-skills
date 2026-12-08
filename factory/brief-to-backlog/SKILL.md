@@ -29,7 +29,9 @@ A line ending in `(simulated)` counts only with `--dry-run`. In real mode, refus
 - One issue per feature per repository it touches.
 - A feature that spans two repos becomes one issue per repo, linked in each body ("Pair: #N" or "Pair: D4"). "Pair:" is a link, not a dependency: each paired issue keeps its own dependency edge in the breakdown table.
 - Dependencies follow what is needed to run the acceptance check. An issue depends on every issue whose output its checks need.
-- Merge features that share one screen and one request pair in the same repo into one issue. Split only when a feature can ship and be checked alone.
+- Merge features that share one screen and one request pair in the same repo into one issue, but only while the merged issue stays within the size budget below. Split only when a feature can ship and be checked alone.
+- Size budget: an issue whose estimated diff would be over about 400 changed lines (tests included) is split before filing, along slices that can each ship and be checked alone. An issue under the budget stays whole, even when it holds several slices. Chain the split issues with `Depends on:`.
+- Each split issue leaves main releasable. A slice whose user-facing part is unfinished stays unreachable (no route, link or menu entry) until the slice that turns it on.
 - Each issue is a vertical slice: the outcome end to end, not one layer.
 - If the target repo plans changes before code (a spec or proposal folder, an RFC folder, a design-doc step), default to one issue that produces both the spec and the code, run by the per-issue loop's own plan step, and say so in the issue body. Add a separate spec issue first only when the user asks for it.
 - When a criterion reads or writes a "setting" or other state, decide which repo owns it from the brief and the repos' docs, and say so in the body. If that is unclear, it is an open question.
@@ -75,10 +77,10 @@ Rules for the body:
 
 Before any file or GitHub write, show a table and ask the user to approve it through AskUserQuestion (approve, change, cancel):
 
-| Draft ID | Title | Repo | Depends on | Priority | Requirements |
-|---|---|---|---|---|---|
+| Draft ID | Title | Repo | Depends on | Priority | Est. lines | Requirements |
+|---|---|---|---|---|---|---|
 
-Priority is high, normal or low and starts at normal. Apply changes the user asks for, priority included, and show it again.
+Est. lines is the estimated diff size for the issue, tests included. Priority is high, normal or low and starts at normal. Apply changes the user asks for, priority included, and show it again.
 
 ## Checks
 
@@ -90,6 +92,7 @@ Run these on the approved breakdown and fix or report failures before writing:
 4. Every issue has at least one acceptance check and one negative case.
 5. Phase order holds: no issue depends on an issue from a later phase.
 6. Every release-order or operator step (keys, config, feature cutoff, rollout order, secrets) has an owner: a `Depends on:` line, or a checklist item under a `## Release steps` section on one named issue.
+7. Every issue is within the size budget: estimated at or under about 400 changed lines, tests included. An issue over it is split before filing, or the user keeps it whole and the issue body says why.
 
 ## Dry run
 
@@ -135,4 +138,4 @@ If a `gh` call fails midway, stop, report which issues exist, and do not retry b
 
 ## Return
 
-The file or issue list, the coverage table, issues labeled `needs-decision` and why, issues labeled with a priority, anything the checks flagged, and in real mode whether `Phases/Backlog.md` was written (or skipped because the brief is not in a brain) with the structure checker's result.
+The file or issue list, the coverage table, issues labeled `needs-decision` and why, issues labeled with a priority, issues kept over the size budget and why, anything the checks flagged, and in real mode whether `Phases/Backlog.md` was written (or skipped because the brief is not in a brain) with the structure checker's result.

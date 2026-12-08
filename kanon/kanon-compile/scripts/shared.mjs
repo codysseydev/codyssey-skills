@@ -1,0 +1,173 @@
+// Helpers shared by the PHPArkitect, PHPStan and Deptrac targets of kanon-compile.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export const NOT_GENERATED = /pest|arch\(|expect\(/i;
+
+// The catalog scopes each stack takes. php-core and language-agnostic entries belong to both.
+export const STACKS = {
+  laravel: ['laravel', 'filament', 'php-core', 'language-agnostic'],
+  symfony: ['symfony', 'php-core', 'language-agnostic'],
+};
+export const stacksOf = (scope) => Object.keys(STACKS).filter((stack) => STACKS[stack].includes(scope));
+
+export const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+export const TOKEN = /\{([a-z_]+)\}/g;
+export const PER_TOKENS = new Set(['item', 'others']);
+
+export function tokensIn(value) {
+  if (typeof value === 'string') return [...value.matchAll(TOKEN)].map((m) => m[1]);
+  if (Array.isArray(value)) return value.flatMap(tokensIn);
+  if (value && typeof value === 'object') return Object.values(value).flatMap(tokensIn);
+  return [];
+}
+
+// Tokens written inside a longer string. Only a whole element is substituted, except {item}.
+export function embeddedTokens(value) {
+  if (typeof value === 'string') {
+    return /^\{[a-z_]+\}$/.test(value) ? [] : [...value.matchAll(TOKEN)].map((m) => m[1]).filter((t) => t !== 'item');
+  }
+  if (Array.isArray(value)) return value.flatMap(embeddedTokens);
+  return [];
+}
+
+// Replaces {item}, {others} and {param} in an argument list. A list parameter written as a whole
+// element of an array is spliced into it.
+export function substitute(value, ctx) {
+  if (Array.isArray(value)) {
+    return value.flatMap((element) => {
+      const whole = typeof element === 'string' ? /^\{([a-z_]+)\}$/.exec(element) : null;
+      if (whole && whole[1] === 'others') return ctx.others;
+      if (whole && whole[1] !== 'item' && ctx.values[whole[1]] !== undefined) return ctx.values[whole[1]];
+      return [substitute(element, ctx)];
+    });
+  }
+  if (typeof value === 'string') return value.replace(/\{item\}/g, ctx.item);
+  return value;
+}
+
+// Markdown stripped, and any clause that talks about Pest dropped: no generated file may mention it.
+export function becauseText(id, rule) {
+  const plain = rule
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const kept = plain.split(/(?<=[.;]) /).filter((clause) => !NOT_GENERATED.test(clause));
+  return `${id}: ${kept.join(' ').replace(/;$/, '.')}`;
+}
+
+// Short names a fragment binds itself: `use` imports (or their aliases) and the types it declares.
+function boundNames(code) {
+  const names = new Set();
+  for (const m of code.matchAll(/^use\s+(?:function\s+|const\s+)?([^;]+);/gm)) {
+    const group = /^(.*?)\\\{(.*)\}$/s.exec(m[1]);
+    for (const part of (group ? group[2] : m[1]).split(',')) {
+      const alias = /\bas\s+(\w+)\s*$/i.exec(part);
+      names.add(alias ? alias[1] : part.trim().split('\\').pop());
+    }
+  }
+  for (const m of code.matchAll(/\b(?:class|interface|enum|trait)\s+(\w+)/g)) names.add(m[1]);
+  return names;
+}
+
+// The fragment as a PHP file: `<?php` (a leading one of its own is dropped), its `declare(strict_types=1);` line when it has
+// one (PHP wants it first), its first `namespace` line, `use` lines for the mapped short names it uses but neither
+// imports nor declares, then the rest. Without them a short name resolves into the fragment's own namespace.
+export function buildExample(fragment, imports) {
+  let body = fragment.replace(/\r\n/g, '\n').replace(/^\s*<\?php[ \t]*\n?/, '');
+  const declare = /^\s*declare\(\s*strict_types\s*=\s*1\s*\);[ \t]*\n?/.exec(body);
+  if (declare) body = body.slice(declare[0].length);
+  const namespace = /^namespace\s+[^;{\n]+;[ \t]*\n?/m.exec(body);
+  if (namespace) body = body.replace(namespace[0], '');
+  const bound = boundNames(body);
+  const prelude = Object.entries(imports)
+    .filter(([name]) => !bound.has(name) && new RegExp(`(?<![\\w\\\\$])${name}(?!\\w)`).test(body))
+    .map(([name, fqcn]) => (fqcn.split('\\').pop() === name ? `use ${fqcn};` : `use ${fqcn} as ${name};`));
+  return ['<?php', declare ? 'declare(strict_types=1);' : undefined, namespace ? namespace[0].trimEnd() : undefined, ...prelude, '', body]
+    .filter((line) => line !== undefined).join('\n');
+}
+
+// The spec checks every tool shares. `entries` is the spec file's `entries`; `validate(id, value)` returns
+// `{ problems, used, hasSpec }` for one entry, `used` being the names of the parameters its spec reads.
+export function checkToolEntries({ tool, specFile, entries, tools, ids, duplicates, declared, validate }) {
+  const problems = [];
+  for (const [id, value] of Object.entries(entries)) {
+    if (!ids.has(id)) {
+      problems.push(`${id}: not an ID in the catalog`);
+      continue;
+    }
+    if (!tools.has(id)) {
+      problems.push(`${id}: the catalog entry has no ${tool} check`);
+      continue;
+    }
+    const { problems: own, used, hasSpec } = validate(id, value);
+    problems.push(...own);
+    if (!hasSpec && !value.draft) problems.push(`${id}: needs a spec or a "draft" reason`);
+    const given = value.proof_params ?? {};
+    for (const name of used) {
+      if (given[name] === undefined) problems.push(`${id}: proof_params has no value for parameter "${name}"`);
+    }
+    for (const name of Object.keys(given)) {
+      if (declared[name] === undefined) problems.push(`${id}: proof_params names undeclared parameter "${name}"`);
+    }
+  }
+  for (const id of duplicates) problems.push(`${id}: the catalog entry has two ${tool} checks, and kanon-compile reads one`);
+  for (const id of tools.keys()) {
+    if (!(id in entries)) problems.push(`${id}: has a ${tool} check but no key in ${specFile}`);
+  }
+  return problems;
+}
+
+// Every token in a spec value, split into the names that must be declared and the ones written inside a longer string.
+export function tokenProblems(label, value, declared, used) {
+  const problems = [];
+  for (const token of embeddedTokens(value)) {
+    problems.push(`${label}: {${token}} sits inside a longer string; write it as a whole list element`);
+  }
+  for (const token of tokensIn(value)) {
+    if (declared[token] === undefined) problems.push(`${label}: {${token}} names undeclared parameter "${token}"`);
+    else used.add(token);
+  }
+  return problems;
+}
+
+export const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const isStringList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string');
+
+export const hasClass = (code) => /\b(?:class|interface|enum|trait)\s+\w+/.test(code);
+
+// A tool that crashed: the first line that says why.
+export const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found/i;
+export function crashText(tool, bin, { stdout, stderr }) {
+  const text = `${stderr}\n${stdout}`;
+  if (MISSING_PHP.test(text)) return `php is missing or not on PATH (${tool} needs PHP 8.5 or newer)`;
+  if (/ENOENT/.test(text)) return `vendor/bin/${bin} is missing: run "composer install --working-dir=kanon/kanon-compile"`;
+  const line = text.split('\n').map((l) => l.trim()).find((l) => /error|exception|fatal/i.test(l));
+  return line ?? `${tool} printed no report`;
+}
+
+// Whether `php -l` accepts the file text. Without php the answer is yes: the tool's own run then reports the crash.
+const lintCache = new Map();
+export function phpParses(code) {
+  if (!lintCache.has(code)) lintCache.set(code, lint(code));
+  return lintCache.get(code);
+}
+
+function lint(code) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-lint-'));
+  try {
+    writeFileSync(path.join(dir, 'Example.php'), code);
+    const run = spawnSync('php', ['-l', path.join(dir, 'Example.php')], { encoding: 'utf8' });
+    return run.error !== undefined || run.status === 0;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
