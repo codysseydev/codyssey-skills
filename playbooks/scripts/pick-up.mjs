@@ -41,7 +41,8 @@
 // The sweep also finishes folders a killed sweep left there. One JSON object on stdout, errors on
 // stderr.
 // Exit 0 for every normal outcome, 1 on an unexpected error (lint also exits 1 when it prints a
-// problem), 2 on bad usage.
+// problem, and release exits 1 with status `stop_comment_missing` and keeps the lock when a stop
+// label was added after the claim and no later comment contains the run id), 2 on bad usage.
 //
 // lint reads the open `factory` issues of its --repo repos and prints a JSON array of broken link
 // lines, [] when there are none: `unparseable` (bad tokens on a Parent:, Children: or Depends on:
@@ -1194,6 +1195,25 @@ export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Bo
   return withSkipped({ status: 'none', stale });
 }
 
+// Stop labels a run adds at a stop. A run that added one since its claim must also have posted a stop
+// comment that names its run id (playbooks/factory.md, Stop comment). The timeline is chronological:
+// the boundary is the run's claim (or resume) comment, else claimed_at.
+export const STOP_LABELS = ['needs-plan-approval', 'needs-decision', 'needs-pr-read', FAILED];
+
+export function missingStopComment(timeline, runId, claimedAt) {
+  const isComment = (e) => e.event === 'commented';
+  const claimIdx = timeline.findLastIndex(
+    (e) => isComment(e) && typeof e.body === 'string' && (e.body.startsWith(`Claimed by factory run ${runId} `) || e.body.includes(`Resumed by factory run ${runId} `))
+  );
+  const after = claimIdx >= 0
+    ? timeline.slice(claimIdx + 1)
+    : timeline.filter((e) => Date.parse(e.created_at) > Date.parse(claimedAt));
+  const stopLabels = [...new Set(after.filter((e) => e.event === 'labeled' && STOP_LABELS.includes(e.label?.name)).map((e) => e.label.name))];
+  if (stopLabels.length === 0) return [];
+  const hasComment = after.some((e) => isComment(e) && typeof e.body === 'string' && e.body.includes(runId));
+  return hasComment ? [] : stopLabels;
+}
+
 export async function cmdRelease(d, { repo, issue, runId }) {
   const dir = lockPath(d, repo, issue);
   if (!existsSync(dir)) return { status: 'not_claimed' };
@@ -1204,6 +1224,17 @@ export async function cmdRelease(d, { repo, issue, runId }) {
     claim = {};
   }
   if (claim.run_id !== runId) return { status: 'not_owner' };
+  // Fail closed: an unreadable timeline throws and keeps the lock and `factory-running`.
+  const missing = missingStopComment(d.gh.timeline(repo, issue), runId, claim.claimed_at);
+  if (missing.length) {
+    return {
+      status: 'stop_comment_missing',
+      repo,
+      issue,
+      stop_labels: missing,
+      message: `Not released: ${missing.join(', ')} was added after the claim, but no issue comment contains the run id ${runId}. Post the stop comment (it must contain the run id), then release again.`,
+    };
+  }
   ignoreFailure(() => d.gh.removeLabel(repo, issue, RUNNING));
   const releasedAt = iso(d);
   d.gh.comment(repo, issue, `Released by factory run ${runId} at ${releasedAt}.`);
@@ -1421,6 +1452,10 @@ export async function cli(argv, d, io) {
   try {
     const out = await main(argv, d);
     io.stdout(JSON.stringify(out));
+    if (out?.status === 'stop_comment_missing') {
+      io.stderr(out.message);
+      return 1;
+    }
     return argv[0] === 'lint' && Array.isArray(out) && out.length ? 1 : 0;
   } catch (e) {
     if (e instanceof UsageError) {

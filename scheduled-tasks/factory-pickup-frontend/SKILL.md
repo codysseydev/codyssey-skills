@@ -39,6 +39,6 @@ This lane watches only codysseydev/codyssey-frontend. Three other lanes watch co
 
 7. Release. Always do this when the claim status was `claimed`, also after a failure, a give-up, or an error: through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run
    node ~/.agents/playbooks/scripts/pick-up.mjs release --repo <repo> --issue <issue> --run-id <RUN_ID>
-   with the same RUN_ID, and return its JSON. In the same subagent call, then run the same reap command as after step 1 and return its JSON, so a server a crashed run left behind dies too. Put any reaped pid in the final message.
+   with the same RUN_ID, and return its JSON. If `release` refuses with `stop_comment_missing` (a stop label was added and no comment contains the run id), post the stop comment with the run id, then release again once. In the same subagent call, then run the same reap command as after step 1 and return its JSON, so a server a crashed run left behind dies too. Put any reaped pid in the final message.
 
 Final message: first line is the status, repo#issue, action, the stage reached, the release result and the install result. Then each `skipped` entry from the claim JSON (repo, issue, reason), each `dropped` entry (repo, issue, run_id, reason), each `stale` entry that names only `lock`, and the owner-count totals the playbook asks for.

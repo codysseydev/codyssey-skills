@@ -65,7 +65,7 @@ This skill installs nothing. It uses the copies in ~/.agents/playbooks as they a
 
 5. Release. Whenever this session holds a claim and ends for any reason (done, failed, give-up, error), also after a failure: through ONE `factory-shell` subagent, run
    node ~/.agents/playbooks/scripts/pick-up.mjs release --repo <repo> --issue <issue> --run-id <RUN_ID>
-   with the same RUN_ID, and return its JSON. A release when no claim is held returns `not_claimed`; that is fine.
+   with the same RUN_ID, and return its JSON. A release when no claim is held returns `not_claimed`; that is fine. If `release` refuses with `stop_comment_missing` (a stop label was added and no comment contains the run id), post the stop comment with the run id, then release again once.
 
 Final message: first line is the status, repo#issue, action, the stage reached and the release result. Then each `skipped` entry from the claim JSON (repo, issue, reason), each `stale` entry that names only `lock`, and the owner-count totals the playbook asks for.
 
