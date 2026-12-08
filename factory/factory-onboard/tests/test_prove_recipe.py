@@ -209,6 +209,62 @@ class ProveOptionsTest(unittest.TestCase):
         self.assertEqual(code, 0, ev)
         self.assertTrue(ev["steps"][0]["passed"])
 
+    def commit_file(self, repo, name):
+        with open(os.path.join(repo, name), "w") as f:
+            f.write("x")
+        subprocess.run(["git", "add", name], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", name], cwd=repo, check=True, capture_output=True)
+        return self.sha(repo, "HEAD")
+
+    def sha(self, repo, rev):
+        return subprocess.run(["git", "rev-parse", rev], cwd=repo, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def only_changes(self, name):
+        return ("version: 1\nchecks:\n  - name: diff\n"
+                "    run: test \"$(git diff --name-only origin/main...HEAD)\" = " + name + "\n")
+
+    def test_rev_two_parent_merge_diffs_against_first_parent(self):
+        repo = make_repo(self.only_changes("pr-change.txt"), untracked=False)
+        git = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)
+        git("checkout", "-q", "-b", "pr")
+        self.commit_file(repo, "pr-change.txt")
+        git("checkout", "-q", "main")
+        before = self.commit_file(repo, "main-change.txt")
+        git("merge", "--no-ff", "-q", "-m", "merge pr", "pr")
+        merge = self.sha(repo, "HEAD")
+        git("update-ref", "refs/remotes/origin/main", merge)
+        code, ev, _ = self.run_script(repo, "--rev", merge)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["base_moved_to"], before)
+
+    def test_rev_first_parent_of_merge_diffs_against_its_own_parent(self):
+        repo = make_repo(self.only_changes("parent-change.txt"), untracked=False)
+        parent = self.commit_file(repo, "parent-change.txt")
+        merge = self.commit_file(repo, "pr-change.txt")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", merge], cwd=repo, check=True)
+        code, ev, _ = self.run_script(repo, "--rev", parent)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["base_moved_to"], self.sha(repo, parent + "^1"))
+
+    def test_rev_ahead_of_origin_main_keeps_origin_main(self):
+        repo = make_repo(self.only_changes("pr-change.txt"), untracked=False)
+        base = self.sha(repo, "HEAD")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", base], cwd=repo, check=True)
+        head = self.commit_file(repo, "pr-change.txt")
+        code, ev, _ = self.run_script(repo, "--rev", head)
+        self.assertEqual(code, 0, ev)
+        self.assertNotIn("base_moved_to", ev)
+
+    def test_root_commit_on_origin_main_is_left_alone(self):
+        repo = make_repo("version: 1\nchecks:\n  - name: base\n    run: test -n \"$(git rev-parse origin/main)\"\n",
+                         untracked=False)
+        root = self.sha(repo, "HEAD")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", root], cwd=repo, check=True)
+        code, ev, _ = self.run_script(repo, "--rev", root)
+        self.assertEqual(code, 0, ev)
+        self.assertNotIn("base_moved_to", ev)
+
     def test_no_remote_refs_still_passes(self):
         code, ev, _ = self.run_script(make_repo(GOOD))
         self.assertEqual(code, 0, ev)

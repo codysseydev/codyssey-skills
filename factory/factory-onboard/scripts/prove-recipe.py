@@ -12,7 +12,10 @@ failure unless --keep-going), and always runs teardown. Prints JSON evidence and
 error before any step.
 
 Right after the clone, REPO's refs/remotes/origin/* are copied into it, so origin/main in the
-clone is REPO's origin/main (a check like `git diff origin/main` then works).
+clone is REPO's origin/main (a check like `git diff origin/main` then works). When REV is already
+on origin/main (the proof after a merge), origin/main in the clone is moved back to REV's first
+parent, so a diff against it is the change REV brought and not an empty diff. The evidence then
+has base_moved_to, the sha it moved to.
 
 --rev REV       the commit to prove, resolved in REPO. evidence.head is the full sha it resolved to.
 --workdir DIR   parent folder for the temp clone (created if missing). Use it when TMPDIR is
@@ -195,6 +198,18 @@ def build_gates(recipe, steps):
     return rows
 
 
+def move_base_to_first_parent(copy, head):
+    """If head is already on origin/main, point origin/main at head's first parent. Returns that sha or None."""
+    if git("merge-base", "--is-ancestor", head, "refs/remotes/origin/main", cwd=copy).returncode != 0:
+        return None
+    parent = git("rev-parse", "--verify", "--quiet", head + "^1", cwd=copy)
+    if parent.returncode != 0:
+        return None
+    sha = parent.stdout.strip()
+    git("update-ref", "refs/remotes/origin/main", sha, cwd=copy)
+    return sha
+
+
 def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", workdir=None):
     repo = os.path.abspath(repo)
     evidence = {"repo": repo, "rev": rev, "head": None, "clean": False,
@@ -231,6 +246,9 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         if refs.returncode != 0:
             evidence["error"] = f"copying remote-tracking refs into the clone failed: {refs.stderr.strip()}"
             return evidence
+        moved = move_base_to_first_parent(copy, evidence["head"])
+        if moved:
+            evidence["base_moved_to"] = moved
         co = git("checkout", "--quiet", evidence["head"], cwd=copy)
         if co.returncode != 0:
             # The commit may not be reachable from a branch or tag (for example a detached HEAD).
