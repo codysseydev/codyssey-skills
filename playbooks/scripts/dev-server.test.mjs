@@ -300,6 +300,22 @@ test('reap ignores a claim for another issue', async () => {
   rmSync(locks, { recursive: true });
 });
 
+test('#235: reap kills a factory server whose only claim is more than 4 hours ahead, and leaves one an hour ahead alone', async () => {
+  const kept = tmp();
+  lockDir(kept, 'codysseydev-codyssey-frontend-1040', new Date(T0 + 3600 * 1000).toISOString());
+  const wk = wtWorld();
+  const rk = await cmdReap(wk.sys, opts({ locks: kept }));
+  assert.deepEqual([rk.reaped, rk.reason], [[], 'live-claim']);
+  assert.deepEqual(wk.kills, []);
+  rmSync(kept, { recursive: true });
+  const taken = tmp();
+  lockDir(taken, 'codysseydev-codyssey-frontend-1040', new Date(T0 + 4 * 3600 * 1000 + 1000).toISOString());
+  const wt = wtWorld();
+  const rt = await cmdReap(wt.sys, opts({ locks: taken }));
+  assert.deepEqual(rt.reaped.sort(), [100, 101, 102, 103]);
+  rmSync(taken, { recursive: true });
+});
+
 test('reap leaves a non-factory listener alone and exits ok when nothing listens', async () => {
   const w = fakeWorld();
   const r = await cmdReap(w.sys, opts());
@@ -325,6 +341,12 @@ test('helpers: path and claim rules', () => {
   assert.equal(isLiveClaim(new Date(T0 - 4 * 3600 * 1000).toISOString(), T0), true);
   assert.equal(isLiveClaim(new Date(T0 - 4 * 3600 * 1000 - 1000).toISOString(), T0), false);
   assert.equal(isLiveClaim('nope', T0), false);
+});
+
+test('#235: isLiveClaim judges claimed_at by its distance from now in both directions', () => {
+  assert.equal(isLiveClaim(new Date(T0 + 4 * 3600 * 1000).toISOString(), T0), true);
+  assert.equal(isLiveClaim(new Date(T0 - 4 * 3600 * 1000).toISOString(), T0), true);
+  assert.equal(isLiveClaim(new Date(T0 + 4 * 3600 * 1000 + 1000).toISOString(), T0), false);
 });
 
 test('parseArgs defaults and usage errors', () => {
@@ -806,6 +828,37 @@ test('a port folder without holder.json is held for 60 seconds, then taken over'
   }
 });
 
+test('#235: a holder whose claimed_at is more than 4 hours ahead is taken over, one an hour ahead is kept', async () => {
+  const h = lockHome();
+  const w = lockWorld();
+  claim(h, 'run-a', 167);
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  claim(h, 'run-b', 168);
+  const claimAhead = (ms) => writeFileSync(join(h.locks, lockName(REPO, 167), 'claim.json'), JSON.stringify({ repo: REPO, issue: 167, run_id: 'run-a', claimed_at: new Date(T0 + ms).toISOString() }));
+  claimAhead(H);
+  await assert.rejects(cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })), LockTimeoutError);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  claimAhead(4 * H + 1000);
+  const r = await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })).catch((e) => e);
+  assert.equal(r.taken, true);
+  assert.equal(readHolder(h).run_id, 'run-b');
+  rmSync(h.home, { recursive: true });
+});
+
+test('#235: a port folder without holder.json dated more than 60 seconds ahead is taken over, one 10 seconds ahead is kept', async () => {
+  for (const [aheadMs, live] of [[10_000, true], [61_000, false]]) {
+    const h = lockHome();
+    claim(h, 'run-b', 168);
+    const dir = join(h.ports, String(UNUSED_PORT));
+    mkdirSync(dir, { recursive: true });
+    utimesSync(dir, new Date(T0 + aheadMs), new Date(T0 + aheadMs));
+    const w = lockWorld();
+    if (live) await assert.rejects(cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })), LockTimeoutError);
+    else assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })).catch((e) => e)).taken, true, `ahead ${aheadMs}: taken over`);
+    rmSync(h.home, { recursive: true });
+  }
+});
+
 test('start without a run id waits for a live holder and exits 3; with no holder it starts and writes none', async () => {
   const h = lockHome();
   claim(h, 'run-a', 167);
@@ -1145,27 +1198,33 @@ test('parseArgs takes a canonical port from 1 to 65535, and --timeout only on st
     assert.throws(() => parseArgs(['lock', '--run-id', 'r', '--port', port], env), UsageError, `--port ${JSON.stringify(port)}`);
   }
   for (const port of ['1', '3000', '65535']) assert.equal(parseArgs(['release', '--run-id', 'r', '--port', port], env).port, Number(port));
-  for (const cmd of ['lock', 'release']) {
-    assert.throws(() => parseArgs([cmd, '--run-id', 'r', '--port', '3000', '--timeout', '5'], env), UsageError, `${cmd} --timeout`);
+  for (const args of [['lock', '--run-id', 'r', '--port', '3000'], ['release', '--run-id', 'r', '--port', '3000'], ['stop', '--evidence', '/e'], ['reap']]) {
+    assert.doesNotThrow(() => parseArgs(args, env), args[0]);
+    assert.throws(() => parseArgs([...args, '--timeout', '5'], env), UsageError, `${args[0]} --timeout`);
   }
   const wt = tmp();
   assert.equal(parseArgs(['start', '--worktree', wt, '--evidence', '/e', '--timeout', '30', '--', 'x'], env).timeoutS, 30);
   rmSync(wt, { recursive: true });
 });
 
-test('CLI: a bad --port, or --timeout on lock or release, exits 2 with a usage error', () => {
+test('CLI: a bad --port, or --timeout on any command but start, exits 2 with a usage error', () => {
   const h = lockHome();
   claim(h, 'r', 167, new Date().toISOString());
+  const evidence = tmp();
   const run = (...args) => {
     const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: h.home } });
     return { code: r.status, out: r.stdout ? JSON.parse(r.stdout) : undefined };
   };
-  for (const args of [['lock', '--port', '65536'], ['lock', '--port', '1e3'], ['lock', '--port', '03'], ['release', '--port', '65536'],
-    ['lock', '--port', String(UNUSED_PORT), '--timeout', '5'], ['release', '--port', String(UNUSED_PORT), '--timeout', '5']]) {
-    const r = run(args[0], '--run-id', 'r', ...args.slice(1));
+  const port = String(UNUSED_PORT);
+  for (const args of [['lock', '--run-id', 'r', '--port', '65536'], ['lock', '--run-id', 'r', '--port', '1e3'], ['lock', '--run-id', 'r', '--port', '03'],
+    ['release', '--run-id', 'r', '--port', '65536'],
+    ['lock', '--run-id', 'r', '--port', port, '--timeout', '5'], ['release', '--run-id', 'r', '--port', port, '--timeout', '5'],
+    ['stop', '--evidence', evidence, '--port', port, '--timeout', '5'], ['reap', '--port', port, '--timeout', '5']]) {
+    const r = run(...args);
     assert.deepEqual([r.code, r.out?.reason], [2, 'usage'], args.join(' '));
   }
   assert.equal(existsSync(h.ports), false, 'a rejected lock must not take a port');
+  rmSync(evidence, { recursive: true });
   rmSync(h.home, { recursive: true });
 });
 
@@ -1183,5 +1242,41 @@ test('a lock by the run that holds a stale holder returns at once and keeps the 
   assert.deepEqual(readdirSync(h.ports), [String(UNUSED_PORT)]);
   // The holder was stale all along: another run takes the port over.
   assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 }))).taken, true);
+  rmSync(h.home, { recursive: true });
+});
+
+// ---------- #195: a future-dated takeover mutex is stale ----------
+
+test('release does not wait on a takeover mutex with a future-dated owner file', async () => {
+  const h = lockHome();
+  claim(h, 'run-a', 167);
+  const w = lockWorld();
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  // A clock stepped back after the take, or a skewed file system: the owner file is an hour ahead.
+  holdMutex(h, T0 + 60 * 60 * 1000);
+  w.onSleep = async () => {
+    if (w.sleeps.length >= 10) assert.fail(`release polled ${w.sleeps.length} times on a future-dated owner file`);
+  };
+  const released = (await cmdRelease(w.sys, lockOpts(h, 'run-a'))).released;
+  assert.equal(released, true);
+  assert.deepEqual(readdirSync(h.ports), []);
+  assert.ok(w.sleeps.length <= 1, `release slept ${w.sleeps.length} times`);
+  rmSync(h.home, { recursive: true });
+});
+
+test('takeOverStale clears a future-dated mutex and a mutex up to 30 seconds ahead is kept', async () => {
+  const { h, w, judged } = await staleHolderWorld();
+  // 20 seconds ahead is within the 30 second allowance: a live owner, left alone.
+  holdMutex(h, T0 + 20_000);
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), false);
+  assert.equal(existsSync(mutexPath(h)), true);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  // Past the allowance it is cleared like an old one, then the next call takes the stale holder over.
+  clearMutex(h);
+  holdMutex(h, T0 + TAKEOVER_MUTEX_MS + 1000);
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), false);
+  assert.equal(existsSync(mutexPath(h)), false);
+  assert.equal(takeOverStale(w.sys, lockOpts(h, 'run-b'), judged), true);
+  assert.equal(existsSync(join(h.ports, String(UNUSED_PORT))), false);
   rmSync(h.home, { recursive: true });
 });

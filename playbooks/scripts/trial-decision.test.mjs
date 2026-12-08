@@ -292,3 +292,32 @@ test('CLI: an unreadable or malformed recipe exits 2 with no verdict', () => {
   const noValue = spawnSync('node', [SCRIPT, '-', '--recipe'], { input: '{}', encoding: 'utf8' });
   assert.equal(noValue.status, 2);
 });
+
+test('merge_after: absent and null give the verdict of an old input', () => {
+  const base = decide(input());
+  assert.equal(base.would_merge, true);
+  assert.deepEqual(decide(input({ merge_after: null })), base);
+  assert.deepEqual(decide(input({ merge_after: undefined })), base);
+});
+
+test('merge_after: a ref hands over with that reason', () => {
+  const r = handsOver(input({ merge_after: 'codysseydev/codyssey#1090' }), 'merge after codysseydev/codyssey#1090, which is not merged');
+  assert.deepEqual(r.reasons, ['merge after codysseydev/codyssey#1090, which is not merged']);
+});
+
+test('merge_after: a malformed value is an input error', () => {
+  for (const bad of ['', 'soon', '#12', 'o/r', 'o/r#x', 12, true, {}, ['o/r#1']]) {
+    assert.throws(() => decide(input({ merge_after: bad })), InputError, JSON.stringify(bad));
+  }
+});
+
+test('CLI: merge_after prints would_merge false; a malformed value exits 2', () => {
+  const run = (merge_after) => spawnSync('node', [SCRIPT, '-'], { input: JSON.stringify(input({ merge_after })), encoding: 'utf8' });
+  const handed = run('o/backend#7');
+  assert.equal(handed.status, 0);
+  assert.equal(JSON.parse(handed.stdout).would_merge, false);
+  const bad = run(7);
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stdout, '');
+  assert.match(bad.stderr, /^trial-decision: merge_after must be/);
+});

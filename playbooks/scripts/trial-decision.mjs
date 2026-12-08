@@ -9,6 +9,10 @@
 // With --recipe, every check named in the recipe's `checks` list must appear in evidence.gates,
 // or the verdict is hand over. Without it, `why` notes that there was no recipe to check against.
 //
+// Optional input `merge_after`: absent, null, or an `owner/name#n` string naming the PR this one must
+// merge after (the `Merge after:` line of a Builds on: run). A string hands over: the named PR is
+// not merged. Any other value is malformed input.
+//
 // Prints {"would_merge": bool, "why": "...", "reasons": [...]} on stdout and exits 0. Malformed or missing
 // input fields: one message on stderr, exit 2, no verdict (fail closed).
 import { readFileSync } from 'node:fs';
@@ -103,7 +107,12 @@ export function validate(input) {
   });
   const mergeable = typeof input.mergeable === 'string' ? input.mergeable.toLowerCase() : input.mergeable;
   need(MERGEABLE.includes(mergeable), `mergeable must be one of ${MERGEABLE.join(', ')} (any case)`);
+  need(
+    input.merge_after == null || (typeof input.merge_after === 'string' && /^[\w.-]+\/[\w.-]+#\d+$/.test(input.merge_after)),
+    'merge_after must be null, absent or an owner/name#n string',
+  );
   return {
+    merge_after: input.merge_after ?? null,
     head, evSha, clean_tree: input.clean_tree, gates, flagged, confidence: input.confidence,
     adr_open: input.adr_open, ui, reviews, mergeable, kind: input.kind,
     requires_kanon_audit: input.requires_kanon_audit,
@@ -169,6 +178,7 @@ export function decide(input, recipeChecks) {
     if (r.open_findings !== 0) reasons.push(`Review ${r.name} has ${plural(r.open_findings, 'open finding')}.`);
   }
   if (v.mergeable !== 'mergeable') reasons.push(`The PR is ${v.mergeable}, not mergeable.`);
+  if (v.merge_after) reasons.push(`merge after ${v.merge_after}, which is not merged`);
 
   if (reasons.length === 0) {
     const why = `Every check holds at ${short}: ${plural(v.gates.length, 'gate')} pass, no trusted files changed, confidence high, ${plural(v.reviews.length, 'review')} complete.`;
