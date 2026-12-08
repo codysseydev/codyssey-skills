@@ -375,6 +375,7 @@ const gone = (e) => e.code === 'ENOENT';
 // Returns the token when this call took the mutex, else undefined and the caller polls again.
 // Invariant: only the caller that unlinks <token>.owner may clear that generation, so a waiter
 // that judged an old generation stale cannot touch a newer one (its unlink finds no such file).
+// Staleness is judged by the owner file's distance from now in both directions.
 function tryTakeMutex(sys, o) {
   const mutex = mutexPath(o);
   const token = randomBytes(8).toString('hex');
@@ -392,7 +393,8 @@ function tryTakeMutex(sys, o) {
     const owner = readdirSync(mutex).find((f) => f.endsWith(OWNER_SUFFIX));
     if (owner === undefined) return undefined; // an owner is clearing it, or it was just cleared
     const modified = statSync(join(mutex, owner)).mtimeMs;
-    if (sys.now() - modified > TAKEOVER_MUTEX_MS) {
+    // Distance in both directions: a clock stepped back or a skewed file system leaves a future mtime.
+    if (Math.abs(sys.now() - modified) > TAKEOVER_MUTEX_MS) {
       unlinkSync(join(mutex, owner)); // one winner per generation, ENOENT for the rest
       dropMutexFolder(mutex);
     }
