@@ -300,6 +300,22 @@ test('reap ignores a claim for another issue', async () => {
   rmSync(locks, { recursive: true });
 });
 
+test('#235: reap kills a factory server whose only claim is more than 4 hours ahead, and leaves one an hour ahead alone', async () => {
+  const kept = tmp();
+  lockDir(kept, 'codysseydev-codyssey-frontend-1040', new Date(T0 + 3600 * 1000).toISOString());
+  const wk = wtWorld();
+  const rk = await cmdReap(wk.sys, opts({ locks: kept }));
+  assert.deepEqual([rk.reaped, rk.reason], [[], 'live-claim']);
+  assert.deepEqual(wk.kills, []);
+  rmSync(kept, { recursive: true });
+  const taken = tmp();
+  lockDir(taken, 'codysseydev-codyssey-frontend-1040', new Date(T0 + 4 * 3600 * 1000 + 1000).toISOString());
+  const wt = wtWorld();
+  const rt = await cmdReap(wt.sys, opts({ locks: taken }));
+  assert.deepEqual(rt.reaped.sort(), [100, 101, 102, 103]);
+  rmSync(taken, { recursive: true });
+});
+
 test('reap leaves a non-factory listener alone and exits ok when nothing listens', async () => {
   const w = fakeWorld();
   const r = await cmdReap(w.sys, opts());
@@ -325,6 +341,12 @@ test('helpers: path and claim rules', () => {
   assert.equal(isLiveClaim(new Date(T0 - 4 * 3600 * 1000).toISOString(), T0), true);
   assert.equal(isLiveClaim(new Date(T0 - 4 * 3600 * 1000 - 1000).toISOString(), T0), false);
   assert.equal(isLiveClaim('nope', T0), false);
+});
+
+test('#235: isLiveClaim judges claimed_at by its distance from now in both directions', () => {
+  assert.equal(isLiveClaim(new Date(T0 + 4 * 3600 * 1000).toISOString(), T0), true);
+  assert.equal(isLiveClaim(new Date(T0 - 4 * 3600 * 1000).toISOString(), T0), true);
+  assert.equal(isLiveClaim(new Date(T0 + 4 * 3600 * 1000 + 1000).toISOString(), T0), false);
 });
 
 test('parseArgs defaults and usage errors', () => {
@@ -802,6 +824,37 @@ test('a port folder without holder.json is held for 60 seconds, then taken over'
     const w = lockWorld();
     if (live) await assert.rejects(cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })), LockTimeoutError);
     else assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 }))).taken, true);
+    rmSync(h.home, { recursive: true });
+  }
+});
+
+test('#235: a holder whose claimed_at is more than 4 hours ahead is taken over, one an hour ahead is kept', async () => {
+  const h = lockHome();
+  const w = lockWorld();
+  claim(h, 'run-a', 167);
+  await cmdLock(w.sys, lockOpts(h, 'run-a'));
+  claim(h, 'run-b', 168);
+  const claimAhead = (ms) => writeFileSync(join(h.locks, lockName(REPO, 167), 'claim.json'), JSON.stringify({ repo: REPO, issue: 167, run_id: 'run-a', claimed_at: new Date(T0 + ms).toISOString() }));
+  claimAhead(H);
+  await assert.rejects(cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })), LockTimeoutError);
+  assert.equal(readHolder(h).run_id, 'run-a');
+  claimAhead(4 * H + 1000);
+  const r = await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })).catch((e) => e);
+  assert.equal(r.taken, true);
+  assert.equal(readHolder(h).run_id, 'run-b');
+  rmSync(h.home, { recursive: true });
+});
+
+test('#235: a port folder without holder.json dated more than 60 seconds ahead is taken over, one 10 seconds ahead is kept', async () => {
+  for (const [aheadMs, live] of [[10_000, true], [61_000, false]]) {
+    const h = lockHome();
+    claim(h, 'run-b', 168);
+    const dir = join(h.ports, String(UNUSED_PORT));
+    mkdirSync(dir, { recursive: true });
+    utimesSync(dir, new Date(T0 + aheadMs), new Date(T0 + aheadMs));
+    const w = lockWorld();
+    if (live) await assert.rejects(cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })), LockTimeoutError);
+    else assert.equal((await cmdLock(w.sys, lockOpts(h, 'run-b', { lockWaitS: 0 })).catch((e) => e)).taken, true, `ahead ${aheadMs}: taken over`);
     rmSync(h.home, { recursive: true });
   }
 });

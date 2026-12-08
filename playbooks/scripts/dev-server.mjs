@@ -202,7 +202,8 @@ export function lockMatchesWorktree(lock, worktree) {
 
 export function isLiveClaim(claimedAt, nowMs) {
   const t = Date.parse(claimedAt);
-  return !Number.isNaN(t) && nowMs - t <= STALE_MS;
+  // Distance in both directions: a clock stepped back or a skewed file system leaves a future claimed_at.
+  return !Number.isNaN(t) && Math.abs(nowMs - t) <= STALE_MS;
 }
 
 // ---------- boundary (lsof, ps, kill, clock, filesystem) ----------
@@ -360,7 +361,8 @@ function portState(sys, o) {
     return { state: 'free' };
   }
   const holder = readJson(holderFile(o), undefined);
-  const live = holder ? holderIsLive(o, holder, sys.now()) : sys.now() - st.mtimeMs <= HOLDERLESS_GRACE_MS;
+  // Distance in both directions: a clock stepped back or a skewed file system leaves a future folder mtime.
+  const live = holder ? holderIsLive(o, holder, sys.now()) : Math.abs(sys.now() - st.mtimeMs) <= HOLDERLESS_GRACE_MS;
   return { state: live ? 'live' : 'stale', holder };
 }
 
