@@ -8,6 +8,7 @@
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //   node pick-up.mjs busy    --repo <owner/name> [--repo ...]
 //   node pick-up.mjs family  --repo <owner/name> --issue <n>
+//   node pick-up.mjs builds-on --repo <owner/name> --issue <n>
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
 // (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
@@ -62,11 +63,23 @@
 // closes it. That PR's head must be in the ref's own repo and its author an OWNER, MEMBER or
 // COLLABORATOR, else the issue waits (`builds on <ref>: <why>`). A merged PR or a closed issue counts
 // as done. Only the open plan and implement path reads it, after the `Depends on:` loop; an issue with
-// a `Children:` line and the archive paths skip it. claim and list output `builds_on`: `null` without
-// the line (and on any archive action), `{ref, open: false}` when done, and
-// `{ref, open: true, pr, head_ref, head_sha}` in branch mode, where the run serves the PR head.
-// A resumed claim reads the ref again; it omits `builds_on` when the issue read failed, or when the
-// ref no longer qualifies, as it omits `parent` and `children`.
+// a `Children:` line and the archive paths skip it (a split issue's children carry their own line).
+// For an issue ref only an open PR whose base repo is the ref's repo counts. `builds_on` has one shape
+// per state:
+//   null                                        no `Builds on:` line, or the action does not read it
+//                                               (archive, an issue with a `Children:` line)
+//   {ref, open: false}                          the ref is merged or closed; serve origin/main
+//   {ref, open: true, pr, head_ref, head_sha}   branch mode; serve the PR head
+//   {ref, blocked: <reason>}                    the line is present but does not qualify now, also
+//                                               when unreadable; for an unparseable line
+//                                               `{ref: null, blocked: 'unparseable Builds on: ...'}`
+//   absent                                      a resumed claim whose issue read failed, as `parent`
+//                                               and `children` are absent then
+// claim and list output the first three. On a normal or --only claim and in list a blocked verdict
+// makes the issue not eligible. A resumed claim reads the ref again and may carry the blocked shape,
+// because the run already holds the issue; a run that gets `blocked` stops with a question and never
+// falls back to origin/main. `builds-on` prints {repo, issue, builds_on} for one issue, open or
+// closed, and writes nothing (no label, comment, lock or dashboard post).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -338,9 +351,9 @@ export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn }) {
     if (s === 'CLOSED_UNMERGED') return { eligible: false, reason: `dependency ${name} is a PR closed without merging` };
     return { eligible: false, reason: `dependency ${name} unreadable` };
   }
+  if (children?.present) return childrenVerdict(children, depState);
   const builds = parseBuildsOn(issue.body, repo);
   if (builds.invalid.length) return { eligible: false, reason: `unparseable Builds on: ${builds.invalid.join(' ')}` };
-  if (children?.present) return childrenVerdict(children, depState);
   const action = approved ? 'implement' : 'plan';
   if (!builds.ref) return { eligible: true, action, builds_on: null };
   const v = buildsOn(builds.ref);
@@ -369,7 +382,7 @@ export function attemptFromTimeline(events) {
 
 // ---------- boundary (gh + filesystem + clock) ----------
 
-const PR_FIELDS = 'state headRefName headRefOid authorAssociation headRepository { nameWithOwner }';
+const PR_FIELDS = 'state headRefName headRefOid authorAssociation headRepository { nameWithOwner } baseRepository { nameWithOwner }';
 const BUILDS_ON_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issueOrPullRequest(number: $number) {
@@ -436,7 +449,7 @@ export function makeGh(run = defaultRun) {
       }
       if (node?.__typename === 'Issue') {
         const open_prs = (node.closedByPullRequestsReferences?.nodes ?? [])
-          .filter((p) => p?.state === 'OPEN')
+          .filter((p) => p?.state === 'OPEN' && p.baseRepository?.nameWithOwner?.toLowerCase() === ref.repo.toLowerCase())
           .map((p) => ({ number: p.number, ...head(p) }));
         return { kind: 'issue', state: node.state, open_prs };
       }
@@ -853,16 +866,31 @@ function familyOf(body, repo) {
   return { parent: ref ? refName(ref) : null, children: parseChildren(body, repo).refs.map(refName) };
 }
 
-// The resumed claim's `{builds_on}`, read again because the PR head may have moved. Undefined (field
-// omitted) when the line is unparseable or no longer qualifies; null without a line or on an archive.
-function resumedBuildsOn(d, body, repo, action) {
+// The `builds_on` value for an issue body, read fresh because the PR head may have moved. `action`
+// 'archive' never reads the line; neither does an issue with a `Children:` line.
+function buildsOnState(d, issue, repo, action) {
+  const { body } = issue;
   const { ref, invalid } = parseBuildsOn(body, repo);
-  if (invalid.length) return undefined;
-  if (!ref || action === 'archive') return { builds_on: null };
-  const v = readBuildsOn(d, ref);
-  if (v.status === 'blocked') return undefined;
+  if (invalid.length) return { ref: null, blocked: `unparseable Builds on: ${invalid.join(' ')}` };
+  const split = labelNames(issue).includes('plan-approved') && parseChildren(body, repo).present;
+  if (!ref || action === 'archive' || split) return null;
   const name = refName(ref);
-  return { builds_on: v.status === 'done' ? { ref: name, open: false } : { ref: name, open: true, pr: v.pr, head_ref: v.head_ref, head_sha: v.head_sha } };
+  const v = readBuildsOn(d, ref);
+  if (v.status === 'blocked') return { ref: name, blocked: v.reason };
+  if (v.status === 'done') return { ref: name, open: false };
+  return { ref: name, open: true, pr: v.pr, head_ref: v.head_ref, head_sha: v.head_sha };
+}
+
+// `builds-on` prints one issue's `builds_on`, open or closed. A missing issue or a PR throws.
+export function cmdBuildsOn(d, { repo, issue }) {
+  let found;
+  try {
+    found = d.gh.getIssue(repo, issue);
+  } catch (e) {
+    throw isNotFound(e) ? new Error(`${repo}#${issue} not found`) : new Error(oneLine(e));
+  }
+  if (!found) throw new Error(`${repo}#${issue} not found`);
+  return { repo, issue, builds_on: buildsOnState(d, found, repo) };
 }
 
 // Takes over a resumable lock for a new run: {status: 'claimed', resumed: true, ...} or undefined when
@@ -883,13 +911,13 @@ async function adoptLock(d, found, { runId, dryRun, stale, handStarted }) {
   }
   let title;
   let family; // {parent, children} from the same read; omitted when the read failed
-  let buildsOn; // {builds_on} from a fresh read of the ref; omitted when it fails or does not qualify
+  let buildsOn; // {builds_on} from a fresh read of the ref; omitted when the issue read failed
   try {
     const read = d.gh.getIssue(repo, issue);
     title = read?.title;
     if (read) {
       family = familyOf(read.body, repo);
-      buildsOn = resumedBuildsOn(d, read.body, repo, claim.action);
+      buildsOn = { builds_on: buildsOnState(d, read, repo, claim.action) };
     }
   } catch {
     /* the title, family and builds_on are only a convenience */
@@ -1191,8 +1219,8 @@ const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release', 'busy', 'family'].includes(cmd)) {
-    throw new UsageError('command must be list, claim, release, busy or family');
+  if (!['list', 'claim', 'release', 'busy', 'family', 'builds-on'].includes(cmd)) {
+    throw new UsageError('command must be list, claim, release, busy, family or builds-on');
   }
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
@@ -1218,12 +1246,12 @@ export function parseArgs(argv) {
     else throw new UsageError(`unknown flag: ${f}`);
   }
   if (!o.repos.length) throw new UsageError('at least one --repo is required');
-  if (cmd === 'family') {
+  if (cmd === 'family' || cmd === 'builds-on') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
-    if (o.repos.length !== 1) throw new UsageError('family takes exactly one --repo');
-    if (o.only || o.dryRun || o.runId) throw new UsageError('family takes only --repo and --issue');
+    if (o.repos.length !== 1) throw new UsageError(`${cmd} takes exactly one --repo`);
+    if (o.only || o.dryRun || o.runId) throw new UsageError(`${cmd} takes only --repo and --issue`);
   }
-  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && !o.runId) throw new UsageError('--run-id is required');
+  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && cmd !== 'builds-on' && !o.runId) throw new UsageError('--run-id is required');
   if (cmd === 'release') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError('release takes exactly one --repo');
@@ -1251,6 +1279,7 @@ export async function main(argv, d = makeDeps()) {
   if (o.cmd === 'list') return cmdList(d, o);
   if (o.cmd === 'busy') return await cmdBusy(d, o);
   if (o.cmd === 'family') return cmdFamily(d, { repo: o.repos[0], issue: o.issue });
+  if (o.cmd === 'builds-on') return cmdBuildsOn(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }
