@@ -1194,13 +1194,13 @@ export async function main(argv, d = makeDeps()) {
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }
 
-// Runs one command line. Returns the exit code: 0 on success, 1 on an unexpected error or a lint
-// problem, 2 on bad usage.
+// Runs one command line. Returns the exit code: 0 on success, 1 on an unexpected error or when
+// `lint` found a problem (the command decides, not the shape of the result), 2 on bad usage.
 export async function cli(argv, d, io) {
   try {
     const out = await main(argv, d);
     io.stdout(JSON.stringify(out));
-    return Array.isArray(out) && out.length ? 1 : 0;
+    return argv[0] === 'lint' && Array.isArray(out) && out.length ? 1 : 0;
   } catch (e) {
     if (e instanceof UsageError) {
       io.stderr(`usage error: ${e.message}`);

@@ -2165,6 +2165,13 @@ test('cli runs an existing command: exit 0 and one JSON line on stdout', async (
   assert.deepEqual(r.err, []);
 });
 
+test('cli list with a non-empty candidate list exits 0', async () => {
+  const { d } = fake({ issues: { [R]: [issue(5), issue(6)] } });
+  const r = await runCli(['list', '--repo', R], d);
+  assert.ok(JSON.parse(r.out[0]).candidates.length > 0);
+  assert.equal(r.code, 0);
+});
+
 test('cli turns a non-usage error from a command into exit 1 and a pick-up failed line', async () => {
   const { d } = fake({ issues: { [R]: [issue(5)] } });
   d.gh.listOpen = () => { throw new Error('gh down'); };
