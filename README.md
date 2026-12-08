@@ -171,6 +171,14 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   `{ref, number, state: "unreadable", error}`). `invalid` holds the tokens on its `Parent:` and
   `Children:` lines that did not parse. It exits 1 with one line on stderr when the issue does
   not exist, is a pull request, or gh fails.
+  `lint --repo <owner/name> [--repo ...]` reads every open `factory` issue of those repos and
+  prints a JSON array of problems, `[]` when there are none: `unparseable` (bad tokens on a
+  `Parent:`, `Children:` or `Depends on:` line), `missing-from-parent` (the parent's `Children:`
+  line does not list the issue), `parent-mismatch` (a listed child's `Parent:` line names another
+  issue or none) and `unreadable` (a parent or child that could not be read). It exits 0 with no
+  problems, 1 when it prints one (or gh fails), 2 on bad usage. A lint during a filing run
+  reports the children not yet on the parent's `Children:` line, because the run files the
+  children before it writes that line.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree (or from `--playwright-from`), so it needs no install of its own.
