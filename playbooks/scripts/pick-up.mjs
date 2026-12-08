@@ -47,6 +47,9 @@
 // has no `dashboard` field, so for busy a failure shows only as the stderr line.
 // FACTORY_CLAUDE_PROJECTS overrides the transcript folder ~/.claude/projects.
 //
+// needs-pr-read is a skip label, except on a CLOSED issue that a merged PR closed: the owner merged
+// the PR, so the issue falls through to the archive logic (the archive run removes the label).
+//
 // Child issues: an issue body may carry `Parent: owner/name#n` (a child) and `Children: #a, #b` (a
 // parent whose plan was split). An unparseable or multi-ref `Parent:` line makes an issue not
 // eligible, open or closed. A plan-approved issue with a `Children:` line is never implemented: while
@@ -250,7 +253,10 @@ export function byPickUpOrder(a, b) {
 // issue: {number, title, state: 'OPEN'|'CLOSED', labels, body, author: {login}, authorAssociation}
 // A missing authorAssociation fails closed.
 // hasLock: boolean. depState: (ref) => 'OPEN' | 'CLOSED' | 'MERGED' | 'CLOSED_UNMERGED' | undefined.
-export function evaluateIssue(issue, repo, { hasLock, depState }) {
+// closedByMergedPr (optional): (issue) => boolean, true when a PR that closed the issue merged. It is
+// asked only for a CLOSED issue with `needs-pr-read`; true lifts that one skip label, so the issue
+// reaches the closed-issue logic below (archive or the Children: rule). Absent or false keeps the skip.
+export function evaluateIssue(issue, repo, { hasLock, depState, closedByMergedPr }) {
   const labels = labelNames(issue);
   if (!labels.includes('factory')) return { eligible: false, reason: 'missing label factory' };
   const assoc = issue.authorAssociation;
@@ -258,7 +264,9 @@ export function evaluateIssue(issue, repo, { hasLock, depState }) {
     return { eligible: false, reason: `untrusted author ${issue.author?.login ?? 'unknown'} (${assoc ?? 'unknown'})` };
   }
   for (const l of SKIP_LABELS) {
-    if (labels.includes(l)) return { eligible: false, reason: `has label ${l}` };
+    if (!labels.includes(l)) continue;
+    if (l === 'needs-pr-read' && String(issue.state).toUpperCase() === 'CLOSED' && closedByMergedPr?.(issue)) continue;
+    return { eligible: false, reason: `has label ${l}` };
   }
   if (hasLock) return { eligible: false, reason: 'locked' };
   const parent = parseParent(issue.body, repo);
@@ -337,6 +345,14 @@ export function makeGh(run = defaultRun) {
     getIssue(repo, n) {
       const i = JSON.parse(run(['api', `repos/${repo}/issues/${n}`]));
       return i.pull_request ? null : normalize(i);
+    },
+    // PRs that closed the issue, [{repo: 'owner/name', number}]. Carries no merged state.
+    closingPrs(repo, n) {
+      const j = JSON.parse(run(['issue', 'view', String(n), '--repo', repo, '--json', 'closedByPullRequestsReferences']));
+      return (j.closedByPullRequestsReferences ?? []).map((p) => ({
+        repo: `${p.repository.owner.login}/${p.repository.name}`,
+        number: p.number,
+      }));
     },
     issueState(repo, n) {
       const i = JSON.parse(run(['api', `repos/${repo}/issues/${n}`]));
@@ -620,9 +636,28 @@ function evaluateRows(d, rows) {
     }
     return cache.get(key);
   };
+  // True when a closing PR of the issue merged. Any failure reads as false (the issue stays skipped).
+  const closingCache = new Map();
+  const closedByMergedPr = (issue, repo) => {
+    const key = `${repo}#${issue.number}`;
+    if (!closingCache.has(key)) {
+      let merged;
+      try {
+        merged = d.gh.closingPrs(repo, issue.number).some((pr) => depState(pr) === 'MERGED');
+      } catch {
+        merged = false;
+      }
+      closingCache.set(key, merged);
+    }
+    return closingCache.get(key);
+  };
   return rows.map((r) => ({
     ...r,
-    result: evaluateIssue(r.issue, r.repo, { hasLock: existsSync(lockPath(d, r.repo, r.issue.number)), depState }),
+    result: evaluateIssue(r.issue, r.repo, {
+      hasLock: existsSync(lockPath(d, r.repo, r.issue.number)),
+      depState,
+      closedByMergedPr: (issue) => closedByMergedPr(issue, r.repo),
+    }),
   }));
 }
 
