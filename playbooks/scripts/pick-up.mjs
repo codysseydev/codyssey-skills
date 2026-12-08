@@ -8,6 +8,7 @@
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //   node pick-up.mjs busy    --repo <owner/name> [--repo ...]
 //   node pick-up.mjs family  --repo <owner/name> --issue <n>
+//   node pick-up.mjs lint    --repo <owner/name> [--repo ...]
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
 // (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
@@ -38,7 +39,14 @@
 // `expired/<lock>.<takenAtMs>.<uuid>`, where the stale sweep moves a lock before it handles it.
 // The sweep also finishes folders a killed sweep left there. One JSON object on stdout, errors on
 // stderr.
-// Exit 0 for every normal outcome, 1 on an unexpected error, 2 on bad usage.
+// Exit 0 for every normal outcome, 1 on an unexpected error (lint also exits 1 when it prints a
+// problem), 2 on bad usage.
+//
+// lint reads the open `factory` issues of its --repo repos and prints a JSON array of broken link
+// lines, [] when there are none: `unparseable` (bad tokens on a Parent:, Children: or Depends on:
+// line), `missing-from-parent` (the parent's Children: line does not list the issue),
+// `parent-mismatch` (a listed child's Parent: line names another issue or none) and `unreadable`
+// (a parent or listed child that could not be read). Closed relatives are read like open ones.
 //
 // claim, release, busy and the stale sweep also POST run events (claimed, released, expired, paused)
 // to the dashboard's /api/runs. FACTORY_DASHBOARD_URL overrides https://factory.codyssey.dev;
@@ -1089,14 +1097,72 @@ export function cmdFamily(d, { repo, issue }) {
   };
 }
 
+// `lint` reports broken link lines on the open `factory` issues of `repos`. Relatives (parents and
+// listed children) may be closed or live in another repo; each is read once, errors included.
+export function cmdLint(d, { repos }) {
+  const subjects = repos.flatMap((repo) => d.gh.listOpen(repo).map((i) => ({ repo, i })));
+  const cache = new Map(subjects.map(({ repo, i }) => [`${repo}#${i.number}`, { issue: i }]));
+  const read = (ref) => {
+    const key = refName(ref);
+    if (!cache.has(key)) {
+      try {
+        const r = d.gh.getIssue(ref.repo, ref.number);
+        cache.set(key, r ? { issue: r } : { error: 'not an issue (a pull request or missing)' });
+      } catch (e) {
+        cache.set(key, { error: oneLine(e) });
+      }
+    }
+    return cache.get(key);
+  };
+  const problems = [];
+  const unreadable = (ref, got) => problems.push({ kind: 'unreadable', ref: refName(ref), error: got.error });
+  for (const { repo, i } of subjects) {
+    const ref = `${repo}#${i.number}`;
+    const depends = parseDependsOn(i.body, repo);
+    const children = parseChildren(i.body, repo);
+    const parent = parseParent(i.body, repo);
+    for (const [line, bad] of [['Parent', parent.invalid], ['Children', children.invalid], ['Depends on', depends.invalid]]) {
+      if (bad.length) problems.push({ kind: 'unparseable', ref, line, tokens: bad });
+    }
+    if (parent.ref) {
+      const got = read(parent.ref);
+      if (got.error) unreadable(parent.ref, got);
+      else if (!parseChildren(got.issue.body, parent.ref.repo).refs.some((c) => refName(c) === ref)) {
+        problems.push({ kind: 'missing-from-parent', ref, parent: refName(parent.ref) });
+      }
+    }
+    for (const child of children.refs) {
+      const got = read(child);
+      if (got.error) {
+        unreadable(child, got);
+        continue;
+      }
+      const childParent = parseParent(got.issue.body, child.repo).ref;
+      if (!childParent || refName(childParent) !== ref) {
+        problems.push({ kind: 'parent-mismatch', ref, child: refName(child), child_parent: childParent && refName(childParent) });
+      }
+    }
+  }
+  const at = (ref) => {
+    const [r, n] = ref.split('#');
+    return [r, Number(n)];
+  };
+  const unique = [...new Map(problems.map((p) => [JSON.stringify(p), p])).values()];
+  return unique.sort((a, b) => {
+    const [ar, an] = at(a.ref);
+    const [br, bn] = at(b.ref);
+    return (ar < br ? -1 : ar > br ? 1 : 0) || an - bn || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);
+  });
+}
+
 // ---------- CLI ----------
 
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release', 'busy', 'family'].includes(cmd)) {
-    throw new UsageError('command must be list, claim, release, busy or family');
+  if (!['list', 'claim', 'release', 'busy', 'family', 'lint'].includes(cmd)) {
+    throw new UsageError('command must be list, claim, release, busy, family or lint');
   }
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
@@ -1127,7 +1193,10 @@ export function parseArgs(argv) {
     if (o.repos.length !== 1) throw new UsageError('family takes exactly one --repo');
     if (o.only || o.dryRun || o.runId) throw new UsageError('family takes only --repo and --issue');
   }
-  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && !o.runId) throw new UsageError('--run-id is required');
+  if (cmd === 'lint' && (o.only || o.dryRun || o.runId || o.issue !== undefined)) {
+    throw new UsageError('lint takes only --repo');
+  }
+  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && cmd !== 'lint' && !o.runId) throw new UsageError('--run-id is required');
   if (cmd === 'release') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError('release takes exactly one --repo');
@@ -1155,15 +1224,18 @@ export async function main(argv, d = makeDeps()) {
   if (o.cmd === 'list') return cmdList(d, o);
   if (o.cmd === 'busy') return await cmdBusy(d, o);
   if (o.cmd === 'family') return cmdFamily(d, { repo: o.repos[0], issue: o.issue });
+  if (o.cmd === 'lint') return cmdLint(d, o);
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }
 
-// Runs one command line. Returns the exit code: 0 on success, 1 on an unexpected error, 2 on bad usage.
+// Runs one command line. Returns the exit code: 0 on success, 1 on an unexpected error or when
+// `lint` found a problem (the command decides, not the shape of the result), 2 on bad usage.
 export async function cli(argv, d, io) {
   try {
-    io.stdout(JSON.stringify(await main(argv, d)));
-    return 0;
+    const out = await main(argv, d);
+    io.stdout(JSON.stringify(out));
+    return argv[0] === 'lint' && Array.isArray(out) && out.length ? 1 : 0;
   } catch (e) {
     if (e instanceof UsageError) {
       io.stderr(`usage error: ${e.message}`);

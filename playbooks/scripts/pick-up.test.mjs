@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
-  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
+  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
 } from './pick-up.mjs';
 
 const R = 'o/r';
@@ -2170,6 +2170,13 @@ test('cli runs an existing command: exit 0 and one JSON line on stdout', async (
   assert.deepEqual(r.err, []);
 });
 
+test('cli list with a non-empty candidate list exits 0', async () => {
+  const { d } = fake({ issues: { [R]: [issue(5), issue(6)] } });
+  const r = await runCli(['list', '--repo', R], d);
+  assert.ok(JSON.parse(r.out[0]).candidates.length > 0);
+  assert.equal(r.code, 0);
+});
+
 test('cli turns a non-usage error from a command into exit 1 and a pick-up failed line', async () => {
   const { d } = fake({ issues: { [R]: [issue(5)] } });
   d.gh.listOpen = () => { throw new Error('gh down'); };
@@ -2228,6 +2235,182 @@ test('family usage errors exit 2', async () => {
   for (const argv of [['family', '--repo', R], ['family', '--repo', R, '--repo', 'o/s', '--issue', '1'], ['family', '--repo', R, '--issue', '1', '--dry-run']]) {
     assert.throws(() => parseArgs(argv), UsageError);
     assert.equal((await runCli(argv, d)).code, 2);
+  }
+});
+
+// ---------- lint ----------
+
+const lintCli = (d, ...repos) => runCli(['lint', ...repos.flatMap((r) => ['--repo', r])], d);
+const lintOut = (r) => JSON.parse(r.out[0]);
+
+test('lint prints [] and exits 0 for repos with no problems', async () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2, #3\nDepends on: none' }),
+    issue(2, ['factory'], { body: 'Parent: #1' }),
+    issue(3, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+    issue(4),
+  ] } });
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, ['[]']);
+});
+
+test('lint reports Parent: soon as unparseable with the bad tokens', async () => {
+  const { d } = fake({ issues: { [R]: [issue(1, ['factory'], { body: 'Parent: soon' })] } });
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lintOut(r), [{ kind: 'unparseable', ref: 'o/r#1', line: 'Parent', tokens: ['soon'] }]);
+});
+
+test('lint reports Children: #2 later as unparseable and still checks #2', async () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2 later' }),
+    issue(2, ['factory']),
+  ] } });
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 1);
+  assert.deepEqual(lintOut(r), [
+    { kind: 'parent-mismatch', ref: 'o/r#1', child: 'o/r#2', child_parent: null },
+    { kind: 'unparseable', ref: 'o/r#1', line: 'Children', tokens: ['later'] },
+  ]);
+});
+
+test('lint still checks the ref on a Parent: line that also has bad tokens', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: none' }),
+    issue(2, ['factory'], { body: 'Parent: #1 soon' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [
+    { kind: 'missing-from-parent', ref: 'o/r#2', parent: 'o/r#1' },
+    { kind: 'unparseable', ref: 'o/r#2', line: 'Parent', tokens: ['soon'] },
+  ]);
+});
+
+test('lint reports an unparseable Depends on: line', () => {
+  const { d } = fake({ issues: { [R]: [issue(1, ['factory'], { body: 'Depends on: #2, someday' })] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [{ kind: 'unparseable', ref: 'o/r#1', line: 'Depends on', tokens: ['someday'] }]);
+});
+
+test('lint reports a child missing from its parent Children: line', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #3' }),
+    issue(2, ['factory'], { body: 'Parent: #1' }),
+    issue(3, ['factory'], { body: 'Parent: #1' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [{ kind: 'missing-from-parent', ref: 'o/r#2', parent: 'o/r#1' }]);
+});
+
+test('lint reports a child whose parent has no Children: line', () => {
+  const { d } = fake({ issues: { [R]: [issue(1), issue(2, ['factory'], { body: 'Parent: #1' })] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [{ kind: 'missing-from-parent', ref: 'o/r#2', parent: 'o/r#1' }]);
+});
+
+test('lint reports a listed child whose Parent: names another issue, or none', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2, #3' }),
+    issue(2, ['factory'], { body: 'Parent: #5' }),
+    issue(3, ['factory']),
+    issue(5, ['factory'], { body: 'Children: #2' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), [
+    { kind: 'parent-mismatch', ref: 'o/r#1', child: 'o/r#2', child_parent: 'o/r#5' },
+    { kind: 'parent-mismatch', ref: 'o/r#1', child: 'o/r#3', child_parent: null },
+  ]);
+});
+
+test('lint reports an unreadable relative once, whether gh throws or the number is a PR', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #7' }),
+    issue(2, ['factory'], { body: 'Parent: #8' }),
+    issue(3, ['factory'], { body: 'Parent: #8' }),
+  ] } });
+  d.gh.getIssue = (repo, n) => {
+    if (n === 7) throw Object.assign(new Error('x'), { stderr: 'gh: HTTP 502\nmore' });
+    return null;
+  };
+  const out = cmdLint(d, { repos: [R] });
+  assert.deepEqual(out, [
+    { kind: 'unreadable', ref: 'o/r#7', error: 'gh: HTTP 502' },
+    { kind: 'unreadable', ref: 'o/r#8', error: 'not an issue (a pull request or missing)' },
+  ]);
+});
+
+test('lint reads each relative once', () => {
+  const { d, calls } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2, #3' }),
+    issue(4, ['factory'], { body: 'Children: #2' }),
+    issue(2, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+    issue(3, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+  ] } });
+  cmdLint(d, { repos: [R] });
+  assert.deepEqual(calls.filter(([n]) => n === 'getIssue').map(([, , n]) => n).sort(), [2, 3]);
+});
+
+test('lint does not flag a closed child that is consistent', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Children: #2' }),
+    issue(2, ['factory'], { state: 'CLOSED', body: 'Parent: #1' }),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), []);
+});
+
+test('lint checks a cross-repo parent across two --repo flags', async () => {
+  const { d } = fake({ issues: {
+    [R]: [issue(1, ['factory'], { body: 'Children: x/y#2' })],
+    'x/y': [issue(2, ['factory'], { body: 'Parent: o/r#1' }), issue(3, ['factory'], { body: 'Parent: o/r#1' })],
+  } });
+  const r = await lintCli(d, R, 'x/y');
+  assert.equal(r.code, 1);
+  assert.deepEqual(lintOut(r), [{ kind: 'missing-from-parent', ref: 'x/y#3', parent: 'o/r#1' }]);
+});
+
+test('lint reads a relative in a repo that is not passed as --repo', () => {
+  const { d } = fake({ issues: {
+    [R]: [issue(2, ['factory'], { body: 'Parent: x/y#9' })],
+    'x/y': [issue(9, ['factory'], { body: 'Children: o/r#2' })],
+  } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }), []);
+});
+
+test('lint sorts by repo, then issue number, then kind', () => {
+  const { d } = fake({ issues: {
+    [R]: [
+      issue(10, ['factory'], { body: 'Parent: soon' }),
+      issue(9, ['factory'], { body: 'Parent: later' }),
+    ],
+    'a/b': [issue(20, ['factory'], { body: 'Parent: never' })],
+  } });
+  assert.deepEqual(cmdLint(d, { repos: [R, 'a/b'] }).map((p) => p.ref), ['a/b#20', 'o/r#9', 'o/r#10']);
+});
+
+test('lint sorts the kinds of one issue', () => {
+  const { d } = fake({ issues: { [R]: [
+    issue(1, ['factory'], { body: 'Parent: #2 soon\nChildren: #3' }),
+    issue(2),
+    issue(3),
+  ] } });
+  assert.deepEqual(cmdLint(d, { repos: [R] }).map((p) => p.kind), ['missing-from-parent', 'parent-mismatch', 'unparseable']);
+});
+
+test('lint with a listOpen failure exits 1 with a stderr line and no stdout', async () => {
+  const { d } = fake();
+  d.gh.listOpen = () => { throw Object.assign(new Error('x'), { stderr: 'gh: HTTP 500' }); };
+  const r = await lintCli(d, R);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, []);
+  assert.deepEqual(r.err, ['pick-up failed: gh: HTTP 500']);
+});
+
+test('lint usage errors exit 2', async () => {
+  const { d } = fake();
+  for (const argv of [
+    ['lint'], ['lint', '--repo', R, '--run-id', 'x'], ['lint', '--repo', R, '--issue', '1'],
+    ['lint', '--repo', R, '--only', 'o/r#1'], ['lint', '--repo', R, '--dry-run'],
+  ]) {
+    assert.throws(() => parseArgs(argv), UsageError);
+    const r = await runCli(argv, d);
+    assert.equal(r.code, 2);
+    assert.deepEqual(r.out, []);
   }
 });
 
