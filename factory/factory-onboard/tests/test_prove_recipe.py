@@ -194,6 +194,21 @@ class ProveOptionsTest(unittest.TestCase):
         code, ev, _ = self.run_script(repo)
         self.assertEqual(code, 0, ev)
 
+    def test_rev_already_on_origin_main_diffs_against_first_parent(self):
+        recipe = ("version: 1\nchecks:\n  - name: pr-diff\n"
+                  "    run: test \"$(git diff --name-only origin/main...HEAD)\" = pr-change.txt\n")
+        repo = make_repo(recipe, untracked=False)
+        with open(os.path.join(repo, "pr-change.txt"), "w") as f:
+            f.write("x")
+        subprocess.run(["git", "add", "pr-change.txt"], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-q", "-m", "squash merge"], cwd=repo, check=True, capture_output=True)
+        merge = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True,
+                               text=True).stdout.strip()
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", merge], cwd=repo, check=True)
+        code, ev, _ = self.run_script(repo, "--rev", merge)
+        self.assertEqual(code, 0, ev)
+        self.assertTrue(ev["steps"][0]["passed"])
+
     def test_no_remote_refs_still_passes(self):
         code, ev, _ = self.run_script(make_repo(GOOD))
         self.assertEqual(code, 0, ev)
