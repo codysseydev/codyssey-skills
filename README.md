@@ -168,7 +168,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   for `/factory-run` whether or not it is armed.
   `family --repo <owner/name> --issue <n>` prints `{ref, title, state, parent, children,
   invalid}` for one issue (a relative is `{ref, number, title, state, labels}`, or
-  `{ref, number, state: "unreadable", error}`) and exits 1 when the issue does not exist.
+  `{ref, number, state: "unreadable", error}`). `invalid` holds the tokens on its `Parent:` and
+  `Children:` lines that did not parse. It exits 1 with one line on stderr when the issue does
+  not exist, is a pull request, or gh fails.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree (or from `--playwright-from`), so it needs no install of its own.

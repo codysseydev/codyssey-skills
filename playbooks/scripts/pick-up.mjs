@@ -1140,8 +1140,9 @@ export async function cli(argv, d, io) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  process.exitCode = await cli(process.argv.slice(2), makeDeps(), {
+  const code = await cli(process.argv.slice(2), makeDeps(), {
     stdout: (line) => console.log(line),
     stderr: (line) => console.error(line),
   });
+  if (code !== 0) process.exit(code);
 }

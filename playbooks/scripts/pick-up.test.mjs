@@ -2148,11 +2148,31 @@ test('family marks an unreadable child and still succeeds', async () => {
   assert.deepEqual(kids[1], { ref: 'o/r#12', number: 12, state: 'unreadable', error: 'gh: HTTP 500' });
 });
 
-test('family marks a missing child unreadable', () => {
+test('family marks a missing parent unreadable', () => {
   const { d } = fake({ issues: { [R]: [issue(9, ['factory'], { body: 'Parent: #77' })] } });
   const out = cmdFamily(d, { repo: R, issue: 9 });
   assert.equal(out.parent.state, 'unreadable');
   assert.equal(out.parent.number, 77);
+  assert.equal(out.parent.error, 'not an issue (a pull request or missing)');
+});
+
+test('cli runs an existing command: exit 0 and one JSON line on stdout', async () => {
+  const { d } = fake({ issues: { [R]: [issue(5)] } });
+  const r = await runCli(['list', '--repo', R], d);
+  assert.equal(r.code, 0);
+  assert.equal(r.out.length, 1);
+  assert.equal(JSON.parse(r.out[0]).candidates.length, 1);
+  assert.deepEqual(r.err, []);
+});
+
+test('cli turns a non-usage error from a command into exit 1 and a pick-up failed line', async () => {
+  const { d } = fake({ issues: { [R]: [issue(5)] } });
+  d.gh.listOpen = () => { throw new Error('gh down'); };
+  const r = await runCli(['list', '--repo', R], d);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, []);
+  assert.equal(r.err.length, 1);
+  assert.ok(r.err[0].startsWith('pick-up failed: '));
 });
 
 test('family reports bad tokens in invalid next to the refs that parse', () => {
