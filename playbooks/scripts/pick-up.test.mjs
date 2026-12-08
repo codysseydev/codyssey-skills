@@ -577,6 +577,68 @@ test('release by the owner removes label, comments and deletes the lock', async 
   assert.ok(calls.some(([n, , , b]) => n === 'comment' && b === `Released by factory run me at ${new Date(T0).toISOString()}.`));
 });
 
+const claimComment = (run) => ({ event: 'commented', user: { login: 'me' }, body: `Claimed by factory run ${run} at ${ISO0}. Action: implement.`, created_at: ISO0 });
+const labeledEv = (name) => ({ event: 'labeled', actor: { login: 'me' }, label: { name }, created_at: ISO0 });
+const commentEv = (body) => ({ event: 'commented', user: { login: 'me' }, body, created_at: ISO0 });
+const stopFixture = async (timeline) => {
+  const f = fake({ timelines: { [`${R}#1`]: timeline } });
+  const dir = writeLock(f.stateDir, R, 1, 'me', new Date(T0).toISOString());
+  const out = await cmdRelease(f.d, { repo: R, issue: 1, runId: 'me' });
+  return { ...f, dir, out };
+};
+
+test('release with a stop label and a later comment holding the run id releases', async () => {
+  const { out, dir } = await stopFixture([claimComment('me'), commentEv('PR #3 waits for the owner. Run me.'), labeledEv('needs-pr-read')]);
+  assert.equal(out.status, 'released');
+  assert.equal(existsSync(dir), false);
+});
+
+test('release with a stop label and no comment refuses, keeps the lock and factory-running, and exits 1', async () => {
+  const { out, dir, calls, events } = await stopFixture([claimComment('me'), labeledEv('needs-pr-read')]);
+  assert.equal(out.status, 'stop_comment_missing');
+  assert.deepEqual(out.stop_labels, ['needs-pr-read']);
+  assert.match(out.message, /run id me/);
+  assert.equal(existsSync(dir), true);
+  assert.ok(!calls.some(([n]) => n === 'removeLabel' || n === 'comment'));
+  assert.equal(events.length, 0);
+  const err = [];
+  const f = fake({ timelines: { [`${R}#1`]: [claimComment('me'), labeledEv('factory-failed')] } });
+  writeLock(f.stateDir, R, 1, 'me', new Date(T0).toISOString());
+  const code = await cli(['release', '--repo', R, '--issue', '1', '--run-id', 'me'], f.d, { stdout: () => {}, stderr: (l) => err.push(l) });
+  assert.equal(code, 1);
+  assert.match(err[0], /factory-failed/);
+});
+
+test('release refuses when the only later comment lacks the run id', async () => {
+  const { out, dir } = await stopFixture([claimComment('me'), commentEv('Answer: option 1'), labeledEv('needs-decision')]);
+  assert.equal(out.status, 'stop_comment_missing');
+  assert.equal(existsSync(dir), true);
+});
+
+test('release does not count the claim comment or a comment before the claim as the stop comment', async () => {
+  const { out } = await stopFixture([commentEv('old comment for run me'), claimComment('me'), labeledEv('needs-plan-approval')]);
+  assert.equal(out.status, 'stop_comment_missing');
+});
+
+test('release ignores a stop label added before the claim and non-stop labels after it', async () => {
+  const { out } = await stopFixture([labeledEv('needs-pr-read'), claimComment('me'), labeledEv('plan-approved')]);
+  assert.equal(out.status, 'released');
+});
+
+test('release uses claimed_at when the claim comment is not in the timeline', async () => {
+  const late = { ...labeledEv('needs-pr-read'), created_at: new Date(T0 + 1000).toISOString() };
+  const { out } = await stopFixture([late]);
+  assert.equal(out.status, 'stop_comment_missing');
+});
+
+test('release with an unreadable timeline throws and keeps the lock', async () => {
+  const { d, stateDir } = fake();
+  const dir = writeLock(stateDir, R, 1, 'me', new Date(T0).toISOString());
+  d.gh.timeline = () => { throw new Error('boom'); };
+  await assert.rejects(() => cmdRelease(d, { repo: R, issue: 1, runId: 'me' }), /boom/);
+  assert.equal(existsSync(dir), true);
+});
+
 test('release of an unclaimed issue prints not_claimed', async () => {
   const { d } = fake();
   assert.deepEqual(await cmdRelease(d, { repo: R, issue: 1, runId: 'me' }), { status: 'not_claimed' });
