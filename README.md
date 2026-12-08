@@ -217,22 +217,25 @@ writes them into the Desktop task folders.
 
 ## Install
 
-Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/`
-to use it in every project. Install `laravel-kanon`, `kanon-pr-audit` and
-`kanon-codebase-audit` side by side, and `nextjs-kanon` and `nextjs-kanon-audit` side by
-side. Install `symfony-kanon` next to `laravel-kanon` too, because it reads files from
+Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/` to
+use it in every project. Install `laravel-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`
+and `kanon-drift` side by side, and `nextjs-kanon` and `nextjs-kanon-audit` side by side.
+Install `symfony-kanon` next to `laravel-kanon` too, because it reads files from
 `laravel-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`laravel-kanon`,
 `laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`kanon-pr-audit`, `kanon-codebase-audit`) and the scheduled task prompts, run the install
-script from a checkout of this repo:
+`kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`) and the scheduled task prompts,
+run the install script from a checkout of this repo:
 
 ```
 node playbooks/scripts/install.mjs --source .
 ```
+
+The install script does not copy `kanon-compile`: it needs a `composer install` in its own
+folder first, and no factory run calls it yet, so copy it by hand where you use it.
 
 The first install runs the script from the checkout. Later runs use the installed copy,
 `node ~/.agents/playbooks/scripts/install.mjs --source <checkout>`. It fetches the checkout's
