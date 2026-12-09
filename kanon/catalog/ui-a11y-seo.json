@@ -310,9 +310,13 @@
             {
               "tool": "Oxlint",
               "coverage": "lint `jsx-a11y/label-has-associated-control`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "export function SearchForm() {\n  return (\n    <form>\n      <label>Search</label>\n      <input type=\"search\" />\n    </form>\n  );\n}\n",
+            "good": "export function SearchForm() {\n  return (\n    <form>\n      <label htmlFor=\"q\">Search</label>\n      <input id=\"q\" type=\"search\" />\n    </form>\n  );\n}\n"
+          },
           "from": "U7",
           "status": "active"
         },
@@ -357,9 +361,13 @@
             {
               "tool": "Oxlint",
               "coverage": "lint `jsx-a11y/alt-text`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "import Image from 'next/image';\n\nexport function Logo() {\n  return <Image src=\"/logo.png\" width={120} height={40} />;\n}\n",
+            "good": "import Image from 'next/image';\n\nexport function Logo() {\n  return <Image src=\"/logo.png\" alt=\"Company logo\" width={120} height={40} />;\n}\n"
+          },
           "from": "U10",
           "status": "active"
         },
@@ -448,9 +456,13 @@
             {
               "tool": "Oxlint",
               "coverage": "lint `react/button-has-type`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "export function Save() {\n  return <button>Save</button>;\n}\n",
+            "good": "export function Save() {\n  return <button type=\"button\">Save</button>;\n}\n"
+          },
           "from": "U57",
           "status": "active"
         },
@@ -718,9 +730,13 @@
             {
               "tool": "Oxlint",
               "coverage": "lint `@next/next/no-img-element`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "export function Hero() {\n  return <img src=\"/hero.png\" alt=\"Product screenshot\" width={800} height={400} />;\n}\n",
+            "good": "import Image from 'next/image';\n\nexport function Hero() {\n  return <Image src=\"/hero.png\" alt=\"Product screenshot\" width={800} height={400} />;\n}\n"
+          },
           "from": "U13",
           "status": "active"
         },

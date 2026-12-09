@@ -156,9 +156,13 @@
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `typescript/consistent-type-imports`, a rule Oxlint 1.94 lists under that name.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "import { Metadata } from 'next';\n\nexport const metadata: Metadata = { title: 'Home' };\n",
+            "good": "import type { Metadata } from 'next';\n\nexport const metadata: Metadata = { title: 'Home' };\n"
+          },
           "status": "active"
         },
         {

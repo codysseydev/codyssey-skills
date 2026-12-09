@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// kanon-compile: turns each Kanon catalog entry's PHPArkitect, PHPStan and Deptrac check into project config and proves it.
+// kanon-compile: turns each Kanon catalog entry's PHPArkitect, PHPStan, Deptrac and Oxlint check into project config and proves it.
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
-// `prove` needs PHP 8.5+ and `composer install --working-dir=kanon/kanon-compile`.
+// `prove` needs PHP 8.5+ and `composer install --working-dir=kanon/kanon-compile`, and the network: it installs a
+// pinned oxlint into a scratch folder with `npm install --prefix`.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,9 +21,10 @@ import {
 } from './shared.mjs';
 
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
+import { checkOxlintSpec, compileOxlint, installOxlint, OXLINT_VERSION, proveOxlintEntry } from './oxlint.mjs';
 import { checkStanSpec, compileStan, phpstanBin, proveStanEntry, runPhpstan } from './phpstan.mjs';
 
-export { STACKS, becauseText, buildExample };
+export { OXLINT_VERSION, STACKS, becauseText, buildExample };
 
 const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CATALOG_DIR = 'kanon/catalog';
@@ -48,11 +51,12 @@ export const EXPRESSIONS = new Set([
 // ---- catalog and spec loading ------------------------------------------------------------
 
 // The tools kanon-compile reads checks of, and the spec file each has.
-export const TOOLS = ['PHPArkitect', 'PHPStan', 'Deptrac'];
+export const TOOLS = ['PHPArkitect', 'PHPStan', 'Deptrac', 'Oxlint'];
 export const SPEC_FILES = {
   PHPArkitect: SPEC_FILE,
   PHPStan: 'kanon/kanon-compile/phpstan.json',
   Deptrac: 'kanon/kanon-compile/deptrac.json',
+  Oxlint: 'kanon/kanon-compile/oxlint.json',
 };
 
 // Every catalog entry with a check of one of the tools: `{ id, file, entry, check }` per tool in `byTool`, plus the IDs
@@ -95,6 +99,7 @@ export const loadSpecs = (root) => ({
   shared: loadSpec(root),
   phpstan: loadOptional(root, 'PHPStan'),
   deptrac: loadOptional(root, 'Deptrac'),
+  oxlint: loadOptional(root, 'Oxlint'),
 });
 
 export function checkAll(specs, catalog) {
@@ -102,6 +107,7 @@ export function checkAll(specs, catalog) {
     ...checkSpec(specs.shared, catalog),
     ...checkStanSpec(specs.phpstan, specs.shared, catalog, SPEC_FILES.PHPStan),
     ...checkDeptracSpec(specs.deptrac, specs.shared, catalog, SPEC_FILES.Deptrac),
+    ...checkOxlintSpec(specs.oxlint ?? { entries: {} }, catalog, SPEC_FILES.Oxlint),
   ];
 }
 
@@ -521,8 +527,22 @@ const MISSING_BIN = {
   Deptrac: () => 'vendor/bin/deptrac is missing: run "composer install --working-dir=kanon/kanon-compile" (needs PHP 8.5+ and Composer)',
 };
 
+// The pinned oxlint, installed on first use into a scratch folder that `dispose` removes.
+function lazyOxlint() {
+  let state;
+  return {
+    get: () => (state ??= installOxlint()),
+    dispose: () => state?.dispose?.(),
+  };
+}
+
+// The good examples of every other entry in the Next.js stack, whatever its tool.
+const oxlintOthers = ({ id }, catalog) => catalog.all
+  .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string' && stacksOf(o.entry).includes('nextjs'))
+  .map((o) => ({ id: o.id, good: o.entry.examples.good }));
+
 // One tool's proof: its spec, how to tell an entry has something to prove, and how to prove it.
-function toolPlans(specs, run, runners) {
+function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
   const shared = specs.shared;
   return [
     {
@@ -547,24 +567,45 @@ function toolPlans(specs, run, runners) {
       prove: (item, entrySpec, others) => proveDeptracEntry(item, shared, entrySpec, runners.deptrac ?? runDeptrac, others),
       binMissing: () => runners.deptrac === undefined && !existsSync(deptracBin()),
     },
+    {
+      tool: 'Oxlint',
+      spec: specs.oxlint,
+      provable: (entrySpec) => Boolean(entrySpec.rules),
+      others: (item) => oxlintOthers(item, catalog),
+      prove: (item, entrySpec, others) => proveOxlintEntry(item, entrySpec, runners.oxlint ?? oxlint.get().run, others),
+      binMissing: () => runners.oxlint === undefined
+        && [...catalog.byTool.Oxlint.keys()].some((id) => (!only || only.has(id)) && specs.oxlint.entries[id]?.rules)
+        && oxlint.get().error !== undefined,
+    },
   ];
 }
 
-// `run` runs PHPArkitect; `runners` may replace the PHPStan and Deptrac runs.
-export function prove(root, { write, only }, run = runPhparkitect, runners = {}) {
+// `run` runs PHPArkitect; `runners` may replace the PHPStan, Deptrac and Oxlint runs. Without an Oxlint runner the
+// pinned oxlint is installed into a scratch folder, which is removed when the proof ends.
+export function prove(root, options, run = runPhparkitect, runners = {}) {
+  const oxlint = lazyOxlint();
+  try {
+    return proveWith(root, options, run, runners, oxlint);
+  } finally {
+    oxlint.dispose();
+  }
+}
+
+function proveWith(root, { write, only }, run, runners, oxlint) {
   const catalog = loadCatalog(root);
   const specs = loadSpecs(root);
   const problems = checkAll(specs, catalog);
   if (problems.length > 0) return { lines: problems, code: 1 };
   if (only && write) return { lines: ['--only cannot be combined with --write'], code: 2 };
-  const plans = toolPlans(specs, run, runners).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
-  const missing = plans.filter((plan) => plan.binMissing()).map((plan) => MISSING_BIN[plan.tool]());
+  const plans = toolPlans(specs, run, runners, { oxlint, catalog, only }).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
+  const missing = plans.filter((plan) => plan.binMissing()).map((plan) => (plan.tool === 'Oxlint' ? oxlint.get().error : MISSING_BIN[plan.tool]()));
   if (missing.length > 0) return { lines: missing, code: 1 };
   const rows = plans.map((plan) => ({
     plan,
     rows: [...catalog.byTool[plan.tool].values()].filter((item) => !only || only.has(item.id)).map((item) => {
       const entrySpec = plan.spec.entries[item.id];
-      const result = plan.provable(entrySpec) ? plan.prove(item, entrySpec, othersOf(item, catalog, specs)) : undefined;
+      const others = plan.provable(entrySpec) ? (plan.others ?? ((i) => othersOf(i, catalog, specs)))(item) : [];
+      const result = plan.provable(entrySpec) ? plan.prove(item, entrySpec, others) : undefined;
       return { id: item.id, status: item.check.status, spec: entrySpec, result };
     }),
   }));
@@ -679,6 +720,14 @@ function deptracCommand(root, options) {
   return { lines: [...skipped, `wrote ${options.out}: ${items} item(s) from ${checks} check(s)`], code: 0 };
 }
 
+function oxlintCommand(root, options) {
+  const catalog = loadCatalog(root);
+  const { json, rules, checks } = compileOxlint(catalog, loadSpecs(root).oxlint, options.stack);
+  if (rules === 0) return { lines: [`nothing compiled: no verified Oxlint check applies to the ${options.stack} stack, ${options.out} not written`], code: 1 };
+  writeFileSync(path.resolve(options.out), json);
+  return { lines: [`wrote ${options.out}: ${rules} rule(s) from ${checks} check(s)`], code: 0 };
+}
+
 // ---- cli ---------------------------------------------------------------------------------
 
 const USAGE = [
@@ -687,12 +736,13 @@ const USAGE = [
   '       compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]',
   '       compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]',
   '       compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]',
+  '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
 ].join('\n');
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const compiling = ['phparkitect', 'phpstan', 'deptrac'];
-  const flags = { check: [], prove: ['--write'], phparkitect: [], phpstan: [], deptrac: [] }[command];
+  const compiling = ['phparkitect', 'phpstan', 'deptrac', 'oxlint'];
+  const flags = { check: [], prove: ['--write'], phparkitect: [], phpstan: [], deptrac: [], oxlint: [] }[command];
   const valued = compiling.includes(command) ? ['--root', '--params', '--out', '--stack'] : command === 'prove' ? ['--root', '--only'] : ['--root'];
   if (!flags) return {};
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
@@ -701,7 +751,9 @@ function parseArgs(argv) {
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
-  if (compiling.includes(command) && (!options.params || !options.out || !Object.hasOwn(STACKS, options.stack))) return {};
+  // The PHP tools take a laravel or symfony stack and the params of the spec files; Oxlint takes the nextjs stack and none.
+  const stacks = command === 'oxlint' ? ['nextjs'] : ['laravel', 'symfony'];
+  if (compiling.includes(command) && (!options.out || !stacks.includes(options.stack) || (command !== 'oxlint' && !options.params))) return {};
   options.root = path.resolve(options.root);
   if (options.only !== undefined) options.only = new Set(options.only.split(',').filter(Boolean));
   return { command, options };
@@ -723,6 +775,7 @@ function main(argv) {
       phparkitect: () => phparkitectCommand(options.root, options),
       phpstan: () => phpstanCommand(options.root, options),
       deptrac: () => deptracCommand(options.root, options),
+      oxlint: () => oxlintCommand(options.root, options),
     }[command]();
     for (const line of result.lines) console.log(line);
     return result.code;

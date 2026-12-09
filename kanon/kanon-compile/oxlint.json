@@ -1,0 +1,54 @@
+{
+  "entries": {
+    "TOOLING-005": {
+      "draft": "The six @tanstack/query rules load through the @tanstack/eslint-plugin-query JS plugin, which needs that package installed next to Oxlint. A fragment cannot ship it."
+    },
+    "TOOLING-010": {
+      "plugins": ["typescript"],
+      "rules": { "typescript/consistent-type-imports": "error" }
+    },
+    "TOOLING-011": {
+      "draft": "typescript/no-unnecessary-condition is type-aware: it needs oxlint-tsgolint and a tsconfig, which a scratch proof does not have."
+    },
+    "TYPES-002": {
+      "plugins": ["typescript"],
+      "rules": { "typescript/no-explicit-any": "error" }
+    },
+    "TYPES-005": {
+      "plugins": ["typescript"],
+      "rules": { "typescript/consistent-type-definitions": ["error", "type"] }
+    },
+    "TYPES-021": {
+      "draft": "Two rules, and vitest/no-restricted-matchers takes a matcher list; left for a later issue."
+    },
+    "TYPES-022": {
+      "draft": "typescript/unbound-method is type-aware, and vite-plus/prefer-vite-plus-imports loads through a JS plugin."
+    },
+    "TYPES-039": {
+      "draft": "--max-warnings 0 and reportUnusedDisableDirectives are options, not rules; a fragment of rules cannot express them."
+    },
+    "UI-020": {
+      "draft": "The check is the jsx-a11y recommended set, not one rule, and no single example proves a set."
+    },
+    "UI-021": {
+      "plugins": ["jsx-a11y"],
+      "rules": { "jsx-a11y/label-has-associated-control": "error" }
+    },
+    "UI-024": {
+      "plugins": ["jsx-a11y"],
+      "rules": { "jsx-a11y/alt-text": ["error", { "img": ["Image"] }] }
+    },
+    "UI-027": {
+      "draft": "The check is the jsx-a11y recommended set, not one rule, and no single example proves a set."
+    },
+    "UI-031": {
+      "plugins": ["react"],
+      "rules": { "react/button-has-type": "error" }
+    },
+    "UI-051": {
+      "plugins": ["nextjs"],
+      "rules": { "@next/next/no-img-element": "error" },
+      "exempt": ["**/*.test.ts", "**/*.test.tsx", "**/*.stories.tsx"]
+    }
+  }
+}

@@ -2,15 +2,16 @@
 name: kanon-compile
 description: >-
   Compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config for a Laravel or Symfony
-  project (PHPArkitect rules, a PHPStan neon file, a Deptrac YAML file), and proves each check on the bad and
-  good examples of its catalog entry. Use it when the user invokes /kanon-compile, or asks to generate
-  PHPArkitect, PHPStan or Deptrac config from the Kanon, to enforce the Kanon in CI, or to check that a catalog
-  check still proves after an edit. It never generates Pest tests.
+  project (PHPArkitect rules, a PHPStan neon file, a Deptrac YAML file), and its Oxlint checks into an
+  .oxlintrc.json fragment for a Next.js project, and proves each check on the bad and good examples of its
+  catalog entry. Use it when the user invokes /kanon-compile, or asks to generate PHPArkitect, PHPStan, Deptrac
+  or Oxlint config from the Kanon, to enforce the Kanon in CI, or to check that a catalog check still proves
+  after an edit. It never generates Pest tests.
 ---
 
 # kanon-compile
 
-The Kanon catalog (`kanon/catalog/*.json`) marks some rules with a PHPArkitect, PHPStan or Deptrac check. `kanon-compile` turns those checks into PHPArkitect rules, PHPStan config (spaze/phpstan-disallowed-calls items and core levels) and Deptrac layers, and runs each check on the entry's `bad` and `good` examples to prove it: the bad example must trip the check, the good one must not. A check that proves gets `status: verified` in the catalog. One that cannot stays `draft`, with its reason in the tool's spec file (`phparkitect.json`, `phpstan.json`, `deptrac.json`). It never generates Pest.
+The Kanon catalog (`kanon/catalog/*.json`) marks some rules with a PHPArkitect, PHPStan, Deptrac or Oxlint check. `kanon-compile` turns those checks into PHPArkitect rules, PHPStan config (spaze/phpstan-disallowed-calls items and core levels), Deptrac layers and an Oxlint rule fragment, and runs each check on the entry's `bad` and `good` examples to prove it: the bad example must trip the check, the good one must not. A check that proves gets `status: verified` in the catalog. One that cannot stays `draft`, with its reason in the tool's spec file (`phparkitect.json`, `phpstan.json`, `deptrac.json`). It never generates Pest.
 
 ## Setup
 
@@ -22,6 +23,8 @@ composer install --working-dir=kanon/kanon-compile
 
 The first run needs the network. `vendor/` is git-ignored.
 
+The Next.js stack needs only Node and npm. `prove` fetches the pinned `oxlint` (1.94.0, the release the catalog entries name) with `npm install --prefix <scratch folder> oxlint@1.94.0` and deletes the folder when it ends, so every `prove` run needs the network. There is no pnpm and no root `package.json`. Compiling the fragment needs no install.
+
 ## Compile rules for a project
 
 ```
@@ -29,7 +32,7 @@ node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel --param
 node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack symfony --params <json> --out <php>
 ```
 
-`--stack` is required, and anything but `laravel` or `symfony` is a usage error. `laravel` emits entries whose `scope` is laravel, filament, php-core or language-agnostic. `symfony` emits symfony, php-core or language-agnostic.
+`--stack` is required, and anything but `laravel` or `symfony` is a usage error for these three tools (`phparkitect`, `phpstan`, `deptrac`). `laravel` emits entries whose `scope` is laravel, filament, php-core or language-agnostic. `symfony` emits symfony, php-core or language-agnostic.
 
 `--params` is a JSON object of string lists, one per parameter in `phparkitect.json` under `params`. Each entry there says what to put in. For example:
 
@@ -70,6 +73,22 @@ Same `--stack`, `--params` and skip rules as `phparkitect`, and the same `params
 - `deptrac` writes layers and a ruleset with `analyser.types: [class, function, use]`, so an import counts as a dependency. It has no `paths`: import it from the project's `deptrac.yaml` (`imports: [kanon-deptrac.yaml]`) and set `deptrac.paths` there. Each entry's layers are named `<ID>_<layer>` (`INT-001_From`, `ISO-001_Billing`), so entries never share or override a layer, and each layer may depend on every layer of the other entries. With nothing to compile it writes no file and exits 1.
 - Two items with one disallowed name replace each other in a project neon, because spaze keys items by name.
 
+## Compile Oxlint rules for a Next.js project
+
+```
+node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs --out kanon.oxlintrc.json
+```
+
+`--stack nextjs` is required, and any other value is a usage error here. There is no `--params`. The `nextjs` stack takes the entries of the Next.js families (the ones `kanon/catalog/families.json` points at `kanon/nextjs-kanon/`) whose `scope` is `nextjs` or `language-agnostic`. Only `active` entries whose Oxlint check is `verified` are compiled. The last line is `wrote <file>: N rule(s) from M check(s)`; with nothing to compile it writes no file and exits 1.
+
+The file is JSON with `//` comments, which Oxlint reads in a config file. Oxlint rules carry no message, so each rule has a comment naming its rule ID and rule text (`// UI-024: Every next/image has an alt.`); a finding in Oxlint's output names the Oxlint rule, and the comment links it back to the Kanon. A rule two entries share is written once, with a comment line per ID. Do not edit it; regenerate it. Include it from the project's `.oxlintrc.json`:
+
+```json
+{ "extends": ["./kanon.oxlintrc.json"] }
+```
+
+The fragment sets `plugins`, `rules` and, for an entry with `exempt` globs (UI-051: test and story files), an `overrides` block that turns the rule off there. Guard-test rows (Vitest `architectureRules.test.ts`) and tsc fragments are not compiled yet.
+
 ## Prove the checks
 
 ```
@@ -78,13 +97,14 @@ node kanon/kanon-compile/scripts/compile.mjs prove --write
 node kanon/kanon-compile/scripts/compile.mjs check
 ```
 
-- `prove` runs every PHPArkitect, PHPStan and Deptrac check on its examples and compares the result to the catalog. It exits 0 and prints `prove ok: <n> verified, <m> draft of <total> PHPArkitect checks` and one `prove ok: PHPStan <n> verified, <m> draft of <total>` line per other tool, or exits 1 and prints one line per mismatch. It fails with a message if PHP or a `vendor/bin/` tool is missing, and exits 1 when a tool crashes on any check, draft or not (`prove --write` then writes nothing). `prove --only ID,ID` proves just those checks and cannot be combined with `--write`. The cross-check also skips an example that declares no `namespace`.
+- `prove` runs every PHPArkitect, PHPStan, Deptrac and Oxlint check on its examples and compares the result to the catalog. It exits 0 and prints `prove ok: <n> verified, <m> draft of <total> PHPArkitect checks` and one `prove ok: PHPStan <n> verified, <m> draft of <total>` line per other tool, or exits 1 and prints one line per mismatch. It fails with a message if PHP or a `vendor/bin/` tool is missing, and exits 1 when a tool crashes on any check, draft or not (`prove --write` then writes nothing). `prove --only ID,ID` proves just those checks and cannot be combined with `--write`. The cross-check also skips an example that declares no `namespace`.
 - A check is proven only if each rule in the entry's spec (each item of `rules`, before `per` expansion; for a `per` rule, at least one expanded rule) reports a violation on the bad example, the good example has none, and the rules still select a class in the good example. Then the cross-check runs the same rules over the good example of every other entry in the same stack (laravel stack: laravel, filament, php-core, language-agnostic; symfony stack: symfony, php-core, language-agnostic; php-core belongs to both). A violation there keeps the check `draft`, and the reason names that entry's ID. An example that does not parse or holds no class is skipped.
 - A mismatch line reads `<ID>: catalog status is "<status>" but the proof says "<status>" (<reason>)`. Either the example or the spec is wrong, or the status is stale. The reason says which: the bad example trips nothing, the good example trips the rules, an example does not parse, or an example lacks a class the rules select. Fix the example or the spec, never the rule text. A draft check without a `draft` reason in the spec is also a mismatch.
 - `prove --write` sets each check's `status` in the catalog to what the proof says and prints the draft reasons. It edits only the `status` lines, of the named tool's check.
 - PHPStan: one run per example with a generated neon (the entry's items, the `stubs/*.php` files in `scanFiles`, `phpVersion: 80500`). Only errors with the entry's own tag count. A check proves only when every item trips on the bad example and none trips on the good one. An item that bans several names or contexts also gets probe classes, one per name in its first `disallowInInstanceOf` context and one per later context, run with the check's own config: a silent probe keeps the check `draft` and the reason names the item and the name. An item that bans only some arguments carries a `probe` argument list (for example `["status: 403"]`), used by the probes and never emitted. The cross-check runs the check over the other entries' good examples in one run; an example that does not parse is left out, and any parse error in that run fails `prove`.
+- Oxlint: the pinned oxlint is installed into a scratch folder, then each rule of the entry runs alone, in a config that turns Oxlint's default categories off, on `examples.bad` and `examples.good` (written as `Example.tsx`). A rule proves when the bad example has a diagnostic from it and the good one has none. A diagnostic without a rule is a syntax error, so an example that does not parse is a mismatch, never a pass. Then all the entry's rules run over the good example of every other entry of the nextjs stack: a diagnostic there keeps the check `draft` and the reason names that entry's ID, so write each good example to satisfy every compiled rule. A failed `npm install` stops `prove` with a line that says it needs the network.
 - Deptrac: one run per example. The bad example must report a violation, the good one none, and the good one must reach a layer (an allowed or uncovered dependency).
-- `check` validates `phparkitect.json`, `phpstan.json` and `deptrac.json` against the catalog without PHP (every check of the tool has a key, a key holds a spec or a `draft` reason, only known disallowed-calls sections, declared parameters, `proof_params` complete). For `phparkitect.json`: every PHPArkitect check has a key, every parameter is declared, every expression exists, no entry carries two PHPArkitect checks, and no `{param}` sits inside a longer string (only a whole list element is substituted; `{item}` may sit in a string).
+- `check` validates `phparkitect.json`, `phpstan.json`, `deptrac.json` and `oxlint.json` against the catalog without PHP or the network (every check of the tool has a key, a key holds a spec or a `draft` reason, only known disallowed-calls sections, declared parameters, `proof_params` complete). For `phparkitect.json`: every PHPArkitect check has a key, every parameter is declared, every expression exists, no entry carries two PHPArkitect checks, and no `{param}` sits inside a longer string (only a whole list element is substituted; `{item}` may sit in a string).
 
 ## The spec file
 
@@ -95,5 +115,7 @@ node kanon/kanon-compile/scripts/compile.mjs check
 - `entries`: one key per catalog ID that has a PHPArkitect check. Each holds either `rules` (a `that` and `should` list of PHPArkitect expressions, `{param}` tokens, optional `per` to emit one rule per list item) or a `draft` reason that says why no built-in expression covers the check. `proof_params` gives the values `prove` uses for the entry's parameters.
 
 To add a spec for a new catalog check: give the entry a PHPArkitect check in the catalog with `coverage` and `status: draft`, add `bad` and `good` examples, add its key under `entries`, run `prove`, then `prove --write`. If no rule fits, write the `draft` reason instead of `rules`.
+
+`oxlint.json` has no `imports` or `params`. An entry holds `rules` (an Oxlint rule name mapped to `"error"`, `"warn"` or `[severity, ...options]`, as in a config file), optional `plugins` (the Oxlint plugins the rules need) and `exempt` (globs where the rules are off), or a `draft` reason. Every Oxlint check in the catalog has a key. One rule name may appear in two entries only with the same setting. A check that needs type information, a JS plugin or a flag instead of a rule cannot be proved here and carries a `draft` reason. To add one: give the catalog entry an Oxlint check with `coverage` and `status: draft`, add `bad` and `good` examples as TSX, add its key, run `prove`, then `prove --write`.
 
 `phpstan.json` and `deptrac.json` share `imports` and `params` with `phparkitect.json`. In `phpstan.json` an entry holds `disallowed` (disallowed-calls sections as the extension reads them, `{param}` tokens as whole list elements, never `message` or `errorIdentifier`) or `level` with `identifiers` (a core check), plus optional `proof_params`, `imports` and `draft`. In `deptrac.json` an entry holds `layers`: `{per, shared, allow}` (one layer per item of a list parameter, no dependency between them, shared namespaces allowed from all, allowed classes kept in a `<module> (allowed)` layer) or `{from, to}` (one forbidden direction). Framework classes the proofs need are shells in `stubs/*.php`, loaded by `scanFiles` in proofs only and never emitted; each stub file lists the entries that need it.
