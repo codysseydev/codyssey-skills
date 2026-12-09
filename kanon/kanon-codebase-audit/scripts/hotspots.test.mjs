@@ -481,6 +481,7 @@ test('bad input exits 2 with a message naming it', () => {
   bad(['nope'], /plan or report/);
   for (const flag of ['--repo', '--framework', '--detect', '--routes', '--out']) bad(without(flag), new RegExp(`missing ${flag}`));
   bad(withValue('--framework', 'rails'), /--framework must be laravel, symfony or php/);
+  bad(withValue('--framework', 'nextjs'), /Next\.js apps are not supported yet, see #263/);
   bad(withValue('--detect', path.join(scratch, 'missing.json')), /cannot read detect file .*missing\.json/);
   bad(withValue('--detect', routesFile.replace('routes.json', 'x')), /cannot read detect file/);
   bad(withValue('--repo', scratch), /git .* failed/);
@@ -713,7 +714,8 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
     }
   }
   const routes = JSON.parse(readFileSync(realRoutes, 'utf8'));
-  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES)) {
+  // The whole-repo audit has no Next.js table; that comes with #263.
+  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES).filter(([name]) => name !== 'nextjs')) {
     assert.deepEqual(Object.keys(routes[framework]).sort(), [...families].sort(), framework);
     for (const globs of Object.values(routes[framework])) for (const glob of globs) globToRegExp(glob);
   }

@@ -1,7 +1,7 @@
 // node --test kanon/kanon-pr-audit/scripts/findings.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -29,6 +29,8 @@ const fixtures = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'audit');
 const laravelRefs = path.join(repoRoot, 'kanon', 'laravel-kanon', 'references');
 const symfonyRefs = path.join(repoRoot, 'kanon', 'symfony-kanon', 'references');
 const phpRefs = path.join(repoRoot, 'kanon', 'php-kanon', 'references');
+const nextRefs = path.join(repoRoot, 'kanon', 'nextjs-kanon', 'references');
+const nextRefDirs = [nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRefs, 'overlays')];
 const plainPhp = path.join(here, 'fixtures', 'plain-php');
 const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
@@ -182,13 +184,10 @@ test('a malformed auditor line is an error naming the input file and line, exit 
 
 test('parity: every active catalog entry parses to the catalog keyword and family', () => {
   const dir = path.join(repoRoot, 'kanon', 'catalog');
-  const all = parseRules([phpRefs, laravelRefs, symfonyRefs]);
-  const phpFamilies = new Set(Object.values(FRAMEWORK_FAMILIES).flat());
+  const all = parseRules([phpRefs, laravelRefs, symfonyRefs, ...nextRefDirs]);
   let checked = 0;
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.json') && n !== 'schema.json' && n !== 'families.json')) {
     const catalog = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
-    // The references read here are the PHP ones; a Next.js family is read by the Next.js audit (#187).
-    if (!phpFamilies.has(catalog.family)) continue;
     for (const section of catalog.sections) {
       for (const entry of section.entries) {
         if (typeof entry !== 'object' || !('id' in entry) || entry.status !== 'active') continue;
@@ -204,13 +203,15 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
 });
 
 test('framework family sets cover the catalog families exactly', () => {
-  // Next.js families are not PHP; the Next.js audit gets its own framework entry in #187.
-  const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'))
-    .filter((f) => !f.reference.startsWith('kanon/nextjs-kanon/'))
-    .map((f) => f.family);
+  const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 13);
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['php-core', 'reliability']);
-  assert.deepEqual([...new Set([...FRAMEWORK_FAMILIES.laravel, ...FRAMEWORK_FAMILIES.symfony, ...FRAMEWORK_FAMILIES.php])].sort(), [...families].sort());
+  assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 18);
+  const all = Object.values(FRAMEWORK_FAMILIES).flat();
+  assert.deepEqual([...new Set(all)].sort(), [...families].sort());
+  // php-core and reliability are shared by the PHP frameworks; no family is shared with Next.js.
+  const nextOnly = FRAMEWORK_FAMILIES.nextjs.filter((f) => all.filter((x) => x === f).length > 1);
+  assert.deepEqual(nextOnly, []);
 });
 
 test('kanon.yml subset: the overlay.md example parses', () => {
@@ -654,7 +655,7 @@ test('L2 and L3: flag values and repeated flags are checked, an inherited framew
   args[args.indexOf('--framework') + 1] = 'constructor';
   const inherited = quietly(() => cli(args));
   assert.equal(inherited.value, 2);
-  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony or php')));
+  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php or nextjs')));
   assert.equal(cli(base(dir, ['--note', 'a', '--note', 'b', '--references', symfonyRefs])), 0);
 });
 
@@ -741,4 +742,471 @@ test('D5: an unexpected error exits 1 with a one-line message', (t) => {
   assert.equal(result.messages.length, 1);
   assert.match(result.messages[0], /^findings\.mjs: unexpected error: /);
   assert.ok(!result.messages[0].includes('\n'));
+});
+
+// ---- Next.js (#187) ------------------------------------------------------------------------
+
+const nextRules = parseRules(nextRefDirs);
+const nextRun = (input, yml = null, families = ['data-and-rendering', 'access-and-security']) => {
+  const overlay = yml === null ? null : parseKanonYml(yml);
+  return {
+    overlay,
+    result: buildFindings({ framework: 'nextjs', rules: nextRules, overlay, lines: input, base: 'abc123', head: 'def456', modeSource: 'test', families }),
+  };
+};
+const nextLine = (id, extra = {}) => ({ id, file: 'src/features/billing/hooks/useBilling.ts', line: 7, why: 'w', fix: 'f', ...extra });
+
+test('nextjs: the three references folders load every Next.js family and nothing else', () => {
+  assert.deepEqual([...loadedFamilies(nextRules)].sort(), [...FRAMEWORK_FAMILIES.nextjs].sort());
+  assert.equal(nextRules.get('DATA-003').family, 'data-and-rendering');
+});
+
+test('parseRules records every bold keyword of a rule line, in order, and keyword stays the first', () => {
+  assert.deepEqual(nextRules.get('DATA-003').keywords, ['MUST', 'SHOULD']);
+  assert.deepEqual(nextRules.get('DATA-065').keywords, ['MUST', 'SHOULD']);
+  assert.deepEqual(nextRules.get('ACCESS-011').keywords, ['SHOULD', 'MUST NOT', 'MUST']);
+  for (const id of ['DATA-003', 'DATA-065', 'ACCESS-011']) assert.equal(nextRules.get(id).keyword, nextRules.get(id).keywords[0]);
+});
+
+test('keyword: absent means the first bold keyword, a bold keyword of the line sets the severity', () => {
+  const cases = [
+    ['DATA-003', undefined, 'MUST', 'high'],
+    ['DATA-003', 'MUST', 'MUST', 'high'],
+    ['DATA-003', 'SHOULD', 'SHOULD', 'med'],
+    ['DATA-065', undefined, 'MUST', 'high'],
+    ['DATA-065', 'MUST', 'MUST', 'high'],
+    ['DATA-065', 'SHOULD', 'SHOULD', 'med'],
+    ['ACCESS-011', undefined, 'SHOULD', 'med'],
+    ['ACCESS-011', 'MUST NOT', 'MUST NOT', 'high'],
+    ['ACCESS-011', 'MUST', 'MUST', 'high'],
+    ['ACCESS-011', 'SHOULD', 'SHOULD', 'med'],
+  ];
+  for (const [id, keyword, expectKeyword, expectSeverity] of cases) {
+    const { result } = nextRun([nextLine(id, keyword === undefined ? {} : { keyword })]);
+    assert.equal(result.dropped.length, 0, `${id} ${keyword}`);
+    assert.equal(result.findings[0].keyword, expectKeyword, `${id} ${keyword}`);
+    assert.equal(result.findings[0].severity, expectSeverity, `${id} ${keyword}`);
+    assert.deepEqual(validate(schema(), result), []);
+  }
+  const justified = nextRun([nextLine('DATA-065', { keyword: 'SHOULD', justification: 'see the PR description' })]).result;
+  assert.equal(justified.findings[0].severity, 'low');
+});
+
+test('keyword: one that is not a bold keyword of the rule line drops the line with a reason', () => {
+  for (const [id, keyword] of [['DATA-003', 'MAY'], ['DATA-065', 'MUST NOT'], ['ACCESS-011', 'SHOULD NOT'], ['DATA-003', 'must'], ['DATA-003', '']]) {
+    const { result } = nextRun([nextLine(id, { keyword })]);
+    assert.equal(result.findings.length, 0, `${id} ${keyword}`);
+    assert.equal(result.dropped.length, 1);
+    assert.match(result.dropped[0].reason, new RegExp(`keyword ${JSON.stringify(keyword).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not a bold keyword of ${id}`));
+    assert.deepEqual(validate(schema(), result), []);
+  }
+  assert.throws(() => readAuditorLines('{"id":"DATA-003","file":"a","line":1,"why":"w","fix":"f","keyword":3}\n', 'x.jsonl'), /x\.jsonl line 1: "keyword" must be a string/);
+});
+
+test('keyword: a Laravel and a Symfony rule with several bold keywords take the field too', () => {
+  const several = (family) => [...rules].filter(([, r]) => r.family === family && r.keywords.length > 1);
+  const [id, rule] = several('orchestration-di')[0] ?? several('architecture')[0] ?? several('testing')[0];
+  assert.ok(id, 'a Laravel rule with several bold keywords');
+  const second = rule.keywords.find((k) => k !== rule.keywords[0]) ?? rule.keywords[1];
+  const line = { id, file: 'app/Modules/Billing/A.php', line: 4, why: 'w', fix: 'f' };
+  const absent = buildFindings({ framework: 'laravel', rules, overlay: null, lines: [line], base: 'b', head: 'h', modeSource: 's' });
+  assert.equal(absent.findings[0].keyword, rule.keywords[0]);
+  const given = buildFindings({ framework: 'laravel', rules, overlay: null, lines: [{ ...line, keyword: second }], base: 'b', head: 'h', modeSource: 's' });
+  assert.equal(given.findings[0].keyword, second);
+  assert.equal(given.findings[0].severity, severityOf(second, undefined));
+  const bad = buildFindings({ framework: 'laravel', rules, overlay: null, lines: [{ ...line, keyword: 'NOPE' }], base: 'b', head: 'h', modeSource: 's' });
+  assert.equal(bad.findings.length, 0);
+  assert.match(bad.dropped[0].reason, /is not a bold keyword of/);
+  const sym = [...rules].find(([, r]) => r.family === 'symfony' && r.keywords.length > 1);
+  assert.ok(sym, 'a Symfony rule with several bold keywords');
+  assert.ok([...rules].filter(([, r]) => r.keywords.length > 1).length > 100);
+});
+
+test('nextjs: an id in no loaded rule file is dropped and listed, and a PHP rule id is not a Next.js rule', () => {
+  const { result } = nextRun([nextLine('ZZZ-999'), nextLine('ORCH-008')]);
+  assert.equal(result.findings.length, 0);
+  assert.deepEqual(result.dropped.map((d) => d.id), ['ZZZ-999', 'ORCH-008']);
+  assert.match(result.dropped[0].reason, /no reference/);
+  const withPhp = buildFindings({ framework: 'nextjs', rules: parseRules([...nextRefDirs, laravelRefs]), overlay: null, lines: [nextLine('ORCH-008')], base: 'b', head: 'h', modeSource: 's' });
+  assert.match(withPhp.dropped[0].reason, /orchestration-di is not part of a nextjs audit/);
+});
+
+test('moduleOf: nextjs gives the feature name for src/features/<name>/..., null elsewhere; PHP is unchanged', () => {
+  assert.equal(moduleOf('src/features/x/a.ts', 'nextjs'), 'x');
+  assert.equal(moduleOf('./src/features/billing/hooks/useBilling.ts', 'nextjs'), 'billing');
+  assert.equal(moduleOf('app/page.tsx', 'nextjs'), null);
+  assert.equal(moduleOf('src/lib/api.ts', 'nextjs'), null);
+  assert.equal(moduleOf('src/features/a.ts', 'nextjs'), null);
+  assert.equal(moduleOf('app/Modules/Billing/A.php', 'laravel'), 'Billing');
+  assert.equal(moduleOf('src/Controller/Z.php', 'symfony'), 'Controller');
+  assert.equal(moduleOf('app/Modules/Billing/A.php'), 'Billing');
+  assert.equal(moduleOf('src/features/x/a.ts', 'laravel'), 'features');
+});
+
+test('nextjs: canon-first reports a change-overlay rule as a finding, project-first as a suggestion', () => {
+  const yml = (mode) => `mode: ${mode}\noverlay:\n  - id: DATA-003\n    effect: change\n    rule: "Our pages read searchParams"\n`;
+  const canon = nextRun([nextLine('DATA-003'), nextLine('DATA-001')], yml('canon-first'));
+  assert.equal(canon.result.run.mode, 'canon-first');
+  assert.deepEqual(canon.result.findings.map((f) => [f.id, f.kind, f.overlay]), [['DATA-003', 'finding', 'change'], ['DATA-001', 'finding', null]]);
+  const project = nextRun([nextLine('DATA-003'), nextLine('DATA-001')], yml('project-first'));
+  assert.deepEqual(project.result.findings.map((f) => [f.id, f.kind]), [['DATA-003', 'suggestion'], ['DATA-001', 'finding']]);
+  assert.deepEqual(validate(schema(), project.result), []);
+  assert.match(renderReport(project.result, project.overlay), /### Suggestions \(project rule wins\)/);
+  assert.match(renderReport(canon.result, canon.overlay), /Framework: nextjs\./);
+});
+
+const nextCli = (dir, refs, extra = []) => [
+  '--framework', 'nextjs', ...refs.flatMap((r) => ['--references', r]), '--base', 'b', '--head', 'h',
+  '--input', path.join(dir, 'auditor.jsonl'), '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'), ...extra,
+];
+
+test('nextjs CLI: all three folders pass and validate, families_audited lists only the families spawned, canon-first by default', (t) => {
+  const dir = scratch(t);
+  const sentry = [...nextRules].find(([, r]) => r.family === 'sentry')[0];
+  writeFileSync(path.join(dir, 'auditor.jsonl'), [nextLine('DATA-003', { keyword: 'SHOULD' }), nextLine(sentry), nextLine('ZZZ-999')].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  assert.equal(main(nextCli(dir, nextRefDirs, ['--families', 'data-and-rendering,sentry', '--note', 'Not applied (condition): DATA-001 (cacheComponents: true)'])), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.equal(result.run.framework, 'nextjs');
+  assert.deepEqual(result.run.families_audited, ['data-and-rendering', 'sentry']);
+  assert.equal(result.run.mode, 'canon-first');
+  assert.deepEqual(result.findings.map((f) => [f.id, f.severity, f.module]), [['DATA-003', 'med', 'billing'], [sentry, result.findings[1].severity, 'billing']]);
+  assert.equal(result.dropped.length, 1);
+  assert.deepEqual(validateFindingsFile(path.join(dir, 'findings.json')), []);
+  const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
+  assert.match(report, /Mode: canon-first \(default: no \.ai\/kanon\.yml at b\)\. Framework: nextjs\./);
+  assert.match(report, /^Families audited: data-and-rendering, sentry\.$/m);
+  assert.match(report, /^Note: Not applied \(condition\): DATA-001/m);
+  assert.match(report, /### Dropped/);
+  const bad = quietly(() => main(nextCli(dir, nextRefDirs, ['--families', 'data-and-rendering,orchestration-di'])));
+  assert.equal(bad.value, 2);
+  assert.ok(bad.messages.some((m) => m.includes('"orchestration-di" is not a nextjs family')));
+});
+
+test('nextjs CLI: a --references folder left out stops the run and names the missing families and the three folders', (t) => {
+  const dir = scratch(t);
+  writeFileSync(path.join(dir, 'auditor.jsonl'), '');
+  const cases = [
+    [[nextRefs, nextRefDirs[2]], 'axios, cmdk, heroicons, mutation-testing, plausible, radix, sentry, syntax-highlighting, turnstile, untrusted-content'],
+    [[nextRefs, nextRefDirs[1]], 'cloudflare'],
+    [[nextRefDirs[1], nextRefDirs[2]], 'structure, data-and-rendering, types-and-tests, ui-a11y-seo, design-principles, access-and-security, tooling'],
+  ];
+  for (const [refs, missing] of cases) {
+    const result = quietly(() => main(nextCli(dir, refs, ['--families', 'none'])));
+    assert.equal(result.value, 2);
+    assert.ok(result.messages.some((m) => m.includes(`hold no rules for ${missing}`) && m.includes('nextjs-kanon/references/add-ons') && m.includes('nextjs-kanon/references/overlays')), result.messages.join('|'));
+  }
+  assert.equal(main(nextCli(dir, nextRefDirs, ['--families', 'none'])), 0);
+});
+
+// ---- Next.js audit: detection, routing and "Not applied (condition)" (#187) -----------------
+// The OLD procedure is the one `kanon/nextjs-kanon-audit/SKILL.md` carried before #187 (steps 1 to 3 at bbaa186 and its
+// successors up to this change): the detection table, the routing calls and the Condition handling, copied below as data
+// and git argument lists. The NEW procedure reads the detection table out of fan-out.md and runs the routing calls that
+// fan-out.md gives. Both run on one fixture repo; the test asserts they agree and pins the expected values.
+
+const nextFixture = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'nextjs-app');
+const fanOutMd = readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8');
+const IGNORES = [
+  'node_modules/**', '.next/**', '.open-next/**', '.wrangler/**', '.claude/worktrees/**', 'next-env.d.ts', '**/*.tsbuildinfo',
+].map((g) => `:(exclude,top,glob)${g}`);
+const CORE = ['structure', 'data-and-rendering', 'types-and-tests', 'ui-a11y-seo', 'design-principles', 'access-and-security', 'tooling'];
+
+const sh = (cwd, args) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return { status: r.status, out: r.stdout.trim() === '' ? [] : r.stdout.trim().split('\n') };
+};
+const frontmatterPaths = (file) => {
+  const head = readFileSync(file, 'utf8').split('\n---\n')[0];
+  return [...head.matchAll(/^ {2}- '([^']+)'$/gm)].map((m) => m[1]);
+};
+const refFile = (name) => {
+  for (const dir of nextRefDirs) if (existsSync(path.join(dir, `${name}.md`))) return path.join(dir, `${name}.md`);
+  throw new Error(`no reference for ${name}`);
+};
+const factsOf = (text) => ({
+  cache: /\bcacheComponents\s*:\s*true\b/.test(text),
+  compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(text),
+});
+
+// The detection table of the old nextjs-kanon-audit SKILL.md, step 2.
+const LEGACY_DETECTIONS = [
+  ['untrusted-content', { deps: ['react-markdown', 'rehype-sanitize', 'dompurify', 'isomorphic-dompurify', 'sanitize-html'] }],
+  ['syntax-highlighting', { deps: ['react-syntax-highlighter'] }],
+  ['sentry', { deps: ['@sentry/nextjs'] }],
+  ['turnstile', { grep: 'challenges\\.cloudflare\\.com/turnstile' }],
+  ['radix', { deps: ['@radix-ui/*'] }],
+  ['heroicons', { deps: ['@heroicons/react'] }],
+  ['plausible', { grep: 'plausible\\.io/js' }],
+  ['axios', { deps: ['axios'] }],
+  ['cmdk', { deps: ['cmdk'] }],
+  ['mutation-testing', { deps: ['@stryker-mutator/core'] }],
+  ['cloudflare', { deps: ['@opennextjs/cloudflare'], wrangler: true }],
+];
+
+// The same table, read from the Next.js section of fan-out.md.
+function detectionsFromFanOut() {
+  const rows = fanOutMd.split('\n').filter((l) => /^\| `(?:add-ons|overlays)\/[a-z-]+\.md` \|/.test(l));
+  return rows.map((row) => {
+    const [, file, when] = /^\| `(?:add-ons|overlays)\/([a-z-]+)\.md` \| (.*) \|$/.exec(row);
+    const rule = {};
+    const grep = /`git grep -lE '([^']+)' <head> -- ':\(top\)src' ':\(top\)app'`/.exec(when);
+    if (grep) rule.grep = grep[1];
+    else {
+      rule.deps = [...when.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((t) => !t.startsWith('git '));
+      if (when.includes('`git cat-file -e <head>:wrangler.jsonc`')) rule.wrangler = true;
+    }
+    return [file, rule];
+  });
+}
+
+function dependencies(repo, dirty) {
+  const text = dirty ? readFileSync(path.join(repo, 'package.json'), 'utf8') : sh(repo, ['show', 'HEAD:package.json']).out.join('\n');
+  const pkg = JSON.parse(text);
+  return new Set(['dependencies', 'devDependencies', 'optionalDependencies'].flatMap((k) => Object.keys(pkg[k] ?? {})));
+}
+
+function detect(table, repo, dirty) {
+  const deps = dependencies(repo, dirty);
+  const matching = (name) => (name.endsWith('/*') ? [...deps].find((d) => d.startsWith(name.slice(0, -1))) : deps.has(name) ? name : undefined);
+  const applied = [];
+  const notApplied = [];
+  for (const [file, rule] of table) {
+    let found = null;
+    if (rule.deps) found = rule.deps.map(matching).find((d) => d !== undefined) ?? null;
+    if (found === null && rule.grep) {
+      const args = dirty
+        ? ['grep', '--untracked', '-lE', rule.grep, '--', ':(top)src', ':(top)app']
+        : ['grep', '-lE', rule.grep, 'HEAD', '--', ':(top)src', ':(top)app'];
+      const hit = sh(repo, args);
+      if (hit.status === 0 && hit.out.length > 0) found = hit.out[0].replace(/^HEAD:/, '');
+    }
+    if (found === null && rule.wrangler) {
+      const exists = dirty
+        ? sh(repo, ['ls-files', '--cached', '--others', '--exclude-standard', '--', ':(top)wrangler.jsonc']).out.length > 0
+        : sh(repo, ['cat-file', '-e', 'HEAD:wrangler.jsonc']).status === 0;
+      if (exists) found = 'wrangler.jsonc';
+    }
+    (found === null ? notApplied : applied).push(found === null ? file : `${file} (${found})`);
+  }
+  return { applied, notApplied };
+}
+
+function stackFacts(repo, dirty) {
+  const config = sh(repo, ['ls-files', '--', ':(top)next.config.*']).out[0];
+  const text = dirty ? readFileSync(path.join(repo, config), 'utf8') : sh(repo, ['show', `HEAD:${config}`]).out.join('\n');
+  return factsOf(text);
+}
+
+function changedFiles(repo, base, dirty) {
+  const diff = dirty ? ['diff', '--name-only', '--diff-filter=d', base, '--'] : ['diff', '--name-only', '--diff-filter=d', `${base}...HEAD`, '--'];
+  const files = sh(repo, [...diff, ...IGNORES]).out;
+  if (dirty) files.push(...sh(repo, ['ls-files', '--others', '--exclude-standard', '--', ...IGNORES]).out);
+  return files.sort();
+}
+
+function route(repo, base, dirty, ruleFiles) {
+  const routed = {};
+  for (const name of ruleFiles) {
+    const specs = frontmatterPaths(refFile(name)).map((g) => `:(top,glob)${g}`);
+    const diff = dirty ? ['diff', '--name-only', '--diff-filter=d', base, '--'] : ['diff', '--name-only', '--diff-filter=d', `${base}...HEAD`, '--'];
+    const files = sh(repo, [...diff, ...specs, ...IGNORES]).out;
+    if (dirty) files.push(...sh(repo, ['ls-files', '--others', '--exclude-standard', '--', ...specs, ...IGNORES]).out);
+    routed[name] = files.sort();
+  }
+  return routed;
+}
+
+// OLD: auditors read the `- Condition:` lines of the rule files they were given. NEW: the orchestrator reads the catalog.
+const holds = (condition, facts) => {
+  if (/Cache Components is off/.test(condition)) return !facts.cache;
+  if (/React Compiler is on/.test(condition)) return facts.compiler;
+  throw new Error(`unknown condition: ${condition}`);
+};
+function notAppliedFromReferences(ruleFiles, facts) {
+  const ids = [];
+  for (const name of ruleFiles) {
+    let id = null;
+    for (const line of readFileSync(refFile(name), 'utf8').split('\n')) {
+      const m = /^- `([A-Z]+-[0-9]{3})`/.exec(line);
+      if (m) id = m[1];
+      const c = /^ {2}- Condition: (.*)$/.exec(line);
+      if (c && id && !holds(c[1], facts)) ids.push(id);
+    }
+  }
+  return ids.sort();
+}
+function notAppliedFromCatalog(ruleFiles, facts) {
+  const ids = [];
+  for (const name of ruleFiles) {
+    const catalog = JSON.parse(readFileSync(path.join(repoRoot, 'kanon', 'catalog', `${name}.json`), 'utf8'));
+    for (const section of catalog.sections) {
+      for (const entry of section.entries) {
+        if (typeof entry === 'object' && entry.status === 'active' && entry.condition && !holds(entry.condition, facts)) ids.push(entry.id);
+      }
+    }
+  }
+  return ids.sort();
+}
+
+function nextRepo(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-next-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = path.join(dir, 'app');
+  cpSync(nextFixture, repo, { recursive: true });
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  };
+  const put = (file, body) => {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    writeFileSync(path.join(repo, file), body);
+  };
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const base = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).stdout.trim();
+  git('switch', '-q', '-c', 'feature');
+  put('app/page.tsx', 'export default function HomePage() {\n  return <main>Home page</main>;\n}\n');
+  put('src/features/billing/hooks/useBilling.ts', 'export const useBilling = () => 1;\n');
+  put('package.json', readFileSync(path.join(repo, 'package.json'), 'utf8').replace('"dependencies": {', '"dependencies": {\n    "@radix-ui/react-dialog": "^1.1.0",'));
+  put('app/layout.tsx', readFileSync(path.join(repo, 'app/layout.tsx'), 'utf8').replace('</head>', '  <script defer src="https://plausible.io/js/script.js" />\n      </head>'));
+  put('pnpm-lock.yaml', "lockfileVersion: '9.0'\n# bumped\n");
+  put('README.md', '# Fixture app\n\nChanged.\n');
+  put('docs/guide.md', '# Guide\n\nChanged.\n');
+  put('next-env.d.ts', '/// <reference types="next" />\n');
+  put('tsconfig.tsbuildinfo', '{}\n');
+  put('.next/cache.js', 'x\n');
+  git('rm', '-q', 'src/lib/old.ts');
+  git('mv', 'src/lib/old2.ts', 'src/lib/util.ts');
+  git('add', '-A');
+  git('add', '-f', '.next/cache.js');
+  git('commit', '-q', '-m', 'head');
+  return { repo, base, put };
+}
+
+const sides = (t) => {
+  const { repo, base, put } = nextRepo(t);
+  const old = LEGACY_DETECTIONS;
+  const fresh = detectionsFromFanOut();
+  const compute = (table, dirty, conditions) => {
+    const { applied, notApplied } = detect(table, repo, dirty);
+    const ruleFiles = [...CORE, ...applied.map((a) => a.split(' ')[0])];
+    const facts = stackFacts(repo, dirty);
+    return { applied, notApplied, facts, changed: changedFiles(repo, base, dirty), routed: route(repo, base, dirty, ruleFiles), notAppliedIds: conditions(ruleFiles, facts) };
+  };
+  const committed = { old: compute(old, false, notAppliedFromReferences), fresh: compute(fresh, false, notAppliedFromCatalog) };
+  put('src/lib/api.ts', "import axios from 'axios';\n\nexport const api = axios.create({ baseURL: '/api', timeout: 5000 });\n");
+  put('src/features/billing/store/billingStore.ts', 'export const billingStore = {};\n');
+  put('wrangler.jsonc', '{ "name": "fixture" }\n');
+  put('node_modules/pkg/index.js', 'x\n');
+  const dirty = { old: compute(old, true, notAppliedFromReferences), fresh: compute(fresh, true, notAppliedFromCatalog) };
+  return { committed, dirty, base };
+};
+
+test('nextjs routing: the fan-out.md detection table has the same eleven rows as the old audit', () => {
+  assert.deepEqual(detectionsFromFanOut(), LEGACY_DETECTIONS);
+  for (const needle of [
+    "git grep -lE 'challenges\\.cloudflare\\.com/turnstile' <head> -- ':(top)src' ':(top)app'",
+    "git ls-files --cached --others --exclude-standard -- ':(top)wrangler.jsonc'",
+    "git ls-files --others --exclude-standard -- ':(top,glob)src/**' ':(top,glob)app/**' <ignores>",
+    "git diff --name-only --diff-filter=d <base>...HEAD -- ':(top,glob)src/**' ':(top,glob)app/**' <ignores>",
+    "':(exclude,top,glob)**/*.tsbuildinfo'",
+  ]) assert.ok(fanOutMd.includes(needle), needle);
+});
+
+test('nextjs routing: old and new procedures give the same applicable rule files, routed files and Not applied ids', (t) => {
+  const { committed, dirty } = sides(t);
+  assert.deepEqual(committed.fresh, committed.old);
+  assert.deepEqual(dirty.fresh, dirty.old);
+
+  // Pinned values, so the two sides cannot agree on a wrong answer.
+  assert.deepEqual(committed.fresh.applied, [
+    'untrusted-content (react-markdown)', 'sentry (@sentry/nextjs)', 'turnstile (app/layout.tsx)', 'radix (@radix-ui/react-dialog)',
+    'plausible (app/layout.tsx)', 'axios (axios)',
+  ]);
+  assert.deepEqual(committed.fresh.notApplied, ['syntax-highlighting', 'heroicons', 'cmdk', 'mutation-testing', 'cloudflare']);
+  assert.deepEqual(dirty.fresh.applied.slice(-1), ['cloudflare (wrangler.jsonc)']);
+  assert.deepEqual(committed.fresh.facts, { cache: true, compiler: false });
+  assert.deepEqual(committed.fresh.notAppliedIds, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'STRUCT-029']);
+  assert.deepEqual(committed.fresh.changed, [
+    'README.md', 'app/layout.tsx', 'app/page.tsx', 'docs/guide.md', 'package.json', 'pnpm-lock.yaml', 'src/features/billing/hooks/useBilling.ts', 'src/lib/util.ts',
+  ]);
+  assert.deepEqual(dirty.fresh.changed, [
+    'README.md', 'app/layout.tsx', 'app/page.tsx', 'docs/guide.md', 'package.json', 'pnpm-lock.yaml', 'src/features/billing/hooks/useBilling.ts',
+    'src/features/billing/store/billingStore.ts', 'src/lib/api.ts', 'src/lib/util.ts', 'wrangler.jsonc',
+  ]);
+  const r = committed.fresh.routed;
+  assert.deepEqual(r['design-principles'], ['app/layout.tsx', 'app/page.tsx', 'src/features/billing/hooks/useBilling.ts', 'src/lib/util.ts']);
+  assert.deepEqual(r.tooling.includes('pnpm-lock.yaml') && r.tooling.includes('package.json'), true);
+  const everyRouted = new Set(Object.values(r).flat());
+  assert.deepEqual(committed.fresh.changed.filter((f) => !everyRouted.has(f)), ['README.md']);
+  assert.equal(dirty.fresh.routed.cloudflare.includes('wrangler.jsonc'), true);
+  assert.equal(dirty.fresh.routed.axios.includes('src/lib/api.ts'), true);
+
+  if (process.env.KANON_SHOW_ROUTING) {
+    const show = (label, side) => console.log(`\n== ${label}\n${JSON.stringify(side, null, 1)}`);
+    for (const [scope, pair] of [['committed', committed], ['dirty tree', dirty]]) {
+      show(`OLD nextjs-kanon-audit, ${scope}`, pair.old);
+      show(`NEW fan-out.md, ${scope}`, pair.fresh);
+    }
+  }
+});
+
+test('nextjs conditions: the catalog condition fields and the Condition lines of the references name the same entries', () => {
+  for (const facts of [{ cache: true, compiler: false }, { cache: false, compiler: true }, { cache: false, compiler: false }, { cache: true, compiler: true }]) {
+    assert.deepEqual(notAppliedFromCatalog(FRAMEWORK_FAMILIES.nextjs, facts), notAppliedFromReferences(FRAMEWORK_FAMILIES.nextjs, facts));
+  }
+  assert.deepEqual(notAppliedFromCatalog(FRAMEWORK_FAMILIES.nextjs, { cache: false, compiler: true }), []);
+});
+
+// ---- Next.js audit: SKILL.md step 2, "Find the framework" (#187) ---------------------------
+
+const skillMd = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
+const laravelAndNext = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'laravel-and-next');
+
+// Step 2 as SKILL.md words it: the root composer.json and package.json at the head.
+function frameworkOf(repo) {
+  const read = (file) => {
+    const r = sh(repo, ['show', `HEAD:${file}`]);
+    return r.status === 0 ? JSON.parse(r.out.join('\n')) : null;
+  };
+  const composer = read('composer.json');
+  const pkg = read('package.json');
+  const next = ['dependencies', 'devDependencies', 'optionalDependencies'].some((k) => pkg?.[k] && 'next' in pkg[k]);
+  if (composer === null && !next) return 'stop: not a Composer-based PHP repo and not a Next.js app';
+  if (composer === null) return 'nextjs';
+  if (next) return 'ask: PHP framework or nextjs';
+  const require = composer.require ?? {};
+  const laravel = 'laravel/framework' in require;
+  const symfony = 'symfony/framework-bundle' in require;
+  if (laravel && symfony) return 'ask: laravel or symfony';
+  return laravel ? 'laravel' : symfony ? 'symfony' : 'php';
+}
+
+const committedRepo = (t, source, edit = () => {}) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-step2-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(source, dir, { recursive: true });
+  edit(dir);
+  for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'x']]) {
+    assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+  }
+  return dir;
+};
+
+test('step 2: package.json with next is nextjs, composer.json plus next stops and asks, peerDependencies alone do not count', (t) => {
+  assert.equal(frameworkOf(committedRepo(t, nextFixture)), 'nextjs');
+  assert.equal(frameworkOf(committedRepo(t, plainPhp)), 'php');
+  const both = committedRepo(t, laravelAndNext);
+  assert.equal(frameworkOf(both), 'ask: PHP framework or nextjs');
+  const plainAndNext = committedRepo(t, laravelAndNext, (dir) => writeFileSync(path.join(dir, 'composer.json'), '{"require":{"php":"^8.3"}}\n'));
+  assert.equal(frameworkOf(plainAndNext), 'ask: PHP framework or nextjs');
+  const peerOnly = committedRepo(t, nextFixture, (dir) => writeFileSync(path.join(dir, 'package.json'), '{"peerDependencies":{"next":"^16.0.0"}}\n'));
+  assert.match(frameworkOf(peerOnly), /^stop/);
+  const dev = committedRepo(t, nextFixture, (dir) => writeFileSync(path.join(dir, 'package.json'), '{"devDependencies":{"next":"^16.0.0"}}\n'));
+  assert.equal(frameworkOf(dev), 'nextjs');
+  const step2 = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
+  assert.match(step2, /`peerDependencies` alone does not count/);
+  assert.match(step2, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
+  assert.match(step2, /Do not audit both/);
 });
