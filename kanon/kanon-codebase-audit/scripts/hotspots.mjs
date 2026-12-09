@@ -187,6 +187,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new InputError(`missing --${key}`);
   }
   if (command === 'plan') {
+    if (args.framework === 'nextjs') throw new InputError('--framework nextjs is not supported: whole-repo audits of Next.js apps are not supported yet, see #263');
     if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel, symfony or php');
     if (args.since !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.since)) throw new InputError('--since must be a date like 2025-06-30');
     if (args['top-percent'] !== undefined) {
