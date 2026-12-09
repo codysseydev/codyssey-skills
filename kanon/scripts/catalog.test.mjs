@@ -38,7 +38,12 @@ const stripHeader = (text) => text.replace(/<!-- Generated from [^\n]*-->\n\n/, 
 const normalizeBase = (text) =>
   text
     .replace(/\*\*([A-Z]+-\d{3})\. /g, '**')
-    .replace(/\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\.\*\*/g, '**$1**.');
+    .replace(/\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\.\*\*/g, '**$1**.')
+    // ACCESS-011 had one combined bold span; the catalog writes three bold keywords (punctuation only).
+    .replace(
+      "**SHOULD; MUST NOT for `'unsafe-eval'` in the enforced policy; MUST for the other two guarded parts.**",
+      "**SHOULD**; **MUST NOT** for `'unsafe-eval'` in the enforced policy; **MUST** for the other two guarded parts."
+    );
 const headerFor = (family) =>
   `<!-- Generated from kanon/catalog/${family}.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
 
@@ -820,7 +825,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 15);
+  assert.equal(families.length, 32);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -1122,4 +1127,95 @@ test('the tooling family: 12 active TOOLING-001..012, 4 draft checks that match 
   assert.ok(entries.every((e) => e.scope === 'nextjs' || e.scope === 'language-agnostic'));
   assert.equal(cat.render_notes, true);
   assert.deepEqual(readFileSync(path.join(repoRoot, 'kanon/nextjs-kanon/references/tooling.md'), 'utf8').split('\n').slice(0, 3), ['---', 'paths:', "  - 'package.json'"]);
+});
+
+// ---- tables, heading-less sections, deprecated keyword skip, index.md ID map (#260) -------------
+
+test('a table renders after the rule line, blank-line separated, indented, before the items', (t) => {
+  const cat = notesCatalog({ render_notes: true });
+  cat.sections[0].entries[0].table = ['| A | B |', '| - | - |', '| 1 | 2 |'];
+  const root = notesRoot(t, cat);
+  assert.equal(run(root, 'generate').status, 0);
+  const text = read(root, 'kanon/zz/references/add-ons/zz-notes.md');
+  assert.ok(
+    text.includes(
+      '- `ZZN-001` **A title.** Do the thing. **SHOULD**.\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |\n\n  - first item\n  - Condition:'
+    ),
+    text
+  );
+  assert.equal(run(root, 'check').status, 0);
+});
+
+test('a table on an entry with no sub-bullets leaves no trailing blank line inside the list', (t) => {
+  const cat = notesCatalog({ render_notes: true });
+  const [, second] = cat.sections[0].entries;
+  delete second.why;
+  second.table = ['| A |', '| - |'];
+  const root = notesRoot(t, cat);
+  assert.equal(run(root, 'generate').status, 0);
+  const text = read(root, 'kanon/zz/references/add-ons/zz-notes.md');
+  assert.ok(text.endsWith('- `ZZN-002` No title. **MAY**.\n\n  | A |\n  | - |\n'), text);
+});
+
+test('a section without a heading renders no "## " line', (t) => {
+  const cat = notesCatalog({ render_notes: true });
+  delete cat.sections[0].heading;
+  const root = notesRoot(t, cat);
+  assert.equal(run(root, 'generate').status, 0, 'generate');
+  const text = read(root, 'kanon/zz/references/add-ons/zz-notes.md');
+  assert.ok(!text.includes('## '), text);
+  assert.ok(text.includes('Intro.\n\n- `ZZN-001`'), text);
+  assert.equal(run(root, 'check').status, 0);
+});
+
+test('the schema rejects a table that is not an array of lines', (t) => {
+  const cat = notesCatalog({ render_notes: true });
+  cat.sections[0].entries[0].table = 'not an array';
+  const r = run(notesRoot(t, cat), 'check');
+  assert.equal(r.status, 1);
+  assert.ok(r.lines.some((l) => l.includes('zz-notes.json') && l.includes('table')), r.out);
+});
+
+test('check skips the first-bold-keyword rule for a deprecated entry but not for an active one', (t) => {
+  const cat = notesCatalog({ render_notes: true });
+  const [, , retired] = cat.sections[0].entries;
+  retired.rule = 'Reserved and unused, no bold keyword here.';
+  retired.keyword = 'MAY';
+  const root = notesRoot(t, cat);
+  assert.equal(run(root, 'generate').status, 0);
+  const ok = run(root, 'check');
+  assert.equal(ok.status, 0, ok.out);
+  retired.status = 'active';
+  writeJson(root, 'kanon/catalog/zz-notes.json', cat);
+  const bad = run(root, 'check');
+  assert.equal(bad.status, 1);
+  assert.ok(bad.lines.some((l) => l.includes('ZZN-003') && l.includes('no bold keyword')), bad.out);
+});
+
+test('index.md ID map and the Next.js catalog list the same IDs; CF-020 is deprecated', () => {
+  const index = readFileSync(path.join(repoRoot, 'kanon/nextjs-kanon/references/index.md'), 'utf8');
+  const mapText = index.slice(index.indexOf('## Id map'));
+  const mapIds = [...mapText.matchAll(/^\| ([A-Z]+-\d{3}) \|/gm)].map((m) => m[1]);
+  assert.equal(new Set(mapIds).size, mapIds.length, 'duplicate row in the ID map');
+  const rows = readJson(repoRoot, 'kanon/catalog/families.json').filter((r) =>
+    r.reference.startsWith('kanon/nextjs-kanon/references/')
+  );
+  assert.equal(rows.length, 18);
+  const catalog = new Map();
+  for (const row of rows) {
+    const cat = readJson(repoRoot, `kanon/catalog/${row.family}.json`);
+    for (const sec of cat.sections) for (const e of sec.entries) if ('id' in e) catalog.set(e.id, e.status);
+  }
+  assert.deepEqual(
+    mapIds.filter((id) => !catalog.has(id)),
+    [],
+    'ID in the map but not in the catalog'
+  );
+  assert.deepEqual(
+    [...catalog.keys()].filter((id) => !mapIds.includes(id)),
+    [],
+    'catalog ID missing from the map'
+  );
+  assert.equal(catalog.get('CF-020'), 'deprecated');
+  assert.equal(mapIds.length, 325);
 });
