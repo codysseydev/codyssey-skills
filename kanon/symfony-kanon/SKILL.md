@@ -4,8 +4,8 @@ description: >-
   The Kanon's Symfony overlay. Load this BEFORE writing or editing PHP in a Symfony
   app when the user invokes /symfony-kanon, says "symfony kanon", or asks for the
   canon in a Symfony project of their own. It adds Symfony rules on top of the
-  framework-agnostic `php-core.md` and `reliability.md` in the `laravel-kanon`
-  skill, which must be installed next to it. Do NOT auto-apply this in a codebase
+  framework-agnostic `php-core.md` and `reliability.md` in the `php-kanon`
+  skill, which it reads from. Do NOT auto-apply this in a codebase
   with established team standards unless the user explicitly asks for the canon
   there. Symfony code is audited by kanon-pr-audit, which picks the Symfony families
   from composer.json.
@@ -20,7 +20,7 @@ authority. If following the canon would conflict with something the project does
 follow the canon and tell the user about the conflict.
 
 The overlay is minimal. It does not copy the framework-agnostic rules; it reads them
-from the sibling `laravel-kanon` skill and adds the Symfony-specific ones.
+from the sibling `php-kanon` skill and adds the Symfony-specific ones.
 
 ## Normative language
 
@@ -36,9 +36,9 @@ Rules use RFC-2119 keywords, and they mean it:
 ## How to apply while writing
 
 1. Identify what you are about to create or edit, and read the matching files BEFORE
-   writing. The `laravel-kanon` skill sits next to this one:
-   `.claude/skills/laravel-kanon/references/` in a project install,
-   `~/.claude/skills/laravel-kanon/references/` in a global install.
+   writing. The `php-kanon` skill sits next to this one:
+   `.claude/skills/php-kanon/references/` in a project install,
+   `~/.claude/skills/php-kanon/references/` in a global install.
 2. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
 3. When you finish, list by ID (for example `SYM-001`) any canon rules you could not satisfy and why.
 
@@ -46,8 +46,8 @@ Each rule in the reference files starts with its ID, a stable code such as `SYM-
 
 | You are writing | Read |
 |---|---|
-| Any Symfony change | `php-core.md` (from the `laravel-kanon` skill's `references/`) |
-| Batch imports, bulk jobs | `reliability.md` (from the `laravel-kanon` skill's `references/`) |
+| Any Symfony change | `php-core.md` (from the `php-kanon` skill's `references/`) |
+| Batch imports, bulk jobs | `reliability.md` (from the `php-kanon` skill's `references/`) |
 | Services and their wiring | this skill's `references/symfony.md`, section Dependency injection |
 | Commands, queries, handlers, events | this skill's `references/symfony.md`, sections Writes and Messenger slices |
 | Controllers | this skill's `references/symfony.md`, section Controllers |

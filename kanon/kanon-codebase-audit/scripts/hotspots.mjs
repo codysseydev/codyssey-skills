@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kanon codebase audit planner: picks the churn hotspots at HEAD, routes files to families, writes coverage.json and coverage.md.
 //
-//   node hotspots.mjs plan --repo <dir> --framework laravel|symfony --detect <detect.json> --routes <family-routes.json>
+//   node hotspots.mjs plan --repo <dir> --framework laravel|symfony|php --detect <detect.json> --routes <family-routes.json>
 //     [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
 //
@@ -187,7 +187,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new InputError(`missing --${key}`);
   }
   if (command === 'plan') {
-    if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel or symfony');
+    if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel, symfony or php');
     if (args.since !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.since)) throw new InputError('--since must be a date like 2025-06-30');
     if (args['top-percent'] !== undefined) {
       const n = Number(args['top-percent']);

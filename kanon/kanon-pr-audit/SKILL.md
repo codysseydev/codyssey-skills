@@ -1,8 +1,8 @@
 ---
 name: kanon-pr-audit
 description: >-
-  The Kanon PR audit: checks a branch, PR or diff in a Laravel or Symfony app against
-  the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, and writes the findings as JSON
+  The Kanon PR audit: checks a branch, PR or diff in a Laravel, Symfony or plain PHP project
+  against the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, and writes the findings as JSON
   plus a markdown report. Reads the mode from the repo's .ai/kanon.yml at the base
   ref: canon-first (the default) reports every violation as a finding; project-first
   turns a rule the project has changed or switched off into a suggestion. Use when the
@@ -11,12 +11,12 @@ description: >-
   for correctness or bug review, security audits, or profiling (/code-review), and do
   NOT use for a house-style review grounded in the project's own conventions
   (laravel-standards-review). The rulebook for WRITING code is laravel-kanon, or
-  symfony-kanon for Symfony.
+  symfony-kanon for Symfony, or php-kanon for plain PHP.
 ---
 
 # Kanon PR audit
 
-Audit code changes against the Kanon, the fixed doctrine in the `references/` folders of `laravel-kanon` and `symfony-kanon`. Those skills sit next to this one: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install. Every finding cites a rule ID.
+Audit code changes against the Kanon, the fixed doctrine in the `references/` folders of `php-kanon`, `laravel-kanon` and `symfony-kanon`. Those skills sit next to this one: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install. Every finding cites a rule ID.
 
 Two modes decide what a violation is. They come from `.ai/kanon.yml` in the audited repo:
 
@@ -51,11 +51,11 @@ If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that.
 
 ### 2. Find the framework
 
-Read the root `composer.json` `require`:
+If the repo has no root `composer.json`, stop, say it is not a Composer-based PHP repo, and audit nothing. Otherwise read its `require`:
 
 - `laravel/framework`: the Laravel families (every family except `symfony`).
 - `symfony/framework-bundle`: the Symfony families (`symfony`, `php-core`, `reliability`).
-- Neither: stop and say the repo is not a Laravel or Symfony app.
+- Neither: the framework is `php`, with the families `php-core` and `reliability`.
 - Both: stop and ask the user which one to audit.
 
 ### 3. Read the mode at the base
@@ -77,9 +77,9 @@ Spawn one auditor per applicable family, as `references/fan-out.md` says, with t
 Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (an empty file when every auditor returned nothing), then run:
 
 ```bash
-node <skill>/scripts/findings.mjs --framework laravel|symfony \
-  --references <skills>/laravel-kanon/references \
-  [--references <skills>/symfony-kanon/references] \
+node <skill>/scripts/findings.mjs --framework laravel|symfony|php \
+  --references <skills>/php-kanon/references \
+  [--references <skills>/laravel-kanon/references | --references <skills>/symfony-kanon/references] \
   [--kanon-yml <scratch>/kanon.yml] \
   --families <family>,<family>|none \
   [--note "<text>"] \
@@ -88,7 +88,7 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony \
   --out-json <scratch>/findings.json --out-report <scratch>/report.md
 ```
 
-`--families` lists the families you spawned auditors for, or `none` when nothing was in scope; each must belong to the framework. Pass `--references` for `symfony-kanon` too on a Symfony app: the script stops when the references lack a family of the framework. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, the framework, the families audited and any notes. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt in the report text only; `findings.json` stays as the script wrote it.
+`--families` lists the families you spawned auditors for, or `none` when nothing was in scope; each must belong to the framework. Pass `php-kanon` always, plus `laravel-kanon` on a Laravel app or `symfony-kanon` on a Symfony app; a `php` run passes `php-kanon` alone. The script stops when the references lack a family of the framework. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, the framework, the families audited and any notes. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt in the report text only; `findings.json` stays as the script wrote it.
 
 Exit codes:
 
@@ -102,8 +102,8 @@ If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch
 
 ## Notes
 
-- Read-only by default: report, do not edit. Apply fixes only on request; when fixing, follow `laravel-kanon` (or `symfony-kanon`) rules.
+- Read-only by default: report, do not edit. Apply fixes only on request; when fixing, follow `php-kanon` rules, plus `laravel-kanon` or `symfony-kanon` for the framework.
 - A project rule written only in prose, with no overlay entry in `.ai/kanon.yml`, is not read by the audit. `standards-discovery` turns such rules into overlay entries.
-- Install next to `laravel-kanon`, and next to `symfony-kanon` for Symfony apps: `symfony-kanon` reads the `laravel-kanon` references.
+- Install next to `php-kanon` always, plus `laravel-kanon` or `symfony-kanon` for the framework.
 - Pairs: `/code-review` for bugs, `laravel-standards-review` for house style, this skill for the Kanon.
 - The reference files are generated from the rule catalog (`kanon/catalog/`) in codysseydev/codyssey-skills, so a rule is changed in the catalog there, not in the copied `references/`. `kanon-codebase-audit`, the whole-repo audit, reuses this skill's findings schema, findings script and routing.

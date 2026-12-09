@@ -11,6 +11,6 @@
   { "family": "filament", "prefix": "FIL", "reference": "kanon/laravel-kanon/references/filament.md" },
   { "family": "isolation", "prefix": "ISO", "reference": "kanon/laravel-kanon/references/isolation.md" },
   { "family": "persistence", "prefix": "PERS", "reference": "kanon/laravel-kanon/references/persistence.md" },
-  { "family": "php-core", "prefix": "PHP", "reference": "kanon/laravel-kanon/references/php-core.md" },
-  { "family": "reliability", "prefix": "REL", "reference": "kanon/laravel-kanon/references/reliability.md" }
+  { "family": "php-core", "prefix": "PHP", "reference": "kanon/php-kanon/references/php-core.md" },
+  { "family": "reliability", "prefix": "REL", "reference": "kanon/php-kanon/references/reliability.md" }
 ]

@@ -791,7 +791,7 @@ class CheckPolicyReadsTheOverlay(TempDirs):
 class KanonRoot(Golden):
     def installed_layout(self):
         root = self.tmp()
-        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references"):
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references"):
             shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
         return root
 

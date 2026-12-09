@@ -18,5 +18,9 @@
     "symfony": ["**/*Controller.php", "**/*Handler.php", "**/*Command.php", "**/Command/**", "config/**"],
     "php-core": ["**/*.php"],
     "reliability": ["**/Command/**", "**/*Command.php", "**/*Handler.php", "**/*Import*.php"]
+  },
+  "php": {
+    "php-core": ["**/*.php"],
+    "reliability": ["**/Console/**", "**/Command/**", "**/*Command.php", "**/*Handler.php", "**/*Job.php", "**/*Import*.php", "bin/**"]
   }
 }

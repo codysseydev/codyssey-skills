@@ -338,6 +338,23 @@ test('framework limits the families: symfony ignores laravel-only rules', () => 
   assert.equal(coverage.unmatchable.signals.length, 0);
 });
 
+test('framework php: the plain-PHP fixture exits 0 and its class is routed to php-core', () => {
+  const dir = initRepo();
+  const fixtureDir = path.join(here, '..', '..', 'kanon-pr-audit', 'scripts', 'fixtures', 'plain-php');
+  commit(dir, {
+    'composer.json': readFileSync(path.join(fixtureDir, 'composer.json'), 'utf8'),
+    'src/Clock.php': readFileSync(path.join(fixtureDir, 'src', 'Clock.php'), 'utf8'),
+  }, '2025-06-30T12:00:00Z', 'initial');
+  const out = path.join(fresh('out'), 'coverage.json');
+  const result = cli(['plan', '--repo', dir, '--framework', 'php', '--detect', realDetect, '--routes', realRoutes, '--out', out]);
+  assert.equal(result.status, 0, result.stderr);
+  const coverage = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(coverage.framework, 'php');
+  assert.ok(Object.keys(coverage.families).every((f) => FRAMEWORK_FAMILIES.php.includes(f)));
+  assert.ok(coverage.families['php-core'].includes('src/Clock.php'));
+  assert.equal(entry(coverage, 'src/Clock.php').decision, 'deep');
+});
+
 // ---- matching ----------------------------------------------------------------------------
 test('signals: call shapes shrink to the call prefix', () => {
   assert.deepEqual(classifySignal('app()'), { needle: 'app(' });
@@ -439,7 +456,7 @@ test('bad input exits 2 with a message naming it', () => {
   bad([], /plan or report/);
   bad(['nope'], /plan or report/);
   for (const flag of ['--repo', '--framework', '--detect', '--routes', '--out']) bad(without(flag), new RegExp(`missing ${flag}`));
-  bad(withValue('--framework', 'rails'), /--framework must be laravel or symfony/);
+  bad(withValue('--framework', 'rails'), /--framework must be laravel, symfony or php/);
   bad(withValue('--detect', path.join(scratch, 'missing.json')), /cannot read detect file .*missing\.json/);
   bad(withValue('--detect', routesFile.replace('routes.json', 'x')), /cannot read detect file/);
   bad(withValue('--repo', scratch), /git .* failed/);

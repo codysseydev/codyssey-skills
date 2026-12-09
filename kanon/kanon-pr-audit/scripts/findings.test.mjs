@@ -28,11 +28,13 @@ const repoRoot = path.resolve(here, '..', '..', '..');
 const fixtures = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'audit');
 const laravelRefs = path.join(repoRoot, 'kanon', 'laravel-kanon', 'references');
 const symfonyRefs = path.join(repoRoot, 'kanon', 'symfony-kanon', 'references');
+const phpRefs = path.join(repoRoot, 'kanon', 'php-kanon', 'references');
+const plainPhp = path.join(here, 'fixtures', 'plain-php');
 const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
 const cli = (argv, options) => main(['--families', 'orchestration-di', ...argv], options);
-const rules = parseRules([laravelRefs, symfonyRefs]);
+const rules = parseRules([phpRefs, laravelRefs, symfonyRefs]);
 const lines = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
 const run = (yml, framework = 'laravel', input = lines) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
@@ -77,7 +79,7 @@ test('AC2: no kanon.yml is canon-first and the header says canon-first and defau
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
   const code = cli([
-    '--framework', 'laravel', '--references', laravelRefs, '--base', 'abc123', '--head', 'def456',
+    '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--base', 'abc123', '--head', 'def456',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out.json, '--out-report', out.md,
   ]);
   assert.equal(code, 0);
@@ -99,7 +101,7 @@ test('a kanon.yml with no mode key is canon-first and the source says so', (t) =
   writeFileSync(yml, "overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n");
   const out = path.join(dir, 'findings.json');
   const code = cli([
-    '--framework', 'laravel', '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
+    '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
   assert.equal(code, 0);
@@ -168,7 +170,7 @@ test('a malformed auditor line is an error naming the input file and line, exit 
   console.error = () => {};
   try {
     const code = cli([
-      '--framework', 'laravel', '--references', laravelRefs, '--base', 'b', '--head', 'h',
+      '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
       '--input', input, '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
     assert.equal(code, 2);
@@ -180,7 +182,7 @@ test('a malformed auditor line is an error naming the input file and line, exit 
 
 test('parity: every active catalog entry parses to the catalog keyword and family', () => {
   const dir = path.join(repoRoot, 'kanon', 'catalog');
-  const all = parseRules([laravelRefs, symfonyRefs]);
+  const all = parseRules([phpRefs, laravelRefs, symfonyRefs]);
   let checked = 0;
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.json') && n !== 'schema.json' && n !== 'families.json')) {
     const catalog = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
@@ -201,7 +203,8 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
 test('framework family sets cover the catalog families exactly', () => {
   const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 13);
-  assert.deepEqual([...new Set([...FRAMEWORK_FAMILIES.laravel, ...FRAMEWORK_FAMILIES.symfony])].sort(), [...families].sort());
+  assert.deepEqual(FRAMEWORK_FAMILIES.php, ['php-core', 'reliability']);
+  assert.deepEqual([...new Set([...FRAMEWORK_FAMILIES.laravel, ...FRAMEWORK_FAMILIES.symfony, ...FRAMEWORK_FAMILIES.php])].sort(), [...families].sort());
 });
 
 test('kanon.yml subset: the overlay.md example parses', () => {
@@ -309,7 +312,7 @@ test('a --kanon-yml path that does not exist is an error naming the path, exit 2
   console.error = (m) => messages.push(m);
   try {
     const code = cli([
-      '--framework', 'laravel', '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h',
+      '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h',
       '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
     assert.equal(code, 2);
@@ -326,7 +329,7 @@ test('an empty kanon.yml is canon-first and the source says it is empty', (t) =>
   writeFileSync(yml, '');
   const out = path.join(dir, 'findings.json');
   const code = cli([
-    '--framework', 'laravel', '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
+    '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
   assert.equal(code, 0);
@@ -361,11 +364,13 @@ const scratch = (t) => {
   return dir;
 };
 const base = (dir, extra = []) => [
-  '--framework', 'laravel', '--references', laravelRefs, '--base', 'b', '--head', 'h',
+  '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
   '--input', path.join(fixtures, 'auditor-output.jsonl'),
   '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'),
   ...extra,
 ];
+
+const withoutRefs = (args, dirs) => args.filter((a, i) => !dirs.includes(a) && !(a === '--references' && dirs.includes(args[i + 1])));
 
 test('D1: --families is required, validated against the framework, and stored with the header line', (t) => {
   const dir = scratch(t);
@@ -410,12 +415,17 @@ test('M1: references that lack a family of the framework are an error naming the
   const symfony = quietly(() => main(['--families', 'symfony', '--framework', 'symfony', ...base(dir).slice(2)]));
   assert.equal(symfony.value, 2);
   assert.ok(symfony.messages.some((m) => m.includes('symfony') && m.includes('hold no rules')));
+  const laravelOnly = quietly(() => cli(withoutRefs(base(dir), [phpRefs])));
+  assert.equal(laravelOnly.value, 2);
+  assert.ok(laravelOnly.messages.some((m) => m.includes('hold no rules for php-core, reliability') && m.includes('php-kanon')));
+  const phpNoRefs = withoutRefs(base(dir), [phpRefs, laravelRefs]);
+  phpNoRefs[phpNoRefs.indexOf('--framework') + 1] = 'php';
+  assert.equal(quietly(() => cli(phpNoRefs)).value, 2);
   const partial = path.join(dir, 'refs');
   mkdirSync(partial);
   writeFileSync(path.join(partial, 'testing.md'), '- `TEST-001` A **MUST** here.\n');
   const args = base(dir);
-  args[args.indexOf('--references') + 1] = partial;
-  const laravel = quietly(() => cli(args));
+  const laravel = quietly(() => cli([...withoutRefs(args, [phpRefs, laravelRefs]), '--references', partial]));
   assert.equal(laravel.value, 2);
   assert.ok(laravel.messages.some((m) => m.includes('architecture') && m.includes('orchestration-di')));
   assert.ok(loadedFamilies(rules).has('symfony'));
@@ -638,8 +648,33 @@ test('L2 and L3: flag values and repeated flags are checked, an inherited framew
   args[args.indexOf('--framework') + 1] = 'constructor';
   const inherited = quietly(() => cli(args));
   assert.equal(inherited.value, 2);
-  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel or symfony')));
+  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony or php')));
   assert.equal(cli(base(dir, ['--note', 'a', '--note', 'b', '--references', symfonyRefs])), 0);
+});
+
+test('php: only the php-kanon references audit php-core and reliability, and a laravel family line is dropped', (t) => {
+  const dir = scratch(t);
+  const input = path.join(dir, 'auditor.jsonl');
+  writeFileSync(input, [
+    { id: 'PHP-002', file: 'src/Clock.php', line: 15, why: 'static getInstance singleton', fix: 'register in the container' },
+    { id: 'ORCH-008', file: 'src/Clock.php', line: 1, why: 'w', fix: 'f' },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
+  assert.equal(main([
+    '--framework', 'php', '--references', phpRefs, '--families', 'php-core,reliability', '--base', 'b', '--head', 'h',
+    '--input', input, '--out-json', out.json, '--out-report', out.md,
+  ]), 0);
+  const result = JSON.parse(readFileSync(out.json, 'utf8'));
+  assert.equal(result.run.framework, 'php');
+  assert.deepEqual(result.run.families_audited, ['php-core', 'reliability']);
+  assert.deepEqual(result.findings.map((f) => f.id), ['PHP-002']);
+  assert.equal(result.dropped.length, 1);
+  assert.match(result.dropped[0].reason, /ID is in no reference/);
+  assert.deepEqual(validateFindingsFile(out.json), []);
+  assert.match(readFileSync(out.md, 'utf8'), /Framework: php\./);
+  assert.ok(existsSync(path.join(plainPhp, 'src', 'Clock.php')));
+  const composer = JSON.parse(readFileSync(path.join(plainPhp, 'composer.json'), 'utf8'));
+  assert.deepEqual(Object.keys(composer.require).filter((k) => k === 'laravel/framework' || k === 'symfony/framework-bundle'), []);
 });
 
 test('--families none with a non-empty input is an error', (t) => {

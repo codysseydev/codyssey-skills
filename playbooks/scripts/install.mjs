@@ -8,8 +8,9 @@
 // Without --ref it runs `git fetch -q origin` in the checkout and installs origin/main. With
 // --ref it does not fetch. Files come from the commit (`git ls-tree`, `git cat-file`), never from
 // the working tree, so a stale or dirty checkout does not matter. A file is written only when its
-// bytes or its executable bit differ, so a second run with nothing new moves no mtime. Nothing is
-// ever deleted. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
+// bytes or its executable bit differ, so a second run with nothing new moves no mtime. The install
+// deletes nothing except the named list of moved files (MOVED_FILES), and only a regular file that
+// sits in real folders inside the skills dir. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
 //
 // A task prompt is written only when its task folder exists. Claude Desktop creates that folder
 // when the task is created, so the install updates a task and never creates one. A missing task
@@ -45,8 +46,10 @@ import { fileURLToPath } from 'node:url';
 import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
-export const KANON_SKILLS = ['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'standards-discovery', 'symfony-kanon'];
-export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'symfony-kanon/references'];
+export const KANON_SKILLS = ['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon'];
+export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'php-kanon/references', 'symfony-kanon/references'];
+// Files that moved to another skill folder, relative to the skills dir. The install deletes these and nothing else.
+export const MOVED_FILES = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
@@ -179,7 +182,22 @@ function syncFile(dest, bytes, executable) {
   return true;
 }
 
-// -> {status: 'refused', locks} | {status: 'installed', sha, changed: [dest paths], skipped: [dirs]}
+// Deletes the moved files that are still installed and returns their paths. A file is left alone
+// unless every folder above it is a real folder (no symlink) and the file itself is a regular file.
+function removeMoved({ skillsDir }) {
+  const root = realPathOfNearest(skillsDir);
+  const removed = [];
+  for (const rel of MOVED_FILES) {
+    const path = join(skillsDir, rel);
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+    if (realPathOfNearest(dirname(path)) !== join(root, dirname(rel))) continue;
+    rmSync(path);
+    removed.push(path);
+  }
+  return removed;
+}
+
+// -> {status: 'refused', locks} | {status: 'installed', sha, changed: [dest paths], skipped: [dirs], removed: [paths]}
 export function install(d, { source, ref }) {
   const refusal = () => {
     const locks = liveLocks(d);
@@ -206,8 +224,9 @@ export function install(d, { source, ref }) {
   for (const { e, bytes } of items) {
     if (syncFile(e.dest, bytes, e.mode === '100755')) changed.push(e.dest);
   }
+  const removed = removeMoved(d);
   if (syncFile(shaFile(d), Buffer.from(`${sha}\n`), false)) changed.push(shaFile(d));
-  return { status: 'installed', sha, changed, skipped };
+  return { status: 'installed', sha, changed, skipped, removed };
 }
 
 // ---------- CLI ----------

@@ -402,7 +402,7 @@ class PlaceRefuses(Placement):
 
     def test_a_kanon_root_inside_the_work_folder_is_refused(self):
         root = os.path.join(self.work, "kanon-copy")
-        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references"):
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references"):
             shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
         before = snapshot(self.repo)
         code, out, err = run_script(
@@ -456,7 +456,7 @@ class LoadCommandIsAbsolute(Placement):
 
     def test_a_kanon_root_and_a_tool_given_to_place_are_passed_on(self):
         root = self.tmp()
-        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references"):
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references"):
             shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
         words = self.printed_command(self.tmp(), ALLOWING, self.work, self.repo, "--kanon-root", root, "--tool", "claude-code")
         self.assertEqual(words[words.index("--kanon-root") + 1], os.path.abspath(root))

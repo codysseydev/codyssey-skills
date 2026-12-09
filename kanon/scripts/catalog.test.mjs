@@ -820,11 +820,12 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
   const dirs = [
     'kanon/laravel-kanon/references',
     'kanon/symfony-kanon/references',
+    'kanon/php-kanon/references',
     'kanon/kanon-pr-audit/references',
     'kanon/kanon-codebase-audit/references',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
     for (const m of text.matchAll(/`(?:references\/)?([a-z][a-z-]*)\.md`/g)) named.add(m[1]);
   }

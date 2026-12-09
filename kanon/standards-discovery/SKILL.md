@@ -89,7 +89,7 @@ Write the report and the overlay from the notes files, and check a citation agai
 
 ## Step 4: map to the Kanon
 
-The Kanon is the `kanon/` folder with `catalog/`, `laravel-kanon/references/` and `symfony-kanon/references/`. In an install it is `<skill dir>/kanon/`. In a codyssey-skills checkout the skill dir is `kanon/standards-discovery/`, and the Kanon is `kanon/` at the repo root, two levels up from the skill dir. The scripts look in the install first and then in the checkout. `--kanon-root <dir>` names a folder that holds `kanon/catalog/families.json`. The Kanon root, named or found by default, may not sit inside the work folder or the client repo, and both scripts refuse it when it does. `catalog-digest.py` needs `--work` and `--repo` for that check.
+The Kanon is the `kanon/` folder with `catalog/`, `laravel-kanon/references/`, `symfony-kanon/references/` and `php-kanon/references/`. In an install it is `<skill dir>/kanon/`. In a codyssey-skills checkout the skill dir is `kanon/standards-discovery/`, and the Kanon is `kanon/` at the repo root, two levels up from the skill dir. The scripts look in the install first and then in the checkout. `--kanon-root <dir>` names a folder that holds `kanon/catalog/families.json`. The Kanon root, named or found by default, may not sit inside the work folder or the client repo, and both scripts refuse it when it does. `catalog-digest.py` needs `--work` and `--repo` for that check.
 
 Start from the digest, not from the reference files. It prints every rule ID of the framework's families with its keyword and first sentence:
 
