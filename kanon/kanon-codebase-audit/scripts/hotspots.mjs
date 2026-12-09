@@ -474,13 +474,13 @@ export function nameSpan(name) {
 // The Next.js header facts, worded as the `--note` lines the orchestrator passes to findings.mjs.
 function renderNextjs({ stack, detections }) {
   const applied = detections.filter((d) => d.applied);
-  const addOns = applied.filter((d) => d.kind === 'add-on').map((d) => `${d.family} (${d.found})`);
+  const addOns = applied.filter((d) => d.kind === 'add-on').map((d) => `${d.family} (${nameSpan(d.found)})`);
   const overlay = applied.find((d) => d.kind === 'overlay');
   const missing = detections.filter((d) => !d.applied).map((d) => `${d.family} (${d.missing})`);
   const on = (value) => (value ? 'on' : 'off');
   return [
-    `- Stack: Cache Components ${on(stack.cache_components)}, React Compiler ${on(stack.react_compiler)}${stack.config === null ? ' (no next.config.* at the top level)' : ` (from ${stack.config})`}`,
-    `- Add-ons: ${addOns.length === 0 ? 'none' : addOns.join(', ')}. Overlay: ${overlay === undefined ? 'none' : `Cloudflare (${overlay.found})`}`,
+    `- Stack: Cache Components ${on(stack.cache_components)}, React Compiler ${on(stack.react_compiler)}${stack.config === null ? ' (no next.config.* at the top level)' : ` (from ${nameSpan(stack.config)})`}`,
+    `- Add-ons: ${addOns.length === 0 ? 'none' : addOns.join(', ')}. Overlay: ${overlay === undefined ? 'none' : `Cloudflare (${nameSpan(overlay.found)})`}`,
     `- Checked, not applied: ${missing.length === 0 ? 'none' : missing.join(', ')}`,
   ];
 }
