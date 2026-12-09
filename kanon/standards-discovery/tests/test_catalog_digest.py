@@ -60,6 +60,20 @@ class RealCatalog(TempDirs):
         self.check_framework("symfony")
         self.assertEqual({rule[0] for rule in self.digest("symfony")}, {"symfony", "php-core", "reliability"})
 
+    def test_a_nextjs_family_row_changes_no_framework_family_set(self):
+        overlay = load_script("check-overlay.py")
+        kanon = overlay.load_kanon(REPO_ROOT)
+        self.assertIn("tooling", {row["family"] for row in kanon["families"]})
+        without = dict(kanon, families=[row for row in kanon["families"] if row["family"] != "tooling"])
+        for framework in ("laravel", "symfony"):
+            with_row = overlay.framework_families(kanon, framework)
+            self.assertEqual(with_row, overlay.framework_families(without, framework), framework)
+            self.assertNotIn("tooling", with_row)
+        self.assertEqual(len(overlay.framework_families(kanon, "laravel")), 13)
+        self.assertEqual(overlay.framework_families(kanon, "symfony"), {"symfony", "php-core", "reliability"})
+        for framework in ("laravel", "symfony"):
+            self.assertNotIn("tooling", {rule[0] for rule in self.digest(framework)})
+
     def test_the_digest_is_a_fraction_of_the_reference_files(self):
         size = sum(len(f"{a}\t{b}\t{c}") for _, a, b, c in self.digest("laravel"))
         references = sum(os.path.getsize(os.path.join(CATALOG, name)) for name in os.listdir(CATALOG))

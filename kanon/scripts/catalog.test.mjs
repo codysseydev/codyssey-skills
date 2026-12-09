@@ -31,7 +31,14 @@ const writeJson = (root, rel, data) =>
 const collapse = (text) => text.replace(/\s+/g, ' ').trim();
 const stripIds = (text) => text.replace(/`[A-Z]+-\d{3}` /g, '');
 // The generated header comment and the blank line after it; the *.base.md fixtures predate the header.
-const stripHeader = (text) => text.replace(/^<!-- Generated from [^\n]*-->\n\n/, '');
+// A family with `paths` has its frontmatter before the header, so the header is found anywhere.
+const stripHeader = (text) => text.replace(/<!-- Generated from [^\n]*-->\n\n/, '');
+// The hand-written Next.js files wrote `**TOOLING-001. Title.**` and `**MUST.**`; the catalog writes
+// `` `TOOLING-001` **Title.** `` and `**MUST**.`. Nothing else changes in the words.
+const normalizeBase = (text) =>
+  text
+    .replace(/\*\*([A-Z]+-\d{3})\. /g, '**')
+    .replace(/\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\.\*\*/g, '**$1**.');
 const headerFor = (family) =>
   `<!-- Generated from kanon/catalog/${family}.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
 
@@ -686,7 +693,7 @@ function baseFixtureProblems(root, fixturesDir, diskRoot) {
   if (gen.status !== 0) return [`generate failed: ${gen.out}`];
   for (const row of rows) {
     const text = read(root, row.reference);
-    const base = bases.get(row.family);
+    const base = normalizeBase(bases.get(row.family));
     const body = stripIds(stripHeader(text));
     if (collapse(body) !== collapse(base)) {
       problems.push(`${row.family}: words differ from the base fixture`);
@@ -764,6 +771,7 @@ test('code spans that differ only in inner whitespace match the base fixture', (
 test('every converted family keeps why inside its rule or items', () => {
   for (const row of convertedRows(repoRoot)) {
     const cat = readJson(repoRoot, `kanon/catalog/${row.family}.json`);
+    if (cat.render_notes === true) continue;
     for (const e of cat.sections.flatMap((s) => s.entries)) {
       if (!('why' in e)) continue;
       const texts = [e.rule, ...(e.items ?? [])].filter((x) => typeof x === 'string');
@@ -812,7 +820,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 14);
+  assert.equal(families.length, 15);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -823,11 +831,14 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/php-kanon/references',
     'kanon/kanon-pr-audit/references',
     'kanon/kanon-codebase-audit/references',
+    'kanon/nextjs-kanon/references',
+    'kanon/nextjs-kanon/references/add-ons',
+    'kanon/nextjs-kanon/references/overlays',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
-    for (const m of text.matchAll(/`(?:references\/)?([a-z][a-z-]*)\.md`/g)) named.add(m[1]);
+    for (const m of text.matchAll(/`(?:references\/)?(?:add-ons\/|overlays\/)?([a-z][a-z0-9-]*)\.md`/g)) named.add(m[1]);
   }
   assert.ok(named.size >= 14, `skills name ${named.size} reference files`);
   for (const name of named) {
@@ -868,9 +879,11 @@ test('every generated reference starts with the header naming its catalog file a
   for (const row of rows) {
     if (!existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
     const lines = read(repoRoot, row.reference).split('\n');
-    assert.equal(lines[0], headerFor(row.family), row.reference);
-    assert.equal(lines[1], '', row.reference);
-    assert.match(lines[2], /^# /, row.reference);
+    // A family with `paths` starts with its frontmatter, which ends at the second `---`; the header follows it.
+    const at = readJson(repoRoot, `kanon/catalog/${row.family}.json`).paths ? lines.indexOf('---', 1) + 2 : 0;
+    assert.equal(lines[at], headerFor(row.family), row.reference);
+    assert.equal(lines[at + 1], '', row.reference);
+    assert.match(lines[at + 2], /^# /, row.reference);
   }
 });
 
@@ -947,4 +960,166 @@ test('audit fixture: the diff applies with git apply in an empty repo and adds e
     .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
     .map((l) => l.slice(1));
   assert.equal(readFileSync(file, 'utf8'), added.join('\n') + '\n');
+});
+
+// ---- Next.js families: paths, render_notes and the new entry fields (#259) ----------------------
+
+const notesCatalog = (extra = {}) => ({
+  family: 'zz-notes',
+  title: 'Notes',
+  paths: ['package.json', "it's/**"],
+  intro: ['Intro.'],
+  sections: [
+    {
+      heading: 'Rules',
+      intro: [],
+      list: 'bullet',
+      entries: [
+        {
+          id: 'ZZN-001',
+          family: 'zz-notes',
+          scope: 'nextjs',
+          keyword: 'SHOULD',
+          title: 'A title.',
+          rule: 'Do the thing. **SHOULD**.',
+          items: ['first item'],
+          condition: 'when it applies',
+          why: 'because',
+          checks: [
+            { tool: 'Oxlint', coverage: 'rule one', status: 'draft' },
+            { tool: 'tsc', coverage: 'rule two', status: 'draft' },
+          ],
+          sources: ['Source A https://example.com/a', 'https://example.com/b'],
+          from: 'C1',
+          tags: ['cloudflare', 'edge'],
+          status: 'active',
+        },
+        {
+          id: 'ZZN-002',
+          family: 'zz-notes',
+          scope: 'nextjs',
+          keyword: 'MAY',
+          rule: 'No title. **MAY**.',
+          why: 'only why',
+          status: 'active',
+        },
+        {
+          id: 'ZZN-003',
+          family: 'zz-notes',
+          scope: 'nextjs',
+          keyword: 'MUST',
+          title: 'Retired.',
+          rule: 'Retired rule. **MUST**.',
+          why: 'gone',
+          from: 'C3',
+          status: 'deprecated',
+        },
+      ],
+    },
+  ],
+  ...extra,
+});
+
+function notesRoot(t, catalog) {
+  const root = makeRoot(t);
+  writeJson(root, 'kanon/catalog/zz-notes.json', catalog);
+  const rows = readJson(root, 'kanon/catalog/families.json');
+  rows.push({ family: 'zz-notes', prefix: 'ZZN', reference: 'kanon/zz/references/add-ons/zz-notes.md' });
+  writeJson(root, 'kanon/catalog/families.json', rows);
+  return root;
+}
+
+test('render_notes: frontmatter first, a titled rule line, then items, then the notes in order', (t) => {
+  const root = notesRoot(t, notesCatalog({ render_notes: true }));
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  assert.equal(
+    read(root, 'kanon/zz/references/add-ons/zz-notes.md'),
+    [
+      '---',
+      'paths:',
+      "  - 'package.json'",
+      "  - 'it''s/**'",
+      '---',
+      '',
+      headerFor('zz-notes'),
+      '',
+      '# Notes',
+      '',
+      'Intro.',
+      '',
+      '## Rules',
+      '',
+      '- `ZZN-001` **A title.** Do the thing. **SHOULD**.',
+      '  - first item',
+      '  - Condition: when it applies',
+      '  - Why: because',
+      '  - Check: rule one',
+      '  - Check: rule two',
+      '  - Source: Source A https://example.com/a',
+      '  - Source: https://example.com/b',
+      '  - From: C1',
+      '  - Tags: cloudflare, edge',
+      '- `ZZN-002` No title. **MAY**.',
+      '  - Why: only why',
+      '',
+    ].join('\n')
+  );
+  assert.equal(run(root, 'check').status, 0);
+});
+
+test('without render_notes a family renders no sub-bullets for condition, why, checks, sources, from or tags', (t) => {
+  const root = notesRoot(t, notesCatalog());
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  const text = read(root, 'kanon/zz/references/add-ons/zz-notes.md');
+  assert.match(text, /^---\npaths:\n/);
+  assert.ok(text.includes('- `ZZN-001` **A title.** Do the thing. **SHOULD**.\n  - first item\n- `ZZN-002`'));
+  for (const label of ['Condition:', 'Why:', 'Check:', 'Source:', 'From:', 'Tags:']) assert.ok(!text.includes(label), label);
+  assert.equal(run(root, 'check').status, 0);
+});
+
+test('a deprecated entry in a render_notes family is not rendered and passes check', (t) => {
+  const root = notesRoot(t, notesCatalog({ render_notes: true }));
+  assert.equal(run(root, 'generate').status, 0);
+  const text = read(root, 'kanon/zz/references/add-ons/zz-notes.md');
+  assert.ok(!text.includes('ZZN-003') && !text.includes('Retired'));
+  const r = run(root, 'check');
+  assert.equal(r.status, 0, r.out);
+});
+
+test('the schema validates paths, render_notes, title, condition, from and tags', (t) => {
+  const bad = notesCatalog({ render_notes: 'yes', paths: [''] });
+  const entry = bad.sections[0].entries[0];
+  Object.assign(entry, { title: 5, condition: 'a\nb', from: 7, tags: [''] });
+  const root = notesRoot(t, bad);
+  const r = run(root, 'check');
+  assert.equal(r.status, 1);
+  for (const needle of ['render_notes', 'paths[0]', 'title', 'condition', 'from', 'tags[0]']) {
+    assert.ok(r.lines.some((l) => l.includes('zz-notes.json') && l.includes(needle)), `${needle}: ${r.out}`);
+  }
+});
+
+test('the tooling family: 12 active TOOLING-001..012, 4 draft checks that match the base Check lines, scope nextjs', () => {
+  const cat = readJson(repoRoot, 'kanon/catalog/tooling.json');
+  const entries = cat.sections.flatMap((s) => s.entries).filter((e) => 'id' in e);
+  assert.deepEqual(
+    entries.map((e) => e.id),
+    Array.from({ length: 12 }, (_, i) => `TOOLING-${String(i + 1).padStart(3, '0')}`)
+  );
+  assert.ok(entries.every((e) => e.status === 'active' && e.family === 'tooling'));
+  const base = readFileSync(path.join(fixtures, 'tooling.base.md'), 'utf8');
+  const baseIds = [...base.matchAll(/^- \*\*(TOOLING-\d{3})\./gm)].map((m) => m[1]);
+  assert.deepEqual(entries.map((e) => e.id), baseIds);
+  const baseChecks = [...base.matchAll(/^ {2}- Check: (.*)$/gm)].map((m) => m[1]);
+  const checks = entries.flatMap((e) => (e.checks ?? []).map((c) => ({ id: e.id, ...c })));
+  assert.deepEqual(checks.map((c) => c.coverage), baseChecks);
+  assert.ok(checks.every((c) => c.status === 'draft'));
+  const baseWith = new Set(
+    base.split(/^- \*\*/m).filter((b) => /\n {2}- Check: /.test(b)).map((b) => b.slice(0, 11))
+  );
+  assert.deepEqual([...new Set(checks.map((c) => c.id))], [...baseWith]);
+  assert.ok(entries.every((e) => e.scope === 'nextjs' || e.scope === 'language-agnostic'));
+  assert.equal(cat.render_notes, true);
+  assert.deepEqual(readFileSync(path.join(repoRoot, 'kanon/nextjs-kanon/references/tooling.md'), 'utf8').split('\n').slice(0, 3), ['---', 'paths:', "  - 'package.json'"]);
 });

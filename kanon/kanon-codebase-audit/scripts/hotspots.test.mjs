@@ -338,6 +338,30 @@ test('framework limits the families: symfony ignores laravel-only rules', () => 
   assert.equal(coverage.unmatchable.signals.length, 0);
 });
 
+test('a detect.json that carries a nextjs family rule changes no plan output', () => {
+  const rule = (id, extra = {}) => ({ id, family: 'tooling', keyword: 'SHOULD', ...extra });
+  const withNextjs = writeJson('detect-nextjs.json', {
+    ...DETECT,
+    rules: [
+      ...DETECT.rules,
+      rule('TOOLING-001'),
+      rule('TOOLING-002', { paths: ['app/Services/**'] }),
+      rule('TOOLING-003', { signals: ['app('] }),
+    ],
+  });
+  for (const framework of ['laravel', 'symfony']) {
+    const without = plan(main, [], { framework });
+    const withRules = plan(main, [], { framework, detect: withNextjs });
+    assert.deepEqual(readFileSync(withRules.out), readFileSync(without.out), framework);
+    const md = [withRules, without].map(({ out }) => {
+      const file = path.join(fresh('md'), 'c.md');
+      assert.equal(cli(['report', '--coverage', out, '--out', file]).status, 0);
+      return readFileSync(file);
+    });
+    assert.deepEqual(md[0], md[1], framework);
+  }
+});
+
 test('framework php: the plain-PHP fixture exits 0 and its class is routed to php-core', () => {
   const dir = initRepo();
   const fixtureDir = path.join(here, '..', '..', 'kanon-pr-audit', 'scripts', 'fixtures', 'plain-php');

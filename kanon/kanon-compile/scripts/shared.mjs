@@ -9,12 +9,25 @@ export const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.u
 
 export const NOT_GENERATED = /pest|arch\(|expect\(/i;
 
-// The catalog scopes each stack takes. php-core and language-agnostic entries belong to both.
+// What each stack takes: the PHP families it reads and the catalog scopes it compiles. An entry counts for a
+// stack only if its family is in `families` and its scope is in `scopes`, so a Next.js entry tagged
+// language-agnostic is in no stack. php-core and language-agnostic entries of a PHP family belong to both.
+// `families` mirrors FRAMEWORK_FAMILIES in kanon/kanon-pr-audit/scripts/findings.mjs.
 export const STACKS = {
-  laravel: ['laravel', 'filament', 'php-core', 'language-agnostic'],
-  symfony: ['symfony', 'php-core', 'language-agnostic'],
+  laravel: {
+    families: [
+      'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
+      'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'reliability', 'testing',
+    ],
+    scopes: ['laravel', 'filament', 'php-core', 'language-agnostic'],
+  },
+  symfony: {
+    families: ['symfony', 'php-core', 'reliability'],
+    scopes: ['symfony', 'php-core', 'language-agnostic'],
+  },
 };
-export const stacksOf = (scope) => Object.keys(STACKS).filter((stack) => STACKS[stack].includes(scope));
+export const inStack = (stack, entry) => STACKS[stack].families.includes(entry.family) && STACKS[stack].scopes.includes(entry.scope);
+export const stacksOf = (entry) => Object.keys(STACKS).filter((stack) => inStack(stack, entry));
 
 export const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 

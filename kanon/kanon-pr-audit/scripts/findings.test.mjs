@@ -183,9 +183,12 @@ test('a malformed auditor line is an error naming the input file and line, exit 
 test('parity: every active catalog entry parses to the catalog keyword and family', () => {
   const dir = path.join(repoRoot, 'kanon', 'catalog');
   const all = parseRules([phpRefs, laravelRefs, symfonyRefs]);
+  const phpFamilies = new Set(Object.values(FRAMEWORK_FAMILIES).flat());
   let checked = 0;
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.json') && n !== 'schema.json' && n !== 'families.json')) {
     const catalog = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
+    // The references read here are the PHP ones; a Next.js family is read by the Next.js audit (#187).
+    if (!phpFamilies.has(catalog.family)) continue;
     for (const section of catalog.sections) {
       for (const entry of section.entries) {
         if (typeof entry !== 'object' || !('id' in entry) || entry.status !== 'active') continue;
@@ -201,7 +204,10 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
 });
 
 test('framework family sets cover the catalog families exactly', () => {
-  const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
+  // Next.js families are not PHP; the Next.js audit gets its own framework entry in #187.
+  const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'))
+    .filter((f) => !f.reference.startsWith('kanon/nextjs-kanon/'))
+    .map((f) => f.family);
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 13);
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['php-core', 'reliability']);
   assert.deepEqual([...new Set([...FRAMEWORK_FAMILIES.laravel, ...FRAMEWORK_FAMILIES.symfony, ...FRAMEWORK_FAMILIES.php])].sort(), [...families].sort());

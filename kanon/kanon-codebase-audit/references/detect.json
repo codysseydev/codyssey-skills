@@ -2922,6 +2922,66 @@
       "id": "TEST-016",
       "family": "testing",
       "keyword": "MUST"
+    },
+    {
+      "id": "TOOLING-001",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-002",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-003",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-004",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-005",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-006",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-007",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-008",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-009",
+      "family": "tooling",
+      "keyword": "SHOULD"
+    },
+    {
+      "id": "TOOLING-010",
+      "family": "tooling",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TOOLING-011",
+      "family": "tooling",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TOOLING-012",
+      "family": "tooling",
+      "keyword": "MUST"
     }
   ]
 }
