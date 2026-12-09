@@ -10,7 +10,7 @@
       "properties": {
         "mode": { "enum": ["canon-first", "project-first"] },
         "mode_source": { "type": "string" },
-        "framework": { "enum": ["laravel", "symfony", "php"] },
+        "framework": { "enum": ["laravel", "symfony", "php", "nextjs"] },
         "families_audited": { "type": "array", "items": { "type": "string" } },
         "base": { "type": "string" },
         "head": { "type": "string" },

@@ -145,7 +145,8 @@ Pack rules win over every vendored skill. The clash list names each known clash.
 
 ## Companions
 
-- `nextjs-kanon-audit` audits a branch, PR, or diff against these same references.
-  Install it next to this skill; it reads this `references/` folder.
+- `nextjs-kanon-audit` is a pointer to `kanon-pr-audit`, which audits a branch, PR, or
+  diff against these same references. Install `kanon-pr-audit` next to this skill; it
+  reads this `references/` folder and its `add-ons/` and `overlays/` subfolders.
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security.

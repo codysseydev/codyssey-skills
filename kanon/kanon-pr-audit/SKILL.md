@@ -1,9 +1,9 @@
 ---
 name: kanon-pr-audit
 description: >-
-  The Kanon PR audit: checks a branch, PR or diff in a Laravel, Symfony or plain PHP project
-  against the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, and writes the findings as JSON
-  plus a markdown report. Reads the mode from the repo's .ai/kanon.yml at the base
+  The Kanon PR audit: checks a branch, PR or diff in a Laravel, Symfony, plain PHP or Next.js
+  project against the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, and writes the findings
+  as JSON plus a markdown report. Reads the mode from the repo's .ai/kanon.yml at the base
   ref: canon-first (the default) reports every violation as a finding; project-first
   turns a rule the project has changed or switched off into a suggestion. Use when the
   user invokes /kanon-pr-audit or asks to audit or review changes "against the canon",
@@ -11,12 +11,12 @@ description: >-
   for correctness or bug review, security audits, or profiling (/code-review), and do
   NOT use for a house-style review grounded in the project's own conventions
   (laravel-standards-review). The rulebook for WRITING code is laravel-kanon, or
-  symfony-kanon for Symfony, or php-kanon for plain PHP.
+  symfony-kanon for Symfony, php-kanon for plain PHP, or nextjs-kanon for Next.js.
 ---
 
 # Kanon PR audit
 
-Audit code changes against the Kanon, the fixed doctrine in the `references/` folders of `php-kanon`, `laravel-kanon` and `symfony-kanon`. Those skills sit next to this one: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install. Every finding cites a rule ID.
+Audit code changes against the Kanon, the fixed doctrine in the `references/` folders of `php-kanon`, `laravel-kanon`, `symfony-kanon` and `nextjs-kanon`. Those skills sit next to this one: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install. Every finding cites a rule ID.
 
 Two modes decide what a violation is. They come from `.ai/kanon.yml` in the audited repo:
 
@@ -28,10 +28,10 @@ Say the mode in the report header so nobody mistakes the audit for a house-style
 ## Severity comes from the rule's keyword
 
 - **MUST / MUST NOT** violated: high.
-- **SHOULD / SHOULD NOT** deviated without a written justification: med. With a quoted justification: low.
+- **SHOULD / SHOULD NOT** deviated without a written justification: med. With a quoted justification: low. A justification counts only in a code comment at the line or in the PR description; commit messages do not count.
 - **MAY**: low, advisory.
 
-`scripts/findings.mjs` assigns severity from the reference, not from the auditor.
+`scripts/findings.mjs` assigns severity from the reference, not from the auditor. A rule line with several bold keywords (for example "**MUST** for the file; **SHOULD** for the `Suspense` half") gives the severity of the keyword the auditor names in the optional `keyword` field of its line, when it is one of the bold keywords of that line; without the field it is the first bold keyword. Only bold keywords count.
 
 ## Workflow
 
@@ -47,16 +47,20 @@ git rev-parse HEAD
 
 `<base-sha>` below is the merge-base output (or the PR's base commit), `<head-sha>` is the `git rev-parse HEAD` output. `<scratch>` is a temp directory outside the repo. `<skill>` is this skill's folder, `<skills>` is the folder it is installed in (`.claude/skills` or `~/.claude/skills`).
 
-If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that. Check `git status --porcelain`: if the working tree is dirty, include uncommitted changes in scope (`git diff --name-only <base>` lists committed and working-tree changes together; add `git ls-files --others --exclude-standard` for new untracked files, which it does not list) or exclude them and pass `--note "uncommitted changes excluded"` to the script in step 5, so the report header says so. Limit to PHP source plus what the Kanon covers (`config/`, migrations, `bootstrap/`, route files, `composer.json` for stack rules). Ignore vendor, node_modules and generated files. If the diff is empty or touches nothing the Kanon covers, do not stop: still do steps 2, 3 and 5, with an empty input file and `--families none`. `findings.json` then exists with no findings and no families audited, and the report says nothing was in scope. Skip step 4.
+If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that. Check `git status --porcelain`: if the working tree is dirty, include uncommitted changes in scope (`git diff --name-only <base>` lists committed and working-tree changes together; add `git ls-files --others --exclude-standard` for new untracked files, which it does not list) or exclude them and pass `--note "uncommitted changes excluded"` to the script in step 5, so the report header says so. The scope limit depends on the framework, which step 2 finds. For a PHP framework, limit to PHP source plus what the Kanon covers (`config/`, migrations, `bootstrap/`, route files, `composer.json` for stack rules) and ignore vendor, node_modules and generated files. For `nextjs`, the scope is the changed files outside the ignored paths (`node_modules`, `.next`, `.open-next`, `.wrangler`, `.claude/worktrees`, `next-env.d.ts`, `**/*.tsbuildinfo`, and any file that says it is generated): a deleted file is not routed, a renamed file routes by its new path, and an untracked file is all added lines. The Next.js section of `references/fan-out.md` has the exact git calls, and says how a named PR is checked out and read. If the diff is empty or touches nothing the Kanon covers, do not stop: still do steps 2, 3 and 5, with an empty input file and `--families none`. `findings.json` then exists with no findings and no families audited, and the report says nothing was in scope. Skip step 4.
 
 ### 2. Find the framework
 
-If the repo has no root `composer.json`, stop, say it is not a Composer-based PHP repo, and audit nothing. Otherwise read its `require`:
+Read the root `composer.json` and the root `package.json`, at `<head-sha>` (`git show <head-sha>:composer.json`, `git show <head-sha>:package.json`; the working-tree files when uncommitted changes are in scope). `next` as a key of `dependencies`, `devDependencies` or `optionalDependencies` in `package.json` means Next.js; `peerDependencies` alone does not count.
 
-- `laravel/framework`: the Laravel families (every family except `symfony`).
-- `symfony/framework-bundle`: the Symfony families (`symfony`, `php-core`, `reliability`).
-- Neither: the framework is `php`, with the families `php-core` and `reliability`.
-- Both: stop and ask the user which one to audit.
+- No root `composer.json` and no `next`: stop, say it is neither a Composer-based PHP repo nor a Next.js app, and audit nothing.
+- No root `composer.json`, `next` present: the framework is `nextjs`, with the 18 families of `nextjs-kanon` (seven core rule files, ten add-ons and the Cloudflare overlay; the add-ons and the overlay apply only when detected, see `references/fan-out.md`).
+- A root `composer.json` and `next` present: stop and ask the user which framework to audit (the PHP one or `nextjs`), whatever the `composer.json` requires. Do not audit both.
+- A root `composer.json`, no `next`: read its `require`:
+  - `laravel/framework`: the Laravel families (every family except `symfony`).
+  - `symfony/framework-bundle`: the Symfony families (`symfony`, `php-core`, `reliability`).
+  - Neither: the framework is `php`, with the families `php-core` and `reliability`.
+  - Both `laravel/framework` and `symfony/framework-bundle`: stop and ask the user which one to audit.
 
 ### 3. Read the mode at the base
 
@@ -70,16 +74,19 @@ Check the exit code of `git show`, not the file: the shell redirect creates an e
 
 ### 4. Fan out
 
-Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned: step 5 needs the list.
+Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. For `nextjs`, the Next.js section of `references/fan-out.md` also says how to find the applicable rule files, route the changed files, compute the stack facts and the "Not applied (condition)" ids, and what framework context every auditor gets. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned: step 5 needs the list.
 
 ### 5. Synthesize
 
 Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (an empty file when every auditor returned nothing), then run:
 
 ```bash
-node <skill>/scripts/findings.mjs --framework laravel|symfony|php \
+node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
   --references <skills>/php-kanon/references \
   [--references <skills>/laravel-kanon/references | --references <skills>/symfony-kanon/references] \
+  [--references <skills>/nextjs-kanon/references \
+   --references <skills>/nextjs-kanon/references/add-ons \
+   --references <skills>/nextjs-kanon/references/overlays] \
   [--kanon-yml <scratch>/kanon.yml] \
   --families <family>,<family>|none \
   [--note "<text>"] \
@@ -88,7 +95,7 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php \
   --out-json <scratch>/findings.json --out-report <scratch>/report.md
 ```
 
-`--families` lists the families you spawned auditors for, or `none` when nothing was in scope; each must belong to the framework. Pass `php-kanon` always, plus `laravel-kanon` on a Laravel app or `symfony-kanon` on a Symfony app; a `php` run passes `php-kanon` alone. The script stops when the references lack a family of the framework. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, the framework, the families audited and any notes. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt in the report text only; `findings.json` stays as the script wrote it.
+`--families` lists the families you spawned auditors for, or `none` when nothing was in scope; each must belong to the framework. Pass `php-kanon` always, plus `laravel-kanon` on a Laravel app or `symfony-kanon` on a Symfony app; a `php` run passes `php-kanon` alone. A `nextjs` run passes the three `nextjs-kanon` folders (the first line in the brackets above) and no `php-kanon`; the script requires every family of the framework to be loaded, so a folder left out stops the run, and `--families` lists only the rule files you spawned auditors for. The Next.js header facts (add-ons and overlay, checked and not applied, stack facts, "Not applied (condition)" ids, unreviewed files, applicable but not audited files) go through `--note`, one line each, as `references/fan-out.md` says. The script stops when the references lack a family of the framework. The script drops a finding whose ID is in no reference or whose family is outside the framework, writes `findings.json` (validated against `references/findings.schema.json`) and the markdown report. Present the report and keep `findings.json`. The report header names the mode, where it came from, the framework, the families audited and any notes. Suggestions never count as findings. If an auditor cited a real rule the finding stays; if you doubt one, add "(verify)" and one line on the doubt in the report text only; `findings.json` stays as the script wrote it.
 
 Exit codes:
 
@@ -102,8 +109,8 @@ If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch
 
 ## Notes
 
-- Read-only by default: report, do not edit. Apply fixes only on request; when fixing, follow `php-kanon` rules, plus `laravel-kanon` or `symfony-kanon` for the framework.
+- Read-only by default: report, do not edit. Apply fixes only on request; when fixing, follow `php-kanon` rules, plus `laravel-kanon` or `symfony-kanon` for the framework, or `nextjs-kanon` for a Next.js app.
 - A project rule written only in prose, with no overlay entry in `.ai/kanon.yml`, is not read by the audit. `standards-discovery` turns such rules into overlay entries.
-- Install next to `php-kanon` always, plus `laravel-kanon` or `symfony-kanon` for the framework.
-- Pairs: `/code-review` for bugs, `laravel-standards-review` for house style, this skill for the Kanon.
+- Install next to `php-kanon` always, plus `laravel-kanon` or `symfony-kanon` for the framework; for a Next.js app install it next to `nextjs-kanon` alone.
+- Pairs: `/code-review` for bugs, `laravel-standards-review` for house style (or the project's own reviewer for a Next.js app), this skill for the Kanon.
 - The reference files are generated from the rule catalog (`kanon/catalog/`) in codysseydev/codyssey-skills, so a rule is changed in the catalog there, not in the copied `references/`. `kanon-codebase-audit`, the whole-repo audit, reuses this skill's findings schema, findings script and routing.

@@ -21,7 +21,7 @@ Five folders, five different jobs:
   `reliability.md` from `php-kanon`. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `kanon-pr-audit`: the audit, run after writing, for Laravel and Symfony diffs. It
+- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP and Next.js diffs. It
   checks a branch or diff against the reference files, one subagent per rule family,
   and takes each finding's severity from the rule's keyword. Every finding cites the
   rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch: canon-first
@@ -48,10 +48,11 @@ Five folders, five different jobs:
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
   of every rule.
-- `nextjs-kanon-audit`: the audit for `nextjs-kanon`. It checks a branch or diff against
-  the same rule files, routes each changed file by the files' `paths:` globs, runs one
-  subagent per rule file, takes each finding's severity from the rule's keyword, and cites
-  the rule's id on every finding. It is read-only.
+- `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app
+  against `nextjs-kanon`: it routes each changed file by the rule files' `paths:` globs, runs
+  one subagent per rule file, takes each finding's severity from the rule's keyword, and
+  writes `findings.json`. It stays so existing installs and project templates that call
+  `/nextjs-kanon-audit` keep working.
 - `standards-discovery`: reads a client's codebase and writes its conventions as a standards
   report and a project overlay (project-first mode). Six steps: check the client's AI policy
   record (`check-policy.py`, stops when the record is missing, incomplete or forbids the step),
@@ -67,8 +68,8 @@ Five folders, five different jobs:
 Install `laravel-kanon`, `php-kanon` and `kanon-pr-audit` together (`symfony-kanon` instead of
 `laravel-kanon` for Symfony apps). Install `kanon-codebase-audit` with them: it imports `kanon-pr-audit`'s findings
 script and reads the same references. The audit reads the rulebook's `references/`
-folder, so the folders must sit next to each other. Install `nextjs-kanon` and
-`nextjs-kanon-audit` together for the same reason.
+folder, so the folders must sit next to each other. For a Next.js app install `nextjs-kanon` and
+`kanon-pr-audit` together for the same reason (`php-kanon` is not needed).
 
 ### Changing a rule
 

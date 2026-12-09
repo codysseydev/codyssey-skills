@@ -713,7 +713,8 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
     }
   }
   const routes = JSON.parse(readFileSync(realRoutes, 'utf8'));
-  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES)) {
+  // The whole-repo audit has no Next.js table; that comes with #263.
+  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES).filter(([name]) => name !== 'nextjs')) {
     assert.deepEqual(Object.keys(routes[framework]).sort(), [...families].sort(), framework);
     for (const globs of Object.values(routes[framework])) for (const glob of globs) globToRegExp(glob);
   }
