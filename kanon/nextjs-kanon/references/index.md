@@ -54,12 +54,13 @@ A rule cites another rule by its pack id, never by its source id.
 ## Entry format
 
 ```
-- **DATA-012. <title>** <rule text> **MUST.**
+- `DATA-012` **<title>** <rule text> **MUST**.
   - Condition: <the stack setting the rule assumes> (only where the rule depends on one)
   - Why: <reason, with a neutral example>
   - Check: <the guard-test row or lint rule the pack ships, or the sheet's check idea> (only where one exists)
   - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
   - From: D12
+  - Tags: <OpenNext or Workers> (overlay entries only)
 ```
 
 - `From:` is `D12` for a whole rule, `D12 (core part)` for the core part of a split row, `D12 (Cloudflare clause)` or `D12 (Sentry clause)` for a clause, and `NX-04` for a new rule.

@@ -1,0 +1,67 @@
+{
+  "family": "plausible",
+  "title": "Add-on: Plausible",
+  "paths": [
+    "app/layout.tsx",
+    "next.config.*",
+    "src/**/*.tsx",
+    "src/lib/**"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Rules for Plausible analytics. Plausible loads from a script tag, not a package, so these rules load when `grep -rlE 'plausible\\.io/js' src app` finds a file. These rules add to the core rules and never replace them.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Rules",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "PLAUSIBLE-001",
+          "family": "plausible",
+          "scope": "nextjs",
+          "keyword": "SHOULD",
+          "title": "Analytics events go through one typed helper.",
+          "rule": "Send events only through `trackEvent` in `src/lib/plausible.ts`. Event names live in one enum, `AnalyticsEvent`, that keeps every existing string unchanged. Props are typed per event. A new name is `<Object> <Action>` in Title Case, such as `Button Click`, and a failure appends `Failed`, such as `Checkout Failed`. Props carry no free text of any kind: no search query, no error message, no URL query string, no email, name or token. A `url` prop that names an external link is content and is allowed. Errors go to error reporting, not to analytics, and the error page keeps the error's digest on screen (DATA-052). **SHOULD**.",
+          "why": "Plausible matches a goal to the exact event name, so renaming an event, such as `Button Click` to `Button Clicked`, starts a new goal and the old one stops counting.",
+          "from": "D50",
+          "sources": [
+            "Put an Interface in Front of Every Third-Party API vault: Content/Quick Tips/55 - Put an Interface in Front of Every Third-Party API.md"
+          ],
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "heading": "Clauses",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "PLAUSIBLE-002",
+          "family": "plausible",
+          "scope": "nextjs",
+          "keyword": "SHOULD",
+          "title": "The route error boundary sends its Plausible event without the error message.",
+          "rule": "This adds to DATA-052: `app/error.tsx` keeps its analytics event, and the event carries no message, as PLAUSIBLE-001 requires. **SHOULD**.",
+          "why": "an error message is free text and can carry personal data, for example an email address echoed back by a failed request.",
+          "from": "D41 (Plausible clause)",
+          "status": "active"
+        },
+        {
+          "id": "PLAUSIBLE-003",
+          "family": "plausible",
+          "scope": "nextjs",
+          "keyword": "SHOULD",
+          "title": "Plausible's origin is in the CSP.",
+          "rule": "This adds to ACCESS-011: the change that adds the Plausible script lists its script and connect origin in the CSP, one entry per directive. **SHOULD**.",
+          "why": "the script loads from Plausible and sends its events back there, so a policy without that origin blocks both and no event is counted.",
+          "from": "A10 (Plausible clause)",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

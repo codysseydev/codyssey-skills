@@ -193,7 +193,7 @@ export function render(catalog) {
   const paragraph = (text) => blocks.push([{ line: text, id: null }]);
   catalog.intro.forEach(paragraph);
   for (const section of catalog.sections) {
-    blocks.push([{ line: `## ${section.heading}`, id: null }]);
+    if (section.heading !== undefined) blocks.push([{ line: `## ${section.heading}`, id: null }]);
     section.intro.forEach(paragraph);
     const list = [];
     let n = 0;
@@ -206,6 +206,12 @@ export function render(catalog) {
       list.push({ line: `${marker} ${text}`, id });
       const indent = ' '.repeat(marker.length === 1 ? 2 : marker.length + 1);
       const subs = isRule(entry) ? [...(entry.items ?? []), ...(catalog.render_notes ? noteLines(entry) : [])] : [];
+      // A table sits between the rule line and the sub-bullets, blank-line separated, with the list's indent.
+      if (isRule(entry) && entry.table?.length > 0) {
+        list.push({ line: '', id });
+        for (const row of entry.table) list.push({ line: `${indent}${row}`, id });
+        if (subs.length > 0) list.push({ line: '', id });
+      }
       for (const sub of subs) list.push({ line: `${indent}- ${sub}`, id });
     }
     if (list.length > 0) blocks.push(list);
@@ -405,7 +411,8 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
       }
       if (entry.family !== stem) problems.push(`${label}: family is "${entry.family}", expected "${stem}"`);
       const found = BOLD_KEYWORD.exec(entry.rule)?.[1];
-      if (found !== entry.keyword) {
+      // A deprecated entry is never rendered, so its note needs no bold keyword.
+      if (entry.status !== 'deprecated' && found !== entry.keyword) {
         const first = found ? `first bold keyword in rule is "${found}"` : 'rule has no bold keyword';
         problems.push(`${label}: keyword is "${entry.keyword}" but the ${first}`);
       }
