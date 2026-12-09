@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems } from '../../scripts/catalog.mjs';
+import { stacksOf } from './shared.mjs';
 import {
   EXPRESSIONS,
   becauseText,
@@ -36,8 +37,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
 const script = path.join(here, 'compile.mjs');
 
+// A stack takes an entry only from its PHP families, so each test scope gets a PHP family of that stack.
+const FAMILY_OF_SCOPE = { laravel: 'architecture', filament: 'filament', 'php-core': 'php-core', symfony: 'symfony', 'language-agnostic': 'php-core' };
 function entry(id, tool = 'PHPArkitect', extra = {}) {
-  return { id, rule: `Rule ${id}.`, scope: 'laravel', status: 'active', checks: [{ tool, coverage: 'c', status: 'draft' }], ...extra };
+  const made = { id, rule: `Rule ${id}.`, scope: 'laravel', status: 'active', checks: [{ tool, coverage: 'c', status: 'draft' }], ...extra };
+  return { family: FAMILY_OF_SCOPE[made.scope], ...made };
 }
 
 // A temp root holding a one-section catalog file and the spec, in the layout compile.mjs reads.
@@ -456,6 +460,35 @@ test('stack filter: laravel and symfony take their scopes, and a missing or unkn
     const run = cli('phparkitect', ...args, '--params', params, '--out', out, '--root', root);
     assert.equal(run.code, 2);
     assert.match(run.err, /--stack laravel\|symfony/);
+  }
+});
+
+test('stack filter: an entry of a Next.js family is in no stack, whatever its scope', (t) => {
+  for (const scope of ['language-agnostic', 'nextjs', 'php-core', 'laravel', 'symfony']) {
+    assert.deepEqual(stacksOf({ family: 'tooling', scope }), [], scope);
+  }
+  assert.deepEqual(stacksOf({ family: 'php-core', scope: 'language-agnostic' }), ['laravel', 'symfony']);
+  assert.deepEqual(stacksOf({ family: 'symfony', scope: 'symfony' }), ['symfony']);
+  assert.deepEqual(stacksOf({ family: 'symfony', scope: 'laravel' }), []);
+
+  const tooling = loadCatalog(repoRoot).all.filter(({ entry: e }) => e.family === 'tooling');
+  assert.equal(tooling.length, 12);
+  for (const { id, entry: e } of tooling) assert.deepEqual(stacksOf(e), [], id);
+
+  const verifiedCheck = [{ tool: 'PHPArkitect', coverage: 'c', status: 'verified' }];
+  const entries = [
+    entry('T-001', 'PHPArkitect', { family: 'tooling', scope: 'language-agnostic', checks: verifiedCheck }),
+    entry('P-001', 'PHPArkitect', { scope: 'php-core', checks: verifiedCheck }),
+  ];
+  const rule = (id) => ({ rules: [{ ...ANY_FINAL, that: [{ HaveNameMatching: [`*${id}`] }] }] });
+  const root = makeRoot(t, entries, { entries: { 'T-001': rule('T-001'), 'P-001': rule('P-001') } });
+  const params = path.join(root, 'params.json');
+  writeFileSync(params, '{}');
+  for (const stack of ['laravel', 'symfony']) {
+    const out = path.join(root, `${stack}.php`);
+    assert.equal(cli('phparkitect', '--stack', stack, '--params', params, '--out', out, '--root', root).code, 0);
+    const text = readFileSync(out, 'utf8');
+    assert.ok(text.includes('// P-001') && !text.includes('T-001'), `${stack}: ${text}`);
   }
 });
 

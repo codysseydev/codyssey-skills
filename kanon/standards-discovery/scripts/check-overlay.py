@@ -31,6 +31,12 @@ EFFECTS = ("adopt", "change", "off", "project-only")
 SOURCES = ("written down", "configured", "pattern in code")
 FRAMEWORKS = ("laravel", "symfony")
 SYMFONY_FAMILIES = ("symfony", "php-core", "reliability")
+# Mirrors FRAMEWORK_FAMILIES.laravel in kanon/kanon-pr-audit/scripts/findings.mjs. A family not listed here or in
+# SYMFONY_FAMILIES (a Next.js family, for one) belongs to neither framework.
+LARAVEL_FAMILIES = (
+    "architecture", "authorization", "filament", "http-api", "integrations", "isolation",
+    "models-domain", "orchestration-di", "performance", "persistence", "php-core", "reliability", "testing",
+)
 HEADER = ["Convention", "Evidence", "Source", "Kanon rule", "Effect"]
 NO_CONVENTION = "Read, no convention"
 OVERLAY = ".ai/kanon.yml"
@@ -290,7 +296,7 @@ def rule_label(key):
 def framework_families(kanon, framework):
     """The Kanon families that apply to a framework: the files its Kanon skill reads."""
     names = {family["family"] for family in kanon["families"]}
-    return names & set(SYMFONY_FAMILIES) if framework == "symfony" else names - {"symfony"}
+    return names & set(SYMFONY_FAMILIES if framework == "symfony" else LARAVEL_FAMILIES)
 
 
 def silent_set(kanon, framework, touched):

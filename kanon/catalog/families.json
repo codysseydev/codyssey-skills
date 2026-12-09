@@ -12,5 +12,6 @@
   { "family": "isolation", "prefix": "ISO", "reference": "kanon/laravel-kanon/references/isolation.md" },
   { "family": "persistence", "prefix": "PERS", "reference": "kanon/laravel-kanon/references/persistence.md" },
   { "family": "php-core", "prefix": "PHP", "reference": "kanon/php-kanon/references/php-core.md" },
-  { "family": "reliability", "prefix": "REL", "reference": "kanon/php-kanon/references/reliability.md" }
+  { "family": "reliability", "prefix": "REL", "reference": "kanon/php-kanon/references/reliability.md" },
+  { "family": "tooling", "prefix": "TOOLING", "reference": "kanon/nextjs-kanon/references/tooling.md" }
 ]

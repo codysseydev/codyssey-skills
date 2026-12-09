@@ -6,6 +6,8 @@
     "family": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
     "title": { "$ref": "#/$defs/line" },
     "intro": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+    "paths": { "type": "array", "items": { "type": "string", "pattern": "\\S" } },
+    "render_notes": { "type": "boolean" },
     "sections": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/section" } }
   },
   "$defs": {
@@ -43,7 +45,11 @@
           "enum": ["language-agnostic", "php-core", "laravel", "symfony", "filament", "nextjs"]
         },
         "keyword": { "enum": ["MUST", "MUST NOT", "SHOULD", "SHOULD NOT", "MAY"] },
+        "title": { "$ref": "#/$defs/line" },
         "rule": { "$ref": "#/$defs/line" },
+        "condition": { "$ref": "#/$defs/line" },
+        "from": { "$ref": "#/$defs/line" },
+        "tags": { "type": "array", "items": { "type": "string", "pattern": "\\S" } },
         "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/line" } },
         "why": { "type": "string", "pattern": "\\S" },
         "applies_to": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },

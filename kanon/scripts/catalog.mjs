@@ -165,8 +165,31 @@ export function renderDetect(catalogs) {
 }
 
 // Returns { text, ids } where ids[i] is the entry that line i belongs to (null before the first entry).
+// A family file with `paths` starts with the YAML frontmatter the Next.js audit routes by; it is line 1 of the file.
+function frontmatter(catalog) {
+  if (!Array.isArray(catalog.paths) || catalog.paths.length === 0) return [];
+  const quoted = catalog.paths.map((p) => `  - '${p.replaceAll("'", "''")}'`);
+  return [['---', 'paths:', ...quoted, '---'].map((line) => ({ line, id: null }))];
+}
+
+// The sub-bullets a `render_notes` family writes under a rule line, after the nested `items`.
+function noteLines(entry) {
+  const notes = [];
+  if (entry.condition !== undefined) notes.push(`Condition: ${entry.condition}`);
+  if (entry.why !== undefined) notes.push(`Why: ${entry.why}`);
+  for (const check of entry.checks ?? []) notes.push(`Check: ${check.coverage}`);
+  for (const source of entry.sources ?? []) notes.push(`Source: ${source}`);
+  if (entry.from !== undefined) notes.push(`From: ${entry.from}`);
+  if (entry.tags?.length > 0) notes.push(`Tags: ${entry.tags.join(', ')}`);
+  return notes;
+}
+
 export function render(catalog) {
-  const blocks = [[{ line: headerLine(catalog.family), id: null }], [{ line: `# ${catalog.title}`, id: null }]];
+  const blocks = [
+    ...frontmatter(catalog),
+    [{ line: headerLine(catalog.family), id: null }],
+    [{ line: `# ${catalog.title}`, id: null }],
+  ];
   const paragraph = (text) => blocks.push([{ line: text, id: null }]);
   catalog.intro.forEach(paragraph);
   for (const section of catalog.sections) {
@@ -179,10 +202,11 @@ export function render(catalog) {
       n += 1;
       const marker = section.list === 'numbered' ? `${n}.` : '-';
       const id = isRule(entry) ? entry.id : null;
-      list.push({ line: `${marker} ${isRule(entry) ? `\`${entry.id}\` ${entry.rule}` : entry.note}`, id });
-      for (const item of isRule(entry) ? (entry.items ?? []) : []) {
-        list.push({ line: `${' '.repeat(marker.length === 1 ? 2 : marker.length + 1)}- ${item}`, id });
-      }
+      const text = isRule(entry) ? `\`${entry.id}\` ${entry.title ? `**${entry.title}** ` : ''}${entry.rule}` : entry.note;
+      list.push({ line: `${marker} ${text}`, id });
+      const indent = ' '.repeat(marker.length === 1 ? 2 : marker.length + 1);
+      const subs = isRule(entry) ? [...(entry.items ?? []), ...(catalog.render_notes ? noteLines(entry) : [])] : [];
+      for (const sub of subs) list.push({ line: `${indent}- ${sub}`, id });
     }
     if (list.length > 0) blocks.push(list);
   }

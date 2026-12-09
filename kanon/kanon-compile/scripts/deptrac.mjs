@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  COMPILE_DIR, STACKS, buildExample, checkToolEntries, crashText, isPlainObject, isStringList, phpParses, substitute,
+  COMPILE_DIR, buildExample, checkToolEntries, crashText, inStack, isPlainObject, isStringList, phpParses, substitute,
   tokenProblems, tokensIn,
 } from './shared.mjs';
 
@@ -279,7 +279,7 @@ export function compileDeptrac(catalog, deptracSpec, params, stack) {
   for (const id of [...catalog.byTool.Deptrac.keys()].sort()) {
     const { entry, check } = catalog.byTool.Deptrac.get(id);
     const entrySpec = deptracSpec.entries[id];
-    if (!STACKS[stack].includes(entry.scope)) continue;
+    if (!inStack(stack, entry)) continue;
     if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec?.layers) continue;
     const expanded = expandLayers(entrySpec.layers, params, id);
     for (const name of expanded.missing ?? []) skipped.push(`${id}: skipped, no value for parameter "${name}"`);

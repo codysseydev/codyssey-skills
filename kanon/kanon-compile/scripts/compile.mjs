@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NOT_GENERATED, PER_TOKENS, STACKS, becauseText, buildExample, embeddedTokens, readJson, stacksOf, substitute, tokensIn,
+  NOT_GENERATED, PER_TOKENS, STACKS, becauseText, buildExample, embeddedTokens, inStack, readJson, stacksOf, substitute, tokensIn,
 } from './shared.mjs';
 
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
@@ -508,10 +508,10 @@ const importsOf = (specs, id) => ({
 // The good examples of every other entry that shares a stack with this one. An example that declares no
 // namespace is skipped: the proof run would put it in the global namespace, outside every module.
 function othersOf({ id, entry }, catalog, specs) {
-  const stacks = stacksOf(entry.scope);
+  const stacks = stacksOf(entry);
   return catalog.all
     .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string' && /^namespace\s/m.test(o.entry.examples.good))
-    .filter((o) => stacksOf(o.entry.scope).some((stack) => stacks.includes(stack)))
+    .filter((o) => stacksOf(o.entry).some((stack) => stacks.includes(stack)))
     .map((o) => ({ id: o.id, good: o.entry.examples.good, imports: importsOf(specs, o.id) }));
 }
 
@@ -616,7 +616,7 @@ export function compileProject(root, params, stack) {
   for (const id of [...catalog.phparkitect.keys()].sort()) {
     const { entry, check } = catalog.phparkitect.get(id);
     const entrySpec = spec.entries[id];
-    if (!STACKS[stack].includes(entry.scope)) continue;
+    if (!inStack(stack, entry)) continue;
     if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec?.rules) continue;
     for (const rule of entrySpec.rules) {
       const { rules = [], missing = [] } = expandRule(rule, params);
