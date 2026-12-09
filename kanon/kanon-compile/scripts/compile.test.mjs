@@ -1294,6 +1294,13 @@ test('Oxlint spec check: a key per check, a rule or a draft reason, valid severi
   assert.match(text, /N-001: "rules" and "draft" are two answers/);
   assert.match(text, /N-002: needs a spec or a "draft" reason/);
   assert.match(text, /N-003: "rules" must be an object of Oxlint rule names/);
+
+  const notes = { entries: { 'N-001': { ...ALT, note: 'Covers the label half only.' }, 'N-002': { ...ALT, rules: { 'jsx-a11y/x': 'error' }, note: '  ' }, 'N-003': { draft: 'x', note: 'n' } } };
+  const noteText = checkOxlintSpec(notes, catalog, 'oxlint.json').join('\n');
+  assert.doesNotMatch(noteText, /N-001: "note"/);
+  assert.match(noteText, /N-002: "note" must be a non-empty string/);
+  assert.match(noteText, /N-003: "note" belongs on an entry with "rules"/);
+  assert.equal(compileOxlint({ byTool: { Oxlint: new Map([['N-001', { entry: { rule: 'r.', status: 'active', family: 'tooling', scope: 'nextjs' }, check: { status: 'verified' } }]]) } }, notes, 'nextjs').json.includes('half only'), false);
 });
 
 test('Oxlint compile: a verified active check of the nextjs stack becomes a rule whose comment names its rule ID', (t) => {

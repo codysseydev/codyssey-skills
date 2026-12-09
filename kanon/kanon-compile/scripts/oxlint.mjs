@@ -45,6 +45,8 @@ export function checkOxlintSpec(spec, catalog, specFile) {
         if (value.plugins !== undefined && !isStringList(value.plugins)) own.push(`${id}: "plugins" must be a non-empty list of plugin names`);
         if (value.exempt !== undefined && !isStringList(value.exempt)) own.push(`${id}: "exempt" must be a non-empty list of globs`);
       }
+      if (value.note !== undefined && !hasSpec) own.push(`${id}: "note" belongs on an entry with "rules"; a "draft" reason already says what is missing`);
+      if (value.note !== undefined && (typeof value.note !== 'string' || value.note.trim() === '')) own.push(`${id}: "note" must be a non-empty string`);
       return { problems: own, used: new Set(), hasSpec };
     },
   });
