@@ -402,7 +402,7 @@ class PlaceRefuses(Placement):
 
     def test_a_kanon_root_inside_the_work_folder_is_refused(self):
         root = os.path.join(self.work, "kanon-copy")
-        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references"):
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references", "kanon/nextjs-kanon/references"):
             shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
         before = snapshot(self.repo)
         code, out, err = run_script(
@@ -456,7 +456,7 @@ class LoadCommandIsAbsolute(Placement):
 
     def test_a_kanon_root_and_a_tool_given_to_place_are_passed_on(self):
         root = self.tmp()
-        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references"):
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references", "kanon/nextjs-kanon/references"):
             shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
         words = self.printed_command(self.tmp(), ALLOWING, self.work, self.repo, "--kanon-root", root, "--tool", "claude-code")
         self.assertEqual(words[words.index("--kanon-root") + 1], os.path.abspath(root))
@@ -631,6 +631,37 @@ class Load(Placement):
         put(self.work, ".ai/kanon.yml", "mode: project-first\noverlay:\n  - id: ORCH-099\n    effect: adopt\n    evidence:\n      - CLAUDE.md:7\n")
         before = snapshot(self.repo)
         self.assertEqual(self.load()[0], 1)
+        self.assertEqual(snapshot(self.repo), before)
+
+
+class NextjsPlacement(TempDirs):
+    def setUp(self):
+        self.repo, self.info = self.nextjs_client()
+        self.work = self.nextjs_work_for(self.repo, self.info)
+
+    def place(self, record, *extra):
+        return run_json("place-overlay.py", "place", "--record", record, "--model", MODEL, "--work", self.work, "--repo", self.repo, *extra)
+
+    def test_a_no_record_keeps_the_overlay_in_the_brain_and_writes_nothing(self):
+        before = snapshot(self.repo)
+        code, out = self.place(ALLOWING)
+        self.assertEqual((code, out["result"]), (0, "kept-in-brain"), out)
+        self.assertEqual(snapshot(self.repo), before)
+
+    def test_a_yes_record_commits_the_overlay_and_the_report_on_a_branch(self):
+        head = git(self.repo, "rev-parse", "HEAD")
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        changed = git(self.repo, "diff-tree", "--no-commit-id", "--name-only", "-r", BRANCH).splitlines()
+        self.assertEqual(sorted(changed), [".ai/kanon.yml", ".ai/standards-report.md"])
+        self.assertEqual(git(self.repo, "rev-parse", f"{BRANCH}~1"), head)
+        self.assertEqual(git(self.repo, "show", f"{BRANCH}:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
+
+    def test_an_overlay_that_names_an_add_on_the_project_lacks_is_not_placed(self):
+        put(self.work, ".ai/kanon.yml", read(self.work, ".ai/kanon.yml") + "  - id: SENTRY-001\n    effect: adopt\n    evidence:\n      - tsconfig.json:3\n")
+        before = snapshot(self.repo)
+        code, out = self.place(ALLOWING_COMMIT, *NAMED)
+        self.assertEqual(code, 1, out)
         self.assertEqual(snapshot(self.repo), before)
 
 

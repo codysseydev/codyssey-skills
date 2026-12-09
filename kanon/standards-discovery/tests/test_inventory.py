@@ -828,5 +828,48 @@ class InventoryWritesNothing(Inventory):
         self.assertEqual(fs.snapshot(repo), before)
 
 
+class InventoryOfANextjsProject(Inventory):
+    def test_the_fixture_lists_both_lint_configs_and_the_next_sources(self):
+        repo, _ = self.nextjs_client()
+        code, out = self.run_inventory(repo, self.policy(repo))
+        self.assertEqual((code, out["result"]), (0, "inventory"))
+        src = out["sources"]
+        self.assertEqual(src["linters"], [".oxlintrc.json", "eslint.config.mjs"])
+        self.assertEqual(src["instructions"], ["AGENTS.md"])
+        self.assertEqual(src["framework_config"], ["next.config.ts", "tsconfig.json"])
+        self.assertEqual(src["scripts"], ["package.json"])
+        for path in (".oxlintrc.json", "eslint.config.mjs", "next.config.ts", "tsconfig.json", "AGENTS.md"):
+            self.assertIn(path, out["sizes"])
+
+    def test_every_oxlint_and_eslint_config_name_is_a_linter(self):
+        names = [
+            ".oxlintrc.json", "oxlint.config.ts", "oxlint.config.js", "oxlint.config.mjs", "oxlint.config.cts", "apps/web/.oxlintrc.json",
+            "eslint.config.js", "eslint.config.mts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", ".eslintrc.yml",
+        ]
+        repo = self.plain_repo({name: "\n" for name in names})
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["linters"], sorted(names))
+
+    def test_a_repo_with_only_one_of_the_two_lint_tools_lists_that_one(self):
+        for name in (".oxlintrc.json", "eslint.config.mjs"):
+            with self.subTest(name=name):
+                repo = self.plain_repo({name: "{}\n", "src/a.ts": "export {};\n"})
+                _, out = self.run_inventory(repo, self.fake_policy())
+                self.assertEqual(out["sources"]["linters"], [name])
+
+    def test_tsconfig_and_next_config_variants_are_framework_config(self):
+        names = ["tsconfig.json", "tsconfig.build.json", "apps/web/tsconfig.json", "next.config.js", "next.config.mjs", "next.config.ts", "apps/web/next.config.mjs"]
+        repo = self.plain_repo({name: "{}\n" for name in names})
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["framework_config"], sorted(names))
+
+    def test_ai_rules_are_instructions_and_a_lookalike_config_is_not_a_source(self):
+        repo = self.plain_repo({".ai/rules/a.md": "r\n", "tsconfig.json.bak": "{}\n", "next.config.txt": "x\n", "src/a.ts": "export {};\n"})
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["sources"]["instructions"], [".ai/rules/a.md"])
+        self.assertEqual(out["sources"]["framework_config"], [])
+        self.assertEqual(out["sources"]["linters"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

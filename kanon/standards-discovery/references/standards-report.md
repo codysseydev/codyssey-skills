@@ -31,7 +31,7 @@ Policy warnings: `.aiignore` excludes `app/Legacy/` (1 file not read).
 ## Header
 
 - `Read at`: the full commit sha from `inventory.json` (`read_at`). Every citation is checked at this commit, so a later edit to the working tree does not break the check.
-- `Framework`: `laravel` or `symfony`.
+- `Framework`: `laravel`, `symfony` or `nextjs`.
 - `Policy warnings`: the warnings from `policy.json`, in one line, or `none`.
 
 ## Rows
@@ -55,4 +55,4 @@ The checker recomputes the instruction files at `Read at` (`sources.instructions
 
 ## Silent on
 
-One bullet per Kanon family with no overlay entry, using the family names from `kanon/catalog/families.json`. For `Framework: laravel` the set is every family except `symfony`. For `Framework: symfony` it is `symfony`, `php-core` and `reliability`, the files `symfony-kanon` reads. Every overlay entry's family must be in the same set. A missing family, an extra family and a wrong family all fail.
+One bullet per Kanon family with no overlay entry, using the family names from `kanon/catalog/families.json`. For `Framework: laravel` the set is the 13 Laravel families. For `Framework: symfony` it is `symfony`, `php-core` and `reliability`, the files `symfony-kanon` reads. For `Framework: nextjs` it is the seven core families (`structure`, `data-and-rendering`, `types-and-tests`, `ui-a11y-seo`, `design-principles`, `access-and-security`, `tooling`) plus each add-on or overlay family whose detection matches the repo at `Read at`: the table in `kanon-pr-audit`'s `references/fan-out.md`. An add-on or overlay family whose detection does not match is not in the set, and an overlay entry that names one of its rules fails. Every overlay entry's family must be in the same set. A missing family, an extra family and a wrong family all fail.
