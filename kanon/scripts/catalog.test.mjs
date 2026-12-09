@@ -1105,7 +1105,7 @@ test('the schema validates paths, render_notes, title, condition, from and tags'
   }
 });
 
-test('the tooling family: 12 active TOOLING-001..012, 4 draft checks that match the base Check lines, scope nextjs', () => {
+test('the tooling family: 12 active TOOLING-001..012, 4 checks that match the base Check lines, draft unless kanon-compile proved them, scope nextjs', () => {
   const cat = readJson(repoRoot, 'kanon/catalog/tooling.json');
   const entries = cat.sections.flatMap((s) => s.entries).filter((e) => 'id' in e);
   assert.deepEqual(
@@ -1119,7 +1119,9 @@ test('the tooling family: 12 active TOOLING-001..012, 4 draft checks that match 
   const baseChecks = [...base.matchAll(/^ {2}- Check: (.*)$/gm)].map((m) => m[1]);
   const checks = entries.flatMap((e) => (e.checks ?? []).map((c) => ({ id: e.id, ...c })));
   assert.deepEqual(checks.map((c) => c.coverage), baseChecks);
-  assert.ok(checks.every((c) => c.status === 'draft'));
+  // A check is draft until kanon-compile proves it on examples (TOOLING-010), and then it is verified.
+  const withExamples = new Set(entries.filter((e) => e.examples).map((e) => e.id));
+  assert.ok(checks.every((c) => (withExamples.has(c.id) ? c.status === 'verified' : c.status === 'draft')));
   const baseWith = new Set(
     base.split(/^- \*\*/m).filter((b) => /\n {2}- Check: /.test(b)).map((b) => b.slice(0, 11))
   );
