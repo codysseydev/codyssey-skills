@@ -60,7 +60,7 @@ Five folders, five different jobs:
   writes `findings.json`. It stays so existing installs and project templates that call
   `/nextjs-kanon-audit` keep working.
 - `standards-discovery`: reads a client's codebase and writes its conventions as a standards
-  report and a project overlay (project-first mode). Six steps: check the client's AI policy
+  report and a project overlay (`mode: project-first`, plus `ai_policy: required`, which marks a client repo for the AI policy check). Six steps: check the client's AI policy
   record (`check-policy.py`, stops when the record is missing, incomplete or forbids the step),
   list what may be read (`inventory.py`, tracked files only, the committed AI ignore files applied), read, map
   each convention to a Kanon rule, check the drafts (`check-overlay.py`: schema, real rule names,

@@ -240,6 +240,13 @@ test('kanon.yml subset: quoting, comments and refusals name the line', () => {
   assert.throws(() => parseKanonYml('mode: project-first\nmode: canon-first\n'), /line 2: mode given twice/);
   assert.throws(() => parseKanonYml('mode: sideways\n'), /line 1: mode must be/);
   assert.throws(() => parseKanonYml('mode: project-first\nflow: [a, b]\n'), /line 2: unknown top-level key/);
+  assert.equal(parseKanonYml('mode: project-first\nai_policy: required\n').ai_policy, 'required');
+  assert.equal(parseKanonYml('ai_policy: required\n').mode, null);
+  assert.equal(parseKanonYml('mode: project-first\n').ai_policy, null);
+  assert.throws(() => parseKanonYml('mode: project-first\nai_policy: optional\n'), /line 2: ai_policy must be required/);
+  assert.throws(() => parseKanonYml('ai_policy: true\n'), /line 1: quote this value: true/);
+  assert.throws(() => parseKanonYml('ai_policy:\n'), /line 1: ai_policy needs a value/);
+  assert.throws(() => parseKanonYml('ai_policy: required\nai_policy: required\n'), /line 2: ai_policy given twice/);
   assert.throws(() => parseKanonYml('mode: project-first\noverlay:\n  - id: ORCH-008\n    nope: x\n'), /line 4: unknown key "nope"/);
 });
 
@@ -482,6 +489,9 @@ const PARITY_GOOD = [
   "mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - 'a\tb.php:1'\n",
   'mode: project-first\n# c\n\noverlay:\n  # c\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - "src/a b.php:3-4"\n',
   "mode: project-first\noverlay:\n  - id: 'ORCH-008'\n    effect: \"change\"\n    rule: '.ai/rules/project/it''s.md'\n    evidence:\n      - a.php:1\n      - b.php:2\n",
+  'mode: project-first\nai_policy: required\n',
+  'ai_policy: required\n',
+  'ai_policy: required\noverlay:\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - a.php:1\n',
 ];
 const PARITY_BAD = [
   'mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n',
@@ -544,6 +554,7 @@ test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
     assert.equal(js.ok, i < PARITY_GOOD.length, `${label}: sample is in the wrong list`);
     if (js.ok) {
       assert.equal(js.value.mode, expected[i].value.mode ?? null, label);
+      assert.equal(js.value.ai_policy, expected[i].value.ai_policy ?? null, label);
       assert.deepEqual(js.value.overlay, expected[i].value.overlay ?? [], label);
     }
   }

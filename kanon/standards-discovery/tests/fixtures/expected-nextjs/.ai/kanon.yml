@@ -1,5 +1,6 @@
 # Written by standards-discovery. The standards report names the commit it read.
 mode: project-first
+ai_policy: required
 overlay:
   - id: TYPES-001
     effect: adopt
