@@ -73,7 +73,8 @@ The core rules assume this stack, as the Laravel Kanon assumes PHPUnit:
 1. Identify what you are about to create or edit, and read the matching files in this
    skill's `references/` folder (next to this SKILL.md) BEFORE writing. Read
    `design-principles.md` for every production file regardless, and `structure.md` for
-   any new file.
+   any new file. Read the language-agnostic rules in `../core-kanon/references/core.md`
+   (the sibling `core-kanon` skill) for every change.
 2. Check the add-on and overlay table below. Read each file whose package or script the
    project has.
 3. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
@@ -83,6 +84,7 @@ The core rules assume this stack, as the Laravel Kanon assumes PHPUnit:
 |---|---|
 | A new file or feature folder, exports, imports between features, server and client components, file names, type and enum files, docs and rule files | `references/structure.md` |
 | Any production TypeScript (applies to every change) | `references/design-principles.md` |
+| Any change in any language (applies to every change) | `../core-kanon/references/core.md` |
 | Pages, layouts, route handlers, data fetching, query seeding, search params, lazy loading, client stores, forms, API calls, environment config, loading and error states, error reporting, browser storage, effects | `references/data-and-rendering.md` |
 | Types, tests, stories, and what a change ships with | `references/types-and-tests.md` |
 | Components, Tailwind classes, design tokens, responsive layout, accessibility, links, images, page metadata, structured data | `references/ui-a11y-seo.md` |
@@ -145,6 +147,10 @@ Pack rules win over every vendored skill. The clash list names each known clash.
 
 ## Companions
 
+- `core-kanon` holds the rules that hold in any language, such as `DESIGN-011` and
+  `TYPES-037`; the generated files here no longer carry them. It sits next to this
+  skill: `.claude/skills/core-kanon/` in a project install, `~/.claude/skills/core-kanon/`
+  in a global install. Install it with this skill.
 - `nextjs-kanon-audit` is a pointer to `kanon-pr-audit`, which audits a branch, PR, or
   diff against these same references. Install `kanon-pr-audit` next to this skill; it
   reads this `references/` folder and its `add-ons/` and `overlays/` subfolders.

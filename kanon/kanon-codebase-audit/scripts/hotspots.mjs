@@ -346,7 +346,8 @@ export function detectNextjs(all, blobs) {
     cache_components: /\bcacheComponents\s*:\s*true\b/.test(source),
     react_compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(source),
   };
-  const families = new Set([...NEXTJS_CORE_FAMILIES, ...detections.filter((d) => d.applied).map((d) => d.family)]);
+  // `core` is the language-agnostic layer (core-kanon): it applies to every repo, with the seven core files.
+  const families = new Set(['core', ...NEXTJS_CORE_FAMILIES, ...detections.filter((d) => d.applied).map((d) => d.family)]);
   return { stack, detections, families };
 }
 

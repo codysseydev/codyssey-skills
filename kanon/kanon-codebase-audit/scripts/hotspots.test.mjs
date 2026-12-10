@@ -744,7 +744,18 @@ const catalogJson = (family) => JSON.parse(readFileSync(path.join(repoRoot, 'kan
 
 test('nextjs: family-routes.json has one key per Next.js family and each glob list equals the catalog paths', () => {
   assert.deepEqual(Object.keys(realRoutesJson.nextjs).sort(), [...nextFamilies].sort());
-  for (const family of nextFamilies) assert.deepEqual(realRoutesJson.nextjs[family], catalogJson(family).paths, family);
+  for (const family of nextFamilies.filter((f) => f !== 'core')) assert.deepEqual(realRoutesJson.nextjs[family], catalogJson(family).paths, family);
+});
+
+test('core: every framework routes the core layer; PHP by every PHP file, Next.js by the paths of the families its entries come from', () => {
+  for (const framework of ['laravel', 'symfony', 'php']) assert.deepEqual(realRoutesJson[framework].core, ['**/*.php'], framework);
+  const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon', 'catalog', 'families.json'), 'utf8'));
+  const sources = rows.filter((r) => r.prefix !== undefined && nextFamilies.includes(r.family)).map((r) => catalogJson(r.family)).filter((catalog) =>
+    catalog.sections.some((section) => section.entries.some((e) => e.status === 'active' && e.scope === 'language-agnostic'))
+  );
+  assert.ok(sources.length > 0);
+  const union = [...new Set(sources.flatMap((catalog) => catalog.paths))];
+  assert.deepEqual(realRoutesJson.nextjs.core, union);
 });
 
 test('nextjs: the detection table equals the one in the Next.js section of fan-out.md', () => {
@@ -759,7 +770,7 @@ test('nextjs: the detection table equals the one in the Next.js section of fan-o
   const fromScript = NEXTJS_DETECTIONS.map(({ family, deps, grep, file }) => (grep ? { family, grep } : { family, deps, wrangler: file === 'wrangler.jsonc' }));
   assert.deepEqual(fromScript, fromDoc);
   for (const family of NEXTJS_CORE_FAMILIES) assert.ok(fanOutMd.includes(`| \`${family}.md\``), family);
-  assert.equal(NEXTJS_CORE_FAMILIES.length + NEXTJS_DETECTIONS.length, nextFamilies.length);
+  assert.equal(1 + NEXTJS_CORE_FAMILIES.length + NEXTJS_DETECTIONS.length, nextFamilies.length);
 });
 
 test('nextjs: inScope takes src/, app/, root config files and rule-file paths, and never the lockfile or ignored folders', () => {
@@ -776,7 +787,7 @@ test('nextjs: plan on the fixture exits 0 and routes each file to the families w
   const repo = nextRepo();
   const { coverage } = nextPlan(repo);
   assert.equal(coverage.framework, 'nextjs');
-  const applied = new Set([...NEXTJS_CORE_FAMILIES, ...coverage.nextjs.detections.filter((d) => d.applied).map((d) => d.family)]);
+  const applied = new Set(['core', ...NEXTJS_CORE_FAMILIES, ...coverage.nextjs.detections.filter((d) => d.applied).map((d) => d.family)]);
   const expected = new Map();
   for (const family of applied) {
     const specs = realRoutesJson.nextjs[family].map((g) => `:(top,glob)${g}`);
@@ -820,7 +831,7 @@ test('nextjs: add-ons and the overlay are routed only when detected', () => {
     'mutation-testing': false,
     cloudflare: false,
   });
-  const expectedFamilies = ['untrusted-content', 'sentry', 'turnstile', 'axios', ...NEXTJS_CORE_FAMILIES].sort();
+  const expectedFamilies = ['core', 'untrusted-content', 'sentry', 'turnstile', 'axios', ...NEXTJS_CORE_FAMILIES].sort();
   for (const family of Object.keys(coverage.families)) assert.ok(expectedFamilies.includes(family), family);
   assert.deepEqual(Object.keys(coverage.fallback_families).sort(), expectedFamilies);
 
@@ -923,13 +934,17 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const repo = nextRepo();
   const { coverage } = nextPlan(repo);
   const dir = fresh('run');
-  writeFileSync(path.join(dir, 'auditor.jsonl'), JSON.stringify({ id: 'TOOLING-001', file: 'package.json', line: 1, why: 'w', fix: 'f' }) + '\n');
+  writeFileSync(path.join(dir, 'auditor.jsonl'), [
+    { id: 'TOOLING-001', file: 'package.json', line: 1, why: 'w', fix: 'f' },
+    { id: 'DESIGN-011', file: 'src/lib/api.ts', line: 3, why: 'nested if', fix: 'return early' },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  assert.ok(Object.hasOwn(coverage.families, 'core'), 'the core layer is routed on a Next.js repo');
   const notes = [
     `codebase audit: churn since ${coverage.window.since}, top ${coverage.top_percent}% (${coverage.hotspot_count} hotspots, ${coverage.deep_count} deep-read)`,
     'Stack: Cache Components on, React Compiler off',
     `Not applied (condition): ${notApplied(coverage).map((id) => `${id} (${id === 'DATA-067' ? 'reactCompiler: unset' : 'cacheComponents: true'})`).join(', ')}`,
   ];
-  const refs = [nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRefs, 'overlays')];
+  const refs = [path.join(repoRoot, 'kanon', 'core-kanon', 'references'), nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRefs, 'overlays')];
   const args = [
     findingsScript, '--framework', 'nextjs', ...refs.flatMap((r) => ['--references', r]),
     '--families', Object.keys(coverage.families).join(','), ...notes.flatMap((n) => ['--note', n]),
@@ -940,7 +955,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   assert.equal(result.status, 0, result.stderr);
   const findings = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
   assert.equal(findings.run.framework, 'nextjs');
-  assert.deepEqual(findings.findings.map((f) => f.id), ['TOOLING-001']);
+  assert.deepEqual(findings.findings.map((f) => [f.id, f.family]), [['TOOLING-001', 'tooling'], ['DESIGN-011', 'core']]);
   const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
   assert.match(report, /^Note: Not applied \(condition\): DATA-001 \(cacheComponents: true\), DATA-003/m);
   assert.match(report, /^Note: Stack: Cache Components on, React Compiler off$/m);
@@ -980,4 +995,6 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
   const core = billing.families.find((f) => f.family === 'php-core');
   assert.ok(core.reasons.includes('detect signal PHP-001'), JSON.stringify(core));
   assert.ok(out.coverage.fallback_families['php-core'].length > 0);
+  assert.ok(out.coverage.fallback_families.core.includes('PHP-055'), 'the moved rules route by the core fallback');
+  assert.ok(entry(out.coverage, 'app/Services/Billing.php').families.some((f) => f.family === 'core'));
 });

@@ -758,7 +758,7 @@
     },
     {
       "id": "DESIGN-001",
-      "family": "design-principles",
+      "family": "core",
       "keyword": "SHOULD"
     },
     {
@@ -808,7 +808,7 @@
     },
     {
       "id": "DESIGN-011",
-      "family": "design-principles",
+      "family": "core",
       "keyword": "SHOULD"
     },
     {
@@ -2233,12 +2233,12 @@
     },
     {
       "id": "PHP-055",
-      "family": "php-core",
+      "family": "core",
       "keyword": "MUST NOT"
     },
     {
       "id": "PHP-056",
-      "family": "php-core",
+      "family": "core",
       "keyword": "MUST NOT"
     },
     {
@@ -2308,27 +2308,27 @@
     },
     {
       "id": "PHP-071",
-      "family": "php-core",
+      "family": "core",
       "keyword": "SHOULD"
     },
     {
       "id": "PHP-072",
-      "family": "php-core",
+      "family": "core",
       "keyword": "MUST"
     },
     {
       "id": "PHP-073",
-      "family": "php-core",
+      "family": "core",
       "keyword": "MUST"
     },
     {
       "id": "PHP-074",
-      "family": "php-core",
+      "family": "core",
       "keyword": "SHOULD"
     },
     {
       "id": "PHP-075",
-      "family": "php-core",
+      "family": "core",
       "keyword": "MUST"
     },
     {
@@ -4060,7 +4060,7 @@
     },
     {
       "id": "TYPES-024",
-      "family": "types-and-tests",
+      "family": "core",
       "keyword": "SHOULD"
     },
     {
@@ -4095,7 +4095,7 @@
     },
     {
       "id": "TYPES-031",
-      "family": "types-and-tests",
+      "family": "core",
       "keyword": "SHOULD"
     },
     {
@@ -4125,7 +4125,7 @@
     },
     {
       "id": "TYPES-037",
-      "family": "types-and-tests",
+      "family": "core",
       "keyword": "MUST"
     },
     {
@@ -4245,7 +4245,7 @@
     },
     {
       "id": "UI-021",
-      "family": "ui-a11y-seo",
+      "family": "core",
       "keyword": "MUST"
     },
     {

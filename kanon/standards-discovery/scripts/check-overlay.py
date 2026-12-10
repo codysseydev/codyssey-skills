@@ -284,6 +284,9 @@ def load_kanon(root):
         families = json.load(handle)
     by_prefix, ids = {}, {}
     for family in families:
+        # A view row (the core layer) has no prefix and no catalog file: its entries stay in their own family's file.
+        if "view" in family:
+            continue
         path = os.path.join(root, "kanon", "catalog", family["family"] + ".json")
         by_prefix[family["prefix"]] = (family["family"], os.path.isfile(path))
         if not os.path.isfile(path):

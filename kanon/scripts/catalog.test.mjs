@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const { render, renderView } = await import('./catalog.mjs');
 const repoRoot = path.resolve(here, '..', '..');
 const script = path.join(here, 'catalog.mjs');
 const fixtures = path.join(here, 'fixtures');
@@ -47,7 +48,7 @@ const normalizeBase = (text) =>
 const headerFor = (family) =>
   `<!-- Generated from kanon/catalog/${family}.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
 
-// A copy of the repo's catalog and the reference of every family that has a catalog file, in a temp root.
+// A copy of the repo's catalog and the reference of every family that has a catalog file or a scope view, in a temp root.
 // `check` compares each family's reference, so a root that lacks one fails with a problem the test did not cause.
 function makeRoot(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'kanon-catalog-'));
@@ -57,7 +58,7 @@ function makeRoot(t) {
   });
   const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon', 'catalog', 'families.json'), 'utf8'));
   for (const row of rows) {
-    if (!existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
+    if (row.view === undefined && !existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
     mkdirSync(path.join(root, path.dirname(row.reference)), { recursive: true });
     cpSync(path.join(repoRoot, row.reference), path.join(root, row.reference));
   }
@@ -699,7 +700,9 @@ function baseFixtureProblems(root, fixturesDir, diskRoot) {
   for (const row of rows) {
     const text = read(root, row.reference);
     const base = normalizeBase(bases.get(row.family));
-    const body = stripIds(stripHeader(text));
+    // The pre-move text of the family: its entries of a viewed scope are in the view's file now.
+    const preMove = render(readJson(root, `kanon/catalog/${row.family}.json`)).text;
+    const body = stripIds(stripHeader(preMove));
     if (collapse(body) !== collapse(base)) {
       problems.push(`${row.family}: words differ from the base fixture`);
     }
@@ -825,7 +828,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 32);
+  assert.equal(families.length, 33);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -834,6 +837,7 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/laravel-kanon/references',
     'kanon/symfony-kanon/references',
     'kanon/php-kanon/references',
+    'kanon/core-kanon/references',
     'kanon/kanon-pr-audit/references',
     'kanon/kanon-codebase-audit/references',
     'kanon/nextjs-kanon/references',
@@ -841,9 +845,9 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/nextjs-kanon/references/overlays',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
-    for (const m of text.matchAll(/`(?:references\/)?(?:add-ons\/|overlays\/)?([a-z][a-z0-9-]*)\.md`/g)) named.add(m[1]);
+    for (const m of text.matchAll(/`(?:\.\.\/core-kanon\/)?(?:references\/)?(?:add-ons\/|overlays\/)?([a-z][a-z0-9-]*)\.md`/g)) named.add(m[1]);
   }
   assert.ok(named.size >= 14, `skills name ${named.size} reference files`);
   for (const name of named) {
@@ -856,6 +860,158 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     assert.ok(named.has(f.family), `${f.family} is not named by a Kanon SKILL.md`);
     assert.ok(existsSync(path.join(repoRoot, f.reference)), `${f.reference} is missing`);
   }
+});
+
+test('the language skills name the core layer and core-kanon has its Normative language section', () => {
+  for (const skill of ['php-kanon', 'nextjs-kanon']) {
+    const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
+    assert.ok(text.includes('../core-kanon/references/core.md'), `${skill}/SKILL.md names ../core-kanon/references/core.md`);
+    assert.ok(existsSync(path.resolve(repoRoot, 'kanon', skill, '../core-kanon/references/core.md')), `${skill}: that path resolves`);
+  }
+  const core = read(repoRoot, 'kanon/core-kanon/SKILL.md');
+  assert.match(core, /^name: core-kanon$/m);
+  assert.match(core, /^## Normative language$/m);
+  // laravel-kanon and symfony-kanon keep reading php-kanon only.
+  for (const skill of ['laravel-kanon', 'symfony-kanon']) assert.ok(!read(repoRoot, `kanon/${skill}/SKILL.md`).includes('core-kanon'), skill);
+});
+
+// The IDs of the rule lines in a generated reference.
+const idsIn = (text) => [...text.matchAll(/^(?:- |\d+\. )`([A-Z]+-\d{3})`/gm)].map((m) => m[1]);
+
+test('language-agnostic IDs: the catalog and the generated references agree, core.md has them and no other reference does', () => {
+  const rows = readJson(repoRoot, 'kanon/catalog/families.json');
+  const expected = [];
+  const preMove = new Map();
+  for (const row of rows.filter((r) => r.view === undefined)) {
+    const catalog = readJson(repoRoot, `kanon/catalog/${row.family}.json`);
+    const { text, ids } = render(catalog);
+    const lines = text.split('\n');
+    for (const section of catalog.sections) {
+      for (const entry of section.entries) {
+        if (entry.id !== undefined && entry.status === 'active' && entry.scope === 'language-agnostic') {
+          expected.push(entry.id);
+          // the entry's block of lines in the pre-move text of its family
+          preMove.set(entry.id, lines.filter((_, i) => ids[i] === entry.id && lines[i] !== ''));
+        }
+      }
+    }
+  }
+  assert.ok(expected.length >= 13, `${expected.length} language-agnostic entries`);
+  const view = rows.find((r) => r.view === 'language-agnostic');
+  assert.deepEqual(idsIn(read(repoRoot, view.reference)).sort(), [...expected].sort());
+  for (const row of rows.filter((r) => r.view === undefined)) {
+    const generated = new Set(idsIn(read(repoRoot, row.reference)));
+    for (const id of expected) assert.ok(!generated.has(id), `${id} is rendered in ${row.reference}`);
+  }
+  // Wording unchanged: every line of an entry's pre-move block is in core.md, in order.
+  const coreLines = read(repoRoot, view.reference).split('\n');
+  for (const [id, block] of preMove) {
+    const at = coreLines.indexOf(block[0]);
+    assert.notEqual(at, -1, `${id} rule line is in core.md`);
+    assert.deepEqual(coreLines.slice(at, at + block.length), block, id);
+  }
+});
+
+// A temp root with a Laravel-ish family of two entries, one language-agnostic, and a scope view row.
+function makeViewRoot(t, extraRows = []) {
+  const root = mkdtempSync(path.join(tmpdir(), 'kanon-view-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'kanon', 'catalog'), { recursive: true });
+  cpSync(path.join(repoRoot, 'kanon', 'catalog', 'schema.json'), path.join(root, 'kanon', 'catalog', 'schema.json'));
+  const catalog = httpApiCatalog('HTTP-001');
+  catalog.sections[0].entries.push({
+    id: 'HTTP-002',
+    family: 'http-api',
+    scope: 'language-agnostic',
+    keyword: 'SHOULD',
+    rule: 'A guard clause **SHOULD** come first.',
+    status: 'active',
+  });
+  writeJson(root, 'kanon/catalog/http-api.json', catalog);
+  writeJson(root, 'kanon/catalog/families.json', [
+    { family: 'http-api', prefix: 'HTTP', reference: 'kanon/x/references/http-api.md' },
+    { family: 'core', reference: 'kanon/core/references/core.md', view: 'language-agnostic' },
+    ...extraRows,
+  ]);
+  return root;
+}
+
+test('a view row writes its scope\'s active entries to its own file, and the source family stops rendering them', (t) => {
+  const root = makeViewRoot(t);
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  assert.match(read(root, 'kanon/x/references/http-api.md'), /HTTP-001/);
+  assert.doesNotMatch(read(root, 'kanon/x/references/http-api.md'), /HTTP-002/);
+  const core = read(root, 'kanon/core/references/core.md');
+  assert.match(core, /^- `HTTP-002` A guard clause \*\*SHOULD\*\* come first\.$/m);
+  assert.doesNotMatch(core, /HTTP-001/);
+  assert.equal(run(root, 'check').status, 0);
+  // detect.json lists the moved entry under the view's family, as the audit reports it.
+  const detect = JSON.parse(read(root, DETECT));
+  assert.deepEqual(detect.rules.map((r) => [r.id, r.family]), [['HTTP-001', 'http-api'], ['HTTP-002', 'core']]);
+  // the entry keeps its source family and its prefix
+  assert.equal(find(readJson(root, 'kanon/catalog/http-api.json'), 'HTTP-002').entry.family, 'http-api');
+});
+
+test('a view file edited by hand, or missing, fails check', (t) => {
+  const root = makeViewRoot(t);
+  assert.equal(run(root, 'generate').status, 0);
+  writeFileSync(path.join(root, 'kanon/core/references/core.md'), read(root, 'kanon/core/references/core.md').replace('come first', 'come last'));
+  const edited = run(root, 'check');
+  assert.equal(edited.status, 1);
+  assert.ok(edited.lines.some((l) => l.startsWith('kanon/core/references/core.md: line ') && l.includes('(HTTP-002)')), edited.out);
+  rmSync(path.join(root, 'kanon/core/references/core.md'));
+  const missing = run(root, 'check');
+  assert.ok(missing.lines.some((l) => l.startsWith('kanon/core/references/core.md: missing')), missing.out);
+});
+
+test('a source family file that still renders a moved entry fails check', (t) => {
+  const root = makeViewRoot(t);
+  assert.equal(run(root, 'generate').status, 0);
+  const file = 'kanon/x/references/http-api.md';
+  writeFileSync(path.join(root, file), read(root, file) + '- `HTTP-002` A guard clause **SHOULD** come first.\n');
+  const r = run(root, 'check');
+  assert.equal(r.status, 1);
+  assert.ok(r.lines.some((l) => l.startsWith(`${file}: line `)), r.out);
+});
+
+test('families.json view rows: a row has a prefix or a view, never both; the view is a schema scope; one row per view', (t) => {
+  const cases = [
+    [{ family: 'core2', prefix: 'CORE', reference: 'kanon/c2.md', view: 'language-agnostic' }, 'a row has either a prefix or a view, never both'],
+    [{ family: 'core2', reference: 'kanon/c2.md', view: 'sideways' }, 'view "sideways" is not a scope of kanon/catalog/schema.json'],
+    [{ family: 'core2', reference: 'kanon/c2.md', view: 'language-agnostic' }, 'duplicate view "language-agnostic"'],
+    [{ family: 'core2', reference: 'kanon/c2.md', view: 'nextjs', extra: 1 }, 'expected { family, reference, view } and nothing else for a view row'],
+    [{ family: 'core2', reference: 'kanon/c2.md', view: 7 }, 'expected { family, reference, view } and nothing else for a view row'],
+  ];
+  for (const [row, message] of cases) {
+    const root = makeViewRoot(t, [row]);
+    const r = run(root, 'check');
+    assert.equal(r.status, 1, JSON.stringify(row));
+    assert.ok(r.lines.some((l) => l.startsWith('kanon/catalog/families.json: row 2: ') && l.includes(message)), `${JSON.stringify(row)}\n${r.out}`);
+  }
+});
+
+test('a view row has no catalog file: a file named for it fails check', (t) => {
+  const root = makeViewRoot(t);
+  assert.equal(run(root, 'generate').status, 0);
+  const copy = httpApiCatalog('CORE-001');
+  copy.family = 'core';
+  for (const sec of copy.sections) for (const entry of sec.entries) entry.family = 'core';
+  writeJson(root, 'kanon/catalog/core.json', copy);
+  const r = run(root, 'check');
+  assert.equal(r.status, 1);
+  assert.ok(r.lines.some((l) => l.includes('kanon/catalog/core.json: family "core" is a scope view') && l.includes('has no catalog file')), r.out);
+});
+
+test('the prefix check still passes for the entries of a view: they keep their source family and prefix', (t) => {
+  const root = makeViewRoot(t);
+  assert.equal(run(root, 'generate').status, 0);
+  const cat = readJson(root, 'kanon/catalog/http-api.json');
+  find(cat, 'HTTP-002').entry.id = 'CORE-002';
+  writeJson(root, 'kanon/catalog/http-api.json', cat);
+  const r = run(root, 'check');
+  assert.equal(r.status, 1);
+  assert.ok(r.lines.some((l) => l.includes('(CORE-002)') && l.includes('ID must start with "HTTP-" for family http-api')), r.out);
 });
 
 test('notes, section intros and numbered lists render as expected (other shapes)', (t) => {
@@ -882,6 +1038,13 @@ test('notes, section intros and numbered lists render as expected (other shapes)
 test('every generated reference starts with the header naming its catalog file and the generate command', () => {
   const rows = readJson(repoRoot, 'kanon/catalog/families.json');
   for (const row of rows) {
+    if (row.view !== undefined) {
+      const viewLines = read(repoRoot, row.reference).split('\n');
+      assert.equal(viewLines[0], `<!-- Generated from the active "${row.view}" entries of kanon/catalog in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`, row.reference);
+      assert.equal(viewLines[1], '', row.reference);
+      assert.match(viewLines[2], /^# /, row.reference);
+      continue;
+    }
     if (!existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
     const lines = read(repoRoot, row.reference).split('\n');
     // A family with `paths` starts with its frontmatter, which ends at the second `---`; the header follows it.

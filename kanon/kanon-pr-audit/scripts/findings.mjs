@@ -16,15 +16,17 @@ export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.
 const BOLD_KEYWORDS = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/g;
 const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
 
+// 'core' is the language-agnostic layer (kanon/core-kanon/references/core.md): the active catalog entries of scope
+// language-agnostic, rendered as a view by kanon/scripts/catalog.mjs. Every framework requires it.
 export const FRAMEWORK_FAMILIES = {
   laravel: [
-    'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
+    'core', 'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
     'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'reliability', 'testing',
   ],
-  symfony: ['symfony', 'php-core', 'reliability'],
-  php: ['php-core', 'reliability'],
+  symfony: ['core', 'symfony', 'php-core', 'reliability'],
+  php: ['core', 'php-core', 'reliability'],
   nextjs: [
-    'structure', 'data-and-rendering', 'types-and-tests', 'ui-a11y-seo', 'design-principles', 'access-and-security', 'tooling',
+    'core', 'structure', 'data-and-rendering', 'types-and-tests', 'ui-a11y-seo', 'design-principles', 'access-and-security', 'tooling',
     'axios', 'cmdk', 'heroicons', 'mutation-testing', 'plausible', 'radix', 'sentry', 'syntax-highlighting', 'turnstile',
     'untrusted-content', 'cloudflare',
   ],
@@ -32,10 +34,10 @@ export const FRAMEWORK_FAMILIES = {
 
 // What each framework's --references folders are, for the message that names a missing family.
 const REFERENCE_HINT = {
-  laravel: 'php-kanon always, plus laravel-kanon for Laravel',
-  symfony: 'php-kanon always, plus symfony-kanon for Symfony',
-  php: 'php-kanon',
-  nextjs: 'nextjs-kanon/references, nextjs-kanon/references/add-ons and nextjs-kanon/references/overlays',
+  laravel: 'core-kanon and php-kanon always, plus laravel-kanon for Laravel',
+  symfony: 'core-kanon and php-kanon always, plus symfony-kanon for Symfony',
+  php: 'core-kanon and php-kanon',
+  nextjs: 'core-kanon, plus nextjs-kanon/references, nextjs-kanon/references/add-ons and nextjs-kanon/references/overlays',
 };
 
 // ---- schema validator: a copy of the subset in kanon/scripts/catalog.mjs ------------------

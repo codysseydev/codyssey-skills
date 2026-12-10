@@ -19,8 +19,6 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 - `PHP-006` Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.
 - `PHP-053` Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.
 - `PHP-054` `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
-- `PHP-055` A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.
-- `PHP-056` Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.
 - `PHP-057` An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.
 - `PHP-060` A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.
 
@@ -55,10 +53,6 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 - `PHP-058` A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.
 - `PHP-059` Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only.
-- `PHP-072` In a codebase being migrated, a new capability **MUST** be built as a new slice in a module folder in the target shape; code for it **MUST NOT** be added to legacy service classes, fat controllers, or a model that already carries unrelated responsibilities (no new feature method on the god model).
-- `PHP-073` The module boundaries (ISO-001, ISO-002) **MUST** be enforced by an automated architecture check (PHPArkitect or Deptrac) that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration.
-- `PHP-074` In a codebase being migrated, replacing a legacy route or operation with a new slice **SHOULD** sit behind a feature flag that defaults to the legacy path, with one class (or route entry) that decides old or new, so that rolling back is a flag flip.
-- `PHP-075` In a codebase being migrated, once a new slice carries 100% of traffic and is stable, the legacy path, its flag and the code only that path called **MUST** be deleted; a legacy route or method **MUST NOT** be kept alive 'just in case' after its replacement is live.
 
 ## Input and authorization
 
@@ -73,4 +67,3 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 ## Testing
 
 - `PHP-066` A test **SHOULD** assert outcomes through a fake or spy, not call counts or private methods; a mock fits only when the call sequence is the contract.
-- `PHP-071` In a codebase being migrated, legacy code without tests **SHOULD** get characterization tests that pin its current behavior, including odd or buggy cases, before any of it is moved or restructured; the tests **SHOULD** stay green through the move.

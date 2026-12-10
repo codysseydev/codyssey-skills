@@ -10,12 +10,15 @@ Give each auditor:
 - the contract in `auditor-contract.md`, verbatim;
 - when the framework's section below defines a framework-context block, that block, placed before the rule file (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it.
 
-Reference files live in the `references/` folder of `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`. They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
+Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`. They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
+
+**The core layer.** `core.md` holds the active catalog entries of scope `language-agnostic`, each under its own ID (`PHP-055`, `DESIGN-011`), and the other reference files do not carry them. Every framework gets a `core` auditor, in the framework's table below, and `core` is a family of every framework in `--families`. A rule in `core.md` is worded in the terms of the language it came from; the auditor reads it for the principle and cites the ID.
 
 ## Laravel
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
+| Core | `core.md` (in `core-kanon`) | every changed PHP file, production code and tests |
 | Architecture & slices | `architecture.md` | new feature folders, slice completeness and co-location, module layout, placement, naming |
 | Orchestration & DI | `orchestration-di.md` | `*Controller`, `*Handler`, `*Job`, `*Listener`, console commands, services, middleware |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
@@ -34,6 +37,7 @@ Reference files live in the `references/` folder of `php-kanon` (`php-core.md`, 
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
+| Core | `core.md` (in `core-kanon`) | every changed PHP file, production code and tests |
 | Symfony | `symfony.md` (in `symfony-kanon`) | controllers, services, Messenger message handlers, console commands, `services.yaml`, bundle config |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
@@ -46,6 +50,7 @@ A repo whose `composer.json` requires neither `laravel/framework` nor `symfony/f
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
+| Core | `core.md` (in `core-kanon`) | every changed PHP file, production code and tests |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands and `bin/` scripts that process many rows; only when the diff touches batch or bulk processing |
 
@@ -83,10 +88,11 @@ git status --porcelain
 
 ### Rule files
 
-The seven core files always apply, one auditor each when a file is routed to them, from `nextjs-kanon/references/`:
+The seven core files and the `core` layer always apply, one auditor each when a file is routed to them. The seven are in `nextjs-kanon/references/`; `core.md` is in `core-kanon/references/`:
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
+| Core | `core.md` (in `core-kanon`) | every production file under `src/` and `app/`, tests and stories, and the files of the three families that carry language-agnostic entries |
 | Structure | `structure.md` | new files and feature folders, exports, imports between features, server and client components, file names, docs and rule files |
 | Data & rendering | `data-and-rendering.md` | pages, layouts, route handlers, data fetching, search params, lazy loading, client stores, forms, API calls, environment config, loading and error states, effects |
 | Types & tests | `types-and-tests.md` | types, tests, stories, and what a change ships with |
@@ -131,7 +137,7 @@ A rule entry may carry a `condition` in the catalog (`kanon/catalog/<family>.jso
 
 ### Route each changed file
 
-Each changed file goes to every applicable rule file whose `paths:` globs match it. Match with git pathspecs, one call per applicable rule file, the globs copied from its frontmatter. For `design-principles.md`:
+Each changed file goes to every applicable rule file whose `paths:` globs match it. `core.md` has no `paths:` frontmatter: it takes every file that `types-and-tests.md`, `ui-a11y-seo.md` or `design-principles.md` takes, the union of their globs (`family-routes.json` of `kanon-codebase-audit` keeps the same union). Match with git pathspecs, one call per applicable rule file, the globs copied from its frontmatter. For `design-principles.md`:
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
@@ -149,7 +155,7 @@ The pathspecs match the way the globs are meant: every glob starts at the repo r
 
 ### Spawn
 
-Spawn one auditor per applicable rule file with at least one routed file, all in one message (up to 18 Agent calls). Set no `model` on the Agent call: the auditors run on the session's model. Pass `--families` the families you spawned, so add-ons and the overlay appear there only when an auditor ran for them. Each prompt holds the changed files and the contract as above, plus the framework-context block and, when a PR is audited, the PR body.
+Spawn one auditor per applicable rule file with at least one routed file, all in one message (up to 19 Agent calls). Set no `model` on the Agent call: the auditors run on the session's model. Pass `--families` the families you spawned, so add-ons and the overlay appear there only when an auditor ran for them. Each prompt holds the changed files and the contract as above, plus the framework-context block and, when a PR is audited, the PR body.
 
 ### Framework-context block
 
@@ -195,4 +201,4 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 
 ## Collecting the output
 
-Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. Pass it to `scripts/findings.mjs` with `--references` once for the `php-kanon` folder and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder.
+Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. Pass it to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder.

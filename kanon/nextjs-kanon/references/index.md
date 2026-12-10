@@ -279,7 +279,7 @@ The overlay holds 23 entries and 14 clause entries, because CF-020, the slot for
 
 ## Id map
 
-One row per pack id: 325 rows. The map covers every source rule with a target in the pack and every approved new rule from the review sheet, except NX-03, which edits an existing rule. NX-08 was rejected.
+One row per pack id: 325 rows. A row whose file is `core.md` names a language-agnostic rule: it keeps its id, and `core-kanon` renders it. The map covers every source rule with a target in the pack and every approved new rule from the review sheet, except NX-03, which edits an existing rule. NX-08 was rejected.
 
 | pack id | file | layer | From | note |
 |---|---|---|---|---|
@@ -410,20 +410,20 @@ One row per pack id: 325 rows. The map covers every source rule with a target in
 | TYPES-021 | `types-and-tests.md` | core | NX-14 |  |
 | TYPES-022 | `types-and-tests.md` | core | T12 |  |
 | TYPES-023 | `types-and-tests.md` | core | T13 |  |
-| TYPES-024 | `types-and-tests.md` | core | T14 |  |
+| TYPES-024 | `core.md` (core-kanon) | core | T14 |  |
 | TYPES-025 | `types-and-tests.md` | core | T15 |  |
 | TYPES-026 | `types-and-tests.md` | core | T16 |  |
 | TYPES-027 | `types-and-tests.md` | core | T17 |  |
 | TYPES-028 | `types-and-tests.md` | core | T23 |  |
 | TYPES-029 | `types-and-tests.md` | core | T25 |  |
 | TYPES-030 | `types-and-tests.md` | core | T29 |  |
-| TYPES-031 | `types-and-tests.md` | core | T30 |  |
+| TYPES-031 | `core.md` (core-kanon) | core | T30 |  |
 | TYPES-032 | `types-and-tests.md` | core | T31 (core part) |  |
 | TYPES-033 | `types-and-tests.md` | core | T32 |  |
 | TYPES-034 | `types-and-tests.md` | core | T33 |  |
 | TYPES-035 | `types-and-tests.md` | core | T18 |  |
 | TYPES-036 | `types-and-tests.md` | core | T19 |  |
-| TYPES-037 | `types-and-tests.md` | core | T20 |  |
+| TYPES-037 | `core.md` (core-kanon) | core | T20 |  |
 | TYPES-038 | `types-and-tests.md` | core | T21 (core part) |  |
 | TYPES-039 | `types-and-tests.md` | core | T27 |  |
 | TYPES-040 | `types-and-tests.md` | core | T22 |  |
@@ -447,7 +447,7 @@ One row per pack id: 325 rows. The map covers every source rule with a target in
 | UI-018 | `ui-a11y-seo.md` | core | U35 |  |
 | UI-019 | `ui-a11y-seo.md` | core | U60 |  |
 | UI-020 | `ui-a11y-seo.md` | core | U6 |  |
-| UI-021 | `ui-a11y-seo.md` | core | U7 |  |
+| UI-021 | `core.md` (core-kanon) | core | U7 |  |
 | UI-022 | `ui-a11y-seo.md` | core | U8 |  |
 | UI-023 | `ui-a11y-seo.md` | core | U9 |  |
 | UI-024 | `ui-a11y-seo.md` | core | U10 |  |
@@ -497,7 +497,7 @@ One row per pack id: 325 rows. The map covers every source rule with a target in
 | UI-068 | `ui-a11y-seo.md` | core | NX-17 |  |
 | UI-069 | `ui-a11y-seo.md` | core | U23 |  |
 | UI-070 | `ui-a11y-seo.md` | core | U24 |  |
-| DESIGN-001 | `design-principles.md` | core | P1 |  |
+| DESIGN-001 | `core.md` (core-kanon) | core | P1 |  |
 | DESIGN-002 | `design-principles.md` | core | P2 |  |
 | DESIGN-003 | `design-principles.md` | core | P3 (core part) |  |
 | DESIGN-004 | `design-principles.md` | core | NX-10 |  |
@@ -507,7 +507,7 @@ One row per pack id: 325 rows. The map covers every source rule with a target in
 | DESIGN-008 | `design-principles.md` | core | P5 |  |
 | DESIGN-009 | `design-principles.md` | core | P6 |  |
 | DESIGN-010 | `design-principles.md` | core | P7 |  |
-| DESIGN-011 | `design-principles.md` | core | P8 |  |
+| DESIGN-011 | `core.md` (core-kanon) | core | P8 |  |
 | DESIGN-012 | `design-principles.md` | core | P9 |  |
 | DESIGN-013 | `design-principles.md` | core | NX-13 |  |
 | DESIGN-014 | `design-principles.md` | core | P10 |  |

@@ -46,8 +46,8 @@ import { fileURLToPath } from 'node:url';
 import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
-export const KANON_SKILLS = ['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon'];
-export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'php-kanon/references', 'symfony-kanon/references'];
+export const KANON_SKILLS = ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon'];
+export const KANON_SNAPSHOT = ['catalog', 'core-kanon/references', 'laravel-kanon/references', 'php-kanon/references', 'symfony-kanon/references'];
 // Files that moved to another skill folder, relative to the skills dir. The install deletes these and nothing else.
 export const MOVED_FILES = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];

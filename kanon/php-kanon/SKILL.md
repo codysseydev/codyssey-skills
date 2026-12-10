@@ -33,7 +33,8 @@ Rules use RFC-2119 keywords, and they mean it:
 
 1. Identify what you are about to create or edit, and read the matching files in this
    skill's `references/` folder (next to this SKILL.md) BEFORE writing. Read
-   `references/php-core.md` for every production class.
+   `references/php-core.md` for every production class, and the language-agnostic rules
+   in `../core-kanon/references/core.md` (the sibling `core-kanon` skill) for every change.
 2. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
 3. When you finish, list by ID (for example `PHP-001`) any canon rules you could not satisfy and why.
 
@@ -43,6 +44,7 @@ Each rule in the reference files starts with its ID, a stable code such as `PHP-
 |---|---|
 | Any production PHP class (applies to every change) | `references/php-core.md` |
 | Batch imports, bulk jobs | `references/reliability.md` |
+| Any change in any language (applies to every change) | `../core-kanon/references/core.md` |
 
 ## Companions
 

@@ -1,5 +1,6 @@
 {
   "laravel": {
+    "core": ["**/*.php"],
     "architecture": ["app/**", "src/**", "modules/**", "Modules/**"],
     "authorization": ["**/*Policy.php", "**/Policies/**", "**/*Request.php", "**/*Controller.php"],
     "filament": ["**/Filament/**"],
@@ -15,15 +16,18 @@
     "testing": ["tests/**"]
   },
   "symfony": {
+    "core": ["**/*.php"],
     "symfony": ["**/*Controller.php", "**/*Handler.php", "**/*Command.php", "**/Command/**", "config/**"],
     "php-core": ["**/*.php"],
     "reliability": ["**/Command/**", "**/*Command.php", "**/*Handler.php", "**/*Import*.php"]
   },
   "php": {
+    "core": ["**/*.php"],
     "php-core": ["**/*.php"],
     "reliability": ["**/Console/**", "**/Command/**", "**/*Command.php", "**/*Handler.php", "**/*Job.php", "**/*Import*.php", "bin/**"]
   },
   "nextjs": {
+    "core": ["src/**/*.ts", "src/**/*.tsx", "app/**/*.ts", "app/**/*.tsx", "**/tests/**", "**/*.test.ts", "**/*.test.tsx", "**/*.stories.tsx", "vite.config.ts", "vitest.setup.ts", "tsconfig*.json", "package.json", "**/*.tsx", "app/**", "src/constants/**", "public/**", "src/features/**/store/**", "src/features/**/hooks/**", "src/features/**/utils/**", "src/features/global-ui/**", "src/lib/metadata.ts", "src/lib/JsonLd.tsx", "src/lib/structuredData.ts", "docs/reference/global-ui-components.md", "src/**"],
     "tooling": ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "tsconfig*.json", "vite.config.ts", "knip.*", ".nvmrc", ".env.example", ".vite-hooks/**", ".github/**", ".storybook/**", "scripts/**", "AGENTS.md"],
     "structure": ["src/**", "app/**", "docs/**", "CLAUDE.md", ".ai/rules/**"],
     "data-and-rendering": ["app/**", "src/lib/**", "src/providers/**", "src/constants/**", "src/types/**", "src/features/**/hooks/**", "src/features/**/services/**", "src/features/**/store/**", "src/features/**/utils/**", "src/features/**/types/**", "src/features/**/*.tsx", "next.config.*", "vite.config.ts", ".env.example", "docs/reference/global-ui-components.md"],
