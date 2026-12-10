@@ -9,10 +9,12 @@ export const COMPILE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.u
 
 export const NOT_GENERATED = /pest|arch\(|expect\(/i;
 
-// What each stack takes: the PHP families it reads and the catalog scopes it compiles. An entry counts for a
+// What each stack takes: the families it reads and the catalog scopes it compiles. An entry counts for a
 // stack only if its family is in `families` and its scope is in `scopes`, so a Next.js entry tagged
-// language-agnostic is in no stack. php-core and language-agnostic entries of a PHP family belong to both.
-// `families` mirrors FRAMEWORK_FAMILIES in kanon/kanon-pr-audit/scripts/findings.mjs.
+// language-agnostic is in the nextjs stack and in no PHP stack. php-core and language-agnostic entries of a PHP
+// family belong to both PHP stacks. The PHP `families` mirror FRAMEWORK_FAMILIES in
+// kanon/kanon-pr-audit/scripts/findings.mjs. The nextjs `families` are the ones kanon/catalog/families.json points
+// at a kanon/nextjs-kanon reference (a test keeps them equal).
 export const STACKS = {
   laravel: {
     families: [
@@ -24,6 +26,14 @@ export const STACKS = {
   symfony: {
     families: ['symfony', 'php-core', 'reliability'],
     scopes: ['symfony', 'php-core', 'language-agnostic'],
+  },
+  nextjs: {
+    families: [
+      'access-and-security', 'axios', 'cloudflare', 'cmdk', 'data-and-rendering', 'design-principles', 'heroicons',
+      'mutation-testing', 'plausible', 'radix', 'sentry', 'structure', 'syntax-highlighting', 'tooling', 'turnstile',
+      'types-and-tests', 'ui-a11y-seo', 'untrusted-content',
+    ],
+    scopes: ['nextjs', 'language-agnostic'],
   },
 };
 export const inStack = (stack, entry) => STACKS[stack].families.includes(entry.family) && STACKS[stack].scopes.includes(entry.scope);

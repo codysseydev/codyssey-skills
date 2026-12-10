@@ -43,6 +43,7 @@ checks:
     run: node --test kanon/kanon-drift/scripts/drift.test.mjs
   - name: kanon-compile-tests
     run: node --test kanon/kanon-compile/scripts/compile.test.mjs
+  # Needs the network: it installs the pinned oxlint into a scratch folder with `npm install --prefix`.
   - name: kanon-compile-prove
     run: node kanon/kanon-compile/scripts/compile.mjs prove
 teardown: []
