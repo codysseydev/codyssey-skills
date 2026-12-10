@@ -40,11 +40,11 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 - `SYM-026` The command bus **SHOULD** include the `validation` middleware, with `Assert` constraints on command classes that no `*Request` validates (console, scheduler, consumers), so a constraint is declared once and invalid input never reaches a handler.
 - `SYM-027` Every write **MUST** run in one transaction opened by the `doctrine_transaction` middleware on `command.bus`; handlers, controllers, aggregates and domain services **MUST NOT** open, commit or flush a transaction themselves.
 - `SYM-028` A `catch (DomainException)` around `dispatch()` **MUST NOT** be used, because Messenger wraps handler exceptions in `HandlerFailedException`; code dispatching on a synchronous bus **MUST** unwrap it so the domain exception reaches the exception listener.
-- `SYM-029` A handler **MUST NOT** populate an entity from a command or request DTO wholesale (serializer `OBJECT_TO_POPULATE`, ObjectMapper, array hydration); it **MUST** list the fields it writes.
+- `SYM-029` A handler **MUST NOT** populate an entity from a command or request DTO wholesale (serializer `OBJECT_TO_POPULATE` (`symfony/serializer`), ObjectMapper (`symfony/object-mapper` 7.3+) mapping onto an existing object, array hydration); it **MUST** list the fields it writes.
 
 ## Controllers
 
-- `SYM-030` Controllers **MUST NOT** extend `AbstractController`; a `readonly` class cannot extend the non-readonly `AbstractController`, so a controller injects any service it needs explicitly.
+- `SYM-030` Controllers **MUST NOT** extend `AbstractController` (`symfony/framework-bundle`); a `readonly` class (PHP 8.2+) cannot extend the non-readonly `AbstractController`, so a controller injects any service it needs explicitly.
 - `SYM-031` Controllers **MUST** be single-action (`__invoke()` only) with `#[Route]` on the class, never multi-action controllers.
 - `SYM-032` A controller **MUST NOT** call or inject another controller, including through `forward()`; shared work moves into a handler that both controllers call through a bus.
 - `SYM-033` Each user intent **MUST** have its own route, and an endpoint **MUST NOT** pick its action from the request body.
@@ -55,11 +55,11 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 ## HTTP API
 
 - `SYM-037` Each module **MUST** own its route file (`<module>-routes.php`), imported from `modules.php` with its `/api` prefix declared there.
-- `SYM-038` Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** be rate limited: `login_throttling` on the login firewall, `#[RateLimit]` on the others.
+- `SYM-038` Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** be rate limited: `login_throttling` (`symfony/security-bundle`) on the login firewall, `#[RateLimit]` (`symfony/http-kernel` 8.1+) on the controllers of the others, naming a limiter configured under `framework.rate_limiter`; both need `symfony/rate-limiter`.
 - `SYM-039` HTTP input **MUST** be a `*Request` DTO bound with `#[MapRequestPayload]` or `#[MapQueryString]` and validated with `#[Assert\...]` constraints, never an inline `$validator->validate()` call; `#[MapQueryString]` **MUST** set `validationFailedStatusCode: 422` because it defaults to 404, and authorization **MUST NOT** live in the DTO.
 - `SYM-040` Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions.
 - `SYM-041` Every field the handler reads **MUST** be a required constructor parameter of the `*Request`, or optional with a default written in the constructor signature; a handler-read field **MUST NOT** be optional by accident (an uninitialized property).
-- `SYM-042` Fields an endpoint ignores **SHOULD** be rejected with `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` in the payload `serializationContext`, so clients get a 422 instead of a silent success.
+- `SYM-042` Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422.
 - `SYM-043` Date inputs **MUST** use an explicit format, `#[Assert\Date]` on a `Y-m-d` string or `DateTimeNormalizer::FORMAT_KEY` in the payload `serializationContext`, never the loose default parser.
 - `SYM-044` Client-chosen sort and filter fields **MUST** arrive as backed-enum `*Request` properties mapped to columns you chose to expose; raw input **MUST NOT** reach `orderBy()`, `addOrderBy()` or `where()` as a field name.
 - `SYM-045` A `#[Assert\...]` constraint **MUST** stay on the `*Request` property even when a value object also enforces it, so form users get a field-level 422 instead of a 500.
@@ -150,14 +150,14 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 
 - `SYM-108` Tests **MUST** use PHPUnit with the `#[Test]` attribute; a test that boots the kernel **MUST** extend `KernelTestCase` or `WebTestCase`; Pest **MUST NOT** be used.
 - `SYM-109` Pure domain tests **SHOULD** extend `PHPUnit\Framework\TestCase`, so they run without booting the kernel or the database.
-- `SYM-110` Tests that touch the database **MUST** isolate state with Foundry's `#[ResetDatabase]` attribute on the test class and the `FoundryExtension` PHPUnit extension registered; the `ResetDatabase` and `Factories` traits are deprecated since Foundry 2.9.
+- `SYM-110` Tests that touch the database **MUST** isolate state with Foundry's `#[ResetDatabase]` attribute (`zenstruck/foundry` 2.9+, `phpunit/phpunit` 10+) on the test class and the `FoundryExtension` PHPUnit extension registered; the `ResetDatabase` and `Factories` traits are deprecated since Foundry 2.9.
 - `SYM-111` Test data **MUST** come from factories and their named states; a hand-built `new Entity(...)` followed by `persist()` where a state exists is a violation.
 - `SYM-112` Every entity **MUST** ship a test factory: a `final` class extending `PersistentObjectFactory`, with named state methods for each lifecycle position.
 - `SYM-113` Tests **MAY** fetch services from the test container (`static::getContainer()->get(...)`); production code still never fetches services from the container.
 - `SYM-114` Controller happy-path tests **MUST** assert the full response structure (every key of the `*Resource`), not a spot-check.
 - `SYM-115` Every `#[Assert\...]` constraint on a `*Request` **MUST** have a `WebTestCase` test that triggers it and asserts the 422.
 - `SYM-116` Any test that creates, updates or deletes data **MUST** assert the resulting database state with `assertSame`, re-reading through an `EntityManager` that was cleared first.
-- `SYM-117` A handler that dispatches a domain event **MUST** be tested by asserting the event class and its properties on `event.bus` (`InteractsWithMessenger` from zenstruck/messenger-test, or `InMemoryTransport::getSent()` for an event routed to a transport).
+- `SYM-117` A handler that dispatches a domain event **MUST** be tested by asserting the event class and its properties on `event.bus` (`InteractsWithMessenger` from `zenstruck/messenger-test` with `ZenstruckMessengerTestBundle` enabled in `test`: `$this->bus('event.bus')->dispatched()->messages(<EventClass>::class)`, or `InMemoryTransport::getSent()` (`symfony/messenger`) for an event routed to an `in-memory://` transport).
 - `SYM-118` Side effects **MUST** be asserted (`assertEmailCount()`, `assertQueuedEmailCount()`, the notifier assertions, `InMemoryTransport::getSent()`).
 - `SYM-119` Every product `*Exception` **MUST** have a test that triggers it and asserts the HTTP status and message.
 - `SYM-120` Every authenticated endpoint **MUST** have a test asserting the unauthenticated response, and every owned-resource endpoint a test asserting failure for a non-owner.

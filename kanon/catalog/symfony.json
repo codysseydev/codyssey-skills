@@ -889,7 +889,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "A handler **MUST NOT** populate an entity from a command or request DTO wholesale (serializer `OBJECT_TO_POPULATE`, ObjectMapper, array hydration); it **MUST** list the fields it writes.",
+          "rule": "A handler **MUST NOT** populate an entity from a command or request DTO wholesale (serializer `OBJECT_TO_POPULATE` (`symfony/serializer`), ObjectMapper (`symfony/object-mapper` 7.3+) mapping onto an existing object, array hydration); it **MUST** list the fields it writes.",
           "applies_to": [
             "Message handlers"
           ],
@@ -911,6 +911,38 @@
             "bad": "public function __invoke(UpdateInvoiceCommand $command): void\n{\n    $invoice = $this->invoices->get($command->invoiceId);\n    $this->objectMapper->map($command, $invoice);\n}",
             "good": "public function __invoke(UpdateInvoiceCommand $command): void\n{\n    $invoice = $this->invoices->get($command->invoiceId);\n    $invoice->changeDueDate($command->dueDate);\n    $invoice->rename($command->reference);\n}"
           },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractNormalizer.php",
+              "quote": "public const OBJECT_TO_POPULATE = 'object_to_populate';",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/serializer.html",
+              "quote": "The serializer can also be used to update an existing object.",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/object_mapper.html",
+              "quote": "a class name (to create a new instance) or an existing object (to update it).",
+              "package": "symfony/object-mapper 7.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/object_mapper.html",
+              "quote": "Provide an existing object instance as the second argument to update it::",
+              "package": "symfony/object-mapper 7.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/7.3/object_mapper.html",
+              "quote": "The ObjectMapper component was introduced in Symfony 7.3 as an",
+              "package": "symfony/object-mapper 7.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/ObjectMapper/CHANGELOG.md",
+              "quote": "The component is not marked as `@experimental` anymore",
+              "package": "symfony/object-mapper 7.3+"
+            }
+          ],
           "lane_note": "Laravel counterpart: HTTP-015 (no validated() spread into create or update).",
           "status": "active"
         }
@@ -926,8 +958,8 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "Controllers **MUST NOT** extend `AbstractController`; a `readonly` class cannot extend the non-readonly `AbstractController`, so a controller injects any service it needs explicitly.",
-          "why": "a `readonly` class cannot extend the non-readonly `AbstractController`",
+          "rule": "Controllers **MUST NOT** extend `AbstractController` (`symfony/framework-bundle`); a `readonly` class (PHP 8.2+) cannot extend the non-readonly `AbstractController`, so a controller injects any service it needs explicitly.",
+          "why": "a `readonly` class (PHP 8.2+) cannot extend the non-readonly `AbstractController`",
           "detect": {
             "paths": [
               "**/*Controller.php"
@@ -947,6 +979,33 @@
             "bad": "#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal class ShowOrderController extends AbstractController\n{\n    public function __invoke(string $id): JsonResponse\n    {\n        return $this->json(['id' => $id]);\n    }\n}",
             "good": "#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __construct(private QueryBus $queries) {}\n\n    public function __invoke(string $id): JsonResponse\n    {\n        $result = $this->queries->ask(new GetOrderQuery($id));\n\n        return new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);\n    }\n}"
           },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/Controller/AbstractController.php",
+              "quote": "abstract class AbstractController implements ServiceSubscriberInterface",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "As of PHP 8.2.0, a class can be marked with the",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://wiki.php.net/rfc/readonly_classes",
+              "quote": "a readonly class can only extend a readonly parent",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://wiki.php.net/rfc/readonly_classes",
+              "quote": "// Fatal error: Readonly class B cannot extend non-readonly class A",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://github.com/php/php-src/blob/PHP-8.2/Zend/zend_inheritance.c",
+              "quote": "zend_error_noreturn(E_COMPILE_ERROR, \"%s class %s cannot extend %s class %s\",",
+              "package": "php 8.2+"
+            }
+          ],
           "lane_note": "Laravel counterpart: ORCH-013 (no framework base controller).",
           "status": "active"
         },
@@ -1149,7 +1208,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** be rate limited: `login_throttling` on the login firewall, `#[RateLimit]` on the others.",
+          "rule": "Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** be rate limited: `login_throttling` (`symfony/security-bundle`) on the login firewall, `#[RateLimit]` (`symfony/http-kernel` 8.1+) on the controllers of the others, naming a limiter configured under `framework.rate_limiter`; both need `symfony/rate-limiter`.",
           "applies_to": [
             "login, signup, email resend and password reset endpoints"
           ],
@@ -1164,6 +1223,53 @@
             "bad": "#[Route('/api/password-resets', name: 'identity.password_resets.create', methods: ['POST'])]\nfinal readonly class RequestPasswordResetController {}",
             "good": "#[Route('/api/password-resets', name: 'identity.password_resets.create', methods: ['POST'])]\n#[RateLimit('password_reset')]\nfinal readonly class RequestPasswordResetController {}"
           },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Then, enable this feature using the ``login_throttling`` setting:",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "component in your application yet, install it before using this feature:",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Login attempts are limited to ``max_attempts`` (default: 5)",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "$ composer require symfony/rate-limiter",
+              "package": "symfony/rate-limiter"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "The ``#[RateLimit]`` attribute was introduced in Symfony 8.1.",
+              "package": "symfony/http-kernel 8.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "references a limiter defined in the :ref:`framework.rate_limiter <rate-limiter-policies>`",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "The ``#[RateLimit]`` attribute can also be placed on the controller class",
+              "package": "symfony/http-kernel 8.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/RateLimit.php",
+              "quote": "#[\\Attribute(\\Attribute::IS_REPEATABLE | \\Attribute::TARGET_CLASS | \\Attribute::TARGET_METHOD | \\Attribute::TARGET_FUNCTION)]",
+              "package": "symfony/http-kernel 8.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[RateLimit]` attribute to declaratively enforce rate limiting on controllers.",
+              "package": "symfony/http-kernel 8.1+"
+            }
+          ],
           "lane_note": "Laravel counterpart: HTTP-007 (throttle on abuse-prone endpoints).",
           "status": "active"
         },
@@ -1242,7 +1348,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "Fields an endpoint ignores **SHOULD** be rejected with `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` in the payload `serializationContext`, so clients get a 422 instead of a silent success.",
+          "rule": "Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422.",
           "detect": {
             "signals": [
               "ALLOW_EXTRA_ATTRIBUTES",
@@ -1253,6 +1359,68 @@
             "bad": "public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): Response\n{\n    // an unknown \"coupn\" field is ignored and the call succeeds\n}",
             "good": "public function __invoke(\n    #[MapRequestPayload(serializationContext: [AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false])]\n    CreateOrderRequest $request,\n): Response {}"
           },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractNormalizer.php",
+              "quote": "either ignore those attributes (true) or throw an ExtraAttributesException (false).",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractNormalizer.php",
+              "quote": "self::ALLOW_EXTRA_ATTRIBUTES => true,",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "This attribute allows you to customize the serialization context as well",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "The default status code returned if the validation fails is 422.",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/MapRequestPayload.php",
+              "quote": "public readonly int $validationFailedStatusCode = Response::HTTP_UNPROCESSABLE_ENTITY,",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "'collect_denormalization_errors' => true,",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "} catch (SerializerInvalidArgumentException $e) {",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "private readonly ?ValidatorInterface $validator = null,",
+              "package": "symfony/validator"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractObjectNormalizer.php",
+              "quote": "if (!isset($context['extra_attributes_exceptions'])) {",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Exception/ExtraAttributesException.php",
+              "quote": "class ExtraAttributesException extends RuntimeException",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/serializer.html",
+              "quote": "The ``DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS`` context option",
+              "package": "symfony/serializer 8.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/CHANGELOG.md",
+              "quote": "Add `COLLECT_EXTRA_ATTRIBUTES_ERRORS` option to `Serializer` to collect extra-attributes errors during denormalization",
+              "package": "symfony/serializer 8.1+"
+            }
+          ],
           "lane_note": "Laravel counterpart: HTTP-011 (ignored fields prohibited).",
           "status": "active"
         },
@@ -3054,7 +3222,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Tests that touch the database **MUST** isolate state with Foundry's `#[ResetDatabase]` attribute on the test class and the `FoundryExtension` PHPUnit extension registered; the `ResetDatabase` and `Factories` traits are deprecated since Foundry 2.9.",
+          "rule": "Tests that touch the database **MUST** isolate state with Foundry's `#[ResetDatabase]` attribute (`zenstruck/foundry` 2.9+, `phpunit/phpunit` 10+) on the test class and the `FoundryExtension` PHPUnit extension registered; the `ResetDatabase` and `Factories` traits are deprecated since Foundry 2.9.",
           "detect": {
             "signals": [
               "#[ResetDatabase]",
@@ -3066,6 +3234,48 @@
             "bad": "final class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        // rows persisted here are still there in the next test\n    }\n}",
             "good": "// phpunit.xml.dist: <extensions><bootstrap class=\"Zenstruck\\Foundry\\PHPUnit\\FoundryExtension\"/></extensions>\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n}"
           },
+          "provenance": [
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "The main feature of Foundry 2.9 is the deprecation of the `Factories` and `ResetDatabase` traits",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "<bootstrap class=\"Zenstruck\\Foundry\\PHPUnit\\FoundryExtension\"/>",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "- replace all the `use ResetDatabase;` statements by a `#[\\Zenstruck\\Foundry\\Attribute\\ResetDatabase]` attribute",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "The PHPUnit extension mechanism was introduced in PHPUnit 10.",
+              "package": "phpunit/phpunit 10+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/docs/index.rst",
+              "quote": "``#[ResetDatabase]`` attribute was added in Foundry 2.9 and requires at least",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Attribute/ResetDatabase.php",
+              "quote": "#[\\Attribute(\\Attribute::TARGET_CLASS)]",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Test/ResetDatabase.php",
+              "quote": "Trait \"%s\" is deprecated and will be removed in Foundry 3.",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Test/Factories.php",
+              "quote": "Trait %s is deprecated and will be removed in Foundry 3.",
+              "package": "zenstruck/foundry 2.9+"
+            }
+          ],
           "lane_note": "Laravel counterpart: TEST-004 (database refreshed per test).",
           "status": "active"
         },
@@ -3225,7 +3435,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "A handler that dispatches a domain event **MUST** be tested by asserting the event class and its properties on `event.bus` (`InteractsWithMessenger` from zenstruck/messenger-test, or `InMemoryTransport::getSent()` for an event routed to a transport).",
+          "rule": "A handler that dispatches a domain event **MUST** be tested by asserting the event class and its properties on `event.bus` (`InteractsWithMessenger` from `zenstruck/messenger-test` with `ZenstruckMessengerTestBundle` enabled in `test`: `$this->bus('event.bus')->dispatched()->messages(<EventClass>::class)`, or `InMemoryTransport::getSent()` (`symfony/messenger`) for an event routed to an `in-memory://` transport).",
           "detect": {
             "signals": [
               "InteractsWithMessenger",
@@ -3237,6 +3447,73 @@
             "bad": "$this->commandBus->dispatch(new CancelOrderCommand($id));\nself::assertSame(OrderStatus::Cancelled, $this->statusOf($id)); // the event is never checked",
             "good": "use Zenstruck\\Messenger\\Test\\InteractsWithMessenger;\n\n// in a KernelTestCase that uses InteractsWithMessenger\n$this->commandBus->dispatch(new CancelOrderCommand($id));\n$events = $this->bus('event.bus')->dispatched()->messages(OrderCancelled::class);\nself::assertCount(1, $events);\nself::assertSame($id, $events[0]->orderId);"
           },
+          "provenance": [
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/README.md",
+              "quote": "`InteractsWithMessenger` trait in your `KernelTestCase`/`WebTestCase` tests.",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/README.md",
+              "quote": "composer require --dev zenstruck/messenger-test",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/README.md",
+              "quote": "Zenstruck\\Messenger\\Test\\ZenstruckMessengerTestBundle::class => ['test' => true],",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/README.md",
+              "quote": "In addition to transport testing you also can make assertions on the bus.",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/README.md",
+              "quote": "If you use multiple buses you can test that a specific bus has handled its own",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/README.md",
+              "quote": "$this->bus('bus-a')->dispatched()->assertContains(MessageA::class, 1);",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/src/InteractsWithMessenger.php",
+              "quote": "final protected function bus(?string $bus = null): TestBus",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/src/InteractsWithMessenger.php",
+              "quote": "throw new \\LogicException('Cannot access bus - is ZenstruckMessengerTestBundle enabled in your test environment?');",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/src/ZenstruckMessengerTestBundle.php",
+              "quote": "foreach ($container->findTaggedServiceIds('messenger.bus') as $id => $tags) {",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/zenstruck/messenger-test/blob/v1.16.1/src/EnvelopeCollection.php",
+              "quote": "final public function messages(?string $class = null): array",
+              "package": "zenstruck/messenger-test"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Transport/InMemory/InMemoryTransport.php",
+              "quote": "public function getSent(): array",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "to ``in-memory://`` in your test configuration and assert on the specific transport::",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "$transport->getSent()[0]->getMessage()",
+              "package": "symfony/messenger"
+            }
+          ],
           "lane_note": "Laravel counterpart: TEST-011 (event dispatch tested with a fake).",
           "status": "active"
         },
