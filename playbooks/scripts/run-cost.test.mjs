@@ -214,6 +214,27 @@ test('12: lines a fork or resume copied from another session are not priced agai
   close(out.total_usd + old.total_usd, 6);
 });
 
+test('13: subagent lines copied from another session are skipped, and each call is priced once across both', () => {
+  const fx = fixture();
+  const OLD = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const usage = { input_tokens: 1_000_000 };
+  const m = 'claude-sonnet-5-5';
+  const copiedSub = assistant('s1', m, usage, { sessionId: OLD });
+  const subDir = (id) => { const d = join(fx.project, id, 'subagents'); mkdirSync(d, { recursive: true }); return d; };
+  writeFileSync(fx.main, assistant('m2', m, usage, { sessionId: SID }));
+  writeFileSync(join(subDir(SID), 'agent-a.jsonl'), copiedSub + assistant('s2', m, usage, { sessionId: SID }));
+  const now = run(fx).out;
+  assert.equal(now.calls, 2);
+  close(now.cost_usd, 4);
+
+  writeFileSync(join(fx.project, `${OLD}.jsonl`), assistant('m1', m, usage, { sessionId: OLD }));
+  writeFileSync(join(subDir(OLD), 'agent-a.jsonl'), copiedSub);
+  const old = run(fx, ['--session', OLD]).out;
+  assert.equal(old.calls, 2);
+  close(old.cost_usd, 4);
+  close(now.total_usd + old.total_usd, 8);
+});
+
 test('usage error exits 2', () => {
   const r = spawnSync(process.execPath, [SCRIPT, 'bogus'], { encoding: 'utf8' });
   assert.equal(r.status, 2);

@@ -7,7 +7,7 @@
 // prints the spend since the previous `next` of the same session, and records the new total.
 // The session id defaults to CLAUDE_CODE_SESSION_ID. Transcripts live in
 // ~/.claude/projects/*/<id>.jsonl and ~/.claude/projects/*/<id>/subagents/**/*.jsonl.
-// Lines in <id>.jsonl copied from another session (a fork or resume) are skipped.
+// Lines copied from another session (a fork or resume copies main and subagent files) are skipped.
 // State lives in <state dir>/<id>.json (default ~/.factory/cost/), one `reported_usd` number.
 //
 // One JSON line on stdout: { session_id, cost_usd, total_usd, calls, unpriced, files }.
@@ -128,14 +128,13 @@ export function estimate(files, d, sessionId) {
   const seen = new Set();
   const calls = [];
   for (const file of files) {
-    const isMain = file.endsWith(`${sessionId}.jsonl`);
     for (const text of d.read(file).split('\n')) {
       if (!text.trim()) continue;
       let line;
       try { line = JSON.parse(text); } catch { continue; }
       const id = line?.message?.id;
       if (line?.type !== 'assistant' || line.message?.model === '<synthetic>') continue;
-      if (isMain && typeof line.sessionId === 'string' && line.sessionId !== sessionId) continue;
+      if (typeof line.sessionId === 'string' && line.sessionId !== sessionId) continue;
       if (id && seen.has(id)) continue;
       if (id) seen.add(id);
       calls.push(...callsFromLine(line));
