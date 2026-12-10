@@ -13,3 +13,7 @@ overlay:
     effect: adopt
     evidence:
       - package.json:8
+  - id: STRUCT-009
+    effect: adopt
+    evidence:
+      - src/features/orders/components/order-list.tsx:1

@@ -910,6 +910,16 @@ class NextjsOverlayAndReport(NextjsGolden):
         code, result = self.check()
         self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
 
+    def test_a_tsx_citation_needs_the_repo_to_be_a_nextjs_project(self):
+        with open(os.path.join(fs.NEXTJS_CLIENT, "package.json"), encoding="utf-8") as handle:
+            package = handle.read().replace('"next": "15.0.0"', '"nanoid": "5.0.0"')
+        self.assertNotIn('"next"', package)
+        repo, info = self.nextjs_client({"package.json": package})
+        work = self.nextjs_work_for(repo, info)
+        code, result = run_json("check-overlay.py", "--work", work, "--repo", repo, "--kanon-root", REPO_ROOT)
+        self.assertEqual((code, result["result"]), (1, "invalid"), result)
+        self.assertIn("src/features/orders/components/order-list.tsx:1: not a path the inventory lists at Read at", json.dumps(result["problems"]))
+
     def test_an_overlay_naming_a_nextjs_id_is_accepted(self):
         self.assertIn("id: DATA-065", read(self.work, ".ai/kanon.yml"))
         code, result = self.check()
@@ -930,7 +940,7 @@ class NextjsOverlayAndReport(NextjsGolden):
     def test_silent_on_lists_the_core_families_and_the_add_ons_that_apply(self):
         report, problems = co().parse_report(read(self.work, "standards-report.md"))
         self.assertEqual(problems, [])
-        self.assertEqual(set(report["silent"]), {"tooling", "structure", "ui-a11y-seo", "design-principles", "access-and-security", "plausible"})
+        self.assertEqual(set(report["silent"]), {"tooling", "ui-a11y-seo", "design-principles", "access-and-security", "plausible"})
         self.assertNotIn("sentry", report["silent"])
 
     def test_silent_on_may_not_list_an_add_on_whose_detection_does_not_match(self):
