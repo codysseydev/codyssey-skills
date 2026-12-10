@@ -404,7 +404,7 @@
             {
               "url": "https://symfony.com/doc/8.1/messenger.html",
               "quote": "wraps all handlers in a single Doctrine transaction",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             },
             {
               "url": "https://symfony.com/doc/8.1/messenger.html",
@@ -1285,17 +1285,17 @@
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
               "quote": "Wraps all handlers in a single doctrine transaction.",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             },
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
               "quote": "$entityManager->getConnection()->beginTransaction();",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             },
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
               "quote": "$entityManager->getConnection()->commit();",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             }
           ],
           "status": "active"
@@ -2894,7 +2894,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Capability-gated endpoints **MUST** use `#[IsGranted]` (`symfony/security-http` 6.2+) with a class constant or a backed-enum (PHP 8.1+) `->value`, never a string literal.",
+          "rule": "Capability-gated endpoints **MUST** use `#[IsGranted]` (`symfony/security-http` 6.2+) with a class constant or a backed-enum (PHP 8.2+) `->value`, never a string literal.",
           "detect": {
             "signals": [
               "#[IsGranted("
@@ -3955,17 +3955,17 @@
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
               "quote": "Wraps all handlers in a single doctrine transaction.",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             },
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
               "quote": "$entityManager->flush();",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             },
             {
               "url": "https://symfony.com/doc/8.1/messenger.html",
               "quote": "handlers do not need to call flush() and an error",
-              "package": "doctrine/doctrine-bundle"
+              "package": "symfony/doctrine-bridge"
             },
             {
               "url": "https://github.com/doctrine/DoctrineBundle/blob/4.0.x/config/messenger.php",
