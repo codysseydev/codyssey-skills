@@ -23,7 +23,11 @@
 // killed servers the factory did not start), dev-server.log (server output).
 // One JSON object on stdout. Exit 0 ok, 2 refused or bad usage, 3 the port lock stayed held by another
 // run for the whole wait, 1 unexpected error.
-import { execFileSync, spawn } from 'node:child_process';
+//
+// lsof and ps lookups are bounded by LOOKUP_TIMEOUT_MS. A lookup that does not return (a process in
+// uninterruptible sleep ignores SIGKILL) is abandoned and refused as reason lookup-timeout, exit 2.
+// It never counts as "no listeners".
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync,
@@ -42,6 +46,7 @@ export const LOCK_POLL_MS = 5000;
 export const HOLDERLESS_GRACE_MS = 60_000;
 export const TAKEOVER_MUTEX_MS = 30_000;
 export const TAKEOVER_POLL_MS = 200;
+export const LOOKUP_TIMEOUT_MS = 10_000;
 const NODE_FAMILY = new Set(['node', 'pnpm', 'npm', 'npx', 'next', 'next-server', 'vite', 'bun']);
 // Matched against the executable's base name and its .app bundle names, never the whole command
 // line, so a path or argument that happens to say "chrome" or "docker" does not count.
@@ -208,18 +213,41 @@ export function isLiveClaim(claimedAt, nowMs) {
 
 // ---------- boundary (lsof, ps, kill, clock, filesystem) ----------
 
-export function makeSys() {
-  const run = (cmd, args) => {
-    try {
-      return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch (e) {
-      return e.stdout ? String(e.stdout) : ''; // lsof exits 1 when nothing matches
-    }
-  };
+// Runs a lookup and resolves its stdout, also for a non-zero exit (lsof exits 1 when nothing matches)
+// and for a binary that cannot start. On timeout the child is killed best effort and abandoned, never
+// awaited: a child stuck in a kernel call ignores SIGKILL, and waiting for it would hang the caller.
+function runLookup(cmd, args, timeoutMs) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    let settled = false;
+    const settle = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn(value);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch { /* already gone */ }
+      child.stdout.destroy();
+      child.unref();
+      settle(reject, new RefusedError('lookup-timeout', { command: [cmd, ...args].join(' '), timeout_s: timeoutMs / 1000 }));
+    }, timeoutMs);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.on('error', () => settle(resolvePromise, ''));
+    child.on('close', () => settle(resolvePromise, out));
+  });
+}
+
+export function makeSys({ lsof = 'lsof', ps = 'ps', lookupTimeoutMs = LOOKUP_TIMEOUT_MS } = {}) {
+  const run = (cmd, args) => runLookup(cmd, args, lookupTimeoutMs);
   return {
-    listeners: (port) => parseLsofPids(run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'])),
-    cwdOf: (pid) => parseLsofCwd(run('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'])),
-    ps: () => parsePs(run('ps', ['-ax', '-o', 'pid=,ppid=,command='])),
+    listeners: async (port) => parseLsofPids(await run(lsof, ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-Fp'])),
+    cwdOf: async (pid) => parseLsofCwd(await run(lsof, ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'])),
+    ps: async () => parsePs(await run(ps, ['-ax', '-o', 'pid=,ppid=,command='])),
     kill(pid, signal) {
       try {
         process.kill(pid, signal);
@@ -280,11 +308,11 @@ const readJson = (file, fallback) => {
 // runs the command it had there: pids get reused, and a tree can shift under a slow kill.
 async function killPids(sys, pids, graceMs, table) {
   const expected = new Map(table.map((r) => [r.pid, r.command]));
-  const same = () => {
-    const now = new Map(sys.ps().map((r) => [r.pid, r.command]));
+  const same = async () => {
+    const now = new Map((await sys.ps()).map((r) => [r.pid, r.command]));
     return (p) => now.get(p) === expected.get(p);
   };
-  let ok = same();
+  let ok = await same();
   for (const p of pids) if (ok(p)) sys.kill(p, 'SIGTERM');
   const deadline = sys.now() + graceMs;
   let left = pids.filter((p) => sys.alive(p));
@@ -292,7 +320,7 @@ async function killPids(sys, pids, graceMs, table) {
     await sys.sleep(100);
     left = left.filter((p) => sys.alive(p));
   }
-  ok = same();
+  ok = await same();
   for (const p of left) if (ok(p)) sys.kill(p, 'SIGKILL');
   left = left.filter((p) => sys.alive(p) && ok(p));
   for (let i = 0; left.length && i < 20; i += 1) {
@@ -304,16 +332,17 @@ async function killPids(sys, pids, graceMs, table) {
 
 async function confirmPortFree(sys, port) {
   for (let i = 0; i < 20; i += 1) {
-    if (!sys.listeners(port).length) return;
+    if (!(await sys.listeners(port)).length) return;
     await sys.sleep(100);
   }
   throw new Error(`port ${port} still has a listener after the kill`);
 }
 
 // Describe the current listener, or refuse when it is not a node-family process.
-function inspectListener(sys, port, table = sys.ps()) {
-  const pids = sys.listeners(port);
+async function inspectListener(sys, port, table) {
+  const pids = await sys.listeners(port);
   if (!pids.length) return undefined;
+  table ??= await sys.ps();
   const byPid = new Map(table.map((r) => [r.pid, r]));
   const entries = pids.map((pid) => ({ pid, command: byPid.get(pid)?.command ?? '' }));
   const bad = entries.find((e) => !isNodeFamily(e.command));
@@ -321,7 +350,7 @@ function inspectListener(sys, port, table = sys.ps()) {
     throw new RefusedError('port-held-by-non-node', { port, pid: bad.pid, command: bad.command || 'unknown' });
   }
   const [first] = entries;
-  return { pid: first.pid, command: first.command, cwd: sys.cwdOf(first.pid), table, pids: entries.map((e) => e.pid) };
+  return { pid: first.pid, command: first.command, cwd: await sys.cwdOf(first.pid), table, pids: entries.map((e) => e.pid) };
 }
 
 function treeOf(listener, self) {
@@ -517,17 +546,17 @@ export async function cmdStop(sys, o) {
   const file = join(o.evidence, 'dev-server.json');
   const rec = readJson(file, undefined);
   if (!rec) return { ok: true, stopped: [] };
-  const table = sys.ps();
+  const table = await sys.ps();
   const byPid = new Map(table.map((r) => [r.pid, r]));
   const commands = rec.commands ?? {};
   // A recorded pid counts only while it still runs the recorded command: pids get reused.
   // On top of that, it must be node-family or descend from the recorded root.
   const pids = new Set((rec.pids ?? []).filter((p) => byPid.get(p)?.command === commands[p]
     && !isNeverKill(commands[p]) && (isNodeFamily(commands[p]) || descendsFrom(byPid, p, rec.root_pid))));
-  const listenerPids = sys.listeners(o.port);
+  const listenerPids = await sys.listeners(o.port);
   for (const pid of listenerPids) {
     const row = byPid.get(pid);
-    if (row && isNodeFamily(row.command) && sys.cwdOf(pid) === rec.cwd) {
+    if (row && isNodeFamily(row.command) && (await sys.cwdOf(pid)) === rec.cwd) {
       for (const p of killTree(table, pid, sys.selfPid)) pids.add(p);
     }
   }
@@ -561,7 +590,7 @@ async function startServer(sys, o, lock) {
   const stopResults = await cmdStop(sys, o);
   const tookOver = [];
   const killedFactory = [];
-  const listener = inspectListener(sys, o.port);
+  const listener = await inspectListener(sys, o.port);
   if (listener) {
     const killed = treeOf(listener, sys.selfPid);
     const entry = { pid: listener.pid, command: listener.command, cwd: listener.cwd ?? null, killed_at: new Date(sys.now()).toISOString() };
@@ -580,7 +609,7 @@ async function startServer(sys, o, lock) {
   const deadline = sys.now() + o.timeoutS * 1000;
   // Kill what the run spawned and fail with a reason. Nothing is written to dev-server.json.
   const abort = async (message) => {
-    const table = sys.ps();
+    const table = await sys.ps();
     const tree = new Set(spawned.pid ? killTree(table, spawned.pid, sys.selfPid) : []);
     await killPids(sys, [...tree], o.graceMs ?? GRACE_MS, table);
     throw new Error(message);
@@ -595,9 +624,9 @@ async function startServer(sys, o, lock) {
     if (sys.now() >= deadline) {
       await abort(listening ? `port ${o.port} listens but gave no HTTP response within ${o.timeoutS}s` : `port ${o.port} did not listen within ${o.timeoutS}s`);
     }
-    const pids = sys.listeners(o.port);
+    const pids = await sys.listeners(o.port);
     if (pids.length) {
-      const byPid = new Map(sys.ps().map((r) => [r.pid, r]));
+      const byPid = new Map((await sys.ps()).map((r) => [r.pid, r]));
       const ours = pids.filter((p) => descendsFrom(byPid, p, spawned.pid));
       if (!ours.length) await abort(`port ${o.port} is held by pid ${pids[0]}, which the run did not spawn`);
       listening = true;
@@ -605,7 +634,7 @@ async function startServer(sys, o, lock) {
     }
     if (!found) await sys.sleep(500);
   }
-  const table = sys.ps();
+  const table = await sys.ps();
   const byPid = new Map(table.map((r) => [r.pid, r]));
   const tree = new Set();
   for (const pid of found) for (const p of killTree(table, pid, sys.selfPid)) tree.add(p);
@@ -616,7 +645,7 @@ async function startServer(sys, o, lock) {
     listener_pid: found[0],
     pids,
     commands: Object.fromEntries(pids.map((p) => [p, byPid.get(p)?.command ?? ''])),
-    cwd: sys.cwdOf(found[0]) ?? o.worktree,
+    cwd: (await sys.cwdOf(found[0])) ?? o.worktree,
     port: o.port,
     command: o.command.join(' '),
     started_at: startedAt,
@@ -638,7 +667,7 @@ async function startServer(sys, o, lock) {
 export async function cmdReap(sys, o) {
   const { state, holder } = portState(sys, o);
   if (state === 'live') return { ok: true, reaped: [], reason: 'port-locked', holder: holder ?? null };
-  const listener = inspectListener(sys, o.port);
+  const listener = await inspectListener(sys, o.port);
   if (!listener) return { ok: true, reaped: [], reason: 'nothing-listening' };
   if (!isInside(listener.cwd, o.worktrees)) return { ok: true, reaped: [], reason: 'not-a-factory-worktree', cwd: listener.cwd ?? null };
   const worktree = real(listener.cwd).slice(real(o.worktrees).length + 1).split(sep)[0];

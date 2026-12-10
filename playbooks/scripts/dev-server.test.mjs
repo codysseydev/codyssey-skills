@@ -1,6 +1,6 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { lockName } from './pick-up.mjs';
 import {
-  LockTimeoutError, RefusedError, UsageError, cmdLock, cmdRelease, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
+  LOOKUP_TIMEOUT_MS, LockTimeoutError, RefusedError, UsageError, cmdLock, cmdRelease, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
   lockMatchesWorktree, main, makeSys, parseArgs, parseLsofCwd, parseLsofPids, parsePs, takeOverStale, TAKEOVER_MUTEX_MS, TAKEOVER_POLL_MS,
 } from './dev-server.mjs';
 
@@ -562,7 +562,7 @@ const freePort = () => new Promise((res, rej) => {
 });
 
 const cli = (args, factoryHome) => {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: factoryHome } });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, FACTORY_HOME: factoryHome } });
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : undefined, err: r.stderr };
 };
 
@@ -592,7 +592,7 @@ test('integration: start, take over, stop and reap against real node processes',
     const c = spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('x')).listen(Number(process.env.PORT),'127.0.0.1');setInterval(()=>{},1e6)"], { detached: true, stdio: 'ignore' });
     c.unref(); console.log(c.pid);`], { encoding: 'utf8' });
   const outsiderPid = Number(outsider.stdout.trim());
-  for (let i = 0; i < 50 && !makeSys().listeners(port).length; i += 1) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 50 && !(await makeSys().listeners(port)).length; i += 1) await new Promise((r) => setTimeout(r, 100));
   assert.ok(alive(outsiderPid), 'outsider server runs');
 
   const started = cli(['start', ...common, '--', process.execPath, launcher], root);
@@ -618,7 +618,7 @@ test('integration: start, take over, stop and reap against real node processes',
   assert.equal(stopped.code, 0, stopped.err);
   assert.deepEqual(stopped.out.stopped.sort(), [...state.pids].sort());
   for (const p of state.pids) assert.equal(alive(p), false, `pid ${p} gone`);
-  assert.deepEqual(makeSys().listeners(port), []);
+  assert.deepEqual(await makeSys().listeners(port), []);
   assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
 
   // 4. Stop again is a no-op.
@@ -638,10 +638,88 @@ test('integration: start, take over, stop and reap against real node processes',
   assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
   assert.ok(leftPids.length >= 2, 'launcher and listener both reaped');
   for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
-  assert.deepEqual(makeSys().listeners(port), []);
+  assert.deepEqual(await makeSys().listeners(port), []);
 
   rmSync(root, { recursive: true, force: true });
   delete process.env.PORT;
+}, { timeout: 120_000 });
+
+// A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
+// The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
+function stubBinary(name, body) {
+  const file = join(tmp(), name);
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+const STUCK = 'trap "" TERM\necho $$ > "$0.pid"\nwhile true; do sleep 1; done';
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function withStuck(fn) {
+  const bin = stubBinary('stuck', STUCK);
+  try {
+    return await fn(bin);
+  } finally {
+    try {
+      const pid = Number(readFileSync(`${bin}.pid`, 'utf8'));
+      // The shell and its current sleep child both need to go.
+      spawnSync('pkill', ['-KILL', '-P', String(pid)]);
+      process.kill(pid, 'SIGKILL');
+    } catch { /* never started or already gone */ }
+  }
+}
+
+test('#309: a lookup that never returns is abandoned and refused as lookup-timeout', async () => {
+  assert.equal(LOOKUP_TIMEOUT_MS, 10_000);
+  await withStuck(async (bin) => {
+    const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 300 });
+    for (const [label, call] of [['listeners', () => sys.listeners(3000)], ['cwdOf', () => sys.cwdOf(123)], ['ps', () => sys.ps()]]) {
+      const t0 = Date.now();
+      await assert.rejects(call(), (e) => {
+        assert.ok(e instanceof RefusedError, `${label} rejects with RefusedError`);
+        assert.equal(e.reason, 'lookup-timeout');
+        assert.equal(e.detail.timeout_s, 0.3);
+        assert.ok(e.detail.command.startsWith(bin), e.detail.command);
+        return true;
+      });
+      assert.ok(Date.now() - t0 < 3000, `${label} returned promptly`);
+    }
+    const stuckPid = Number(readFileSync(`${bin}.pid`, 'utf8'));
+    assert.ok(pidAlive(stuckPid), 'the stuck child is abandoned, not waited for');
+  });
+});
+
+test('#309: the lookup command line and the 10 s timeout are reported', async () => {
+  await withStuck(async (bin) => {
+    const sys = makeSys({ lsof: bin, lookupTimeoutMs: 100 });
+    await assert.rejects(sys.listeners(3000), (e) => {
+      assert.equal(e.detail.command, `${bin} -nP -iTCP:3000 -sTCP:LISTEN -Fp`);
+      return true;
+    });
+  });
+});
+
+test('#309: a non-zero exit with no output is still "nothing found", not an error', async () => {
+  const bin = stubBinary('nomatch', 'exit 1');
+  const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 5000 });
+  assert.deepEqual(await sys.listeners(3000), []);
+  assert.equal(await sys.cwdOf(1), undefined);
+  assert.deepEqual(await sys.ps(), []);
+});
+
+test('#309: a lookup binary that cannot start gives an empty result', async () => {
+  const sys = makeSys({ lsof: join(tmp(), 'missing'), lookupTimeoutMs: 5000 });
+  assert.deepEqual(await sys.listeners(3000), []);
+});
+
+test('#309: reap and stop reject with lookup-timeout instead of reporting the port free', async () => {
+  await withStuck(async (bin) => {
+    const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 300 });
+    const dir = tmp();
+    await assert.rejects(main(['reap', '--worktrees', dir, '--locks', dir], sys, { HOME: '/h' }), (e) => e instanceof RefusedError && e.reason === 'lookup-timeout');
+    const evidence = tmp();
+    writeFileSync(join(evidence, 'dev-server.json'), JSON.stringify({ pids: [], commands: {}, cwd: dir }));
+    await assert.rejects(main(['stop', '--evidence', evidence], sys, { HOME: '/h' }), (e) => e instanceof RefusedError && e.reason === 'lookup-timeout');
+  });
 });
 
 test('main wires the commands through an injected system', async () => {
