@@ -78,6 +78,9 @@ function fixture() {
   const seed = join(root, 'seed');
   const source = join(root, 'source');
   git(root, 'init', '-q', '--bare', '-b', 'main', bare);
+  // A push otherwise starts a detached `git maintenance run --auto` in origin.git. Its repack deletes loose
+  // objects while the next local clone hard-links them (#254, #322).
+  git(bare, 'config', 'receive.autogc', 'false');
   git(root, 'clone', '-q', bare, seed);
   git(seed, 'checkout', '-q', '-b', 'main');
   const sha1 = commit(seed, baseFiles('v1'), 'v1');
