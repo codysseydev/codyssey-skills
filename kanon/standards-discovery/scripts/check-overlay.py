@@ -29,7 +29,7 @@ SCHEMA_PATH = os.path.join(SKILL, "references", "kanon-yml.schema.json")
 FAMILIES = os.path.join("kanon", "catalog", "families.json")
 EFFECTS = ("adopt", "change", "off", "project-only")
 SOURCES = ("written down", "configured", "pattern in code")
-FRAMEWORKS = ("laravel", "symfony")
+FRAMEWORKS = ("laravel", "symfony", "nextjs")
 SYMFONY_FAMILIES = ("symfony", "php-core", "reliability")
 # Mirrors FRAMEWORK_FAMILIES.laravel in kanon/kanon-pr-audit/scripts/findings.mjs. A family not listed here or in
 # SYMFONY_FAMILIES (a Next.js family, for one) belongs to neither framework.
@@ -37,6 +37,26 @@ LARAVEL_FAMILIES = (
     "architecture", "authorization", "filament", "http-api", "integrations", "isolation",
     "models-domain", "orchestration-di", "performance", "persistence", "php-core", "reliability", "testing",
 )
+# Mirrors FRAMEWORK_FAMILIES.nextjs in findings.mjs: the seven core families always apply. The add-on and overlay
+# families below apply only when their detection matches the project, the table in kanon-pr-audit's references/fan-out.md.
+NEXTJS_CORE = (
+    "structure", "data-and-rendering", "types-and-tests", "ui-a11y-seo", "design-principles", "access-and-security", "tooling",
+)
+# family -> the packages of which one, as a key of dependencies, devDependencies or optionalDependencies of the root package.json, applies it
+NEXTJS_DEPENDENCIES = {
+    "untrusted-content": ("react-markdown", "rehype-sanitize", "dompurify", "isomorphic-dompurify", "sanitize-html"),
+    "syntax-highlighting": ("react-syntax-highlighter",),
+    "sentry": ("@sentry/nextjs",),
+    "heroicons": ("@heroicons/react",),
+    "axios": ("axios",),
+    "cmdk": ("cmdk",),
+    "mutation-testing": ("@stryker-mutator/core",),
+    "cloudflare": ("@opennextjs/cloudflare",),
+}
+RADIX_PREFIX = "@radix-ui/"
+# family -> a pattern whose match in a file under src/ or app/ applies it
+NEXTJS_GREPS = {"turnstile": r"challenges\.cloudflare\.com/turnstile", "plausible": r"plausible\.io/js"}
+NEXTJS_CONDITIONAL = frozenset(NEXTJS_DEPENDENCIES) | frozenset(NEXTJS_GREPS) | {"radix"}
 HEADER = ["Convention", "Evidence", "Source", "Kanon rule", "Effect"]
 NO_CONVENTION = "Read, no convention"
 OVERLAY = ".ai/kanon.yml"
@@ -293,15 +313,54 @@ def rule_label(key):
     return key[1]
 
 
-def framework_families(kanon, framework):
-    """The Kanon families that apply to a framework: the files its Kanon skill reads."""
+def nextjs_applicable(repo, sha):
+    """The add-on and overlay families whose detection matches the tree of sha in repo (the top level of the checkout).
+
+    Raises ValueError when the root package.json at sha cannot be read as JSON or git grep fails.
+    """
+    present = inventory.git(repo, "ls-tree", "--full-tree", "-z", sha, "--", "package.json")
+    dependencies = set()
+    if present.returncode == 0 and present.stdout.strip():
+        shown = inventory.git(repo, "cat-file", "blob", f"{sha}:package.json")
+        try:
+            if shown.returncode != 0:
+                raise ValueError("the blob cannot be read")
+            package = json.loads(shown.stdout.decode("utf-8"))
+            for key in ("dependencies", "devDependencies", "optionalDependencies"):
+                if isinstance(package.get(key), dict):
+                    dependencies |= set(package[key])
+        except (ValueError, AttributeError) as error:
+            raise ValueError(f"package.json at {sha[:7]}: {error}")
+    found = {family for family, names in NEXTJS_DEPENDENCIES.items() if dependencies & set(names)}
+    if any(name.startswith(RADIX_PREFIX) for name in dependencies):
+        found.add("radix")
+    if inventory.git(repo, "cat-file", "-e", f"{sha}:wrangler.jsonc").returncode == 0:
+        found.add("cloudflare")
+    for family, pattern in NEXTJS_GREPS.items():
+        done = inventory.git(repo, "grep", "-lE", pattern, sha, "--", ":(top)src", ":(top)app")
+        if done.returncode == 0:
+            found.add(family)
+        elif done.returncode != 1:
+            raise ValueError(f"git grep failed at {sha[:7]}: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return found
+
+
+def framework_families(kanon, framework, applicable=None):
+    """The Kanon families that apply to a framework: the files its Kanon skill reads.
+
+    For nextjs, applicable is the add-on and overlay families whose detection matched (see nextjs_applicable);
+    None counts every one of them as matched.
+    """
     names = {family["family"] for family in kanon["families"]}
+    if framework == "nextjs":
+        conditional = NEXTJS_CONDITIONAL if applicable is None else NEXTJS_CONDITIONAL & set(applicable)
+        return names & (set(NEXTJS_CORE) | conditional)
     return names & set(SYMFONY_FAMILIES if framework == "symfony" else LARAVEL_FAMILIES)
 
 
-def silent_set(kanon, framework, touched):
+def silent_set(kanon, framework, touched, applicable=None):
     """The families `Silent on` must list: the framework's families with no overlay entry."""
-    return framework_families(kanon, framework) - set(touched)
+    return framework_families(kanon, framework, applicable) - set(touched)
 
 
 # ---------- the report ----------
@@ -397,7 +456,7 @@ def parse_report(text):
     if report["read_at"] is None:
         add("Read at", "the report needs a `Read at: <commit sha>` line")
     if report["framework"] not in FRAMEWORKS:
-        add("Framework", f"the report needs `Framework: laravel` or `Framework: symfony` (got {report['framework']})")
+        add("Framework", f"the report needs `Framework: laravel`, `Framework: symfony` or `Framework: nextjs` (got {report['framework']})")
 
     headings = {line.strip(): number for number, line in enumerate(lines) if line.startswith("## ")}
     heading_lines = [number for number, line in enumerate(lines) if line.startswith("## ")]
@@ -695,14 +754,23 @@ def check_work(work, repo, kanon_root):
     by_key = {}
     touched = set()
     framework = report["framework"] if report and report["framework"] in FRAMEWORKS else None
+    applicable = None
+    if framework == "nextjs" and sha:
+        try:
+            applicable = nextjs_applicable(repo, sha)
+        except ValueError as error:
+            add("Framework", str(error))
     for index, entry in entries:
         family, key, problem = resolve(entry, kanon)
         where = f"{OVERLAY} overlay[{index}]"
         if problem:
             add(where, problem)
             continue
-        if framework and family not in framework_families(kanon, framework):
-            add(where, f"{rule_label(key)}: {family} is not a {framework} family, so the {framework} Kanon has no such rule")
+        if framework and family not in framework_families(kanon, framework, applicable):
+            if framework == "nextjs" and family in NEXTJS_CONDITIONAL:
+                add(where, f"{rule_label(key)}: {family} is a Next.js add-on or overlay whose detection does not match the project at Read at, so it does not apply")
+            else:
+                add(where, f"{rule_label(key)}: {family} is not a {framework} family, so the {framework} Kanon has no such rule")
             continue
         touched.add(family)
         if key in by_key:
@@ -805,7 +873,7 @@ def check_work(work, repo, kanon_root):
 
     # Silent on
     if report["framework"] in FRAMEWORKS:
-        want, have = silent_set(kanon, report["framework"], touched), set(report["silent"])
+        want, have = silent_set(kanon, report["framework"], touched, applicable), set(report["silent"])
         if want - have:
             add("Silent on", "missing: " + ", ".join(sorted(want - have)))
         if have - want:

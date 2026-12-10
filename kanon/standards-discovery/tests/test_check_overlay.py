@@ -791,7 +791,7 @@ class CheckPolicyReadsTheOverlay(TempDirs):
 class KanonRoot(Golden):
     def installed_layout(self):
         root = self.tmp()
-        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references"):
+        for rel in ("kanon/catalog", "kanon/laravel-kanon/references", "kanon/symfony-kanon/references", "kanon/php-kanon/references", "kanon/nextjs-kanon/references"):
             shutil.copytree(os.path.join(REPO_ROOT, rel), os.path.join(root, rel))
         return root
 
@@ -866,6 +866,163 @@ class Usage(Golden):
         before = fs.snapshot(self.repo)
         self.assertEqual(self.check()[0], 0)
         self.assertEqual(fs.snapshot(self.repo), before)
+
+
+NEXTJS_CORE = {"structure", "data-and-rendering", "types-and-tests", "ui-a11y-seo", "design-principles", "access-and-security", "tooling"}
+
+
+class NextjsGolden(TempDirs):
+    """The Next.js fixture project, which matches the axios and plausible add-ons and no other."""
+
+    def setUp(self):
+        self.repo, self.info = self.nextjs_client()
+        self.work = self.nextjs_work_for(self.repo, self.info)
+
+    def check(self, work=None):
+        return run_json("check-overlay.py", "--work", work or self.work, "--repo", self.repo, "--kanon-root", REPO_ROOT)
+
+    def edit(self, rel, old, new):
+        text = read(self.work, rel)
+        self.assertIn(old, text, f"{rel} has no {old!r}")
+        put(self.work, rel, text.replace(old, new, 1))
+
+    def problems(self):
+        code, result = self.check()
+        self.assertEqual((code, result["result"]), (1, "invalid"), result)
+        return json.dumps(result["problems"])
+
+
+class NextjsOverlayAndReport(NextjsGolden):
+    def test_the_golden_overlay_and_report_pass(self):
+        code, result = self.check()
+        self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
+
+    def test_an_overlay_naming_a_nextjs_id_is_accepted(self):
+        self.assertIn("id: DATA-065", read(self.work, ".ai/kanon.yml"))
+        code, result = self.check()
+        self.assertEqual(result["result"], "ok", result)
+
+    def test_an_id_in_no_catalog_file_is_rejected(self):
+        self.edit(".ai/kanon.yml", "id: DATA-065", "id: DATA-999")
+        self.assertIn("no such ID in kanon/catalog", self.problems())
+
+    def test_the_report_may_say_nextjs_and_nothing_else_unknown(self):
+        self.edit("standards-report.md", "Framework: nextjs", "Framework: rails")
+        self.assertIn("Framework: nextjs", self.problems())
+
+    def test_a_laravel_id_is_not_a_nextjs_rule(self):
+        self.edit(".ai/kanon.yml", "id: DATA-065", "id: ORCH-008")
+        self.assertIn("orchestration-di is not a nextjs family", self.problems())
+
+    def test_silent_on_lists_the_core_families_and_the_add_ons_that_apply(self):
+        report, problems = co().parse_report(read(self.work, "standards-report.md"))
+        self.assertEqual(problems, [])
+        self.assertEqual(set(report["silent"]), {"tooling", "structure", "ui-a11y-seo", "design-principles", "access-and-security", "plausible"})
+        self.assertNotIn("sentry", report["silent"])
+
+    def test_silent_on_may_not_list_an_add_on_whose_detection_does_not_match(self):
+        self.edit("standards-report.md", "- plausible\n", "- plausible\n- sentry\n")
+        problem = self.problems()
+        self.assertIn("must not list", problem)
+        self.assertIn("sentry", problem)
+
+    def test_silent_on_must_list_an_add_on_that_applies(self):
+        self.edit("standards-report.md", "- plausible\n", "")
+        self.assertIn("missing: plausible", self.problems())
+
+    def test_an_overlay_entry_for_an_add_on_that_does_not_match_is_rejected(self):
+        text = read(self.work, ".ai/kanon.yml") + "  - id: SENTRY-001\n    effect: adopt\n    evidence:\n      - tsconfig.json:3\n"
+        put(self.work, ".ai/kanon.yml", text)
+        self.edit("standards-report.md", "| `pnpm lint`", "| `tsconfig.json` is read for Sentry | `tsconfig.json:3` \"strict\" | configured | SENTRY-001 | adopt |\n| `pnpm lint`")
+        problem = self.problems()
+        self.assertIn("SENTRY-001", problem)
+        self.assertIn("detection does not match", problem)
+
+    def test_an_add_on_the_project_has_counts_once_its_detection_matches(self):
+        with open(os.path.join(fs.NEXTJS_CLIENT, "package.json"), encoding="utf-8") as handle:
+            package = handle.read().replace('"typescript": "5.6.0"', '"typescript": "5.6.0",\n    "@sentry/nextjs": "9.0.0"')
+        repo, info = self.nextjs_client({"package.json": package})
+        work = self.nextjs_work_for(repo, info)
+        self.assertEqual(co().nextjs_applicable(repo, info["read_at"]), {"axios", "sentry", "plausible"})
+        code, result = run_json("check-overlay.py", "--work", work, "--repo", repo, "--kanon-root", REPO_ROOT)
+        self.assertEqual(code, 1, result)
+        self.assertIn("missing: sentry", json.dumps(result["problems"]))
+        text = read(work, "standards-report.md")
+        put(work, "standards-report.md", text.replace("- plausible\n", "- plausible\n- sentry\n"))
+        code, result = run_json("check-overlay.py", "--work", work, "--repo", repo, "--kanon-root", REPO_ROOT)
+        self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
+
+    def test_the_other_frameworks_family_sets_do_not_change(self):
+        kanon = co().load_kanon(REPO_ROOT)
+        self.assertEqual(len(co().framework_families(kanon, "laravel")), 13)
+        self.assertEqual(co().framework_families(kanon, "symfony"), {"symfony", "php-core", "reliability"})
+        self.assertEqual(len(co().framework_families(kanon, "nextjs")), 18)
+        self.assertEqual(co().framework_families(kanon, "nextjs", set()), NEXTJS_CORE)
+
+
+class NextjsDetection(TempDirs):
+    def applicable(self, files):
+        repo, info = self.nextjs_client(files)
+        return co().nextjs_applicable(repo, info["read_at"])
+
+    def package(self, **sections):
+        return json.dumps({key: {name: "1.0.0" for name in names} for key, names in sections.items()})
+
+    def test_the_fixture_matches_axios_and_plausible_only(self):
+        self.assertEqual(self.applicable({}), {"axios", "plausible"})
+
+    def test_each_dependency_detection(self):
+        cases = {
+            "untrusted-content": ["react-markdown", "rehype-sanitize", "dompurify", "isomorphic-dompurify", "sanitize-html"],
+            "syntax-highlighting": ["react-syntax-highlighter"],
+            "sentry": ["@sentry/nextjs"],
+            "heroicons": ["@heroicons/react"],
+            "axios": ["axios"],
+            "cmdk": ["cmdk"],
+            "mutation-testing": ["@stryker-mutator/core"],
+            "cloudflare": ["@opennextjs/cloudflare"],
+            "radix": ["@radix-ui/react-dialog", "@radix-ui/themes"],
+        }
+        for family, names in cases.items():
+            for name in names:
+                with self.subTest(family=family, package=name):
+                    found = self.applicable({"package.json": self.package(devDependencies=[name])})
+                    self.assertEqual(found, {family, "plausible"})
+
+    def test_dependencies_dev_dependencies_and_optional_dependencies_count_and_peer_dependencies_do_not(self):
+        for section, expected in (("dependencies", True), ("devDependencies", True), ("optionalDependencies", True), ("peerDependencies", False)):
+            with self.subTest(section=section):
+                found = self.applicable({"package.json": json.dumps({section: {"cmdk": "1.0.0"}})})
+                self.assertEqual("cmdk" in found, expected)
+
+    def test_a_similar_package_name_does_not_match(self):
+        found = self.applicable({"package.json": self.package(dependencies=["axios-mock-adapter", "@sentry/node", "radix-ui", "@heroicons/vue"])})
+        self.assertEqual(found, {"plausible"})
+
+    def test_wrangler_jsonc_at_the_root_applies_the_cloudflare_overlay(self):
+        self.assertIn("cloudflare", self.applicable({"wrangler.jsonc": "{}\n"}))
+        self.assertNotIn("cloudflare", self.applicable({"apps/web/wrangler.jsonc": "{}\n"}))
+
+    def test_the_script_origin_detections_read_src_and_app_only(self):
+        turnstile = "const s = 'https://challenges.cloudflare.com/turnstile/v0/api.js';\n"
+        self.assertIn("turnstile", self.applicable({"app/layout.tsx": turnstile}))
+        self.assertIn("turnstile", self.applicable({"src/components/captcha.tsx": turnstile}))
+        self.assertNotIn("turnstile", self.applicable({"docs/captcha.md": turnstile, "lib/captcha.ts": turnstile}))
+        self.assertNotIn("plausible", self.applicable({"src/app/layout.tsx": None}))
+
+    def test_a_repo_without_a_package_json_matches_no_dependency_add_on(self):
+        self.assertEqual(self.applicable({"package.json": None}), {"plausible"})
+
+    def test_a_package_json_that_is_not_json_raises(self):
+        repo, info = self.nextjs_client({"package.json": "{not json"})
+        with self.assertRaises(ValueError) as caught:
+            co().nextjs_applicable(repo, info["read_at"])
+        self.assertIn("package.json", str(caught.exception))
+
+    def test_detection_reads_the_commit_and_not_the_working_tree(self):
+        repo, info = self.nextjs_client()
+        put(repo, "package.json", self.package(dependencies=["@sentry/nextjs"]))
+        self.assertEqual(co().nextjs_applicable(repo, info["read_at"]), {"axios", "plausible"})
 
 
 if __name__ == "__main__":

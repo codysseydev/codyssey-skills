@@ -1,0 +1,15 @@
+# Written by standards-discovery. The standards report names the commit it read.
+mode: project-first
+overlay:
+  - id: TYPES-001
+    effect: adopt
+    evidence:
+      - tsconfig.json:3
+  - id: DATA-065
+    effect: 'off'
+    evidence:
+      - AGENTS.md:5
+  - id: AXIOS-001
+    effect: adopt
+    evidence:
+      - package.json:8
