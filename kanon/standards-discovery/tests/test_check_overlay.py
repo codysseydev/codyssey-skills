@@ -369,6 +369,19 @@ class RuleResolution(unittest.TestCase):
         self.assertEqual(key, ("id", "ORCH-011"))
         self.assertEqual(self.resolve(id="TEST-003")[0], "testing")
 
+    def test_an_id_that_moved_to_the_core_layer_still_resolves(self):
+        # PHP-055 and DESIGN-011 are language-agnostic: core.md renders them, their catalog entries stay in their family file.
+        family, key, problem = self.resolve(id="PHP-055")
+        self.assertEqual((family, problem), ("php-core", None))
+        self.assertEqual(key, ("id", "PHP-055"))
+        self.assertEqual(self.resolve(id="DESIGN-011"), ("design-principles", ("id", "DESIGN-011"), None))
+
+    def test_a_view_row_of_families_json_has_no_prefix_and_no_catalog_file(self):
+        kanon = self.kanon()
+        views = [family for family in kanon["families"] if "view" in family]
+        self.assertEqual(views, [{"family": "core", "reference": "kanon/core-kanon/references/core.md", "view": "language-agnostic"}])
+        self.assertNotIn("core", {family for family, _ in kanon["by_prefix"].values()})
+
     def test_a_made_up_id_fails(self):
         self.assertIn("no such", self.resolve(id="ORCH-099")[2])
         self.assertIn("no such", self.resolve(id="TEST-099")[2])

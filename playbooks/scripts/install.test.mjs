@@ -56,8 +56,9 @@ const baseFiles = (v) => [
   ['kanon/standards-discovery/scripts/check-policy.py', `check-policy ${v}\n`],
   ['kanon/catalog/families.json', `families ${v}\n`],
   ['kanon/php-kanon/references/php-core.md', `php-core ${v}\n`],
+  ['kanon/core-kanon/references/core.md', `core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ...['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ...['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
   ['kanon/kanon-drift/scripts/drift.mjs', `drift ${v}\n`],
   ['kanon/not-listed/SKILL.md', 'not listed\n'],
@@ -155,6 +156,7 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/catalog/families.json'), 'families v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'), 'php-core v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'), 'symfony v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'), 'core v1\n');
   assert.equal(read(f.skillsDir, 'event-model/scripts/check.py'), 'check v1\n');
   assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), `${f.sha1}\n`);
   assert.ok(statSync(join(f.agentsDir, 'playbooks/scripts/run.sh')).mode & 0o100, 'executable bit kept');
@@ -169,7 +171,7 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
 });
 
 test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
-  assert.deepEqual([...KANON_SKILLS].sort(), ['kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
+  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
@@ -186,6 +188,14 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
       readOrNull(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'),
     ],
     ['symfony v1\n', 'symfony v1\n'],
+  );
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'core-kanon/SKILL.md'),
+      readOrNull(f.skillsDir, 'core-kanon/references/core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'),
+    ],
+    ['core-kanon v1\n', 'core v1\n', 'core v1\n'],
   );
   assert.equal(readOrNull(f.skillsDir, 'php-kanon/SKILL.md'), 'php-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');

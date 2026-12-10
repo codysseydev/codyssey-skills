@@ -30,5 +30,6 @@
   { "family": "syntax-highlighting", "prefix": "SYNTAX", "reference": "kanon/nextjs-kanon/references/add-ons/syntax-highlighting.md" },
   { "family": "turnstile", "prefix": "TURNSTILE", "reference": "kanon/nextjs-kanon/references/add-ons/turnstile.md" },
   { "family": "untrusted-content", "prefix": "UNTRUSTED", "reference": "kanon/nextjs-kanon/references/add-ons/untrusted-content.md" },
-  { "family": "cloudflare", "prefix": "CF", "reference": "kanon/nextjs-kanon/references/overlays/cloudflare.md" }
+  { "family": "cloudflare", "prefix": "CF", "reference": "kanon/nextjs-kanon/references/overlays/cloudflare.md" },
+  { "family": "core", "reference": "kanon/core-kanon/references/core.md", "view": "language-agnostic" }
 ]

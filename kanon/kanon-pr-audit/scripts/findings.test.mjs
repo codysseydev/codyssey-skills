@@ -29,6 +29,7 @@ const fixtures = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'audit');
 const laravelRefs = path.join(repoRoot, 'kanon', 'laravel-kanon', 'references');
 const symfonyRefs = path.join(repoRoot, 'kanon', 'symfony-kanon', 'references');
 const phpRefs = path.join(repoRoot, 'kanon', 'php-kanon', 'references');
+const coreRefs = path.join(repoRoot, 'kanon', 'core-kanon', 'references');
 const nextRefs = path.join(repoRoot, 'kanon', 'nextjs-kanon', 'references');
 const nextRefDirs = [nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRefs, 'overlays')];
 const plainPhp = path.join(here, 'fixtures', 'plain-php');
@@ -36,7 +37,7 @@ const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
 const cli = (argv, options) => main(['--families', 'orchestration-di', ...argv], options);
-const rules = parseRules([phpRefs, laravelRefs, symfonyRefs]);
+const rules = parseRules([coreRefs, phpRefs, laravelRefs, symfonyRefs]);
 const lines = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
 const run = (yml, framework = 'laravel', input = lines) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
@@ -81,7 +82,7 @@ test('AC2: no kanon.yml is canon-first and the header says canon-first and defau
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
   const code = cli([
-    '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--base', 'abc123', '--head', 'def456',
+    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'abc123', '--head', 'def456',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out.json, '--out-report', out.md,
   ]);
   assert.equal(code, 0);
@@ -103,7 +104,7 @@ test('a kanon.yml with no mode key is canon-first and the source says so', (t) =
   writeFileSync(yml, "overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n");
   const out = path.join(dir, 'findings.json');
   const code = cli([
-    '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
+    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
   assert.equal(code, 0);
@@ -172,7 +173,7 @@ test('a malformed auditor line is an error naming the input file and line, exit 
   console.error = () => {};
   try {
     const code = cli([
-      '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
+      '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
       '--input', input, '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
     assert.equal(code, 2);
@@ -184,7 +185,8 @@ test('a malformed auditor line is an error naming the input file and line, exit 
 
 test('parity: every active catalog entry parses to the catalog keyword and family', () => {
   const dir = path.join(repoRoot, 'kanon', 'catalog');
-  const all = parseRules([phpRefs, laravelRefs, symfonyRefs, ...nextRefDirs]);
+  const all = parseRules([coreRefs, phpRefs, laravelRefs, symfonyRefs, ...nextRefDirs]);
+  const viewFamily = new Map(JSON.parse(readFileSync(path.join(dir, 'families.json'), 'utf8')).filter((f) => f.view).map((f) => [f.view, f.family]));
   let checked = 0;
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.json') && n !== 'schema.json' && n !== 'families.json')) {
     const catalog = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
@@ -194,7 +196,8 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
         const parsed = all.get(entry.id);
         assert.ok(parsed, `${entry.id} is missing from the references`);
         assert.equal(parsed.keyword, entry.keyword, `${entry.id} keyword`);
-        assert.equal(parsed.family, entry.family, `${entry.id} family`);
+        // An entry of a viewed scope is rendered in the view's file, so the audit names its family by that file.
+        assert.equal(parsed.family, viewFamily.get(entry.scope) ?? entry.family, `${entry.id} family`);
         checked += 1;
       }
     }
@@ -204,13 +207,17 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
 
 test('framework family sets cover the catalog families exactly', () => {
   const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
-  assert.equal(FRAMEWORK_FAMILIES.laravel.length, 13);
-  assert.deepEqual(FRAMEWORK_FAMILIES.php, ['php-core', 'reliability']);
-  assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 18);
+  assert.equal(FRAMEWORK_FAMILIES.laravel.length, 14);
+  assert.deepEqual(FRAMEWORK_FAMILIES.php, ['core', 'php-core', 'reliability']);
+  assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 19);
   const all = Object.values(FRAMEWORK_FAMILIES).flat();
   assert.deepEqual([...new Set(all)].sort(), [...families].sort());
-  // php-core and reliability are shared by the PHP frameworks; no family is shared with Next.js.
-  const nextOnly = FRAMEWORK_FAMILIES.nextjs.filter((f) => all.filter((x) => x === f).length > 1);
+  // The core layer is required by every framework: a view row of families.json, with no prefix.
+  const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'));
+  assert.deepEqual(rows.filter((f) => f.view !== undefined), [{ family: 'core', reference: 'kanon/core-kanon/references/core.md', view: 'language-agnostic' }]);
+  for (const [framework, list] of Object.entries(FRAMEWORK_FAMILIES)) assert.ok(list.includes('core'), framework);
+  // php-core and reliability are shared by the PHP frameworks; no other family is shared with Next.js.
+  const nextOnly = FRAMEWORK_FAMILIES.nextjs.filter((f) => f !== 'core' && all.filter((x) => x === f).length > 1);
   assert.deepEqual(nextOnly, []);
 });
 
@@ -319,7 +326,7 @@ test('a --kanon-yml path that does not exist is an error naming the path, exit 2
   console.error = (m) => messages.push(m);
   try {
     const code = cli([
-      '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h',
+      '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h',
       '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
     assert.equal(code, 2);
@@ -336,7 +343,7 @@ test('an empty kanon.yml is canon-first and the source says it is empty', (t) =>
   writeFileSync(yml, '');
   const out = path.join(dir, 'findings.json');
   const code = cli([
-    '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
+    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
   assert.equal(code, 0);
@@ -371,7 +378,7 @@ const scratch = (t) => {
   return dir;
 };
 const base = (dir, extra = []) => [
-  '--framework', 'laravel', '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
+  '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
   '--input', path.join(fixtures, 'auditor-output.jsonl'),
   '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'),
   ...extra,
@@ -422,6 +429,9 @@ test('M1: references that lack a family of the framework are an error naming the
   const symfony = quietly(() => main(['--families', 'symfony', '--framework', 'symfony', ...base(dir).slice(2)]));
   assert.equal(symfony.value, 2);
   assert.ok(symfony.messages.some((m) => m.includes('symfony') && m.includes('hold no rules')));
+  const noCore = quietly(() => cli(withoutRefs(base(dir), [coreRefs])));
+  assert.equal(noCore.value, 2);
+  assert.ok(noCore.messages.some((m) => m.includes('hold no rules for core') && m.includes('core-kanon')), noCore.messages.join('|'));
   const laravelOnly = quietly(() => cli(withoutRefs(base(dir), [phpRefs])));
   assert.equal(laravelOnly.value, 2);
   assert.ok(laravelOnly.messages.some((m) => m.includes('hold no rules for php-core, reliability') && m.includes('php-kanon')));
@@ -668,7 +678,7 @@ test('php: only the php-kanon references audit php-core and reliability, and a l
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
   assert.equal(main([
-    '--framework', 'php', '--references', phpRefs, '--families', 'php-core,reliability', '--base', 'b', '--head', 'h',
+    '--framework', 'php', '--references', coreRefs, '--references', phpRefs, '--families', 'php-core,reliability', '--base', 'b', '--head', 'h',
     '--input', input, '--out-json', out.json, '--out-report', out.md,
   ]), 0);
   const result = JSON.parse(readFileSync(out.json, 'utf8'));
@@ -744,9 +754,48 @@ test('D5: an unexpected error exits 1 with a one-line message', (t) => {
   assert.ok(!result.messages[0].includes('\n'));
 });
 
+// ---- the core layer (#261) -----------------------------------------------------------------
+
+const coreRule = (id) => parseRules([coreRefs]).get(id);
+
+test('core: a plain-PHP run and a Next.js run each audit the moved rules and report them under the family core', (t) => {
+  const dir = scratch(t);
+  const input = path.join(dir, 'auditor.jsonl');
+  const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
+
+  writeFileSync(input, [{ id: 'PHP-055', file: 'src/Clock.php', line: 9, why: 'caller must ensure the zone is set', fix: 'guard it' }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  assert.equal(main([
+    '--framework', 'php', '--references', coreRefs, '--references', phpRefs, '--families', 'core', '--base', 'b', '--head', 'h',
+    '--input', input, '--out-json', out.json, '--out-report', out.md,
+  ]), 0);
+  const php = JSON.parse(readFileSync(out.json, 'utf8'));
+  assert.deepEqual(php.findings.map((f) => [f.id, f.family, f.keyword, f.severity]), [['PHP-055', 'core', 'MUST NOT', 'high']]);
+  assert.deepEqual(php.run.families_audited, ['core']);
+
+  writeFileSync(input, [nextLine('DESIGN-011', { file: 'src/features/billing/utils/price.ts' })].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  assert.equal(main(nextCli(dir, [coreRefs, ...nextRefDirs], ['--families', 'core'])), 0);
+  const next = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.deepEqual(next.findings.map((f) => [f.id, f.family, f.keyword, f.severity]), [['DESIGN-011', 'core', 'SHOULD', 'med']]);
+  assert.deepEqual(validateFindingsFile(path.join(dir, 'findings.json')), []);
+});
+
+test('core: an overlay entry keyed by a moved ID still applies, and the moved IDs keep the prefix of their own family', () => {
+  const rules = parseRules([coreRefs, phpRefs]);
+  assert.equal(rules.get('PHP-055').family, 'core');
+  assert.equal(rules.get('PHP-001').family, 'php-core');
+  const overlay = parseKanonYml('mode: project-first\noverlay:\n  - id: PHP-055\n    effect: "off"\n');
+  const result = buildFindings({
+    framework: 'php', rules, overlay, lines: [{ id: 'PHP-055', file: 'src/A.php', line: 3, why: 'w', fix: 'f' }],
+    base: 'b', head: 'h', modeSource: 's', families: ['core'],
+  });
+  assert.deepEqual(result.findings.map((f) => [f.id, f.kind, f.overlay]), [['PHP-055', 'suggestion', 'off']]);
+  assert.equal(coreRule('DESIGN-001').family, 'core');
+  assert.equal(coreRule('PHP-001'), undefined);
+});
+
 // ---- Next.js (#187) ------------------------------------------------------------------------
 
-const nextRules = parseRules(nextRefDirs);
+const nextRules = parseRules([coreRefs, ...nextRefDirs]);
 const nextRun = (input, yml = null, families = ['data-and-rendering', 'access-and-security']) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
   return {
@@ -864,7 +913,7 @@ test('nextjs CLI: all three folders pass and validate, families_audited lists on
   const dir = scratch(t);
   const sentry = [...nextRules].find(([, r]) => r.family === 'sentry')[0];
   writeFileSync(path.join(dir, 'auditor.jsonl'), [nextLine('DATA-003', { keyword: 'SHOULD' }), nextLine(sentry), nextLine('ZZZ-999')].map((l) => JSON.stringify(l)).join('\n') + '\n');
-  assert.equal(main(nextCli(dir, nextRefDirs, ['--families', 'data-and-rendering,sentry', '--note', 'Not applied (condition): DATA-001 (cacheComponents: true)'])), 0);
+  assert.equal(main(nextCli(dir, [coreRefs, ...nextRefDirs], ['--families', 'data-and-rendering,sentry', '--note', 'Not applied (condition): DATA-001 (cacheComponents: true)'])), 0);
   const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
   assert.equal(result.run.framework, 'nextjs');
   assert.deepEqual(result.run.families_audited, ['data-and-rendering', 'sentry']);
@@ -877,7 +926,7 @@ test('nextjs CLI: all three folders pass and validate, families_audited lists on
   assert.match(report, /^Families audited: data-and-rendering, sentry\.$/m);
   assert.match(report, /^Note: Not applied \(condition\): DATA-001/m);
   assert.match(report, /### Dropped/);
-  const bad = quietly(() => main(nextCli(dir, nextRefDirs, ['--families', 'data-and-rendering,orchestration-di'])));
+  const bad = quietly(() => main(nextCli(dir, [coreRefs, ...nextRefDirs], ['--families', 'data-and-rendering,orchestration-di'])));
   assert.equal(bad.value, 2);
   assert.ok(bad.messages.some((m) => m.includes('"orchestration-di" is not a nextjs family')));
 });
@@ -886,16 +935,17 @@ test('nextjs CLI: a --references folder left out stops the run and names the mis
   const dir = scratch(t);
   writeFileSync(path.join(dir, 'auditor.jsonl'), '');
   const cases = [
-    [[nextRefs, nextRefDirs[2]], 'axios, cmdk, heroicons, mutation-testing, plausible, radix, sentry, syntax-highlighting, turnstile, untrusted-content'],
-    [[nextRefs, nextRefDirs[1]], 'cloudflare'],
-    [[nextRefDirs[1], nextRefDirs[2]], 'structure, data-and-rendering, types-and-tests, ui-a11y-seo, design-principles, access-and-security, tooling'],
+    [[coreRefs, nextRefs, nextRefDirs[2]], 'axios, cmdk, heroicons, mutation-testing, plausible, radix, sentry, syntax-highlighting, turnstile, untrusted-content'],
+    [[coreRefs, nextRefs, nextRefDirs[1]], 'cloudflare'],
+    [nextRefDirs, 'core'],
+    [[coreRefs, nextRefDirs[1], nextRefDirs[2]], 'structure, data-and-rendering, types-and-tests, ui-a11y-seo, design-principles, access-and-security, tooling'],
   ];
   for (const [refs, missing] of cases) {
     const result = quietly(() => main(nextCli(dir, refs, ['--families', 'none'])));
     assert.equal(result.value, 2);
     assert.ok(result.messages.some((m) => m.includes(`hold no rules for ${missing}`) && m.includes('nextjs-kanon/references/add-ons') && m.includes('nextjs-kanon/references/overlays')), result.messages.join('|'));
   }
-  assert.equal(main(nextCli(dir, nextRefDirs, ['--families', 'none'])), 0);
+  assert.equal(main(nextCli(dir, [coreRefs, ...nextRefDirs], ['--families', 'none'])), 0);
 });
 
 // ---- Next.js audit: detection, routing and "Not applied (condition)" (#187) -----------------
@@ -1153,10 +1203,13 @@ test('nextjs routing: old and new procedures give the same applicable rule files
 });
 
 test('nextjs conditions: the catalog condition fields and the Condition lines of the references name the same entries', () => {
+  // core is a view of entries that stay in their own catalog files, which hold their conditions; core.md has none.
+  assert.doesNotMatch(readFileSync(path.join(coreRefs, 'core.md'), 'utf8'), /^ {2}- Condition:/m);
+  const files = FRAMEWORK_FAMILIES.nextjs.filter((f) => f !== 'core');
   for (const facts of [{ cache: true, compiler: false }, { cache: false, compiler: true }, { cache: false, compiler: false }, { cache: true, compiler: true }]) {
-    assert.deepEqual(notAppliedFromCatalog(FRAMEWORK_FAMILIES.nextjs, facts), notAppliedFromReferences(FRAMEWORK_FAMILIES.nextjs, facts));
+    assert.deepEqual(notAppliedFromCatalog(files, facts), notAppliedFromReferences(files, facts));
   }
-  assert.deepEqual(notAppliedFromCatalog(FRAMEWORK_FAMILIES.nextjs, { cache: false, compiler: true }), []);
+  assert.deepEqual(notAppliedFromCatalog(files, { cache: false, compiler: true }), []);
 });
 
 // ---- Next.js audit: SKILL.md step 2, "Find the framework" (#187) ---------------------------

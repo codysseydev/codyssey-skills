@@ -14,18 +14,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 The terms come from the course "Building Maintainable PHP Applications: Patterns and Principles" <https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles>. The course is PHP, so each rule says what its term means in TypeScript.
 
-- `DESIGN-001` **Tools, not rules** Use a pattern when a specific pain shows up, not because it exists. A chain of types that carry the same fields (`RequestDto -> ServiceDto -> CommandDto`) is the over-engineering trap; one typed shape per boundary is enough. A reviewer does not ask for a new layer, class or abstraction without a named pain. **SHOULD**.
-  - Why: a pattern pays for itself only when it removes a problem someone can name. Added before that, each layer is one more place every later change has to pass through, as when a builder wraps a constructor that takes three required values.
-  - Source: Introduction - Tools, Not Rules https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/introduction-tools-not-rules
-  - Source: Data Transfer Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects
-  - Source: CQRS: Separate Models for Reads and Writes https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes
-  - Source: Refactoring Legacy Code: The Course Capstone https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code
-  - Source: SOLID Principles Explained With Real Code https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid
-  - Source: The Builder Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern
-  - Source: The Factory Design Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern
-  - Source: The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern
-  - Source: When Event Sourcing Is Worth It, and When It Isn't vault: Content/Insights/When Event Sourcing Is Worth It, and When It Isn't.md
-  - From: P1
 - `DESIGN-002` **Separation of concerns by layer** Each layer does one job, and a file stays in its layer. A function that performs an effect (writes `window.location`, reads or writes storage, calls a third-party script) lives in a hook or in `src/lib/`; a pure rule stays in `utils/`, so `utils/` can be tested in the Node test environment (TYPES-019). **SHOULD**.
 
   | Layer | Folder | Does | Does not |
@@ -112,12 +100,6 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern
   - Source: Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md
   - From: P7
-- `DESIGN-011` **Guard clauses: return early, keep the happy path flat** Check the bad case first and return or throw; do not nest the work inside `if` / `else`. **SHOULD**.
-  - A condition with a negation inside a negation is named, as in DESIGN-003: a pure function or named constants, not a nested `!`.
-  - Why: with the failure cases on the outside, every precondition has passed by the last line, so the happy path sits at the top indentation level and reads straight down.
-  - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
-  - Source: Guard Clauses Beat Nested Ifs https://codyssey.dev/quick-tips/guard-clauses-beat-nested-ifs
-  - From: P8
 - `DESIGN-012` **Fail loudly, with a named error** An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed. **SHOULD**.
   - An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`.
   - Why: a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a service throws `NotFoundError` from `src/lib/apiErrors.ts` for a 404, and the page calls `notFound()` for that case and rethrows every other error.
