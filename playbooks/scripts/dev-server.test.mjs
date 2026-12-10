@@ -218,6 +218,52 @@ test('start kills what it spawned and fails when the port never listens', async 
   rmSync(evidence, { recursive: true });
 });
 
+test('#309: start kills the spawned process group and rethrows when a lookup times out after the spawn', async () => {
+  for (const stubbornGroup of [false, true]) {
+    const w = fakeWorld({ listening: {} });
+    const timeout = new RefusedError('lookup-timeout', { command: 'lsof -nP', timeout_s: 60 });
+    let group = true;
+    w.sys.spawnDetached = (command) => {
+      w.table.push({ pid: 800, ppid: 1, command: command.join(' ') });
+      return { pid: 800, error: undefined };
+    };
+    // The group is a negative pid: the fake keeps it alive after SIGTERM when stubborn.
+    w.sys.kill = (pid, signal) => {
+      w.kills.push([pid, signal]);
+      if (pid === -800 && (signal === 'SIGKILL' || !stubbornGroup)) group = false;
+    };
+    w.sys.alive = (pid) => (pid === -800 ? group : true);
+    // Lookups before the spawn (stop, takeover) succeed; the first one after it times out.
+    let spawnedYet = false;
+    const spawn = w.sys.spawnDetached;
+    w.sys.spawnDetached = (...args) => { spawnedYet = true; return spawn(...args); };
+    w.sys.listeners = () => { if (spawnedYet) throw timeout; return []; };
+    const evidence = tmp();
+    await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' })), (e) => e === timeout);
+    assert.deepEqual(w.kills, stubbornGroup ? [[-800, 'SIGTERM'], [-800, 'SIGKILL']] : [[-800, 'SIGTERM']]);
+    assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+    rmSync(evidence, { recursive: true });
+  }
+});
+
+test('#309: a failing group kill does not replace the lookup-timeout error, and an unknown pid skips the kill', async () => {
+  const timeout = new RefusedError('lookup-timeout', {});
+  for (const pid of [800, undefined]) {
+    const w = fakeWorld({ listening: {} });
+    w.sys.spawnDetached = () => ({ pid, error: undefined });
+    w.sys.kill = (p, signal) => { w.kills.push([p, signal]); throw new Error('EPERM'); };
+    // Lookups before the spawn (stop, takeover) succeed; the first one after it times out.
+    let spawnedYet = false;
+    const spawn = w.sys.spawnDetached;
+    w.sys.spawnDetached = (...args) => { spawnedYet = true; return spawn(...args); };
+    w.sys.listeners = () => { if (spawnedYet) throw timeout; return []; };
+    const evidence = tmp();
+    await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' })), (e) => e === timeout);
+    assert.deepEqual(w.kills, pid ? [[-800, 'SIGTERM']] : []);
+    rmSync(evidence, { recursive: true });
+  }
+});
+
 test('stop with no state file or only dead pids is a no-op', async () => {
   const evidence = tmp();
   const w = fakeWorld({ listening: {} });
@@ -562,7 +608,7 @@ const freePort = () => new Promise((res, rej) => {
 });
 
 const cli = (args, factoryHome) => {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, FACTORY_HOME: factoryHome } });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 180_000, env: { ...process.env, FACTORY_HOME: factoryHome } });
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : undefined, err: r.stderr };
 };
 
@@ -642,7 +688,7 @@ test('integration: start, take over, stop and reap against real node processes',
 
   rmSync(root, { recursive: true, force: true });
   delete process.env.PORT;
-}, { timeout: 120_000 });
+}, { timeout: 600_000 });
 
 // A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
 // The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
@@ -669,7 +715,7 @@ async function withStuck(fn) {
 }
 
 test('#309: a lookup that never returns is abandoned and refused as lookup-timeout', async () => {
-  assert.equal(LOOKUP_TIMEOUT_MS, 10_000);
+  assert.equal(LOOKUP_TIMEOUT_MS, 60_000);
   await withStuck(async (bin) => {
     const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 300 });
     for (const [label, call] of [['listeners', () => sys.listeners(3000)], ['cwdOf', () => sys.cwdOf(123)], ['ps', () => sys.ps()]]) {
@@ -688,7 +734,7 @@ test('#309: a lookup that never returns is abandoned and refused as lookup-timeo
   });
 });
 
-test('#309: the lookup command line and the 10 s timeout are reported', async () => {
+test('#309: the lookup command line is reported', async () => {
   await withStuck(async (bin) => {
     const sys = makeSys({ lsof: bin, lookupTimeoutMs: 100 });
     await assert.rejects(sys.listeners(3000), (e) => {

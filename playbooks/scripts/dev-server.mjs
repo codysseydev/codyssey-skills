@@ -46,7 +46,7 @@ export const LOCK_POLL_MS = 5000;
 export const HOLDERLESS_GRACE_MS = 60_000;
 export const TAKEOVER_MUTEX_MS = 30_000;
 export const TAKEOVER_POLL_MS = 200;
-export const LOOKUP_TIMEOUT_MS = 10_000;
+export const LOOKUP_TIMEOUT_MS = 60_000;
 const NODE_FAMILY = new Set(['node', 'pnpm', 'npm', 'npx', 'next', 'next-server', 'vite', 'bun']);
 // Matched against the executable's base name and its .app bundle names, never the whole command
 // line, so a path or argument that happens to say "chrome" or "docker" does not count.
@@ -585,6 +585,18 @@ export async function cmdStart(sys, o) {
   }
 }
 
+// The spawned server is detached, so it leads its own process group. Best effort: an error here
+// must not replace the error the caller is about to rethrow.
+async function killGroup(sys, pid, graceMs) {
+  if (!pid) return;
+  try {
+    sys.kill(-pid, 'SIGTERM');
+    const deadline = sys.now() + graceMs;
+    while (sys.alive(-pid) && sys.now() < deadline) await sys.sleep(100);
+    if (sys.alive(-pid)) sys.kill(-pid, 'SIGKILL');
+  } catch { /* the lookup timeout is the error to report */ }
+}
+
 async function startServer(sys, o, lock) {
   mkdirSync(o.evidence, { recursive: true });
   const stopResults = await cmdStop(sys, o);
@@ -606,62 +618,68 @@ async function startServer(sys, o, lock) {
   const startedAt = new Date(sys.now()).toISOString();
   const spawned = sys.spawnDetached(o.command, o.worktree, join(o.evidence, 'dev-server.log'));
   const logPath = join(o.evidence, 'dev-server.log');
-  const deadline = sys.now() + o.timeoutS * 1000;
-  // Kill what the run spawned and fail with a reason. Nothing is written to dev-server.json.
-  const abort = async (message) => {
+  // A lookup timeout leaves no usable process table, so abort cannot run: signal the spawned group instead.
+  try {
+    const deadline = sys.now() + o.timeoutS * 1000;
+    // Kill what the run spawned and fail with a reason. Nothing is written to dev-server.json.
+    const abort = async (message) => {
+      const table = await sys.ps();
+      const tree = new Set(spawned.pid ? killTree(table, spawned.pid, sys.selfPid) : []);
+      await killPids(sys, [...tree], o.graceMs ?? GRACE_MS, table);
+      throw new Error(message);
+    };
+    let found;
+    let listening = false;
+    while (!found) {
+      if (spawned.error) await abort(`could not start: ${spawned.error.message}`);
+      if (spawned.exit) {
+        await abort(`dev server exited at once (code ${spawned.exit.code}, signal ${spawned.exit.signal}): ${sys.readLog(logPath)}`);
+      }
+      if (sys.now() >= deadline) {
+        await abort(listening ? `port ${o.port} listens but gave no HTTP response within ${o.timeoutS}s` : `port ${o.port} did not listen within ${o.timeoutS}s`);
+      }
+      const pids = await sys.listeners(o.port);
+      if (pids.length) {
+        const byPid = new Map((await sys.ps()).map((r) => [r.pid, r]));
+        const ours = pids.filter((p) => descendsFrom(byPid, p, spawned.pid));
+        if (!ours.length) await abort(`port ${o.port} is held by pid ${pids[0]}, which the run did not spawn`);
+        listening = true;
+        if ((await sys.probe(o.port)) !== undefined) found = ours;
+      }
+      if (!found) await sys.sleep(500);
+    }
     const table = await sys.ps();
-    const tree = new Set(spawned.pid ? killTree(table, spawned.pid, sys.selfPid) : []);
-    await killPids(sys, [...tree], o.graceMs ?? GRACE_MS, table);
-    throw new Error(message);
-  };
-  let found;
-  let listening = false;
-  while (!found) {
-    if (spawned.error) await abort(`could not start: ${spawned.error.message}`);
-    if (spawned.exit) {
-      await abort(`dev server exited at once (code ${spawned.exit.code}, signal ${spawned.exit.signal}): ${sys.readLog(logPath)}`);
-    }
-    if (sys.now() >= deadline) {
-      await abort(listening ? `port ${o.port} listens but gave no HTTP response within ${o.timeoutS}s` : `port ${o.port} did not listen within ${o.timeoutS}s`);
-    }
-    const pids = await sys.listeners(o.port);
-    if (pids.length) {
-      const byPid = new Map((await sys.ps()).map((r) => [r.pid, r]));
-      const ours = pids.filter((p) => descendsFrom(byPid, p, spawned.pid));
-      if (!ours.length) await abort(`port ${o.port} is held by pid ${pids[0]}, which the run did not spawn`);
-      listening = true;
-      if ((await sys.probe(o.port)) !== undefined) found = ours;
-    }
-    if (!found) await sys.sleep(500);
+    const byPid = new Map(table.map((r) => [r.pid, r]));
+    const tree = new Set();
+    for (const pid of found) for (const p of killTree(table, pid, sys.selfPid)) tree.add(p);
+    if (spawned.pid) for (const p of killTree(table, spawned.pid, sys.selfPid)) tree.add(p);
+    const pids = [...tree];
+    const rec = {
+      root_pid: spawned.pid,
+      listener_pid: found[0],
+      pids,
+      commands: Object.fromEntries(pids.map((p) => [p, byPid.get(p)?.command ?? ''])),
+      cwd: (await sys.cwdOf(found[0])) ?? o.worktree,
+      port: o.port,
+      command: o.command.join(' '),
+      started_at: startedAt,
+    };
+    writeFileSync(join(o.evidence, 'dev-server.json'), `${JSON.stringify(rec, null, 2)}\n`);
+    return {
+      ok: true,
+      root_pid: rec.root_pid,
+      listener_pid: rec.listener_pid,
+      pids,
+      port: o.port,
+      took_over: tookOver,
+      killed_factory: killedFactory,
+      stopped_earlier: stopResults.stopped,
+      lock,
+    };
+  } catch (e) {
+    if (e instanceof RefusedError && e.reason === 'lookup-timeout') await killGroup(sys, spawned.pid, o.graceMs ?? GRACE_MS);
+    throw e;
   }
-  const table = await sys.ps();
-  const byPid = new Map(table.map((r) => [r.pid, r]));
-  const tree = new Set();
-  for (const pid of found) for (const p of killTree(table, pid, sys.selfPid)) tree.add(p);
-  if (spawned.pid) for (const p of killTree(table, spawned.pid, sys.selfPid)) tree.add(p);
-  const pids = [...tree];
-  const rec = {
-    root_pid: spawned.pid,
-    listener_pid: found[0],
-    pids,
-    commands: Object.fromEntries(pids.map((p) => [p, byPid.get(p)?.command ?? ''])),
-    cwd: (await sys.cwdOf(found[0])) ?? o.worktree,
-    port: o.port,
-    command: o.command.join(' '),
-    started_at: startedAt,
-  };
-  writeFileSync(join(o.evidence, 'dev-server.json'), `${JSON.stringify(rec, null, 2)}\n`);
-  return {
-    ok: true,
-    root_pid: rec.root_pid,
-    listener_pid: rec.listener_pid,
-    pids,
-    port: o.port,
-    took_over: tookOver,
-    killed_factory: killedFactory,
-    stopped_earlier: stopResults.stopped,
-    lock,
-  };
 }
 
 export async function cmdReap(sys, o) {
