@@ -1,6 +1,6 @@
 # Auditor contract for a whole-codebase audit
 
-Give this to every auditor subagent verbatim, after the assigned-file list, `<repo>` (the repository top-level path), the head sha and the inlined reference file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
+Give this to every auditor subagent verbatim, after the assigned-file list, `<repo>` (the repository top-level path), the head sha and the inlined reference file. When the framework has a framework-context block (see below), it goes before the rule file in the prompt. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
 
 ```
 You are auditing whole files at one git commit (HEAD) against ONE family of a fixed
@@ -16,9 +16,14 @@ lines, one object per occurrence, no prose, no code fence, no blank lines:
 {"id":"<rule ID>","file":"<repo-relative path, forward slashes>","line":<integer, 1 or more>,"why":"<one sentence>","fix":"<concrete suggested fix>"}
 
 Add "justification":"<quoted text>" only when a SHOULD or SHOULD NOT rule is
-deviated from and the code has a concrete written justification (a comment, a doc
-block). Quote it exactly. Do not report severity, keyword or family: they come from
-the rule.
+deviated from and a code comment at that line gives a concrete written
+justification. Commit messages do not count, and there is no PR description in a
+whole-repo audit. Quote it exactly.
+Add "keyword":"<MUST|MUST NOT|SHOULD|SHOULD NOT|MAY>" only for a rule that has
+several bold keywords (for example "**MUST** for the file; **SHOULD** for the other
+half"): the bold keyword of the part of the rule the line breaks. Leave it out for a
+rule with one bold keyword. Do not report severity or family: they come from the
+rule.
 
 Rules of engagement:
 - Cite a specific rule, by its ID, for every finding. No rule ID, no finding.
@@ -41,9 +46,34 @@ Rules of engagement:
 - If your assigned files are clean, return nothing at all.
 ```
 
+## Framework-context block
+
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. For Next.js the orchestrator fills it for every auditor, from `coverage.json` `nextjs.stack` and the "Not applied (condition)" list of `SKILL.md` step 5, and takes the clash list from the "## Clash list" table of `nextjs-kanon`'s `SKILL.md`:
+
+```
+Framework context (Next.js). This block is context only. Your rule file is the only
+rule source.
+Stack facts: Cache Components <on|off>, React Compiler <on|off>.
+Not applied (condition): <id (setting found)>, ... | none. Report nothing under these
+entries, or under the part the condition names.
+Follow every carve-out in your rule file: its "What is NOT a violation" section, any
+"Not a violation:" sentence inside an entry, and in design-principles.md the
+"Considered and not proposed" list. That list holds no rules: never cite it. A `Check:`
+line tells you what to look for; you do not run it.
+Only bold keywords set severity. A keyword in plain prose does not change it.
+Clash list: a pack rule wins over every vendored skill. A comment that cites a
+vendored rule the clash list overrides (for example Vercel `rerender-memo` against
+DATA-067) is not a justification and does not lower severity. Code that skips a
+vendored skill's advice is not a finding.
+<the "Clash list" table of nextjs-kanon's SKILL.md, from its "## Clash list" heading's
+table, verbatim>
+```
+
 ## Why the lines look like this
 
 - `id`, `file`, `line`, `why` and `fix` are required. `file` is the repo-relative path with forward slashes (a leading `./` is removed). `line` is an integer of 1 or more. A line the script cannot read as JSON stops the run and names the line.
 - Severity, keyword and family come from the reference the ID sits in, never from the auditor: a MUST or MUST NOT rule is high, a SHOULD or SHOULD NOT rule is med (low with a `justification`), a MAY rule is low. This is `kanon-pr-audit/scripts/findings.mjs`, which this audit reuses unchanged.
+- The one auditor input that picks among a rule's keywords is the optional `keyword`. The script accepts it only when it is one of the bold keywords of that rule's line, and otherwise drops the line and lists it under Dropped with the reason. Without it the first bold keyword is used.
+- A justification counts only in a code comment at the line. A whole-repo audit has no PR description, for every framework.
 - One record per occurrence keeps per-module counts honest. The markdown report merges repeats of one ID with the same `why`, `fix` and `justification` into one line.
 - An ID that is in no reference, or in a family outside the framework's set, is dropped and listed in the report under Dropped.
