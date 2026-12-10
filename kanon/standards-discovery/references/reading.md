@@ -24,11 +24,11 @@ README, CONTRIBUTING, `docs/` and ADRs. Look for naming, layering, testing, revi
 
 ## Linters and analysers
 
-PHP CS Fixer, Pint, PHP_CodeSniffer, PHPStan, Deptrac, PHPArkitect, Rector, ESLint. Note the rule set or preset, strictness settings (`declare_strict_types`, `final_class`, the PHPStan level), architecture rules and the paths they cover. Source `configured`.
+PHP CS Fixer, Pint, PHP_CodeSniffer, PHPStan, Deptrac, PHPArkitect, Rector, ESLint, Oxlint. A Next.js project may have an Oxlint config (`.oxlintrc.json`, `oxlint.config.*`), an ESLint config (`eslint.config.*`, `.eslintrc*`) or both: read whichever the inventory lists. Note the rule set or preset, strictness settings (`declare_strict_types`, `final_class`, the PHPStan level, a TypeScript `strict` flag), architecture rules and the paths they cover. Source `configured`.
 
 ## Framework config
 
-`config/packages/**/*.yaml|yml|php`, `config/routes*`, `config/services*` and `config/bundles.php`, listed as `framework_config` (a `config/services.php` in a Laravel repo matches too). Note the enabled bundles, security and firewall setup, Doctrine and Messenger settings, route loading, service defaults (autowire, autoconfigure, bindings) and the per-environment overrides. Source `configured`.
+`config/packages/**/*.yaml|yml|php`, `config/routes*`, `config/services*` and `config/bundles.php`, listed as `framework_config` (a `config/services.php` in a Laravel repo matches too). Note the enabled bundles, security and firewall setup, Doctrine and Messenger settings, route loading, service defaults (autowire, autoconfigure, bindings) and the per-environment overrides. In a Next.js project the listed `framework_config` is `tsconfig*.json` and `next.config.*`: note the compiler strictness, path aliases, and the options set in the Next.js config (output mode, images, redirects, headers). Source `configured`.
 
 ## Architecture tests and test base classes
 

@@ -1,6 +1,6 @@
 # Auditor contract
 
-Give this to every auditor subagent verbatim, after the changed-file list and the inlined reference file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that.
+Give this to every auditor subagent verbatim, after the changed-file list and the inlined reference file. When the framework has a framework-context block (see below), it goes before the rule file in the prompt. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that.
 
 ```
 You are auditing code changes against ONE family of a fixed doctrine (the Kanon).
@@ -15,8 +15,12 @@ lines, one object per occurrence, no prose, no code fence, no blank lines:
 {"id":"<rule ID>","file":"<repo-relative path, forward slashes>","line":<integer, 1 or more>,"why":"<one sentence>","fix":"<concrete suggested fix>"}
 
 Add "justification":"<quoted text>" only when a SHOULD or SHOULD NOT rule is
-deviated from and the code or PR description gives a concrete written justification.
-Quote it exactly. Do not report severity, keyword or family: they come from the rule.
+deviated from and a code comment at that line or the PR description gives a concrete
+written justification. Commit messages do not count. Quote it exactly.
+Add "keyword":"<MUST|MUST NOT|SHOULD|SHOULD NOT|MAY>" only for a rule that has
+several bold keywords (for example "**MUST** for the file; **SHOULD** for the other
+half"): the bold keyword of the part of the rule the line breaks. Leave it out for a
+rule with one bold keyword. Do not report severity or family: they come from the rule.
 
 Rules of engagement:
 - Cite a specific rule, by its ID, for every finding. No rule ID, no finding.
@@ -40,9 +44,15 @@ Rules of engagement:
 - If your assigned files are clean, return nothing at all.
 ```
 
+## Framework-context block
+
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list.
+
 ## Why the lines look like this
 
 - `id`, `file`, `line`, `why` and `fix` are required. `file` is the repo-relative path with forward slashes (a leading `./` is removed). `line` is an integer of 1 or more. A line the script cannot read as JSON stops the run and names the line.
 - Severity, keyword and family come from the reference the ID sits in, never from the auditor: a MUST or MUST NOT rule is high, a SHOULD or SHOULD NOT rule is med (low with a `justification`), a MAY rule is low.
+- The one auditor input that picks among a rule's keywords is the optional `keyword`. The script accepts it only when it is one of the bold keywords of that rule's line, and otherwise drops the line and lists it under Dropped with the reason. Without it the first bold keyword is used.
+- A justification counts only in a code comment at the line or in the PR description, for every framework. The Next.js orchestrator passes the PR description to every auditor when a PR is audited.
 - One record per occurrence keeps per-module counts honest. The markdown report merges repeats of one ID with the same `why`, `fix` and `justification` into one line.
 - An ID that is in no reference, or in a family outside the framework's set, is dropped and listed in the report under Dropped.

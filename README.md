@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel and Symfony (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -17,36 +17,48 @@ Five folders, five different jobs:
 ## kanon/
 
 - `laravel-kanon`: the rulebook, loaded before writing code. Rules use MUST, SHOULD and
-  MAY (RFC 2119), split into 13 reference files by what you are writing. It overrides the
+  MAY (RFC 2119), split into 11 reference files by what you are writing, and it reads `php-core.md` and
+  `reliability.md` from `php-kanon`. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `kanon-pr-audit`: the audit, run after writing, for Laravel and Symfony diffs. It
+- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP and Next.js diffs. It
   checks a branch or diff against the reference files, one subagent per rule family,
   and takes each finding's severity from the rule's keyword. Every finding cites the
   rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch: canon-first
   reports a project conflict as a finding, project-first as a suggestion. It writes
   `findings.json`, validated against the schema in its `references/` folder.
-- `kanon-codebase-audit`: the whole-repo audit for Laravel and Symfony. It reads the
+- `kanon-codebase-audit`: the whole-repo audit for Laravel, Symfony, plain PHP and Next.js. It reads the
   git-churn hotspots first, pre-filters the other files with each rule's detect data, and
   writes the same findings JSON as `kanon-pr-audit`. Install it next to `kanon-pr-audit`
-  and `laravel-kanon` (and `symfony-kanon` for Symfony apps).
+  and `laravel-kanon` or `symfony-kanon`, plus `php-kanon`.
 - `kanon-drift`: compares two `findings.json` files from the same repo, such as this
   month's and last month's, and writes a report of new, fixed and still-open violations
   per rule and per module. A script does the counting, so the same files give the same
   report. Install it next to `kanon-pr-audit`, whose validator and schema it uses.
 - `laravel-kanon-audit`: now a pointer to `kanon-pr-audit`. It stays so existing
   installs and project templates that call `/laravel-kanon-audit` keep working.
-- `symfony-kanon`: the Kanon's Symfony rules, on top of the
-  `php-core.md` and `reliability.md` files it reads from `laravel-kanon`'s `references/`
-  folder, so install it next to `laravel-kanon`. `kanon-pr-audit` audits its code too.
+- `core-kanon`: the language-agnostic layer of the Kanon (`core.md`): the rules that hold in any
+  language, such as guard clauses and no swallowed exceptions. `core.md` is generated from the
+  catalog entries whose `scope` is `language-agnostic`; each keeps its ID and its words in its own
+  family's JSON file, and the generated files of those families no longer carry it. `php-kanon`
+  and `nextjs-kanon` read it from their `SKILL.md`, and `kanon-pr-audit` always audits it, under
+  the family `core`. Install it next to either.
+- `php-kanon`: the framework-agnostic PHP rules (`php-core.md` and `reliability.md`), loaded
+  before writing PHP in any project, plain PHP included. `laravel-kanon` and `symfony-kanon`
+  read the same two files from its `references/` folder, so install it next to either.
+  `kanon-pr-audit` audits its code too.
+- `symfony-kanon`: the Kanon's Symfony rules, on top of the `php-core.md` and `reliability.md`
+  files it reads from `php-kanon`'s `references/` folder, so install it next to `php-kanon`.
+  `kanon-pr-audit` audits its code too.
 - `nextjs-kanon`: the Kanon for the Next.js frontend of a product with its own API. Its
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
   of every rule.
-- `nextjs-kanon-audit`: the audit for `nextjs-kanon`. It checks a branch or diff against
-  the same rule files, routes each changed file by the files' `paths:` globs, runs one
-  subagent per rule file, takes each finding's severity from the rule's keyword, and cites
-  the rule's id on every finding. It is read-only.
+- `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app
+  against `nextjs-kanon`: it routes each changed file by the rule files' `paths:` globs, runs
+  one subagent per rule file, takes each finding's severity from the rule's keyword, and
+  writes `findings.json`. It stays so existing installs and project templates that call
+  `/nextjs-kanon-audit` keep working.
 - `standards-discovery`: reads a client's codebase and writes its conventions as a standards
   report and a project overlay (project-first mode). Six steps: check the client's AI policy
   record (`check-policy.py`, stops when the record is missing, incomplete or forbids the step),
@@ -59,11 +71,11 @@ Five folders, five different jobs:
   load` then copies the overlay into the working tree and hides it through `.git/info/exclude`.
   The record template is `kanon/standards-discovery/references/policy-record.md`.
 
-Install `laravel-kanon` and `kanon-pr-audit` together (and `symfony-kanon` for Symfony
-apps). Install `kanon-codebase-audit` with them: it imports `kanon-pr-audit`'s findings
+Install `laravel-kanon`, `core-kanon`, `php-kanon` and `kanon-pr-audit` together (`symfony-kanon` instead of
+`laravel-kanon` for Symfony apps). Install `kanon-codebase-audit` with them: it imports `kanon-pr-audit`'s findings
 script and reads the same references. The audit reads the rulebook's `references/`
-folder, so the folders must sit next to each other. Install `nextjs-kanon` and
-`nextjs-kanon-audit` together for the same reason.
+folder, so the folders must sit next to each other. For a Next.js app install `nextjs-kanon`, `core-kanon` and
+`kanon-pr-audit` together for the same reason (`php-kanon` is not needed).
 
 ### Changing a rule
 
@@ -160,12 +172,25 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - Per-project specifics (gates, review, scaffolding, local setup, cleanup) do not live
   here. Each repo keeps them at `.factory/playbook.md`, and `factory.md` reads that file at
   pick-up.
-- `scripts/pick-up.mjs`: `claim`, `release` and `list` for the Desktop scheduled task. A
+- `scripts/pick-up.mjs`: `claim`, `release`, `list` and `busy` for the Desktop scheduled task. A
   claim creates a lock dir in `~/.factory/locks/`, creates any missing factory labels in the
   repo, and labels the issue `factory-running`.
   `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
   <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
   for `/factory-run` whether or not it is armed.
+  `family --repo <owner/name> --issue <n>` prints `{ref, title, state, parent, children,
+  invalid}` for one issue (a relative is `{ref, number, title, state, labels}`, or
+  `{ref, number, state: "unreadable", error}`). `invalid` holds the tokens on its `Parent:` and
+  `Children:` lines that did not parse. It exits 1 with one line on stderr when the issue does
+  not exist, is a pull request, or gh fails.
+  `lint --repo <owner/name> [--repo ...]` reads every open `factory` issue of those repos and
+  prints a JSON array of problems, `[]` when there are none: `unparseable` (bad tokens on a
+  `Parent:`, `Children:` or `Depends on:` line), `missing-from-parent` (the parent's `Children:`
+  line does not list the issue), `parent-mismatch` (a listed child's `Parent:` line names another
+  issue or none) and `unreadable` (a parent or child that could not be read). It exits 0 with no
+  problems, 1 when it prints one (or gh fails), 2 on bad usage. A lint during a filing run
+  reports the children not yet on the parent's `Children:` line, because the run files the
+  children before it writes that line.
 - `scripts/capture-ui.mjs`: detect, capture, compose and markdown for UI evidence on factory
   plan comments and PRs. Reads a project's `.factory/ui-capture.json` and loads Playwright
   from the project worktree (or from `--playwright-from`), so it needs no install of its own.
@@ -204,22 +229,25 @@ writes them into the Desktop task folders.
 
 ## Install
 
-Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/`
-to use it in every project. Install `laravel-kanon`, `kanon-pr-audit` and
-`kanon-codebase-audit` side by side, and `nextjs-kanon` and `nextjs-kanon-audit` side by
-side. Install `symfony-kanon` next to `laravel-kanon` too, because it reads files from
-`laravel-kanon`'s `references/` folder.
+Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/` to
+use it in every project. Install `laravel-kanon`, `core-kanon`, `php-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`
+and `kanon-drift` side by side, and `nextjs-kanon`, `core-kanon` and `nextjs-kanon-audit` side by side.
+Install `symfony-kanon` next to `php-kanon` too, because it reads files from
+`php-kanon`'s `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
-of the Kanon catalog and reference files), the Kanon skills (`laravel-kanon`,
-`laravel-kanon-audit`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`kanon-pr-audit`, `kanon-codebase-audit`) and the scheduled task prompts, run the install
-script from a checkout of this repo:
+of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
+`laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
+`kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`) and the scheduled task prompts,
+run the install script from a checkout of this repo:
 
 ```
 node playbooks/scripts/install.mjs --source .
 ```
+
+The install script does not copy `kanon-compile`: it needs a `composer install` in its own
+folder first, and no factory run calls it yet, so copy it by hand where you use it.
 
 The first install runs the script from the checkout. Later runs use the installed copy,
 `node ~/.agents/playbooks/scripts/install.mjs --source <checkout>`. It fetches the checkout's
@@ -227,12 +255,12 @@ The first install runs the script from the checkout. Later runs use the installe
 from the commit, not the working tree, so a dirty checkout does not matter. It copies
 `playbooks/` into `~/.agents/playbooks/`, each of those skills into `~/.claude/skills/<name>/` and
 each task prompt into `~/.claude/scheduled-tasks/<name>/SKILL.md` and `factory/session/` into
-`~/.factory/session/.claude/`, writes the commit sha to
+`~/.factory/session/.claude/`, copies the `factory-shell` agent from that profile to `~/.claude/agents/factory-shell.md` too (only that file, so hand-started `/factory-run` sessions know the type), writes the commit sha to
 `~/.agents/playbooks/.installed-sha`, rewrites only files that changed, and never deletes a file. A file that a skill later drops or renames stays installed, so remove it by hand.
 It writes a task prompt only when the task folder exists, which Claude Desktop creates with the
 task, and lists a missing one under `skipped`. It creates the session profile folder itself. It refuses with exit 3 while a claim lock in
-`~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`
-or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
+`~/.factory/locks/` is live. Any lane's lock counts (a paused, resumable or stale one does not), so an install can be refused for as long as any lane holds a live one, and a merged change can lag several ticks. The lane's final message reports `refused`, and the next armed tick with no live lock installs it. Set `FACTORY_AGENTS_DIR`, `FACTORY_SKILLS_DIR`, `FACTORY_TASKS_DIR`,
+`FACTORY_CLAUDE_AGENTS_DIR` (default `~/.claude/agents`) or `FACTORY_HOME` to install somewhere else. For a single repository, copy `playbooks/` into its
 `.agents/playbooks/` by hand instead.
 
 After each PStack upgrade, run PStack's `check-playbooks.mjs` from the repository root. It

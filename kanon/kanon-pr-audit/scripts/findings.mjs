@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
-//   node findings.mjs --framework laravel|symfony --references <dir> [--references <dir>...]
+//   node findings.mjs --framework laravel|symfony|php|nextjs --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file>] --base <sha> --head <sha> --input <auditor.jsonl>
 //     --out-json <file> --out-report <file>
 //
@@ -13,15 +13,31 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.json');
 
-const BOLD_KEYWORD = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/;
+const BOLD_KEYWORDS = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/g;
 const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
 
+// 'core' is the language-agnostic layer (kanon/core-kanon/references/core.md): the active catalog entries of scope
+// language-agnostic, rendered as a view by kanon/scripts/catalog.mjs. Every framework requires it.
 export const FRAMEWORK_FAMILIES = {
   laravel: [
-    'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
+    'core', 'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
     'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'reliability', 'testing',
   ],
-  symfony: ['symfony', 'php-core', 'reliability'],
+  symfony: ['core', 'symfony', 'php-core', 'reliability'],
+  php: ['core', 'php-core', 'reliability'],
+  nextjs: [
+    'core', 'structure', 'data-and-rendering', 'types-and-tests', 'ui-a11y-seo', 'design-principles', 'access-and-security', 'tooling',
+    'axios', 'cmdk', 'heroicons', 'mutation-testing', 'plausible', 'radix', 'sentry', 'syntax-highlighting', 'turnstile',
+    'untrusted-content', 'cloudflare',
+  ],
+};
+
+// What each framework's --references folders are, for the message that names a missing family.
+const REFERENCE_HINT = {
+  laravel: 'core-kanon and php-kanon always, plus laravel-kanon for Laravel',
+  symfony: 'core-kanon and php-kanon always, plus symfony-kanon for Symfony',
+  php: 'core-kanon and php-kanon',
+  nextjs: 'core-kanon, plus nextjs-kanon/references, nextjs-kanon/references/add-ons and nextjs-kanon/references/overlays',
 };
 
 // ---- schema validator: a copy of the subset in kanon/scripts/catalog.mjs ------------------
@@ -162,7 +178,8 @@ export function validateFindingsFile(file, schemaPath = SCHEMA_PATH) {
 
 // ---- rules from the generated references --------------------------------------------------
 
-// Returns Map id -> { family, keyword | null }. Family is the reference file name without .md.
+// Returns Map id -> { family, keyword | null, keywords }. Family is the reference file name without .md.
+// `keywords` holds every bold keyword of the rule line in order; `keyword` is the first, or null when there is none.
 export function parseRules(dirs) {
   const rules = new Map();
   for (const dir of dirs) {
@@ -171,7 +188,8 @@ export function parseRules(dirs) {
       for (const line of readFileSync(path.join(dir, name), 'utf8').split('\n')) {
         const m = RULE_LINE.exec(line);
         if (m === null || rules.has(m[1])) continue;
-        rules.set(m[1], { family, keyword: BOLD_KEYWORD.exec(line)?.[1] ?? null });
+        const keywords = [...line.matchAll(BOLD_KEYWORDS)].map((k) => k[1]);
+        rules.set(m[1], { family, keyword: keywords[0] ?? null, keywords });
       }
     }
   }
@@ -315,8 +333,9 @@ export function parseKanonYml(text) {
 
 // ---- classification ------------------------------------------------------------------------
 
-export function moduleOf(file) {
+export function moduleOf(file, framework = 'laravel') {
   const f = file.replace(/^\.\//, '');
+  if (framework === 'nextjs') return /^src\/features\/([^/]+)\//.exec(f)?.[1] ?? null;
   const modules = /^(?:app|src)\/Modules\/([^/]+)\//.exec(f);
   if (modules) return modules[1];
   const top = /^(?:app|src)\/([^/]+)\//.exec(f);
@@ -351,6 +370,7 @@ export function readAuditorLines(text, file) {
     value.file = normalizeFile(value.file);
     if (value.file === '') throw new Error(`${where}: "file" must be a path`);
     if ('justification' in value && typeof value.justification !== 'string') throw new Error(`${where}: "justification" must be a string`);
+    if ('keyword' in value && typeof value.keyword !== 'string') throw new Error(`${where}: "keyword" must be a string`);
     out.push(value);
   }
   return out;
@@ -382,8 +402,11 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
       drop(`family ${rule.family} is not part of a ${framework} audit`);
     } else if (rule.keyword === null) {
       drop(`rule has no MUST, SHOULD or MAY keyword in ${rule.family}`);
+    } else if (line.keyword !== undefined && !rule.keywords.includes(line.keyword)) {
+      drop(`keyword ${JSON.stringify(line.keyword)} is not a bold keyword of ${line.id} (${rule.keywords.join(', ')})`);
     } else {
       seen.add(key);
+      const keyword = line.keyword ?? rule.keyword;
       const entry = effects.get(line.id);
       const effect = entry?.effect ?? null;
       const finding = {
@@ -391,9 +414,9 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
         family: rule.family,
         file: line.file,
         line: line.line,
-        module: moduleOf(line.file),
-        keyword: rule.keyword,
-        severity: severityOf(rule.keyword, line.justification),
+        module: moduleOf(line.file, framework),
+        keyword,
+        severity: severityOf(keyword, line.justification),
         kind: mode === 'project-first' && (effect === 'change' || effect === 'off') ? 'suggestion' : 'finding',
         overlay: effect,
         why: line.why,
@@ -507,7 +530,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
   }
   if (args.references.length === 0) throw new Error('missing --references');
-  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel or symfony');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php or nextjs');
   const known = FRAMEWORK_FAMILIES[args.framework];
   args.familyList = [];
   if (args.families !== 'none') {
@@ -566,7 +589,7 @@ function run(argv, options) {
     const have = loadedFamilies(rules);
     const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
     if (missing.length > 0) {
-      throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (laravel-kanon, and symfony-kanon for Symfony)`);
+      throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (${REFERENCE_HINT[args.framework]})`);
     }
     let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
     const notes = [...args.notes];

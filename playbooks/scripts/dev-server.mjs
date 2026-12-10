@@ -202,7 +202,8 @@ export function lockMatchesWorktree(lock, worktree) {
 
 export function isLiveClaim(claimedAt, nowMs) {
   const t = Date.parse(claimedAt);
-  return !Number.isNaN(t) && nowMs - t <= STALE_MS;
+  // Distance in both directions: a clock stepped back or a skewed file system leaves a future claimed_at.
+  return !Number.isNaN(t) && Math.abs(nowMs - t) <= STALE_MS;
 }
 
 // ---------- boundary (lsof, ps, kill, clock, filesystem) ----------
@@ -360,7 +361,8 @@ function portState(sys, o) {
     return { state: 'free' };
   }
   const holder = readJson(holderFile(o), undefined);
-  const live = holder ? holderIsLive(o, holder, sys.now()) : sys.now() - st.mtimeMs <= HOLDERLESS_GRACE_MS;
+  // Distance in both directions: a clock stepped back or a skewed file system leaves a future folder mtime.
+  const live = holder ? holderIsLive(o, holder, sys.now()) : Math.abs(sys.now() - st.mtimeMs) <= HOLDERLESS_GRACE_MS;
   return { state: live ? 'live' : 'stale', holder };
 }
 
@@ -373,6 +375,7 @@ const gone = (e) => e.code === 'ENOENT';
 // Returns the token when this call took the mutex, else undefined and the caller polls again.
 // Invariant: only the caller that unlinks <token>.owner may clear that generation, so a waiter
 // that judged an old generation stale cannot touch a newer one (its unlink finds no such file).
+// Staleness is judged by the owner file's distance from now in both directions.
 function tryTakeMutex(sys, o) {
   const mutex = mutexPath(o);
   const token = randomBytes(8).toString('hex');
@@ -390,7 +393,8 @@ function tryTakeMutex(sys, o) {
     const owner = readdirSync(mutex).find((f) => f.endsWith(OWNER_SUFFIX));
     if (owner === undefined) return undefined; // an owner is clearing it, or it was just cleared
     const modified = statSync(join(mutex, owner)).mtimeMs;
-    if (sys.now() - modified > TAKEOVER_MUTEX_MS) {
+    // Distance in both directions: a clock stepped back or a skewed file system leaves a future mtime.
+    if (Math.abs(sys.now() - modified) > TAKEOVER_MUTEX_MS) {
       unlinkSync(join(mutex, owner)); // one winner per generation, ENOENT for the rest
       dropMutexFolder(mutex);
     }
@@ -700,10 +704,9 @@ export function parseArgs(argv, env = process.env) {
     } else throw new UsageError(`unknown flag: ${f}`);
   }
   const lockFlags = ['--run-id', '--lane', '--lock-wait'];
-  const accepts = { start: lockFlags, lock: lockFlags, release: ['--run-id'], stop: [], reap: [] }[cmd];
-  for (const f of lockFlags) if (given.has(f) && !accepts.includes(f)) throw new UsageError(`${cmd} does not take ${f}`);
+  const accepts = { start: [...lockFlags, '--timeout'], lock: lockFlags, release: ['--run-id'], stop: [], reap: [] }[cmd];
+  for (const f of [...lockFlags, '--timeout']) if (given.has(f) && !accepts.includes(f)) throw new UsageError(`${cmd} does not take ${f}`);
   if (cmd === 'lock' || cmd === 'release') {
-    if (given.has('--timeout')) throw new UsageError(`${cmd} does not take --timeout`);
     if (!o.runId) throw new UsageError('--run-id is required');
     if (!given.has('--port')) throw new UsageError('--port is required');
     for (const f of ['--evidence', '--worktree']) if (given.has(f)) throw new UsageError(`${cmd} does not take ${f}`);

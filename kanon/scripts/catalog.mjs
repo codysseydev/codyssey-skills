@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Kanon catalog: validates kanon/catalog/<family>.json and writes each family's reference .md from it.
+// A row of families.json with a `view` (a catalog scope) instead of a `prefix` has no catalog file: its reference is
+// written from the active entries of that scope in the other families, which stop rendering them.
 //
 //   node kanon/scripts/catalog.mjs generate [--root <dir>]
 //   node kanon/scripts/catalog.mjs check [--root <dir>] [--base <ref>]
@@ -146,13 +148,33 @@ const isRule = (e) => typeof e === 'object' && e !== null && 'id' in e;
 export const headerLine = (family) =>
   `<!-- Generated from ${CATALOG_DIR}/${family}.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
 
+// Line 1 of a scope view's reference: it has no catalog file of its own.
+export const viewHeaderLine = (scope) =>
+  `<!-- Generated from the active "${scope}" entries of ${CATALOG_DIR} in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
+
+// Title and intro of a scope view's reference. The row in families.json carries no text.
+const VIEW_TEXT = {
+  'language-agnostic': {
+    title: 'Core Kanon: language-agnostic rules',
+    intro: [
+      'The rules that hold in any language. Each is an entry of the catalog family named in its heading and keeps that ID, keyword and wording; some are worded in the terms of the language they came from. A project reads this file through its own language skill, or directly through `core-kanon`.',
+    ],
+  },
+};
+
+// The scope -> view family map of the view rows: an active entry of a viewed scope belongs to the view's family.
+const viewFamilies = (views) => new Map(views.map((row) => [row.view, row.family]));
+
 // The text of DETECT_FILE: one object per active rule, sorted by ID, with `detect` copied verbatim.
-export function renderDetect(catalogs) {
+// An entry of a viewed scope is listed under the view's family, as the audit reports it.
+export function renderDetect(catalogs, views = []) {
   const rules = [];
+  const viewed = viewFamilies(views);
   for (const { catalog } of catalogs) {
     for (const { entry } of eachRule(catalog)) {
       if (entry.status !== 'active') continue;
-      const { id, family, keyword, detect } = entry;
+      const { id, keyword, detect } = entry;
+      const family = viewed.get(entry.scope) ?? entry.family;
       const item = { id, family, keyword };
       if (detect?.paths) item.paths = detect.paths;
       if (detect?.signals) item.signals = detect.signals;
@@ -165,27 +187,45 @@ export function renderDetect(catalogs) {
 }
 
 // Returns { text, ids } where ids[i] is the entry that line i belongs to (null before the first entry).
-export function render(catalog) {
-  const blocks = [[{ line: headerLine(catalog.family), id: null }], [{ line: `# ${catalog.title}`, id: null }]];
-  const paragraph = (text) => blocks.push([{ line: text, id: null }]);
-  catalog.intro.forEach(paragraph);
-  for (const section of catalog.sections) {
-    blocks.push([{ line: `## ${section.heading}`, id: null }]);
-    section.intro.forEach(paragraph);
-    const list = [];
-    let n = 0;
-    for (const entry of section.entries) {
-      if (isRule(entry) && entry.status !== 'active') continue;
-      n += 1;
-      const marker = section.list === 'numbered' ? `${n}.` : '-';
-      const id = isRule(entry) ? entry.id : null;
-      list.push({ line: `${marker} ${isRule(entry) ? `\`${entry.id}\` ${entry.rule}` : entry.note}`, id });
-      for (const item of isRule(entry) ? (entry.items ?? []) : []) {
-        list.push({ line: `${' '.repeat(marker.length === 1 ? 2 : marker.length + 1)}- ${item}`, id });
-      }
-    }
-    if (list.length > 0) blocks.push(list);
+// A family file with `paths` starts with the YAML frontmatter the Next.js audit routes by; it is line 1 of the file.
+function frontmatter(catalog) {
+  if (!Array.isArray(catalog.paths) || catalog.paths.length === 0) return [];
+  const quoted = catalog.paths.map((p) => `  - '${p.replaceAll("'", "''")}'`);
+  return [['---', 'paths:', ...quoted, '---'].map((line) => ({ line, id: null }))];
+}
+
+// The sub-bullets a `render_notes` family writes under a rule line, after the nested `items`.
+function noteLines(entry) {
+  const notes = [];
+  if (entry.condition !== undefined) notes.push(`Condition: ${entry.condition}`);
+  if (entry.why !== undefined) notes.push(`Why: ${entry.why}`);
+  for (const check of entry.checks ?? []) notes.push(`Check: ${check.coverage}`);
+  for (const source of entry.sources ?? []) notes.push(`Source: ${source}`);
+  if (entry.from !== undefined) notes.push(`From: ${entry.from}`);
+  if (entry.tags?.length > 0) notes.push(`Tags: ${entry.tags.join(', ')}`);
+  return notes;
+}
+
+// The lines of one list item: the rule line (or note), its table and its sub-bullets. `marker` is "-" or "N.".
+function itemLines(entry, catalog, marker) {
+  const lines = [];
+  const id = isRule(entry) ? entry.id : null;
+  const text = isRule(entry) ? `\`${entry.id}\` ${entry.title ? `**${entry.title}** ` : ''}${entry.rule}` : entry.note;
+  lines.push({ line: `${marker} ${text}`, id });
+  const indent = ' '.repeat(marker.length === 1 ? 2 : marker.length + 1);
+  const subs = isRule(entry) ? [...(entry.items ?? []), ...(catalog.render_notes ? noteLines(entry) : [])] : [];
+  // A table sits between the rule line and the sub-bullets, blank-line separated, with the list's indent.
+  if (isRule(entry) && entry.table?.length > 0) {
+    lines.push({ line: '', id });
+    for (const row of entry.table) lines.push({ line: `${indent}${row}`, id });
+    if (subs.length > 0) lines.push({ line: '', id });
   }
+  for (const sub of subs) lines.push({ line: `${indent}- ${sub}`, id });
+  return lines;
+}
+
+// Joins blocks with one blank line between them. A blank line belongs to the entry before it.
+function joinBlocks(blocks) {
   const lines = [];
   let last = null;
   for (const [i, block] of blocks.entries()) {
@@ -196,6 +236,52 @@ export function render(catalog) {
     }
   }
   return { text: lines.map((l) => l.line).join('\n') + '\n', ids: lines.map((l) => l.id) };
+}
+
+// `viewed` is the set of scopes a view row of families.json renders instead: an active entry of such a scope
+// is left out here, and appears in the view's reference.
+export function render(catalog, viewed = new Set()) {
+  const blocks = [
+    ...frontmatter(catalog),
+    [{ line: headerLine(catalog.family), id: null }],
+    [{ line: `# ${catalog.title}`, id: null }],
+  ];
+  const paragraph = (text) => blocks.push([{ line: text, id: null }]);
+  catalog.intro.forEach(paragraph);
+  for (const section of catalog.sections) {
+    if (section.heading !== undefined) blocks.push([{ line: `## ${section.heading}`, id: null }]);
+    section.intro.forEach(paragraph);
+    const list = [];
+    let n = 0;
+    for (const entry of section.entries) {
+      if (isRule(entry) && (entry.status !== 'active' || viewed.has(entry.scope))) continue;
+      n += 1;
+      list.push(...itemLines(entry, catalog, section.list === 'numbered' ? `${n}.` : '-'));
+    }
+    if (list.length > 0) blocks.push(list);
+  }
+  return joinBlocks(blocks);
+}
+
+// The reference of a view row: the active entries of its scope, grouped under their family's title in the order of
+// families.json, each rendered as its own family renders it.
+export function renderView(row, catalogs) {
+  const text = VIEW_TEXT[row.view] ?? { title: `Kanon: ${row.view} rules`, intro: [] };
+  const blocks = [
+    [{ line: viewHeaderLine(row.view), id: null }],
+    [{ line: `# ${text.title}`, id: null }],
+    ...text.intro.map((line) => [{ line, id: null }]),
+  ];
+  for (const { catalog } of catalogs) {
+    const list = [];
+    for (const { entry } of eachRule(catalog)) {
+      if (entry.status === 'active' && entry.scope === row.view) list.push(...itemLines(entry, catalog, '-'));
+    }
+    if (list.length === 0) continue;
+    blocks.push([{ line: `## ${catalog.title}`, id: null }]);
+    blocks.push(list);
+  }
+  return joinBlocks(blocks);
 }
 
 // ---- check -------------------------------------------------------------------------------
@@ -234,7 +320,10 @@ function readJson(file, problems, label) {
   }
 }
 
-function loadFamilies(root, problems) {
+// A row of families.json is a catalog row { family, prefix, reference } or a view row { family, reference, view }.
+// `view` names a scope of schema.json: the row's reference is rendered from the active entries of that scope in the
+// other families. A view row has no prefix and no catalog file of its own.
+function loadFamilies(root, problems, scopes) {
   const label = `${CATALOG_DIR}/families.json`;
   const rows = readJson(path.join(root, label), problems, label);
   if (rows === undefined) return [];
@@ -243,18 +332,31 @@ function loadFamilies(root, problems) {
     return [];
   }
   const good = [];
-  const seen = { family: new Map(), prefix: new Map(), reference: new Map() };
+  const seen = { family: new Map(), prefix: new Map(), reference: new Map(), view: new Map() };
   for (const [i, row] of rows.entries()) {
     const at = `${label}: row ${i}`;
-    const shape = ['family', 'prefix', 'reference'];
+    const isObject = typeof row === 'object' && row !== null && !Array.isArray(row);
+    if (isObject && Object.hasOwn(row, 'view') && Object.hasOwn(row, 'prefix')) {
+      problems.push(`${at}: a row has either a prefix or a view, never both`);
+      continue;
+    }
+    const isView = isObject && Object.hasOwn(row, 'view');
+    const shape = isView ? ['family', 'reference', 'view'] : ['family', 'prefix', 'reference'];
     const bad =
-      typeof row !== 'object' ||
-      row === null ||
+      !isObject ||
       Object.keys(row).sort().join() !== shape.join() ||
       shape.some((k) => typeof row[k] !== 'string') ||
-      !/^[A-Z]+$/.test(row.prefix);
+      (!isView && !/^[A-Z]+$/.test(row.prefix));
     if (bad) {
-      problems.push(`${at}: expected { family, prefix (A-Z), reference } and nothing else`);
+      problems.push(
+        isView
+          ? `${at}: expected { family, reference, view } and nothing else for a view row`
+          : `${at}: expected { family, prefix (A-Z), reference } and nothing else`
+      );
+      continue;
+    }
+    if (isView && !scopes.includes(row.view)) {
+      problems.push(`${at}: view "${row.view}" is not a scope of ${CATALOG_DIR}/schema.json (one of ${scopes.join(', ')})`);
       continue;
     }
     let unique = true;
@@ -337,8 +439,12 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
       problems.push(`${schemaLabel}: ${error.message}`);
     }
   }
-  const families = loadFamilies(root, problems);
-  const byFamily = new Map(families.map((row) => [row.family, row]));
+  const scopes = (usable && schema.$defs?.entry?.properties?.scope?.enum) || [];
+  const rows = loadFamilies(root, problems, scopes);
+  const views = rows.filter((row) => row.view !== undefined);
+  const viewByFamily = new Map(views.map((row) => [row.family, row]));
+  const viewed = new Set(views.map((row) => row.view));
+  const byFamily = new Map(rows.filter((row) => row.view === undefined).map((row) => [row.family, row]));
 
   const dir = path.join(root, CATALOG_DIR);
   const names = existsSync(dir)
@@ -368,7 +474,9 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
 
     const stem = name.slice(0, -'.json'.length);
     const row = byFamily.get(stem);
-    if (!row) problems.push(`${file}: family "${stem}" is not a row in ${CATALOG_DIR}/families.json`);
+    if (viewByFamily.has(stem)) {
+      problems.push(`${file}: family "${stem}" is a scope view in ${CATALOG_DIR}/families.json and has no catalog file`);
+    } else if (!row) problems.push(`${file}: family "${stem}" is not a row in ${CATALOG_DIR}/families.json`);
     if (catalog.family !== stem) {
       problems.push(`${file}: family is ${JSON.stringify(catalog.family)}, expected "${stem}" to match the file name`);
     }
@@ -381,7 +489,8 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
       }
       if (entry.family !== stem) problems.push(`${label}: family is "${entry.family}", expected "${stem}"`);
       const found = BOLD_KEYWORD.exec(entry.rule)?.[1];
-      if (found !== entry.keyword) {
+      // A deprecated entry is never rendered, so its note needs no bold keyword.
+      if (entry.status !== 'deprecated' && found !== entry.keyword) {
         const first = found ? `first bold keyword in rule is "${found}"` : 'rule has no bold keyword';
         problems.push(`${label}: keyword is "${entry.keyword}" but the ${first}`);
       }
@@ -404,7 +513,7 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
   if (!skipReferences) {
     for (const { catalog, row } of catalogs) {
       if (!row) continue;
-      const expected = render(catalog);
+      const expected = render(catalog, viewed);
       const refPath = path.join(root, row.reference);
       if (!existsSync(refPath)) {
         problems.push(`${row.reference}: missing; run "node kanon/scripts/catalog.mjs generate"`);
@@ -418,11 +527,27 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
         );
       }
     }
+    const inFamilyOrder = byFamilyOrder(rows, catalogs);
+    for (const row of views) {
+      const expected = renderView(row, inFamilyOrder);
+      const refPath = path.join(root, row.reference);
+      if (!existsSync(refPath)) {
+        problems.push(`${row.reference}: missing; run "node kanon/scripts/catalog.mjs generate"`);
+        continue;
+      }
+      const diff = firstDifference(readFileSync(refPath, 'utf8'), expected);
+      if (diff) {
+        const near = diff.id ? ` (${diff.id})` : '';
+        problems.push(
+          `${row.reference}: line ${diff.line}${near} differs from the "${row.view}" entries of ${CATALOG_DIR}; the file is generated, edit the catalog and run "node kanon/scripts/catalog.mjs generate"`
+        );
+      }
+    }
     if (catalogProblems === 0) {
       const detectPath = path.join(root, DETECT_FILE);
       if (!existsSync(detectPath)) {
         problems.push(`${DETECT_FILE}: missing; run "node kanon/scripts/catalog.mjs generate"`);
-      } else if (readFileSync(detectPath, 'utf8') !== renderDetect(catalogs)) {
+      } else if (readFileSync(detectPath, 'utf8') !== renderDetect(catalogs, views)) {
         problems.push(
           `${DETECT_FILE}: differs from ${CATALOG_DIR}; the file is generated, edit the catalog and run "node kanon/scripts/catalog.mjs generate"`
         );
@@ -440,23 +565,35 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
       }
     }
   }
-  return { problems, catalogs, ruleCount: seenIds.size };
+  return { problems, catalogs, rows, views, ruleCount: seenIds.size };
+}
+
+// The loaded catalogs in the order of the rows of families.json.
+function byFamilyOrder(rows, catalogs) {
+  return rows.flatMap((row) => catalogs.filter((c) => c.row === row));
 }
 
 // ---- commands ----------------------------------------------------------------------------
 
 function generate(root) {
-  const { problems, catalogs } = collectProblems(root, { skipReferences: true });
+  const { problems, catalogs, rows, views } = collectProblems(root, { skipReferences: true });
   if (problems.length > 0) return { problems, written: [] };
+  const viewed = new Set(views.map((row) => row.view));
   const written = [];
   for (const { catalog, row } of catalogs) {
     if (!row) continue;
     mkdirSync(path.dirname(path.join(root, row.reference)), { recursive: true });
-    writeFileSync(path.join(root, row.reference), render(catalog).text);
+    writeFileSync(path.join(root, row.reference), render(catalog, viewed).text);
+    written.push(row.reference);
+  }
+  const inFamilyOrder = byFamilyOrder(rows, catalogs);
+  for (const row of views) {
+    mkdirSync(path.dirname(path.join(root, row.reference)), { recursive: true });
+    writeFileSync(path.join(root, row.reference), renderView(row, inFamilyOrder).text);
     written.push(row.reference);
   }
   mkdirSync(path.dirname(path.join(root, DETECT_FILE)), { recursive: true });
-  writeFileSync(path.join(root, DETECT_FILE), renderDetect(catalogs));
+  writeFileSync(path.join(root, DETECT_FILE), renderDetect(catalogs, views));
   written.push(DETECT_FILE);
   return { problems: [], written };
 }

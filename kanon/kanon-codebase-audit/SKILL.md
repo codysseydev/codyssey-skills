@@ -1,7 +1,7 @@
 ---
 name: kanon-codebase-audit
 description: >-
-  The Kanon codebase audit: checks a whole Laravel or Symfony repository at HEAD against
+  The Kanon codebase audit: checks a whole Laravel, Symfony, plain PHP or Next.js repository at HEAD against
   the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, hotspot-first. Git churn picks the
   files that change most, only those get a deep read by the family auditors, and every
   other file is pre-filtered with the rules' detect data and listed, not read. Writes the
@@ -15,7 +15,7 @@ description: >-
 
 # Kanon codebase audit
 
-Audit a whole repository against the Kanon, the fixed doctrine in the `references/` folders of `laravel-kanon` and `symfony-kanon`. It is the whole-repo sibling of `kanon-pr-audit` and reuses its modes, auditor routing, `findings.mjs` and report. Every finding cites a rule ID.
+Audit a whole repository against the Kanon, the fixed doctrine in the `references/` folders of `core-kanon`, `php-kanon`, `laravel-kanon`, `symfony-kanon` and `nextjs-kanon`. It is the whole-repo sibling of `kanon-pr-audit` and reuses its modes, auditor routing, `findings.mjs` and report. Every finding cites a rule ID.
 
 Reading every file is too slow and too noisy, so the audit reads by churn: the files changed most in the last 12 months are the hotspots, and a hotspot gets a deep read by each family auditor whose rules could apply to it. Other files get a cheap pre-filter from each rule's `detect` data (`paths` globs and `signals` substrings). A pre-filtered file is listed with the rule IDs that matched and is marked "pre-filtered, not verified": no auditor reads it. The Coverage section of the report says exactly what was read, what was only pre-filtered and what was skipped, so a clean report is never read as "the repo is clean".
 
@@ -23,7 +23,7 @@ The mode (canon-first or project-first) works as in `kanon-pr-audit`. Say it in 
 
 ## Needs
 
-Install next to `kanon-pr-audit` and `laravel-kanon`, and next to `symfony-kanon` for Symfony apps. `<skill>` is this skill's folder, `<skills>` is the folder it is installed in (`.claude/skills` or `~/.claude/skills`), `<pr-skill>` is `<skills>/kanon-pr-audit`. `<repo>` is the audited repository root. `<scratch>` is a temp directory outside the repo. Node and git are required.
+Install next to `kanon-pr-audit`, `core-kanon` and `php-kanon`, plus `laravel-kanon` or `symfony-kanon` for the framework. For a Next.js app install it next to `kanon-pr-audit`, `core-kanon` and `nextjs-kanon`. `<skill>` is this skill's folder, `<skills>` is the folder it is installed in (`.claude/skills` or `~/.claude/skills`), `<pr-skill>` is `<skills>/kanon-pr-audit`. `<repo>` is the audited repository root. `<scratch>` is a temp directory outside the repo. Node and git are required.
 
 ## Workflow
 
@@ -40,12 +40,16 @@ git status --porcelain
 
 ### 2. Find the framework
 
-Read the root `composer.json` `require` as `kanon-pr-audit` step 2 does:
+Read the root `composer.json` and the root `package.json` at `<head-sha>` (`git show <head-sha>:composer.json`, `git show <head-sha>:package.json`), as `kanon-pr-audit` step 2 does. Only the repo root is read: no monorepo workspace is searched. `next` as a key of `dependencies`, `devDependencies` or `optionalDependencies` in `package.json` means Next.js; `peerDependencies` alone does not count.
 
-- `laravel/framework`: Laravel.
-- `symfony/framework-bundle`: Symfony.
-- Neither: stop and say the repo is not a Laravel or Symfony app.
-- Both: stop and ask the user which one to audit.
+- No root `composer.json` and no `next`: stop, say it is neither a Composer-based PHP repo nor a Next.js app (a Next.js audit needs a root `package.json` with `next` as a dependency), and audit nothing.
+- No root `composer.json`, `next` present: the framework is `nextjs`, with the family `core` and the 18 families of `nextjs-kanon` (seven core rule files, ten add-ons and the Cloudflare overlay; step 4 says which add-ons apply).
+- A root `composer.json` and `next` present: stop and ask the user which framework to audit (the PHP one or `nextjs`), whatever the `composer.json` requires. Do not audit both.
+- A root `composer.json`, no `next`: read its `require`:
+  - `laravel/framework`: Laravel.
+  - `symfony/framework-bundle`: Symfony.
+  - Neither: the framework is `php`, with the families `core`, `php-core` and `reliability`.
+  - Both: stop and ask the user which one to audit.
 
 ### 3. Read the mode at HEAD
 
@@ -58,18 +62,24 @@ Check the exit code of `git show`, not the file. On failure there is no file at 
 ### 4. Plan the reads
 
 ```bash
-node <skill>/scripts/hotspots.mjs plan --repo <repo> --framework laravel|symfony \
+node <skill>/scripts/hotspots.mjs plan --repo <repo> --framework laravel|symfony|php|nextjs \
   --detect <skill>/references/detect.json --routes <skill>/references/family-routes.json \
   [--since <YYYY-MM-DD>] [--top-percent <n>] --out <scratch>/coverage.json
 ```
 
 The script counts commits per in-scope file over the churn window (default: 12 months before the HEAD commit, or the full history when the repo is younger), takes the top 20% of files (at least 10; `--top-percent` and `--since` override) and routes each file to families. The routes come from the rules' `detect` data; a family that has rules with no `detect` also routes by file patterns, and such a file is labelled "routed by family fallback, not rule detect". A rule whose `detect` can never match counts as having none. While `php-core` has rules without `detect`, its fallback routes every PHP hotspot to the `php-core` auditor, so a PHP hotspot is never skipped; the Coverage section says so. Exit 2 means bad input: fix what the message names. Exit 1: stop and report the message.
 
+On a Next.js app the scope is different. A hotspot candidate is a file under `src/` or `app/` with a `.ts`, `.tsx`, `.js`, `.mjs` or `.css` extension, a root config file (`*.config.*`, `tsconfig*.json`, `package.json`, `wrangler.jsonc`), or any file outside `src/` and `app/` that the `paths:` of a Next.js rule file names. `pnpm-lock.yaml` and everything under `node_modules`, `.next`, `.open-next` and `.wrangler` are never in scope. The script reads the root `package.json` at HEAD and stops with exit 2 and a message naming what it needs when `next` is not a dependency. It decides which add-ons and the Cloudflare overlay apply by the detection table of `<pr-skill>/references/fan-out.md` ("Rule files") and routes only to the core families and the ones that apply. Every route comes from the family's `paths:` globs, read as git pathspecs anchored at the repo root (`app/**` does not match `src/app/page.tsx`), so a Next.js file is labelled "routed by family fallback, not rule detect". `coverage.json` carries a `nextjs` object (the stack facts and, for each add-on and the overlay, whether it applied and what was found or missing) and the Coverage section prints it under "Next.js".
+
 Read `<scratch>/coverage.json`. Its `families` object maps each family to the hotspot files to deep-read. A shallow clone cuts the history short (`shallow` is true): tell the user the hotspots are unreliable and suggest `git fetch --unshallow`.
 
 ### 5. Fan out
 
-Spawn one auditor per family in `coverage.json` `families`, as `<pr-skill>/references/fan-out.md` says: parallel, one message, `general-purpose` subagents, once per run, no worktrees. Each auditor gets only the files listed for its family, the verbatim text of only its own family's reference file (`<skills>/laravel-kanon/references/<family>.md`, or `<skills>/symfony-kanon/references/symfony.md` for the `symfony` family), `<repo>` (the top-level path), `<head-sha>`, and the contract in `references/auditor-contract-codebase.md`, verbatim. Do not hand an auditor the pre-filtered files or any other file. The families you spawn are exactly the keys of `families`: step 6 needs them.
+Spawn one auditor per family in `coverage.json` `families`, as `<pr-skill>/references/fan-out.md` says: parallel, one message, `general-purpose` subagents, once per run, no worktrees. Each auditor gets only the files listed for its family, the verbatim text of only its own family's reference file (`<skills>/core-kanon/references/core.md` for the family `core`, which every framework routes: its entries have no `detect`, so a PHP framework routes it to every PHP hotspot and a Next.js app to the files of `family-routes.json` `nextjs.core`; `<skills>/php-kanon/references/<family>.md` for `php-core` and `reliability`, `<skills>/laravel-kanon/references/<family>.md` for the other Laravel families, `<skills>/symfony-kanon/references/symfony.md` for the `symfony` family, and for Next.js `<skills>/nextjs-kanon/references/<family>.md` for the seven core families, `<skills>/nextjs-kanon/references/add-ons/<family>.md` for an add-on and `<skills>/nextjs-kanon/references/overlays/cloudflare.md` for the overlay), `<repo>` (the top-level path), `<head-sha>`, and the contract in `references/auditor-contract-codebase.md`, verbatim. On Next.js each prompt also carries the framework-context block of that contract, placed before the rule file; Laravel, Symfony and plain PHP pass none. Do not hand an auditor the pre-filtered files or any other file. The families you spawn are exactly the keys of `families`: step 6 needs them.
+
+#### Next.js stack facts and conditions
+
+The stack facts are in `coverage.json` `nextjs.stack` (from the root `next.config.*` at HEAD: Cache Components is on only when `cacheComponents` is `true`, the React Compiler only when `reactCompiler` is set). The conditions work as in `kanon-pr-audit` (`<pr-skill>/references/fan-out.md`, "Stack facts and conditions"): a rule entry may carry a `Condition:` sub-bullet in its rule file. For each entry of each applicable rule file (the core files and the add-ons and overlay with `applied: true`, whether or not a hotspot was routed to them), decide from the stack facts whether the condition holds. An entry whose condition does not hold goes into the "Not applied (condition)" list as `<id> (<setting found>)`, for example `DATA-001 (cacheComponents: true)`, and the auditors are told to report nothing under it (and, when a condition names only part of an entry, which part to skip). An entry whose condition holds is audited as usual and is not listed.
 
 If `families` is empty (no hotspot routed anywhere), spawn nothing, write an empty `<scratch>/auditor.jsonl` and pass `--families none` below.
 
@@ -78,26 +88,34 @@ If `families` is empty (no hotspot routed anywhere), spawn nothing, write an emp
 Write all auditors' JSON lines to `<scratch>/auditor.jsonl`, then run `kanon-pr-audit`'s script unchanged, with the audited HEAD as both ends:
 
 ```bash
-node <pr-skill>/scripts/findings.mjs --framework laravel|symfony \
-  --references <skills>/laravel-kanon/references \
-  --references <skills>/symfony-kanon/references \
+node <pr-skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
+  --references <skills>/core-kanon/references \
+  [--references <skills>/php-kanon/references] \
+  [--references <skills>/laravel-kanon/references | --references <skills>/symfony-kanon/references] \
+  [--references <skills>/nextjs-kanon/references \
+   --references <skills>/nextjs-kanon/references/add-ons \
+   --references <skills>/nextjs-kanon/references/overlays] \
   [--kanon-yml <scratch>/kanon.yml] \
   --families <family>,<family>|none \
   --note "codebase audit: churn since <window.since>, top <top_percent>% (<hotspot_count> hotspots, <d> deep-read)" \
+  [<the Next.js --note lines>] \
   --base <head-sha> --head <head-sha> \
   --input <scratch>/auditor.jsonl \
   --out-json <scratch>/findings.json --out-report <scratch>/report.md
 node <skill>/scripts/hotspots.mjs report --coverage <scratch>/coverage.json --out <scratch>/coverage.md
 ```
 
-The second `--references` (`symfony-kanon`) is required on a Symfony app and is left out on a Laravel app: the script stops when the references lack a family of the framework. `--families` is the keys of `coverage.json` `families`, or `none` when it is empty. `<window.since>`, `<top_percent>` and `<hotspot_count>` are fields of `coverage.json`; `<d>` is its `deep_count`, the number of files whose decision is `deep`. Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings or auditor lines: a bad or unclear auditor line is handled by re-prompting that one auditor, as `kanon-pr-audit` step 5 says.
+`core-kanon` is passed on every run, because the family `core` is required for every framework. `php-kanon` is passed on Laravel, Symfony and `php` runs. The second `--references` is `laravel-kanon` on a Laravel app or `symfony-kanon` on a Symfony app, and is left out on a `php` run. A `nextjs` run passes the three `nextjs-kanon` folders (the script reads only the top-level `.md` files of each) and no `php-kanon`. The script stops when the references lack a family of the framework, so a Next.js run needs all three folders even when an add-on was not audited.
+
+The Next.js `--note` lines, one each, are the header facts of `<pr-skill>/references/fan-out.md` that apply to a whole repo, in the wording of the Coverage section's "Next.js" block (in `<scratch>/coverage.md`): `Add-ons: <family (what was found)>, ... | none. Overlay: Cloudflare (<what was found>) | none`; `Checked, not applied: <family (what is missing)>, ... | none`; `Stack: Cache Components <on|off>, React Compiler <on|off>`; `Not applied (condition): <id (setting found)>, ... | none`. `--families` is the keys of `coverage.json` `families`, or `none` when it is empty. `<window.since>`, `<top_percent>` and `<hotspot_count>` are fields of `coverage.json`; `<d>` is its `deep_count`, the number of files whose decision is `deep`. Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only), 1 stop and report. Never hand-edit findings or auditor lines: a bad or unclear auditor line is handled by re-prompting that one auditor, as `kanon-pr-audit` step 5 says.
 
 Present `<scratch>/report.md` followed by `<scratch>/coverage.md`. Keep `findings.json` and `coverage.json`: the findings file has the same schema as a PR audit, so the two compare.
 
 ## Notes
 
-- Read-only: report, do not edit. Apply fixes only on request, following `laravel-kanon` (or `symfony-kanon`).
+- Read-only: report, do not edit. Apply fixes only on request, following `php-kanon` rules, plus `laravel-kanon` or `symfony-kanon` for the framework, or `nextjs-kanon` for a Next.js app, each with `core-kanon`.
 - Pre-filtered files are leads, not findings. Offer a deeper read of named files on request, with the same contract.
 - Detect signals that cannot match (placeholders, globs, multi-call chains, prose) are listed in the Coverage section so nobody assumes they ran.
 - The `references/detect.json` file is generated from the rule catalog in codysseydev/codyssey-skills, so change a rule's `detect` there, not in the copy.
+- Whole-repo audits read only the root `package.json` and `composer.json`. A Next.js monorepo is not searched for workspace apps.
 - For a branch, PR or diff, use `kanon-pr-audit`.

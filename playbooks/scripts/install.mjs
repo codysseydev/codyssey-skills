@@ -8,8 +8,9 @@
 // Without --ref it runs `git fetch -q origin` in the checkout and installs origin/main. With
 // --ref it does not fetch. Files come from the commit (`git ls-tree`, `git cat-file`), never from
 // the working tree, so a stale or dirty checkout does not matter. A file is written only when its
-// bytes or its executable bit differ, so a second run with nothing new moves no mtime. Nothing is
-// ever deleted. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
+// bytes or its executable bit differ, so a second run with nothing new moves no mtime. The install
+// deletes nothing except the named list of moved files (MOVED_FILES), and only a regular file that
+// sits in real folders inside the skills dir. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
 //
 // A task prompt is written only when its task folder exists. Claude Desktop creates that folder
 // when the task is created, so the install updates a task and never creates one. A missing task
@@ -19,6 +20,10 @@
 // $FACTORY_HOME/session/.claude/ and the install creates that folder. The owner points the three
 // pick-up tasks at $FACTORY_HOME/session once, in the Desktop UI.
 //
+// The `factory-shell` agent is also written to the user-scope folder ~/.claude/agents/, from the same
+// repo file. Hand-started `/factory-run` sessions run outside ~/.factory/session, so they only know the
+// type from there. Only that one file goes there, and no other file in that folder is touched.
+//
 // The install refuses while a running claim lock exists in $FACTORY_HOME/locks (the `running` state
 // of classifyLock in pick-up.mjs): a run's claim and release must not see two versions of the
 // scripts. A lock that is paused or resumable (its run stopped at the Claude usage limit) or stale
@@ -26,8 +31,8 @@
 // FACTORY_CLAUDE_PROJECTS (default ~/.claude/projects).
 //
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
-// FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_HOME (default ~/.factory; the
-// session profile goes to its session/.claude/).
+// FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_CLAUDE_AGENTS_DIR (default
+// ~/.claude/agents), FACTORY_HOME (default ~/.factory; the session profile goes to its session/.claude/).
 // One JSON object on stdout, errors on stderr.
 // Exit 0 installed (also when nothing changed), 1 unexpected error, 2 bad usage, 3 refused.
 import { execFileSync } from 'node:child_process';
@@ -41,16 +46,19 @@ import { fileURLToPath } from 'node:url';
 import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
-export const KANON_SKILLS = ['kanon-codebase-audit', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'standards-discovery', 'symfony-kanon'];
-export const KANON_SNAPSHOT = ['catalog', 'laravel-kanon/references', 'symfony-kanon/references'];
+export const KANON_SKILLS = ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon'];
+export const KANON_SNAPSHOT = ['catalog', 'core-kanon/references', 'laravel-kanon/references', 'php-kanon/references', 'symfony-kanon/references'];
+// Files that moved to another skill folder, relative to the skills dir. The install deletes these and nothing else.
+export const MOVED_FILES = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
-// The only place the install list lives: a path prefix in the commit -> its folder on disk.
+// The only place the install list lives: a path prefix in the commit -> its folder on disk, or one
+// exact file (`file`) -> its folder, written under its base name.
 // One repo file can match several entries (a Kanon skill's references/ file is in its skill folder and
 // in the standards-discovery snapshot), and it installs to every matching folder.
-export function installMap({ agentsDir, skillsDir, tasksDir, stateDir }) {
+export function installMap({ agentsDir, skillsDir, tasksDir, stateDir, claudeAgentsDir }) {
   return [
     { prefix: 'playbooks/', dir: join(agentsDir, 'playbooks') },
     ...FACTORY_SKILLS.map((name) => ({ prefix: `factory/${name}/`, dir: join(skillsDir, name) })),
@@ -59,6 +67,7 @@ export function installMap({ agentsDir, skillsDir, tasksDir, stateDir }) {
     ...KANON_SNAPSHOT.map((path) => ({ prefix: `kanon/${path}/`, dir: join(skillsDir, 'standards-discovery', 'kanon', path) })),
     ...FACTORY_TASKS.map((name) => ({ prefix: `scheduled-tasks/${name}/`, dir: join(tasksDir, name), existingOnly: true })),
     { prefix: 'factory/session/', dir: join(stateDir, 'session', '.claude') },
+    { file: 'factory/session/agents/factory-shell.md', dir: claudeAgentsDir },
   ];
 }
 
@@ -76,6 +85,7 @@ export function makeDeps(env = process.env) {
     agentsDir: env.FACTORY_AGENTS_DIR || join(homedir(), '.agents'),
     skillsDir: env.FACTORY_SKILLS_DIR || join(homedir(), '.claude', 'skills'),
     tasksDir: env.FACTORY_TASKS_DIR || join(homedir(), '.claude', 'scheduled-tasks'),
+    claudeAgentsDir: env.FACTORY_CLAUDE_AGENTS_DIR || join(homedir(), '.claude', 'agents'),
     git: defaultGit,
     now: () => Date.now(),
     claudeProjects: env.FACTORY_CLAUDE_PROJECTS || join(homedir(), '.claude', 'projects'),
@@ -133,13 +143,13 @@ export function planInstall(d, { source, sha }) {
     const m = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(rec);
     if (!m) throw new Error(`cannot parse ls-tree entry: ${rec}`);
     const [, mode, type, blob, src] = m;
-    const targets = map.filter((t) => src.startsWith(t.prefix) && !skipped.includes(t.dir));
+    const targets = map.filter((t) => (t.file ? src === t.file : src.startsWith(t.prefix)) && !skipped.includes(t.dir));
     if (!targets.length) continue;
     if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) {
       throw new Error(`${src} is a ${type} with mode ${mode}; only regular files install`);
     }
     for (const target of targets) {
-      const dest = join(target.dir, src.slice(target.prefix.length));
+      const dest = join(target.dir, target.file ? basename(src) : src.slice(target.prefix.length));
       const destDir = dirname(dest);
       if (!checkedDirs.has(destDir)) {
         if (!isInside(realRoots.get(target.dir), realPathOfNearest(destDir))) {
@@ -172,7 +182,22 @@ function syncFile(dest, bytes, executable) {
   return true;
 }
 
-// -> {status: 'refused', locks} | {status: 'installed', sha, changed: [dest paths], skipped: [dirs]}
+// Deletes the moved files that are still installed and returns their paths. A file is left alone
+// unless every folder above it is a real folder (no symlink) and the file itself is a regular file.
+function removeMoved({ skillsDir }) {
+  const root = realPathOfNearest(skillsDir);
+  const removed = [];
+  for (const rel of MOVED_FILES) {
+    const path = join(skillsDir, rel);
+    if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
+    if (realPathOfNearest(dirname(path)) !== join(root, dirname(rel))) continue;
+    rmSync(path);
+    removed.push(path);
+  }
+  return removed;
+}
+
+// -> {status: 'refused', locks} | {status: 'installed', sha, changed: [dest paths], skipped: [dirs], removed: [paths]}
 export function install(d, { source, ref }) {
   const refusal = () => {
     const locks = liveLocks(d);
@@ -199,8 +224,9 @@ export function install(d, { source, ref }) {
   for (const { e, bytes } of items) {
     if (syncFile(e.dest, bytes, e.mode === '100755')) changed.push(e.dest);
   }
+  const removed = removeMoved(d);
   if (syncFile(shaFile(d), Buffer.from(`${sha}\n`), false)) changed.push(shaFile(d));
-  return { status: 'installed', sha, changed, skipped };
+  return { status: 'installed', sha, changed, skipped, removed };
 }
 
 // ---------- CLI ----------

@@ -7,11 +7,13 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, install, makeDeps } from './install.mjs';
+import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, MOVED_FILES, install, makeDeps } from './install.mjs';
 
 // The real ~/.claude/scheduled-tasks holds the live Desktop task prompts. Every run below gets its
 // own FACTORY_TASKS_DIR; this default only catches a run that forgets it.
 process.env.FACTORY_TASKS_DIR = mkdtempSync(join(tmpdir(), 'install-tasks-'));
+// Same for the user-scope agents folder (~/.claude/agents).
+process.env.FACTORY_CLAUDE_AGENTS_DIR = mkdtempSync(join(tmpdir(), 'install-claude-agents-'));
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const REPO = join(dirname(SCRIPT), '..', '..');
@@ -53,10 +55,12 @@ const baseFiles = (v) => [
   ...KANON_SKILLS.map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/standards-discovery/scripts/check-policy.py', `check-policy ${v}\n`],
   ['kanon/catalog/families.json', `families ${v}\n`],
-  ['kanon/laravel-kanon/references/php-core.md', `php-core ${v}\n`],
+  ['kanon/php-kanon/references/php-core.md', `php-core ${v}\n`],
+  ['kanon/core-kanon/references/core.md', `core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ...['kanon-codebase-audit', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ...['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
+  ['kanon/kanon-drift/scripts/drift.mjs', `drift ${v}\n`],
   ['kanon/not-listed/SKILL.md', 'not listed\n'],
   ['factory/event-model/scripts/check.py', `check ${v}\n`],
   ['factory/not-listed/SKILL.md', 'not listed\n'],
@@ -83,13 +87,14 @@ function fixture() {
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
   const home = join(root, 'home');
+  const claudeAgentsDir = join(root, 'claude-agents'); // not created, so an install has to create it
   const projects = join(root, 'projects');
   for (const dir of [agentsDir, skillsDir, home]) mkdirSync(dir);
   for (const name of FACTORY_TASKS) mkdirSync(join(tasksDir, name), { recursive: true });
   const runScript = (script, ...args) => {
     const r = spawnSync('node', [script, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir, FACTORY_CLAUDE_PROJECTS: projects },
+      env: { ...process.env, FACTORY_HOME: home, FACTORY_AGENTS_DIR: agentsDir, FACTORY_SKILLS_DIR: skillsDir, FACTORY_TASKS_DIR: tasksDir, FACTORY_CLAUDE_AGENTS_DIR: claudeAgentsDir, FACTORY_CLAUDE_PROJECTS: projects },
     });
     let out;
     try {
@@ -101,7 +106,7 @@ function fixture() {
   };
   const run = (...args) => runScript(SCRIPT, ...args);
   const sessionDir = join(home, 'session', '.claude');
-  return { root, bare, seed, source, projects, agentsDir, skillsDir, tasksDir, home, sessionDir, sha1, run, runScript };
+  return { root, bare, seed, source, projects, agentsDir, skillsDir, tasksDir, claudeAgentsDir, home, sessionDir, sha1, run, runScript };
 }
 
 const read = (...p) => readFileSync(join(...p), 'utf8');
@@ -133,6 +138,7 @@ const nothingWritten = (f) => {
   assert.deepEqual(listFiles(f.agentsDir), []);
   assert.deepEqual(listFiles(f.skillsDir), []);
   assert.deepEqual(listFiles(f.tasksDir), []);
+  assert.deepEqual(listFiles(f.claudeAgentsDir), []);
   assert.deepEqual(readdirSync(f.tasksDir).sort(), [...FACTORY_TASKS].sort());
   assert.ok(!existsSync(join(f.home, 'session')));
 };
@@ -148,8 +154,9 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
   for (const name of [...FACTORY_SKILLS, ...KANON_SKILLS]) assert.equal(read(f.skillsDir, name, 'SKILL.md'), `${name} v1\n`);
   assert.equal(read(f.skillsDir, 'standards-discovery/scripts/check-policy.py'), 'check-policy v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/catalog/families.json'), 'families v1\n');
-  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'), 'php-core v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'), 'php-core v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'), 'symfony v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'), 'core v1\n');
   assert.equal(read(f.skillsDir, 'event-model/scripts/check.py'), 'check v1\n');
   assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), `${f.sha1}\n`);
   assert.ok(statSync(join(f.agentsDir, 'playbooks/scripts/run.sh')).mode & 0o100, 'executable bit kept');
@@ -158,19 +165,20 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
   assert.ok(out.changed.includes(join(f.agentsDir, 'playbooks/.installed-sha')));
   assert.equal(
     out.changed.length,
-    listFiles(f.agentsDir).length + listFiles(f.skillsDir).length + listFiles(f.tasksDir).length + listFiles(f.sessionDir).length,
+    listFiles(f.agentsDir).length + listFiles(f.skillsDir).length + listFiles(f.tasksDir).length + listFiles(f.sessionDir).length
+      + listFiles(f.claudeAgentsDir).length,
   );
 });
 
 test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
-  assert.deepEqual([...KANON_SKILLS].sort(), ['kanon-codebase-audit', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'standards-discovery', 'symfony-kanon']);
+  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
   assert.deepEqual(
     [
-      readOrNull(f.skillsDir, 'laravel-kanon/references/php-core.md'),
-      readOrNull(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'php-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'),
     ],
     ['php-core v1\n', 'php-core v1\n'],
   );
@@ -181,10 +189,21 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
     ],
     ['symfony v1\n', 'symfony v1\n'],
   );
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'core-kanon/SKILL.md'),
+      readOrNull(f.skillsDir, 'core-kanon/references/core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'),
+    ],
+    ['core-kanon v1\n', 'core v1\n', 'core v1\n'],
+  );
+  assert.equal(readOrNull(f.skillsDir, 'php-kanon/SKILL.md'), 'php-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon-audit/SKILL.md'), 'nextjs-kanon-audit v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-drift/SKILL.md'), 'kanon-drift v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-drift/scripts/drift.mjs'), 'drift v1\n');
 });
 
 test('a dirty working tree in the source is not installed', () => {
@@ -233,6 +252,7 @@ test('a second run with nothing new changes no file and no mtime', () => {
     ...listFiles(f.skillsDir).map((p) => join(f.skillsDir, p)),
     ...listFiles(f.tasksDir).map((p) => join(f.tasksDir, p)),
     ...listFiles(f.sessionDir).map((p) => join(f.sessionDir, p)),
+    ...listFiles(f.claudeAgentsDir).map((p) => join(f.claudeAgentsDir, p)),
   ];
   for (const file of files) utimesSync(file, old, old);
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
@@ -403,12 +423,13 @@ test('usage errors exit 2 and write nothing', () => {
 
 // install() with a git dep that wraps the real one, for failures the CLI cannot be made to hit.
 function depsWith(f, wrap) {
-  const real = makeDeps({ FACTORY_TASKS_DIR: f.tasksDir }).git;
+  const real = makeDeps({ FACTORY_TASKS_DIR: f.tasksDir, FACTORY_CLAUDE_AGENTS_DIR: f.claudeAgentsDir }).git;
   return {
     stateDir: f.home,
     agentsDir: f.agentsDir,
     skillsDir: f.skillsDir,
     tasksDir: f.tasksDir,
+    claudeAgentsDir: f.claudeAgentsDir,
     git: (args) => wrap(args, real),
     now: () => Date.now(),
   };
@@ -605,6 +626,70 @@ test('a rerun leaves the installed profile and its mtime alone', () => {
   for (const file of files) assert.equal(statSync(file).mtimeMs, old.getTime(), file);
 });
 
+const SHELL_SRC = 'factory/session/agents/factory-shell.md';
+
+test('installs factory-shell.md into the user-scope agents folder, creating the folder, and nothing else', () => {
+  const f = fixture();
+  assert.ok(!existsSync(f.claudeAgentsDir));
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  const dest = join(f.claudeAgentsDir, 'factory-shell.md');
+  assert.deepEqual(listFiles(f.claudeAgentsDir), ['factory-shell.md']);
+  assert.ok(readFileSync(dest).equals(repoProfile(SHELL_SRC)));
+  assert.ok(out.changed.includes(dest));
+});
+
+test('a rerun leaves the user-scope factory-shell.md and its mtime alone', () => {
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  const dest = join(f.claudeAgentsDir, 'factory-shell.md');
+  const old = new Date('2020-01-01T00:00:00Z');
+  utimesSync(dest, old, old);
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual(out.changed, []);
+  assert.equal(statSync(dest).mtimeMs, old.getTime());
+});
+
+test('a changed factory-shell.md source updates the profile copy and the user-scope copy', () => {
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  commit(f.seed, [[SHELL_SRC, 'new shell body\n']], 'v2 shell');
+  git(f.seed, 'push', '-q', 'origin', 'main');
+  const { code, out } = f.run('--source', f.source);
+  assert.equal(code, 0);
+  const profileCopy = join(f.sessionDir, 'agents/factory-shell.md');
+  const userCopy = join(f.claudeAgentsDir, 'factory-shell.md');
+  assert.equal(read(profileCopy), 'new shell body\n');
+  assert.equal(read(userCopy), 'new shell body\n');
+  assert.ok(out.changed.includes(profileCopy));
+  assert.ok(out.changed.includes(userCopy));
+});
+
+test('other files in the user-scope agents folder are left alone', () => {
+  const f = fixture();
+  const other = join(f.claudeAgentsDir, 'other.md');
+  put(f.claudeAgentsDir, 'other.md', 'mine\n');
+  const old = new Date('2020-01-01T00:00:00Z');
+  utimesSync(other, old, old);
+  const { code } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.equal(read(other), 'mine\n');
+  assert.equal(statSync(other).mtimeMs, old.getTime());
+  assert.deepEqual(listFiles(f.claudeAgentsDir), ['factory-shell.md', 'other.md']);
+});
+
+test('a user-scope agents folder that is a symlink exits 1 and the link target is untouched', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  mkdirSync(elsewhere);
+  symlinkSync(elsewhere, f.claudeAgentsDir);
+  const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 1);
+  assert.match(stderr, /symlink/);
+  assert.deepEqual(listFiles(elsewhere), []);
+});
+
 test('the repo profile keeps pstack, allows report-stage and sentry, and sets only enabledPlugins, allowedMcpServers and autoMemoryEnabled', () => {
   const settings = JSON.parse(repoProfile('factory/session/settings.json'));
   const off = Object.entries(settings.enabledPlugins).filter(([, on]) => on !== false);
@@ -626,4 +711,53 @@ test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {
   assert.match(front[1], /^tools: Bash$/m);
   assert.match(front[1], /^omitClaudeMd: true$/m);
   assert.doesNotMatch(front[1], /^(hooks|permissionMode|mcpServers):/m);
+});
+
+const MOVED = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
+const seedLaravelRefs = (f) => {
+  for (const name of ['php-core.md', 'reliability.md', 'testing.md']) put(f.skillsDir, `laravel-kanon/references/${name}`, `old ${name}\n`);
+};
+
+test('MOVED_FILES names exactly the two files that moved to php-kanon', () => {
+  assert.deepEqual([...MOVED_FILES].sort(), MOVED);
+});
+
+test('the install deletes the two moved files from laravel-kanon, keeps the rest, and a second run removes nothing', () => {
+  const f = fixture();
+  seedLaravelRefs(f);
+  const first = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(first.code, 0);
+  assert.deepEqual([...first.out.removed].sort(), MOVED.map((p) => join(f.skillsDir, p)));
+  for (const p of MOVED) assert.ok(!existsSync(join(f.skillsDir, p)), `${p} removed`);
+  assert.equal(read(f.skillsDir, 'laravel-kanon/references/testing.md'), 'old testing.md\n');
+  assert.equal(read(f.skillsDir, 'php-kanon/references/php-core.md'), 'php-core v1\n');
+  const second = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(second.code, 0);
+  assert.deepEqual(second.out.removed, []);
+  assert.deepEqual(second.out.changed, []);
+});
+
+test('a symlinked laravel-kanon folder is refused and the link target keeps its files', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  put(elsewhere, 'references/php-core.md', 'precious\n');
+  symlinkSync(elsewhere, join(f.skillsDir, 'laravel-kanon'));
+  const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 1);
+  assert.match(stderr, /symlink/);
+  assert.equal(read(elsewhere, 'references/php-core.md'), 'precious\n');
+});
+
+test('a symlinked laravel-kanon/references folder is not deleted through', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  put(elsewhere, 'php-core.md', 'precious\n');
+  put(elsewhere, 'reliability.md', 'precious\n');
+  mkdirSync(join(f.skillsDir, 'laravel-kanon'));
+  symlinkSync(elsewhere, join(f.skillsDir, 'laravel-kanon/references'));
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual(out.removed, []);
+  assert.equal(read(elsewhere, 'php-core.md'), 'precious\n');
+  assert.equal(read(elsewhere, 'reliability.md'), 'precious\n');
 });

@@ -49,6 +49,7 @@ SOURCE_KINDS = {
         r"(.*/)?\.php-cs-fixer(\.dist)?\.php", r"(.*/)?pint\.json", r"(.*/)?\.?phpcs\.xml(\.dist)?",
         r"(.*/)?phpstan(\.dist)?\.neon(\.dist)?", r"(.*/)?deptrac\.ya?ml", r"(.*/)?phparkitect\.php", r"(.*/)?rector\.php",
         r"(.*/)?eslint\.config\.(js|mjs|cjs|ts|mts|cts)", r"(.*/)?\.eslintrc(\.(js|cjs|json|ya?ml))?",
+        r"(.*/)?\.oxlintrc\.json", r"(.*/)?oxlint\.config\.(js|mjs|cjs|ts|mts|cts)",
     ],
     "ci": [r"\.github/workflows/.*\.ya?ml", r"\.gitlab-ci\.yml", r"bitbucket-pipelines\.yml", r"Jenkinsfile"],
     "scripts": [r"(.*/)?composer\.json", r"(.*/)?package\.json"],
@@ -59,6 +60,7 @@ SOURCE_KINDS = {
     "framework_config": [
         r"config/packages/.*\.(ya?ml|php)", r"config/routes\.[a-z]+", r"config/routes/.*\.(ya?ml|php|xml)",
         r"config/services(_[a-z]+)?\.(ya?ml|php|xml)", r"config/bundles\.php",
+        r"(.*/)?tsconfig(\.[A-Za-z0-9_-]+)?\.json", r"(.*/)?next\.config\.(js|mjs|cjs|ts|mts|cts)",
     ],
 }
 SOURCE_RE = {kind: [re.compile(p) for p in patterns] for kind, patterns in SOURCE_KINDS.items()}
