@@ -1,0 +1,32 @@
+{
+  "family": "php-core",
+  "title": "Fixture php-core",
+  "intro": ["Fixture catalog for the kanon-explain tests."],
+  "sections": [
+    {
+      "intro": [],
+      "list": "numbered",
+      "entries": [
+        {
+          "id": "CORE-001",
+          "family": "php-core",
+          "scope": "language-agnostic",
+          "keyword": "MUST NOT",
+          "rule": "A function MUST NOT swallow an exception silently.",
+          "why": "A swallowed exception hides the failure from the caller and from the logs.",
+          "status": "active"
+        },
+        {
+          "id": "TEST-001",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MAY",
+          "rule": "A test MAY use a data provider.",
+          "examples": { "good": "#[DataProvider('cases')]\npublic function testIt(): void {}" },
+          "sources": ["https://codyssey.dev/quick-tips/fixture-tip"],
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}
