@@ -4,7 +4,7 @@
 
 Applies to: Eloquent models (with their observers, accessors and casts), enums, domain events, value objects/DTOs, specifications, read models, exceptions.
 
-Lane boundaries: exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.
+Lane boundaries: exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here; ORCH-006 in `orchestration-di.md` repeats the lookup rule and is marked `duplicate_of` MD-030. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.
 
 ## Eloquent models
 
@@ -59,7 +59,7 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 ## Exceptions
 
 - `MD-029` Each module **MUST** have a base exception with `render(): JsonResponse`; concrete domain exceptions extend it and override the status code. Exceptions render themselves; controllers never catch them.
-- `MD-030` A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Custom exceptions are reserved for genuine domain errors needing a specific status or message.
+- `MD-030` A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. Custom exceptions are reserved for genuine domain errors needing a specific status or message.
 - `MD-031` An outcome the caller handles in the same flow (try the next coupon, show a price without discount) **SHOULD** be returned as a Result object: a `final readonly` result value object (see DTOs and value objects above). A broken rule that ends the use case **MUST** throw a domain exception, which still renders itself per the base-exception rule above.
 - `MD-032` Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`).
 - `MD-034` A domain exception for a rule the current state breaks (already cancelled, has active reservations) **SHOULD** render 409; 422 stays for invalid input.
