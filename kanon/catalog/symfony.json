@@ -3276,6 +3276,48 @@
               "package": "zenstruck/foundry 2.9+"
             }
           ],
+          "provenance": [
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "The main feature of Foundry 2.9 is the deprecation of the `Factories` and `ResetDatabase` traits",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "<bootstrap class=\"Zenstruck\\Foundry\\PHPUnit\\FoundryExtension\"/>",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "- replace all the `use ResetDatabase;` statements by a `#[\\Zenstruck\\Foundry\\Attribute\\ResetDatabase]` attribute",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
+              "quote": "The PHPUnit extension mechanism was introduced in PHPUnit 10.",
+              "package": "phpunit/phpunit 10+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/docs/index.rst",
+              "quote": "``#[ResetDatabase]`` attribute was added in Foundry 2.9 and requires at least",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Attribute/ResetDatabase.php",
+              "quote": "#[\\Attribute(\\Attribute::TARGET_CLASS)]",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Test/ResetDatabase.php",
+              "quote": "Trait \"%s\" is deprecated and will be removed in Foundry 3.",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Test/Factories.php",
+              "quote": "Trait %s is deprecated and will be removed in Foundry 3.",
+              "package": "zenstruck/foundry 2.9+"
+            }
+          ],
           "lane_note": "Laravel counterpart: TEST-004 (database refreshed per test).",
           "status": "active"
         },
