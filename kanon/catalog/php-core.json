@@ -42,7 +42,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "lane_note": "The Laravel calls (`app()`, `resolve()`, facades, helpers) are owned by `orchestration-di.md`; the plain-PHP file shape is in this family's File shape section. Laravel overlay: ORCH-008 (its `app()`, `resolve()`, `collect()` item).",
           "status": "active"
@@ -382,6 +384,9 @@
             "bad": "// Three names for one concept, and no glossary to settle which is right.\nfinal class Booking {}\nfinal class StayOrder {}\nfinal class Reservation {}",
             "good": "// docs/glossary.md\n// | Term        | Meaning                                         |\n// | Reservation | A guest's claim on a room type for a date range |\n// | Stay        | The nights a guest actually spends in a room    |\nfinal class Reservation {}\nfinal class Stay {}"
           },
+          "sources": [
+            "OpenSpec and Claude Code: Write the Plan Before the Code https://codyssey.dev/insights/write-the-plan-before-claude-code-writes-the-code"
+          ],
           "lane_note": "Laravel counterpart: ARCH-004. The Laravel entry says \"a slice that introduces a new context\"; the php-core wording says \"a change\" because a slice is a Laravel vertical-slice term.",
           "status": "candidate"
         },
@@ -537,7 +542,9 @@
           "sources": [
             "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "lane_note": "Laravel counterpart: MD-012. Its allowed-trait list (`HasFactory`, `SoftDeletes`, `RefreshDatabase`) is Laravel-only and stays there; php-core allows framework and package traits without naming any. This rule newly binds Symfony: SYM-110 only says the Foundry `ResetDatabase` and `Factories` traits are deprecated.",
           "status": "candidate"
@@ -833,7 +840,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "lane_note": "Laravel counterpart: MD-025. Symfony counterpart: none.",
           "status": "candidate"
@@ -1233,7 +1242,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live",
+            "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now"
           ],
           "status": "active"
         },
@@ -1274,6 +1284,25 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
           ],
           "status": "active"
+        },
+        {
+          "id": "PHP-076",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A method that passes request, command or domain data between application or domain classes **MUST NOT** take or return an associative array of fixed named keys; it **MUST** use a typed DTO or value object. A list of same-shaped rows, such as report rows, **MAY** stay an array.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep parameters typed `array $data`, `$payload` or `$input` on non-boundary methods, and the same string keys read in two or more classes.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -1588,6 +1617,42 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
           ],
           "status": "active"
+        },
+        {
+          "id": "PHP-077",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A change **MUST NOT** add an entry to a static-analysis or architecture-test baseline to get a check passing, and a new inline analyser ignore **MUST** carry a stated reason (`// @phpstan-ignore identifier (reason)`).",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep new lines in a baseline file in a diff and `@phpstan-ignore` without a trailing `(reason)`, and review the intent.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "PHP-078",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A project **MUST** run its formatter, static analyzer, architecture check and tests in an automated gate that fails the build on a violation, not only on a developer machine.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review the CI workflow or recipe file for each gate, check that composer scripts exist for each, and that the analyser level is set in the tool config.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now"
+          ],
+          "status": "candidate"
         }
       ]
     }

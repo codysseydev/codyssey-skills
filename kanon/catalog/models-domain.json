@@ -171,7 +171,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -217,7 +218,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-observers-saving-the-same-reservation-four-times"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-observers-saving-the-same-reservation-four-times",
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
           ],
           "status": "active"
         },
@@ -253,7 +255,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "status": "active"
         },
@@ -284,7 +287,9 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-observers-saving-the-same-reservation-four-times",
-            "https://codyssey.dev/quick-tips/dont-save-the-row-from-its-own-observer"
+            "https://codyssey.dev/quick-tips/dont-save-the-row-from-its-own-observer",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
           ],
           "status": "active"
         },
@@ -308,7 +313,9 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-accessors-that-run-queries",
-            "https://codyssey.dev/quick-tips/never-run-a-query-inside-an-accessor"
+            "https://codyssey.dev/quick-tips/never-run-a-query-inside-an-accessor",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
           ],
           "status": "active"
         },
@@ -377,7 +384,9 @@
           "sources": [
             "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -631,7 +640,10 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/choosing-a-style-per-module",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -663,6 +675,24 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
           "status": "active"
+        },
+        {
+          "id": "MD-042",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A handler **MUST** dispatch domain events after its transaction has committed, never from inside the transaction closure.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep `->dispatch(` or `event(` inside a `transaction(` closure, and review events dispatched before the handler leaves the transaction.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -715,7 +745,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -779,7 +811,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -824,7 +857,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         }
@@ -867,7 +901,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
           ],
           "status": "active"
         },
@@ -900,7 +935,8 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills"
           ],
           "status": "active"
         },
