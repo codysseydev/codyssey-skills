@@ -83,6 +83,8 @@ export function buildExplanations(findingsFile, catalog) {
       family: members[0].family,
       keyword: entry.keyword,
       rule: entry.rule,
+      items: entry.items ?? null,
+      table: entry.table ?? null,
       why: entry.why ?? null,
       examples: entry.examples ?? null,
       sources: entry.sources ?? [],
@@ -115,6 +117,9 @@ export function renderReport(explanations, severities) {
   ];
   for (const r of explanations.rules) {
     out.push('', `## ${r.id} (family ${r.family}, ${r.keyword}, highest severity ${severities.get(r.id)})`, '', r.rule);
+    // Same order and form as the generated references (kanon/scripts/catalog.mjs): the table, then the items as bullets.
+    if (r.table !== null) out.push('', ...r.table);
+    if (r.items !== null) out.push('', ...r.items.map((item) => `- ${item}`));
     if (r.why !== null) out.push('', '**Why the rule exists**', '', r.why);
     for (const [label, key] of [['Bad', 'bad'], ['Good', 'good']]) {
       if (r.examples?.[key] !== undefined) out.push('', `**${label}**`, '', ...fenced(r.examples[key]));

@@ -1,13 +1,17 @@
 {
   "family": "architecture",
   "title": "Fixture architecture",
-  "intro": ["Fixture catalog for the kanon-explain tests."],
+  "intro": [
+    "Fixture catalog for the kanon-explain tests."
+  ],
   "sections": [
     {
       "intro": [],
       "list": "bullet",
       "entries": [
-        { "note": "A note item the loader must skip." },
+        {
+          "note": "A note item the loader must skip."
+        },
         {
           "id": "ARCH-001",
           "family": "architecture",
@@ -31,6 +35,23 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A controller SHOULD call one handler.",
+          "status": "active"
+        },
+        {
+          "id": "ORCH-002",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A controller **MUST NOT**:",
+          "items": [
+            "contain business logic;",
+            "touch the database directly."
+          ],
+          "table": [
+            "| Layer | Does |",
+            "| --- | --- |",
+            "| Controller | route |"
+          ],
           "status": "active"
         }
       ]

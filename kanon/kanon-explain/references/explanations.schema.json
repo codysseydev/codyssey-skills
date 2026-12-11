@@ -18,19 +18,22 @@
   "$defs": {
     "rule": {
       "type": "object",
-      "required": ["id", "family", "keyword", "rule", "why", "examples", "sources", "findings"],
+      "required": ["id", "family", "keyword", "rule", "items", "table", "why", "examples", "sources", "findings"],
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
         "family": { "type": "string" },
         "keyword": { "enum": ["MUST", "MUST NOT", "SHOULD", "SHOULD NOT", "MAY"] },
         "rule": { "type": "string" },
+        "items": { "oneOf": [{ "$ref": "#/$defs/lines" }, { "type": "null" }] },
+        "table": { "oneOf": [{ "$ref": "#/$defs/lines" }, { "type": "null" }] },
         "why": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
         "examples": { "oneOf": [{ "$ref": "#/$defs/examples" }, { "type": "null" }] },
         "sources": { "type": "array", "items": { "type": "string" } },
         "findings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/location" } }
       }
     },
+    "lines": { "type": "array", "minItems": 1, "items": { "type": "string" } },
     "examples": {
       "type": "object",
       "additionalProperties": false,

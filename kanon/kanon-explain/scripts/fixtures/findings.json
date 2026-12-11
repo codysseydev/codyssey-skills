@@ -3,19 +3,102 @@
     "mode": "canon-first",
     "mode_source": "default: no .ai/kanon.yml at base0",
     "framework": "laravel",
-    "families_audited": ["core", "architecture", "php-core"],
+    "families_audited": [
+      "core",
+      "architecture",
+      "php-core"
+    ],
     "base": "base0",
     "head": "head0",
     "notes": []
   },
   "findings": [
-    { "id": "ORCH-001", "family": "architecture", "file": "app/Orders/b.php", "line": 20, "module": "Orders", "keyword": "SHOULD", "severity": "med", "kind": "finding", "overlay": null, "why": "b.php calls two handlers from one controller.", "fix": "Split the controller." },
-    { "id": "TEST-001", "family": "php-core", "file": "tests/OrderTest.php", "line": 7, "module": null, "keyword": "MAY", "severity": "low", "kind": "finding", "overlay": null, "why": "The test repeats one case by hand.", "fix": "Use a data provider." },
-    { "id": "CORE-001", "family": "core", "file": "app/Orders/c.php", "line": 33, "module": "Orders", "keyword": "MUST NOT", "severity": "med", "kind": "suggestion", "overlay": "change", "why": "The catch block is empty.", "fix": "Log or rethrow.", "justification": "The project catches on purpose." },
-    { "id": "ARCH-001", "family": "architecture", "file": "app/Services/Renewer.php", "line": 12, "module": null, "keyword": "MUST", "severity": "high", "kind": "finding", "overlay": null, "why": "The handler sits in app/Services.", "fix": "Move it into its use case folder." },
-    { "id": "ORCH-001", "family": "architecture", "file": "app/Orders/a.php", "line": 10, "module": "Orders", "keyword": "SHOULD", "severity": "med", "kind": "finding", "overlay": null, "why": "a.php calls a second handler.", "fix": "Split the controller." }
+    {
+      "id": "ORCH-001",
+      "family": "architecture",
+      "file": "app/Orders/b.php",
+      "line": 20,
+      "module": "Orders",
+      "keyword": "SHOULD",
+      "severity": "med",
+      "kind": "finding",
+      "overlay": null,
+      "why": "b.php calls two handlers from one controller.",
+      "fix": "Split the controller."
+    },
+    {
+      "id": "TEST-001",
+      "family": "php-core",
+      "file": "tests/OrderTest.php",
+      "line": 7,
+      "module": null,
+      "keyword": "MAY",
+      "severity": "low",
+      "kind": "finding",
+      "overlay": null,
+      "why": "The test repeats one case by hand.",
+      "fix": "Use a data provider."
+    },
+    {
+      "id": "CORE-001",
+      "family": "core",
+      "file": "app/Orders/c.php",
+      "line": 33,
+      "module": "Orders",
+      "keyword": "MUST NOT",
+      "severity": "med",
+      "kind": "suggestion",
+      "overlay": "change",
+      "why": "The catch block is empty.",
+      "fix": "Log or rethrow.",
+      "justification": "The project catches on purpose."
+    },
+    {
+      "id": "ARCH-001",
+      "family": "architecture",
+      "file": "app/Services/Renewer.php",
+      "line": 12,
+      "module": null,
+      "keyword": "MUST",
+      "severity": "high",
+      "kind": "finding",
+      "overlay": null,
+      "why": "The handler sits in app/Services.",
+      "fix": "Move it into its use case folder."
+    },
+    {
+      "id": "ORCH-001",
+      "family": "architecture",
+      "file": "app/Orders/a.php",
+      "line": 10,
+      "module": "Orders",
+      "keyword": "SHOULD",
+      "severity": "med",
+      "kind": "finding",
+      "overlay": null,
+      "why": "a.php calls a second handler.",
+      "fix": "Split the controller."
+    },
+    {
+      "id": "ORCH-002",
+      "family": "architecture",
+      "file": "app/Orders/d.php",
+      "line": 5,
+      "module": "Orders",
+      "keyword": "MUST NOT",
+      "severity": "low",
+      "kind": "finding",
+      "overlay": null,
+      "why": "d.php queries the database in the controller.",
+      "fix": "Move the query."
+    }
   ],
   "dropped": [
-    { "id": "ARCH-999", "file": "app/x.php", "line": 1, "reason": "Not a violation." }
+    {
+      "id": "ARCH-999",
+      "file": "app/x.php",
+      "line": 1,
+      "reason": "Not a violation."
+    }
   ]
 }

@@ -35,11 +35,12 @@ node <skill>/scripts/explain.mjs \
 
 - One record per distinct rule ID in `findings[]`, for both `kind: "finding"` and `kind: "suggestion"` entries. `dropped` entries are ignored.
 - The catalog is searched by rule ID only, across every `*.json` file in the folder except `schema.json` and `families.json`. The record's `family` is the finding's family, so a language-agnostic rule shows `core`. The record's `keyword` is the catalog entry's keyword.
+- `items` and `table` are copied from the catalog entry (`null` when absent). They hold the rest of a rule whose text ends in a colon, such as `An orchestrator **MUST NOT**:`, or a markdown table.
 - `why`, `examples` and `sources` are copied from the catalog entry. A catalog entry without one of them gives `why: null`, `examples: null` or `sources: []`. `examples` keeps only the keys the catalog has, so it can hold `bad` only or `good` only.
 - Each location holds `file`, `line`, `kind` and the finding's own `why`. The kind is written next to every location, so a suggestion is never shown as a violation.
 - Records sort by the highest severity among their findings (high, med, low), then by ID. Locations sort by file, then line, then kind.
 - The shape is checked against `references/explanations.schema.json` before the markdown is written.
-- The markdown has a header with the audit range, the framework and the counts, then one section per rule: the rule text, `Why the rule exists` (left out when the catalog has no `why`), the bad and good examples as code blocks, the source links and the locations.
+- The markdown has a header with the audit range, the framework and the counts, then one section per rule: the rule text, the table rows and the items as bullets (as the generated references show them), `Why the rule exists` (left out when the catalog has no `why`), the bad and good examples as code blocks, the source links and the locations.
 - A rule without a catalog `why` shows the finding's own `why` under each location, labelled `Finding's own why`. That text is the auditor's note about that one line, not the reason the rule exists, and different findings of one rule can differ.
 - A rule without `sources` shows the line `No Codyssey source yet.`
 

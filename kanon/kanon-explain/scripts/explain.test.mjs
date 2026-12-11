@@ -78,7 +78,7 @@ test('a rule with why, examples and sources carries the catalog values unchanged
   assert.deepEqual(record.sources, entry.sources);
   assert.equal(record.keyword, entry.keyword);
   assert.equal(record.rule, entry.rule);
-  assert.deepEqual(Object.keys(record), ['id', 'family', 'keyword', 'rule', 'why', 'examples', 'sources', 'findings']);
+  assert.deepEqual(Object.keys(record), ['id', 'family', 'keyword', 'rule', 'items', 'table', 'why', 'examples', 'sources', 'findings']);
   assert.deepEqual(Object.keys(record.findings[0]), ['file', 'line', 'kind', 'why']);
 });
 
@@ -118,12 +118,12 @@ test('suggestions are explained and keep their kind; dropped entries are ignored
   assert.equal(json.rules.find((r) => r.id === 'CORE-001').findings[0].kind, 'suggestion');
   assert.match(md, /`app\/Orders\/c\.php:33` \(suggestion\)/);
   assert.equal(json.rules.some((r) => r.id === 'ARCH-999'), false);
-  assert.match(md, /4 finding\(s\) and 1 suggestion\(s\)/);
+  assert.match(md, /5 finding\(s\) and 1 suggestion\(s\)/);
 });
 
 test('records sort by highest severity then ID, locations by file then line', (t) => {
   const { json } = loaded(t);
-  assert.deepEqual(json.rules.map((r) => r.id), ['ARCH-001', 'CORE-001', 'ORCH-001', 'TEST-001']);
+  assert.deepEqual(json.rules.map((r) => r.id), ['ARCH-001', 'CORE-001', 'ORCH-001', 'ORCH-002', 'TEST-001']);
   assert.deepEqual(json.rules.find((r) => r.id === 'ORCH-001').findings.map((l) => l.file), ['app/Orders/a.php', 'app/Orders/b.php']);
 });
 
@@ -244,4 +244,21 @@ test('an output equal to an input or to the other output exits 2 and leaves the 
   linkSync(copy, link);
   assert.equal(explain(['--findings', copy, '--catalog', CATALOG, '--out-json', path.join(dir, 'e.json'), '--out-report', link]).code, 2);
   assert.equal(readFileSync(copy, 'utf8'), before);
+});
+
+test('items and table are copied from the catalog (null when absent) and rendered after the rule text', (t) => {
+  const { json, md } = loaded(t);
+  const entry = catalogEntry('ORCH-002');
+  const record = json.rules.find((r) => r.id === 'ORCH-002');
+  assert.deepEqual(record.items, entry.items);
+  assert.deepEqual(record.table, entry.table);
+  assert.deepEqual(Object.keys(record).slice(0, 6), ['id', 'family', 'keyword', 'rule', 'items', 'table']);
+  const plain = json.rules.find((r) => r.id === 'ARCH-001');
+  assert.equal(plain.items, null);
+  assert.equal(plain.table, null);
+  const section = md.split('## ORCH-002')[1].split('\n## ')[0];
+  for (const item of entry.items) assert.ok(section.includes(`\n- ${item}\n`), item);
+  for (const row of entry.table) assert.ok(section.includes(`\n${row}\n`), row);
+  assert.ok(section.indexOf('A controller **MUST NOT**:') < section.indexOf('| Layer | Does |'));
+  assert.ok(section.indexOf('| Controller | route |') < section.indexOf('- contain business logic;'));
 });
