@@ -15,10 +15,12 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts.",
+          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Two exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, and a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature.",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
-            "pure infrastructure in the shared `Shared\\` namespace"
+            "pure infrastructure in the shared `Shared\\` namespace",
+            "a listener and the provider that registers it: another module's published event class",
+            "a provider module: the consumer-owned interface it implements and the types in its signature"
           ],
           "checks": [
             {

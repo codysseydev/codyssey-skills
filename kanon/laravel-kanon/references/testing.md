@@ -22,7 +22,7 @@ Applies to: all tests, and to any behavioral change (which is incomplete without
 4. `TEST-010` Any test that creates, updates, or deletes data **MUST** assert the resulting database state, not just the HTTP response, using strict comparison (`assertSame`, never `assertEquals`).
 5. `TEST-011` A handler that dispatches a domain event **MUST** be tested with `Event::fake()` plus `assertDispatched(...)` including assertions on the event's properties.
 6. `TEST-012` Side effects **MUST** be asserted: `Mail::assertQueued`, `Bus::assertDispatched`, `Notification::assertSentTo`.
-7. `TEST-013` Every business-rule exception **MUST** have a test triggering it and asserting the HTTP status and message.
+7. `TEST-013` Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself.
 8. `TEST-014` Every authenticated endpoint **MUST** have a test asserting 401 when unauthenticated; every owned-resource endpoint **MUST** have a test asserting the failure when a non-owner tries it.
 9. `TEST-015` State transitions **MUST** be tested from every relevant source state, not just the happy one.
 10. `TEST-016` History/audit tests **MUST** assert the actual recorded content and metadata, not merely that a row exists.

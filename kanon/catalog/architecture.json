@@ -115,7 +115,7 @@
           "family": "architecture",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every capability **MUST** ship as a vertical slice: one action folder holding all of its pieces.",
+          "rule": "Every capability **MUST** ship as a vertical slice: one action folder holding all of its pieces. A slice's test files sit inside that folder itself, not in a module-level `Tests/` folder.",
           "items": [
             "Write slice: `{Action}Command`, `{Action}CommandHandler`, `{Action}Controller`, `{Action}Request`, `{Action}Resource` (when a body is returned), a named route, tests, and a past-tense domain event when state changes.",
             "Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`, `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria listing **MAY** omit the query object."

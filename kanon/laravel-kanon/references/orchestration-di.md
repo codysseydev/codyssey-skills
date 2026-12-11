@@ -23,7 +23,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 
 ## Dependency injection: no facades, no helpers
 
-- `ORCH-008` Production classes **MUST NOT** use facades or global helpers. Inject contracts:
+- `ORCH-008` Production classes **MUST NOT** use facades or global helpers. Pure static helper classes (`Str`, `Arr`) are not facades and stay allowed. Inject contracts:
   - `config()` -> `Illuminate\Contracts\Config\Repository`
   - `event()` -> `Illuminate\Contracts\Events\Dispatcher`
   - `now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\Clock\ClockInterface`

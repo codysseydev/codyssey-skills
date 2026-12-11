@@ -7,7 +7,11 @@ expensive mistakes to unwind later; every MUST here is critical.
 ## Module isolation
 
 - A module **MUST NOT** import another module's classes: no models, enums, events,
-  commands, handlers, services, or value objects across bounded contexts.
+  commands, handlers, services, or value objects across bounded contexts. Two
+  exceptions, matching SYM-101 and SYM-102: a listener and the provider that
+  registers it **MAY** import another module's published event class, and a
+  provider module **MAY** import the consumer-owned interface it implements
+  together with the types in its signature.
 - Cross-module collaboration **MUST** go through an explicit contract (interface) or
   a domain event, never direct imports or new-ing up another module's classes.
 - The consumer **MUST** define the contract; the provider implements it. An
