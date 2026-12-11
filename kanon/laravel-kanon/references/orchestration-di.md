@@ -75,7 +75,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 ## Queues and slow work
 
 - `ORCH-029` Time-consuming or external work (HTTP calls, emails, heavy processing) **MUST** run in a `ShouldQueue` job, never synchronously in a handler or controller.
-- `ORCH-030` Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default.
+- `ORCH-030` Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default. A job that runs on the default queue still names it, through a `DEFAULT` case (`QueueName::DEFAULT->value`).
 - `ORCH-031` Jobs that talk to external systems **MUST** declare explicit `$tries` and `$backoff`.
 - `ORCH-032` Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small DTO with the values the job needs. Same rule as events (see `models-domain.md`): a serialized model goes stale and drags its loaded state into the queue payload.
 - `ORCH-039` Queued notifications and queued listeners **MUST** follow the queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models.

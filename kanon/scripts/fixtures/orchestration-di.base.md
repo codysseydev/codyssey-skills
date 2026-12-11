@@ -147,7 +147,9 @@ jobs, application services, middleware.
   run in a `ShouldQueue` job, never synchronously in a handler or controller.
 - Every queued job/mailable **MUST** set its queue explicitly in the constructor via
   a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`),
-  never a raw string and never the implicit default.
+  never a raw string and never the implicit default. A job that runs on the
+  default queue still names it, through a `DEFAULT` case
+  (`QueueName::DEFAULT->value`).
 - Jobs that talk to external systems **MUST** declare explicit `$tries` and
   `$backoff`.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small
