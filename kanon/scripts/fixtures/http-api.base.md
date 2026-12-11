@@ -15,8 +15,10 @@ This file owns what the rules accept and how input reaches the handler.
   `loadRoutesFrom()` adds neither
   (`Route::prefix('api')->middleware('api')->group(...)`).
 - Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its
-  action from the request body. One endpoint serving several intents forces a
-  single authorization rule to cover all of them.
+  action from the request body, and one intent **MUST NOT** be reachable through two
+  routes (a status change on a `PATCH` next to a dedicated cancel route). One
+  endpoint serving several intents forces a single authorization rule to cover all
+  of them.
 - Every route **MUST** be named, following `{module}.{resource}.{action}`
   (`commerce.orders.create`). Thin public one-off routes **MAY** use a simple
   single-segment name.
@@ -51,7 +53,9 @@ This file owns what the rules accept and how input reaches the handler.
 - A partial-update Form Request **MAY** use `sometimes` when the handler receives a
   changes object whose `null` means "not sent".
 - Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422
-  instead of a silent 204.
+  instead of a silent 204. A Form Request **SHOULD NOT** keep a validation rule for
+  a field the handler no longer reads: delete the rule, or mark the field
+  `prohibited` when clients may still send it.
 - Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit
   format) and read with `$request->date()`, never the loose `date` rule.
 - Client-chosen sort and filter columns **MUST** be validated with `Rule::enum()`

@@ -16,12 +16,14 @@
           "family": "performance",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Queries **MUST NOT** load a whole table and filter it in PHP (`all()->filter()`, `get()->where()`); the condition **MUST** go into the query. The database filters with indexes and returns only the rows needed; PHP filtering loads every row first.",
+          "rule": "Queries **MUST NOT** load a whole table and then filter, sort, limit or count it in PHP (`all()->filter()`, `get()->where()`, `get()->sortByDesc()->take()`, `get()->count()`); the condition, order, limit and count **MUST** go into the query. The database filters with indexes and returns only the rows needed; PHP filtering loads every row first.",
           "why": "The database filters with indexes and returns only the rows needed; PHP filtering loads every row first",
           "detect": {
             "signals": [
               "all()->filter()",
-              "get()->where()"
+              "get()->where()",
+              "get()->sortByDesc()->take()",
+              "get()->count()"
             ]
           },
           "sources": [
@@ -113,10 +115,11 @@
           "family": "performance",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "List and report queries **SHOULD** select only the columns they use instead of `SELECT *`.",
+          "rule": "List and report queries and other read-only lookups **SHOULD** select only the columns they use instead of `SELECT *`; a query that needs one column, or one column keyed by another, **SHOULD** use `pluck()`. `SELECT *` stays fine on a single row a use case is about to change: a partial model misses columns that observers or accessors read, and strict mode throws.",
           "applies_to": [
             "list queries",
-            "report queries"
+            "report queries",
+            "read-only lookups"
           ],
           "detect": {
             "signals": [

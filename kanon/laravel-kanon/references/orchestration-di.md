@@ -53,7 +53,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 - `ORCH-018` Controllers **MUST** be single-action (`__invoke()` only), never multi-action resource controllers.
 - `ORCH-019` A handler **MUST** expose exactly one public `handle(Command|Query): ReturnType`.
 - `ORCH-020` Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent models. A handler with nothing to return **MAY** return `void`. A list of same-shaped report rows **MAY** stay a list of arrays.
-- `ORCH-021` A handler **MUST** receive the acting user as a parameter on its command; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).
+- `ORCH-021` A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).
 - `ORCH-038` A handler **MAY** check, start or end a session through a module-owned session contract (for example `assertAvailable()`, `start($accountId)`, `end()`), implemented by an adapter that holds the guard and the session. It still **MUST NOT** read the authenticated user, and a command that starts or ends a session only runs from an HTTP request.
 - `ORCH-022` A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.
 - `ORCH-023` Controllers **MUST** return an API Resource or `JsonResponse` with an explicit status, never a bare array.
@@ -69,7 +69,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 
 - `ORCH-026` Domain events **MUST** be dispatched from the application layer. A model **MUST NOT** dispatch events and **MUST NOT** receive a `Dispatcher`; the model returns a value/decision, the orchestrator dispatches. Repeated decide-then-dispatch logic **SHOULD** be extracted into one small application-layer service.
 - `ORCH-027` Audit/history records **MUST NOT** be written inline in handlers, jobs, or model methods. Pattern: state change -> domain event -> a dedicated `final readonly` listener records it.
-- `ORCH-028` Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event.
+- `ORCH-028` Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event. A queued mailable **MUST** carry ids or a small DTO, never an Eloquent model, like a queued job.
 - `ORCH-042` A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never runs before the transaction commits.
 
 ## Queues and slow work

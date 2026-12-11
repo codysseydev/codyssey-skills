@@ -294,7 +294,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row.",
+          "rule": "Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row. An accessor **MUST NOT** read a column that only some queries load (a `withSum()` or `withCount()` alias); expose that value through a named model method, so strict mode guards the missing attribute and the call site shows the precondition.",
           "why": "strict mode does not catch it, and a list then runs one query per row",
           "applies_to": [
             "accessors",
