@@ -911,13 +911,14 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`).",
+          "rule": "Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`). A value object constructor **MAY** throw `InvalidArgumentException` for invalid input (a malformed email, a negative amount); a broken business rule still throws a named domain exception.",
           "applies_to": [
             "handlers",
             "models"
           ],
           "allowed_in": [
-            "plain id lookups: `findOrFail()` and its `ModelNotFoundException`"
+            "plain id lookups: `findOrFail()` and its `ModelNotFoundException`",
+            "value object constructors: `InvalidArgumentException` for invalid input"
           ],
           "detect": {
             "signals": [

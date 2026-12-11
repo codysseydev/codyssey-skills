@@ -900,14 +900,15 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "Domain code **MUST NOT** throw framework or generic exceptions (`\\RuntimeException`, an HTTP exception) for business rules; it **MUST** throw a named domain exception. The not-found case of a plain id lookup is left to the framework overlay.",
+          "rule": "Domain code **MUST NOT** throw framework or generic exceptions (`\\RuntimeException`, an HTTP exception) for business rules; it **MUST** throw a named domain exception. The not-found case of a plain id lookup is left to the framework overlay. A value object constructor **MAY** throw `\\InvalidArgumentException` for invalid input; a broken business rule still throws a named domain exception.",
           "applies_to": [
             "handlers",
             "entities",
             "domain objects"
           ],
           "allowed_in": [
-            "plain id lookups: the not-found case is owned by the framework overlay"
+            "plain id lookups: the not-found case is owned by the framework overlay",
+            "value object constructors: `\\InvalidArgumentException` for invalid input"
           ],
           "detect": {
             "signals": [
@@ -1373,7 +1374,7 @@
           "status": "candidate",
           "id": "PHP-041",
           "keyword": "MUST",
-          "rule": "A class whose behavior depends on the current time **MUST** receive a clock, or use the clock call its framework overlay sanctions, and **MUST NOT** construct the current time ad hoc (`new DateTimeImmutable()`, `new DateTimeImmutable('now')`, `time()`, `date()`).",
+          "rule": "A class whose behavior depends on the current time **MUST** receive a clock (a PSR-20 `Psr\\Clock\\ClockInterface`), or use the clock call its framework overlay sanctions, and **MUST NOT** construct the current time ad hoc (`new DateTimeImmutable()`, `new DateTimeImmutable('now')`, `time()`, `date()`).",
           "detect": {
             "signals": [
               "new DateTimeImmutable()",
@@ -1393,7 +1394,7 @@
             "bad": "final readonly class ReservationExpiry\n{\n    public function isExpired(Reservation $reservation): bool\n    {\n        return $reservation->holdUntil < new DateTimeImmutable('now');\n    }\n}",
             "good": "use Psr\\Clock\\ClockInterface;\n\nfinal readonly class ReservationExpiry\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function isExpired(Reservation $reservation): bool\n    {\n        return $reservation->holdUntil < $this->clock->now();\n    }\n}"
           },
-          "lane_note": "Laravel counterpart: none. Related: ORCH-008 allows a static clock call, \"`now()` -> `CarbonImmutable::now()` (explicit import)\"; the clause \"or use the clock call its framework overlay sanctions\" keeps that valid, and a static `CarbonImmutable::now()` call is not on the banned list. Symfony counterpart: SYM-003 (inject `ClockInterface`). Pure value construction from an explicit timestamp or string (`new DateTimeImmutable('2026-03-01')`) is not \"the current time\" and stays allowed."
+          "lane_note": "Laravel counterpart: none. Related: ORCH-008's `now()` item, \"`now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\\Clock\\ClockInterface`\", allows both a static call and an injected PSR-20 clock; the clause \"or use the clock call its framework overlay sanctions\" keeps the static call valid, and a static `CarbonImmutable::now()` call is not on the banned list. Symfony counterpart: SYM-003 (inject `ClockInterface`). Pure value construction from an explicit timestamp or string (`new DateTimeImmutable('2026-03-01')`) is not \"the current time\" and stays allowed."
         }
       ]
     },
