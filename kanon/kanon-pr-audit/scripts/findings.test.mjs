@@ -580,6 +580,34 @@ test('L5: project-first through main() writes a suggestion, with the mode source
   assert.match(readFileSync(path.join(dir, 'report.md'), 'utf8'), /\*\*Verdict:\*\* no findings, 1 suggestion$/m);
 });
 
+test('--kanon-yml-from replaces the base-ref wording in mode_source and the report header', (t) => {
+  const dir = scratch(t);
+  const outside = path.join(dir, 'overlays');
+  mkdirSync(outside);
+  const yml = path.join(outside, 'kanon.yml');
+  const cases = [
+    ['mode: project-first\n', yml, 'project-first'],
+    ['', `${yml} is empty, canon-first by default`, 'canon-first'],
+    ["overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n", `${yml} has no mode key, canon-first by default`, 'canon-first'],
+  ];
+  for (const [text, source, mode] of cases) {
+    writeFileSync(yml, text);
+    assert.equal(cli(base(dir, ['--kanon-yml', yml, '--kanon-yml-from', yml])), 0);
+    const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+    assert.equal(result.run.mode, mode);
+    assert.equal(result.run.mode_source, source);
+    assert.ok(readFileSync(path.join(dir, 'report.md'), 'utf8').includes(`Mode: ${mode} (${source})`));
+  }
+});
+
+test('--kanon-yml-from without --kanon-yml is exit 2', (t) => {
+  const dir = scratch(t);
+  const result = quietly(() => cli(base(dir, ['--kanon-yml-from', '/x/kanon.yml'])));
+  assert.equal(result.value, 2);
+  assert.ok(result.messages.some((m) => m.includes('--kanon-yml-from needs --kanon-yml')));
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
+});
+
 test('L5: an output that fails the schema is exit 1 naming the output', (t) => {
   const dir = scratch(t);
   const strict = path.join(dir, 'strict.schema.json');

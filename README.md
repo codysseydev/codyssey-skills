@@ -24,7 +24,7 @@ Five folders, five different jobs:
 - `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP and Next.js diffs. It
   checks a branch or diff against the reference files, one subagent per rule family,
   and takes each finding's severity from the rule's keyword. Every finding cites the
-  rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch: canon-first
+  rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch (or `--kanon-yml <file>` for an overlay kept outside the repo, in both audits): canon-first
   reports a project conflict as a finding, project-first as a suggestion. It writes
   `findings.json`, validated against the schema in its `references/` folder.
 - `kanon-codebase-audit`: the whole-repo audit for Laravel, Symfony, plain PHP and Next.js. It reads the

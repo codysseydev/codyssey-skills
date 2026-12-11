@@ -2,8 +2,11 @@
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
 //   node findings.mjs --framework laravel|symfony|php|nextjs --references <dir> [--references <dir>...]
-//     --families a,b,c|none [--note <text>]... [--kanon-yml <file>] --base <sha> --head <sha> --input <auditor.jsonl>
-//     --out-json <file> --out-report <file>
+//     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
+//     --base <sha> --head <sha> --input <auditor.jsonl> --out-json <file> --out-report <file>
+//
+// --kanon-yml-from names the overlay's source in run.mode_source in place of ".ai/kanon.yml at <base>"; pass the
+// absolute path of an overlay kept outside the repo. It needs --kanon-yml.
 //
 // Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -541,7 +544,7 @@ export function renderReport(result, overlay = null) {
 
 function parseArgs(argv) {
   const args = { references: [], notes: [] };
-  const flags = new Set(['framework', 'references', 'kanon-yml', 'base', 'head', 'input', 'out-json', 'out-report', 'families', 'note']);
+  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'input', 'out-json', 'out-report', 'families', 'note']);
   const seen = new Set();
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]?.replace(/^--/, '');
@@ -560,6 +563,7 @@ function parseArgs(argv) {
   for (const key of ['framework', 'base', 'head', 'input', 'out-json', 'out-report', 'families']) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
   }
+  if (args['kanon-yml-from'] !== undefined && args['kanon-yml'] === undefined) throw new Error('--kanon-yml-from needs --kanon-yml');
   if (args.references.length === 0) throw new Error('missing --references');
   if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php or nextjs');
   const known = FRAMEWORK_FAMILIES[args.framework];
@@ -628,12 +632,13 @@ function run(argv, options) {
       if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
       const text = readFileSync(args['kanon-yml'], 'utf8');
       overlay = parseKanonYml(text);
+      const from = args['kanon-yml-from'] ?? `.ai/kanon.yml at ${args.base}`;
       modeSource =
         text.trim() === ''
-          ? `.ai/kanon.yml at ${args.base} is empty, canon-first by default`
+          ? `${from} is empty, canon-first by default`
           : overlay.mode === null
-            ? `.ai/kanon.yml at ${args.base} has no mode key, canon-first by default`
-            : `.ai/kanon.yml at ${args.base}`;
+            ? `${from} has no mode key, canon-first by default`
+            : from;
       for (const entry of overlay.overlay) {
         if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
       }

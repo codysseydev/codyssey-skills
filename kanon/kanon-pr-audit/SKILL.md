@@ -4,7 +4,7 @@ description: >-
   The Kanon PR audit: checks a branch, PR or diff in a Laravel, Symfony, plain PHP or Next.js
   project against the Kanon's MUST/MUST NOT/SHOULD rules, by rule ID, and writes the findings
   as JSON plus a markdown report. Reads the mode from the repo's .ai/kanon.yml at the base
-  ref: canon-first (the default) reports every violation as a finding; project-first
+  ref, or from an overlay file given with --kanon-yml <file>: canon-first (the default) reports every violation as a finding; project-first
   turns a rule the project has changed or switched off into a suggestion. Use when the
   user invokes /kanon-pr-audit or asks to audit or review changes "against the canon",
   "against kanon", "the kanon audit", or runs the Kanon audit before a PR. Do NOT use
@@ -18,7 +18,7 @@ description: >-
 
 Audit code changes against the Kanon, the fixed doctrine in the `references/` folders of `core-kanon`, `php-kanon`, `laravel-kanon`, `symfony-kanon` and `nextjs-kanon`. `core-kanon` holds the language-agnostic rules for every framework; the audit reports them under the family `core`. Those skills sit next to this one: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install. Every finding cites a rule ID.
 
-Two modes decide what a violation is. They come from `.ai/kanon.yml` in the audited repo:
+Two modes decide what a violation is. They come from `.ai/kanon.yml` in the audited repo, or from the file named by `--kanon-yml <file>`:
 
 - **canon-first** (no file, or no `mode:` key): the Kanon is the standard. The project's CLAUDE.md, docs and sibling files are not rule sources and not excuses. A violation is a finding even when the project's overlay changes that rule.
 - **project-first**: a rule the overlay marks `change` or `off` is reported as a suggestion, not a finding. Everything else is still a finding.
@@ -62,7 +62,9 @@ Read the root `composer.json` and the root `package.json`, at `<head-sha>` (`git
   - Neither: the framework is `php`, with the families `core`, `php-core` and `reliability`.
   - Both `laravel/framework` and `symfony/framework-bundle`: stop and ask the user which one to audit.
 
-### 3. Read the mode at the base
+### 3. Read the mode at the base, or from `--kanon-yml <file>`
+
+The skill takes one optional argument, `--kanon-yml <file>` (for example `/kanon-pr-audit --kanon-yml ~/overlays/kanon.yml`), for a team that keeps the overlay outside the repo. When it is given, skip `git show` and do not read `.ai/kanon.yml` from the repo at all. Resolve the path to an absolute path and pass it to the script as `--kanon-yml <abs-path> --kanon-yml-from "<abs-path>"`, so the report header names the file instead of the base ref. A path that does not exist stops the run: report the path and audit nothing. The base-ref safety holds, because a PR cannot change a file outside the repo. Without the argument, read the overlay at the base as follows.
 
 Read the overlay at the base ref from step 1, never from the working tree, so a PR cannot change the mode or the overlay it is audited under:
 
@@ -88,7 +90,7 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
   [--references <skills>/nextjs-kanon/references \
    --references <skills>/nextjs-kanon/references/add-ons \
    --references <skills>/nextjs-kanon/references/overlays] \
-  [--kanon-yml <scratch>/kanon.yml] \
+  [--kanon-yml <scratch>/kanon.yml | --kanon-yml <abs-path> --kanon-yml-from "<abs-path>"] \
   --families <family>,<family>|none \
   [--note "<text>"] \
   --base <base-sha> --head <head-sha> \

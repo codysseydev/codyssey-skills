@@ -51,7 +51,9 @@ Read the root `composer.json` and the root `package.json` at `<head-sha>` (`git 
   - Neither: the framework is `php`, with the families `core`, `php-core` and `reliability`.
   - Both: stop and ask the user which one to audit.
 
-### 3. Read the mode at HEAD
+### 3. Read the mode at HEAD, or from `--kanon-yml <file>`
+
+The skill takes one optional argument, `--kanon-yml <file>` (for example `/kanon-codebase-audit --kanon-yml ~/overlays/kanon.yml`), for a team that keeps the overlay outside the repo. When it is given, skip `git show` and do not read `.ai/kanon.yml` from the repo at all. Resolve the path to an absolute path and pass it to `findings.mjs` in step 6 as `--kanon-yml <abs-path> --kanon-yml-from "<abs-path>"`, so the report header names the file instead of HEAD. A path that does not exist stops the run: report the path and audit nothing. Without the argument, read the overlay at HEAD as follows.
 
 ```bash
 git show <head-sha>:.ai/kanon.yml > <scratch>/kanon.yml
@@ -95,7 +97,7 @@ node <pr-skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
   [--references <skills>/nextjs-kanon/references \
    --references <skills>/nextjs-kanon/references/add-ons \
    --references <skills>/nextjs-kanon/references/overlays] \
-  [--kanon-yml <scratch>/kanon.yml] \
+  [--kanon-yml <scratch>/kanon.yml | --kanon-yml <abs-path> --kanon-yml-from "<abs-path>"] \
   --families <family>,<family>|none \
   --note "codebase audit: churn since <window.since>, top <top_percent>% (<hotspot_count> hotspots, <d> deep-read)" \
   [<the Next.js --note lines>] \
