@@ -611,7 +611,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id.",
+          "rule": "Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id. An event another module listens to **MUST** carry only ids, scalars and PHP's own types; it **MUST NOT** carry a value object or any other class of the module that dispatches it.",
           "applies_to": [
             "events"
           ],
