@@ -342,6 +342,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "import { expect, test, vi } from 'vitest';\n\nclass Mailer {\n  send(to: string): boolean {\n    return to.length > 0;\n  }\n}\n\nconst mailer = new Mailer();\n\ntest('sends the receipt', () => {\n  const send = vi.mocked(mailer.send);\n  send.mockReturnValue(true);\n  expect(mailer.send('a@example.com')).toBe(true);\n});\n",
+            "good": "import { expect, test, vi } from 'vite-plus/test';\n\nconst { send } = vi.hoisted(() => ({ send: vi.fn() }));\n\nvi.mock('./mailer', () => ({ Mailer: class { send = send; } }));\n\ntest('sends the receipt', () => {\n  send.mockReturnValue(true);\n  expect(send('a@example.com')).toBe(true);\n});\n"
+          },
           "status": "active"
         },
         {

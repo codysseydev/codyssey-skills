@@ -87,6 +87,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "import { useEffect } from 'react';\nimport { QueryClient, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';\n\ndeclare function fetchOrder(id: string): Promise<{ id: string }>;\ndeclare function fetchPage(page: number): Promise<{ items: string[]; next: number | null }>;\ndeclare function saveOrder(id: string): Promise<void>;\n\nexport function OrderPage({ id }: { id: string }) {\n  const queryClient = new QueryClient();\n  const { data, ...rest } = useQuery({\n    queryKey: ['order'],\n    queryFn: () => fetchOrder(id),\n  });\n  const mutation = useMutation({\n    mutationFn: saveOrder,\n    onSettled: () => queryClient.invalidateQueries(),\n    onMutate: () => undefined,\n    onError: () => undefined,\n  });\n  const pages = useInfiniteQuery({\n    queryKey: ['pages'],\n    getNextPageParam: (last: { next: number | null }) => last.next,\n    queryFn: ({ pageParam }: { pageParam: number }) => fetchPage(pageParam),\n    initialPageParam: 0,\n  });\n  useEffect(() => {\n    mutation.mutate(id);\n  }, [mutation, id]);\n  return <p>{data?.id}{String(rest.isLoading)}{pages.data?.pages.length}</p>;\n}\n",
+            "good": "import { useEffect } from 'react';\nimport { QueryClient, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';\n\ndeclare function fetchOrder(id: string): Promise<{ id: string }>;\ndeclare function fetchPage(page: number): Promise<{ items: string[]; next: number | null }>;\ndeclare function saveOrder(id: string): Promise<void>;\n\nconst queryClient = new QueryClient();\n\nexport function OrderPage({ id }: { id: string }) {\n  const { data, isLoading } = useQuery({\n    queryKey: ['order', id],\n    queryFn: () => fetchOrder(id),\n  });\n  const { mutate } = useMutation({\n    mutationFn: saveOrder,\n    onMutate: () => undefined,\n    onError: () => undefined,\n    onSettled: () => queryClient.invalidateQueries(),\n  });\n  const pages = useInfiniteQuery({\n    queryKey: ['pages'],\n    queryFn: ({ pageParam }: { pageParam: number }) => fetchPage(pageParam),\n    initialPageParam: 0,\n    getNextPageParam: (last: { next: number | null }) => last.next,\n  });\n  useEffect(() => {\n    mutate(id);\n  }, [mutate, id]);\n  return <p>{data?.id}{String(isLoading)}{pages.data?.pages.length}</p>;\n}\n"
+          },
           "sources": [
             "The Query Bus https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
           ],
@@ -181,6 +185,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "type Order = { id: string; customer: { name: string } };\n\nexport function customerName(order: Order): string {\n  return order.customer?.name ?? 'unknown';\n}\n",
+            "good": "type Order = { id: string; customer?: { name: string } };\n\nexport function customerName(order: Order): string {\n  return order.customer?.name ?? 'unknown';\n}\n"
+          },
           "status": "active"
         },
         {
