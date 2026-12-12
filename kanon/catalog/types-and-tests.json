@@ -339,7 +339,7 @@
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `typescript/unbound-method`, type-aware, a rule Oxlint 1.94 lists under that name; and `vite-plus/prefer-vite-plus-imports`, which loads through `jsPlugins: ['vite-plus/oxlint-plugin']`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

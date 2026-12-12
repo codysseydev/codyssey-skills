@@ -84,7 +84,7 @@
             {
               "tool": "Oxlint",
               "coverage": "Oxlint, the six `@tanstack/query/*` rules above, loaded through the `@tanstack/eslint-plugin-query` JS plugin.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -182,7 +182,7 @@
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `typescript/no-unnecessary-condition`, type-aware, a rule Oxlint 1.94 lists under that name.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
