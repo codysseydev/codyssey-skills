@@ -21,6 +21,8 @@ them).
   `Model::create([...])` where a factory state exists is a violation.
 - Tests **MAY** use facades and helpers freely. When invoking a job's `handle()`
   directly with injected dependencies, use `$this->app->call([$job, 'handle'])`.
+- A test that asserts on a time-dependent value **MUST** freeze or fake the clock
+  first (`freezeTime()` or `travelTo()`), never compare against a fresh `now()`.
 - Filament/Livewire page-test rules (`Livewire::test`, `setCurrentPanel`,
   displayed-field assertions) are owned by `filament.md`.
 

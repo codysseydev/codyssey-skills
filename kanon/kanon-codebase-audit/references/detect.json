@@ -1280,6 +1280,16 @@
       "keyword": "MUST"
     },
     {
+      "id": "HTTP-036",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-037",
+      "family": "http-api",
+      "keyword": "SHOULD"
+    },
+    {
       "id": "INT-001",
       "family": "integrations",
       "keyword": "MUST"
@@ -1377,6 +1387,11 @@
       "id": "INT-016",
       "family": "integrations",
       "keyword": "MUST"
+    },
+    {
+      "id": "INT-017",
+      "family": "integrations",
+      "keyword": "MUST NOT"
     },
     {
       "id": "ISO-001",
@@ -1753,6 +1768,11 @@
       "id": "MD-041",
       "family": "models-domain",
       "keyword": "SHOULD"
+    },
+    {
+      "id": "MD-042",
+      "family": "models-domain",
+      "keyword": "MUST"
     },
     {
       "id": "MUTATION-001",
@@ -2329,6 +2349,16 @@
     {
       "id": "PHP-075",
       "family": "core",
+      "keyword": "MUST"
+    },
+    {
+      "id": "PHP-077",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-078",
+      "family": "php-core",
       "keyword": "MUST"
     },
     {
@@ -3855,6 +3885,11 @@
     },
     {
       "id": "TEST-016",
+      "family": "testing",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TEST-018",
       "family": "testing",
       "keyword": "MUST"
     },

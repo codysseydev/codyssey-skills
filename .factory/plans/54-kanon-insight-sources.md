@@ -24,6 +24,21 @@ Each rule-shaped idea in the 14 published Codyssey insights is either linked as 
 14. The plan is archived in the PR (playbook stage 4): the last commit before the gates is `chore(factory): archive the #54 plan` (`git rm .factory/plans/54-*.md`). Applying the candidate decisions after the PR opens first reverts the archive commit, applies and records the decisions, then archives again with the same subject. The PR body links the plan at the plan commit sha. This differs from #49 to #53, which left their plans on main.
 15. At the plan stop (2026-12-11) the owner approved the plan and chose the `<Title> <URL>` form for the new insight links, matching the five insight links already in the catalog.
 
+## Owner decisions at the candidate stop (2026-12-12)
+
+1. HTTP-036: approved as written, MUST. Status active.
+2. HTTP-037: approved as SHOULD. The keyword is SHOULD and the rule text reads "**SHOULD** exclude" in place of "**MUST** exclude"; nothing else in the text changes. Status active.
+3. INT-017: approved, MUST NOT, rule text unchanged. The check coverage is replaced with: "Review gateway exceptions for where the response status is set (a `render()` method or the status given to the HTTP exception), and grep for a status code read from the vendor response." The old coverage named `statusCode()`, which is not a Laravel API. Tool and status stay `review` and `draft`. Status active.
+4. MD-042: approved as written, MUST. Status active.
+5. PHP-076: rejected and removed from `php-core.json`.
+6. PHP-077: approved as written. Status active.
+7. PHP-078: approved as written. Status active.
+8. TEST-018: approved as written. Status active.
+9. PHP-076 is never reused as an ID, like TEST-017 and PHP-069.
+10. The PHP-076 idea (a typed DTO in place of a keyed array between classes) moves to rewording issue #351.
+11. Result: 8 candidates proposed, 7 active and 1 rejected. INT-017 is approved, so rewording item R8 does not go into the new rewording issue.
+12. The 7 active entries are generated into `references/*.md` and `detect.json`, and the five base fixtures of their families (`http-api`, `integrations`, `models-domain`, `php-core`, `testing`) carry the new text. `catalog.test.mjs` is unchanged and its pins hold.
+
 ## Measured on origin/main 0ab8570
 
 - Codyssey MCP, 2026-12-10: all 14 insights are `published`, `access_level: free`. Publish dates: 2026-04-13 (PHP books), 2026-04-19 (7 tools), 2026-10-19 (the six "Building Laravel Apps With Claude Code" parts), 2026-11-30 (the four "Top 20 Laravel Mistakes" parts plus the Top 20 index), 2026-12-01 (software factory). No item is scheduled, so no vault source is read.
@@ -60,7 +75,7 @@ The strict re-check examined 144 pairs: 85 keep, 37 drop, 13 duplicates of a kep
 
 ### `kanon/catalog/*.json`: candidate entries
 
-8 candidates, each `status: candidate` with the proposed keyword, family, a `checks` item (`tool` `grep` or `review`, `status: draft`) and the insight link. Wording is the mapper's draft. IDs are the next free number per family in this order and are computed again at build time and after any merge of main.
+8 candidates proposed (7 active and 1 rejected after the 2026-12-12 decisions), each `status: candidate` when proposed with the proposed keyword, family, a `checks` item (`tool` `grep` or `review`, `status: draft`) and the insight link. Wording is the mapper's draft. IDs are the next free number per family in this order and are computed again at build time and after any merge of main.
 
 | ID | Proposed rule (draft) | Keyword | Family / scope | Check idea | Source |
 |---|---|---|---|---|---|

@@ -445,14 +445,14 @@
           "sources": [
             "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "id": "HTTP-037",
           "family": "http-api",
           "scope": "laravel",
-          "keyword": "MUST",
-          "rule": "A Form Request used for an update **MUST** exclude the current record from any `unique` rule with `Rule::unique(...)->ignore($id)`, so a caller can resubmit its own value; `$id` is a cast integer or a validated ULID, never free-form request input.",
+          "keyword": "SHOULD",
+          "rule": "A Form Request used for an update **SHOULD** exclude the current record from any `unique` rule with `Rule::unique(...)->ignore($id)`, so a caller can resubmit its own value; `$id` is a cast integer or a validated ULID, never free-form request input.",
           "checks": [
             {
               "tool": "grep",
@@ -463,7 +463,7 @@
           "sources": [
             "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },

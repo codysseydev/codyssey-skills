@@ -87,6 +87,8 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
   The listener loads the entity by id.
 - Events **MUST** be pure data: `final readonly`, constructor only, no query or
   business helper methods. Decisions about an event belong in its listener.
+- A handler **MUST** dispatch domain events after its transaction has committed, never
+  from inside the transaction closure.
 
 ## DTOs and value objects
 

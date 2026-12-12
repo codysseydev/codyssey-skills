@@ -177,7 +177,7 @@
           "sources": [
             "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
           ],
-          "status": "candidate"
+          "status": "active"
         },
         {
           "note": "Filament/Livewire page-test rules (`Livewire::test`, `setCurrentPanel`, displayed-field assertions) are owned by `filament.md`."

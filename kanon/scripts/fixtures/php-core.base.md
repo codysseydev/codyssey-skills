@@ -93,3 +93,9 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
   characterization tests that pin its current behavior, including odd or buggy
   cases, before any of it is moved or restructured; the tests **SHOULD** stay
   green through the move.
+- A change **MUST NOT** add an entry to a static-analysis or architecture-test
+  baseline to get a check passing, and a new inline analyser ignore **MUST** carry a
+  stated reason (`// @phpstan-ignore identifier (reason)`).
+- A project **MUST** run its formatter, static analyzer, architecture check and tests
+  in an automated gate that fails the build on a violation, not only on a developer
+  machine.

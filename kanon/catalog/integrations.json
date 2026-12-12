@@ -91,14 +91,14 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review gateway exceptions and their `statusCode()`, and grep for a `statusCode` taken from the vendor response.",
+              "coverage": "Review gateway exceptions for where the response status is set (a `render()` method or the status given to the HTTP exception), and grep for a status code read from the vendor response.",
               "status": "draft"
             }
           ],
           "sources": [
             "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
           ],
-          "status": "candidate"
+          "status": "active"
         }
       ]
     },
