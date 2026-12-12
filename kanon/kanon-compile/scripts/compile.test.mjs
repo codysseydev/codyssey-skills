@@ -1380,7 +1380,7 @@ test('Oxlint compile: a rule whose setting is an option map is written whole, un
   assert.equal(run.code, 0, run.out + run.err);
   assert.match(run.out, /2 rule\(s\) from 1 check\(s\)/);
   const json = readFileSync(out, 'utf8');
-  assert.match(json, /\/\/ N-001: Assert the exact value\.\n    "vitest\/expect-expect": "error",\n    "vitest\/no-restricted-matchers": \["error", \{/);
+  assert.match(json, /\/\/ N-001: Assert the exact value\.\n    "vitest\/expect-expect": "error",\n    \/\/ N-001: Assert the exact value\.\n    "vitest\/no-restricted-matchers": \["error",\{"toBeDefined":"N-001: exact\.","toBeTruthy":"N-001: exact\."\}\]/);
   assert.deepEqual(JSON.parse(noComments(json)), {
     plugins: ['vitest'],
     rules: { 'vitest/expect-expect': 'error', 'vitest/no-restricted-matchers': ['error', VITEST_MATCHERS] },
