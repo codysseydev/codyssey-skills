@@ -130,7 +130,10 @@ Query-shape performance rules
   (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST**
   throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()`
   and its `ModelNotFoundException` stay allowed (see the not-found rule above and
-  the Tell, Don't Ask lookup rule in `orchestration-di.md`).
+  the Tell, Don't Ask lookup rule in `orchestration-di.md`). A value object
+  constructor **MAY** throw `InvalidArgumentException` for invalid input (a
+  malformed email, a negative amount); a broken business rule still throws a named
+  domain exception.
 - A domain exception for a rule the current state breaks (already cancelled, has active
   reservations) **SHOULD** render 409; 422 stays for invalid input.
 

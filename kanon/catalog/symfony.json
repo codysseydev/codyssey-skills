@@ -238,8 +238,7 @@
           "rule": "Writes **MUST** go through a Symfony Messenger command dispatched to one handler, so every write shares one transaction and validation path. This is the Symfony counterpart of the Laravel command/handler slice (`architecture.md` in the `laravel-kanon` skill).",
           "why": "every write shares one transaction and validation path",
           "sources": [
-            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
           ],
           "lane_note": "Laravel counterpart: ARCH-005 (command/handler write slice) and ARCH-009 (explicit handler wiring) in `architecture.md`.",
           "status": "active"
@@ -767,7 +766,6 @@
             "good": "#[Route('/invoices', name: 'billing.invoice.issue', methods: ['POST'])]\nfinal readonly class IssueInvoiceController\n{\n    public function __construct(private CommandBus $commandBus, private QueryBus $queryBus) {}\n\n    public function __invoke(#[MapRequestPayload] IssueInvoiceRequest $request): Response\n    {\n        $this->commandBus->dispatch(new IssueInvoiceCommand(/* ... */));\n        $summary = $this->queryBus->ask(new GetInvoiceSummaryQuery(/* ... */));\n\n        return new JsonResponse(IssueInvoiceResource::from($summary), Response::HTTP_CREATED);\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
           ],
           "status": "active"
@@ -2347,9 +2345,6 @@
             "bad": "final class SubscriptionRepository extends ServiceEntityRepository\n{\n    public function __construct(ManagerRegistry $registry)\n    {\n        parent::__construct($registry, Subscription::class);\n    }\n\n    public function save(Subscription $subscription): void\n    {\n        $this->getEntityManager()->persist($subscription);\n        $this->getEntityManager()->flush();\n    }\n}",
             "good": "final readonly class DoctrineSubscriptionRepository implements SubscriptionRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Subscription\n    {\n        return $this->entityManager->find(Subscription::class, $id)\n            ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n    }\n\n    public function add(Subscription $subscription): void\n    {\n        $this->entityManager->persist($subscription); // the doctrine_transaction middleware flushes\n    }\n}"
           },
-          "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
-          ],
           "status": "active"
         },
         {
@@ -3071,9 +3066,6 @@
             "bad": "final class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        // rows persisted here are still there in the next test\n    }\n}",
             "good": "// phpunit.xml.dist: <extensions><bootstrap class=\"Zenstruck\\Foundry\\PHPUnit\\FoundryExtension\"/></extensions>\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n}"
           },
-          "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
-          ],
           "lane_note": "Laravel counterpart: TEST-004 (database refreshed per test).",
           "status": "active"
         },

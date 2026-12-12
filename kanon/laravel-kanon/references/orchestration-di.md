@@ -26,7 +26,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 - `ORCH-008` Production classes **MUST NOT** use facades or global helpers. Inject contracts:
   - `config()` -> `Illuminate\Contracts\Config\Repository`
   - `event()` -> `Illuminate\Contracts\Events\Dispatcher`
-  - `now()` -> `CarbonImmutable::now()` (explicit import)
+  - `now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\Clock\ClockInterface`
   - `Log::` -> `Psr\Log\LoggerInterface`
   - `DB::` -> `Illuminate\Database\ConnectionInterface`
   - `Auth::` -> `Illuminate\Contracts\Auth\Factory` (controllers, middleware, and the adapter behind a module-owned session contract; handlers never read the authenticated user, see "Controllers and handlers")
@@ -52,7 +52,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 
 - `ORCH-018` Controllers **MUST** be single-action (`__invoke()` only), never multi-action resource controllers.
 - `ORCH-019` A handler **MUST** expose exactly one public `handle(Command|Query): ReturnType`.
-- `ORCH-020` Handlers **MUST** return typed Result DTOs, never associative arrays. A handler with nothing to return **MAY** return `void`.
+- `ORCH-020` Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent models. A handler with nothing to return **MAY** return `void`. A list of same-shaped report rows **MAY** stay a list of arrays.
 - `ORCH-021` A handler **MUST** receive the acting user as a parameter on its command; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).
 - `ORCH-038` A handler **MAY** check, start or end a session through a module-owned session contract (for example `assertAvailable()`, `start($accountId)`, `end()`), implemented by an adapter that holds the guard and the session. It still **MUST NOT** read the authenticated user, and a command that starts or ends a session only runs from an HTTP request.
 - `ORCH-022` A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.
