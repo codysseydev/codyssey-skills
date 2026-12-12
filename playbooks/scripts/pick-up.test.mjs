@@ -2779,6 +2779,13 @@ test('evaluateIssue: needs-pr-read on a closed issue is lifted only when closedB
   }
 });
 
+test('evaluateIssue: a closed plan-approved issue with a merged closing PR and factory-failed is skipped', () => {
+  // the stop after a closed old-flow archive PR adds factory-failed, so the hourly pick-up leaves the issue alone
+  const i = issue(1, ['factory', 'plan-approved', 'factory-failed'], CLOSED);
+  const r = evaluateIssue(i, R, { ...ok, closingPrMerged: () => true, closedByMergedPr: () => true });
+  assert.deepEqual(r, { eligible: false, reason: 'has label factory-failed' });
+});
+
 test('evaluateIssue: closedByMergedPr is not asked for an open issue or another skip label', () => {
   let asked = 0;
   const dep = () => (asked++, true);
