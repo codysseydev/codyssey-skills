@@ -446,6 +446,31 @@ function groups(items) {
 }
 
 const flat = (text) => text.replace(/\s+/g, ' ').trim();
+
+// Copies of the helpers in kanon/kanon-codebase-audit/scripts/hotspots.mjs (that file imports this one).
+// A repo-derived name that could break out of a code span or a line is shown JSON-escaped.
+const UNUSUAL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069`]/;
+export function unusualName(name) {
+  return UNUSUAL.test(name);
+}
+
+export function nameSpan(name) {
+  if (!unusualName(name)) return `\`${name}\``;
+  const escaped = JSON.stringify(name).replace(/[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069`]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return `\`${escaped}\``;
+}
+
+// Auditor and overlay prose is not wrapped in a code span: each control or bidi character becomes its \uXXXX text.
+const PROSE_CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+export function proseText(text) {
+  return String(text).replace(PROSE_CONTROL, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+// `file:line` in one code span; an unusual file name is JSON-escaped with the line inside the same span.
+export function locationSpan(file, line) {
+  const span = nameSpan(file);
+  return unusualName(file) ? `${span.slice(0, -1)}:${line}\`` : `\`${file}:${line}\``;
+}
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function renderReport(result, overlay = null) {
@@ -453,8 +478,8 @@ export function renderReport(result, overlay = null) {
   const entries = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const real = result.findings.filter((f) => f.kind === 'finding');
   const suggestions = result.findings.filter((f) => f.kind === 'suggestion');
-  const out = [`## Kanon audit - ${run.base}...${run.head}`, ''];
-  const intro = `Mode: ${run.mode} (${run.mode_source}). Framework: ${run.framework}.`;
+  const out = [`## Kanon audit - ${proseText(run.base)}...${proseText(run.head)}`, ''];
+  const intro = `Mode: ${run.mode} (${proseText(run.mode_source)}). Framework: ${run.framework}.`;
   out.push(
     run.mode === 'canon-first'
       ? `${intro} Canon-only review: the project's own conventions were not used as an excuse.`
@@ -463,16 +488,16 @@ export function renderReport(result, overlay = null) {
   const nothing = run.families_audited.length === 0;
   out.push(`Families audited: ${nothing ? 'none' : run.families_audited.join(', ')}.`);
   if (nothing) out.push('Nothing was in scope for the Kanon: no audit ran.');
-  for (const note of run.notes) out.push(`Note: ${note}`);
+  for (const note of run.notes) out.push(`Note: ${proseText(note)}`);
   out.push('');
-  const locations = (g) => g.map((f) => `\`${f.file}:${f.line}\``).join(', ');
+  const locations = (g) => g.map((f) => locationSpan(f.file, f.line)).join(', ');
   const body = (g) => {
     const f = g[0];
-    let text = `- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${flat(f.why)} Fix: ${flat(f.fix)}`;
-    if (f.justification) text += ` Justification: "${flat(f.justification)}"`;
+    let text = `- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${proseText(flat(f.why))} Fix: ${proseText(flat(f.fix))}`;
+    if (f.justification) text += ` Justification: "${proseText(flat(f.justification))}"`;
     const entry = entries.get(f.id);
     if (f.overlay !== null && f.kind === 'finding') {
-      text += ` Overlay entry: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}, still a finding in ${run.mode}.`;
+      text += ` Overlay entry: ${f.overlay}${entry?.rule ? ` (${proseText(flat(entry.rule))})` : ''}, still a finding in ${run.mode}.`;
     }
     return text;
   };
@@ -488,12 +513,18 @@ export function renderReport(result, overlay = null) {
     for (const g of groups(suggestions)) {
       const f = g[0];
       const entry = entries.get(f.id);
-      out.push(`- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${flat(f.why)} Project overlay: ${f.overlay}${entry?.rule ? ` (${entry.rule})` : ''}. Kanon fix: ${flat(f.fix)}`);
+      out.push(`- ${locations(g)} - ${f.id} (${f.family}, ${f.keyword}) - ${proseText(flat(f.why))} Project overlay: ${f.overlay}${entry?.rule ? ` (${proseText(flat(entry.rule))})` : ''}. Kanon fix: ${proseText(flat(f.fix))}`);
     }
     out.push('');
   }
   if (result.dropped.length > 0) {
-    out.push('### Dropped', '', ...result.dropped.map((d) => `- ${d.id} \`${d.file}:${d.line}\` - ${d.reason}`), '');
+    out.push('### Dropped', '', ...result.dropped.map((d) => `- ${proseText(d.id)} ${locationSpan(d.file, d.line)} - ${proseText(d.reason)}`), '');
+  }
+  const odd = [...new Set([...result.findings, ...result.dropped].map((x) => x.file))].filter(unusualName);
+  if (odd.length > 0) {
+    out.push(`### Unusual file names (${odd.length})`, '', 'These names hold control characters or a backtick, so they are shown JSON-escaped.', '');
+    for (const name of odd) out.push(`- ${nameSpan(name)}`);
+    out.push('');
   }
   const total = real.length;
   let verdict;
