@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems } from '../../scripts/catalog.mjs';
 import { STACKS, stacksOf } from './shared.mjs';
-import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
+import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
 import {
   EXPRESSIONS,
   becauseText,
@@ -1487,4 +1487,221 @@ test('Oxlint install: the pin is an exact version the catalog names, and a faile
   } finally {
     process.env.PATH = saved;
   }
+});
+
+// ---- Oxlint: JS plugins and type-aware rules -----------------------------------------------
+
+const PACKAGES = { 'oxlint-tsgolint': '7.0.2007', '@tanstack/eslint-plugin-query': '5.108.7', 'vite-plus': '1.10.0' };
+const TYPED = { plugins: ['typescript'], typeAware: true, rules: { 'typescript/no-unnecessary-condition': 'error' } };
+const PLUGGED = { jsPlugins: ['@tanstack/eslint-plugin-query', 'vite-plus/oxlint-plugin'], rules: { '@tanstack/query/exhaustive-deps': 'error', 'vite-plus/prefer-vite-plus-imports': 'error' } };
+const oxCatalog = (ids) => ({ ids: new Set(ids), byTool: { Oxlint: new Map(ids.map((id) => [id, {}])) }, dupesByTool: { Oxlint: new Set() } });
+
+test('Oxlint spec check: packages hold exact versions, jsPlugins map to a package, typeAware needs oxlint-tsgolint', () => {
+  const catalog = oxCatalog(['N-001', 'N-002']);
+  const ok = { packages: PACKAGES, entries: { 'N-001': TYPED, 'N-002': PLUGGED } };
+  assert.deepEqual(checkOxlintSpec(ok, catalog, 'oxlint.json'), []);
+
+  assert.equal(packageOfSpecifier('@tanstack/eslint-plugin-query'), '@tanstack/eslint-plugin-query');
+  assert.equal(packageOfSpecifier('@scope/pkg/sub/file'), '@scope/pkg');
+  assert.equal(packageOfSpecifier('vite-plus/oxlint-plugin'), 'vite-plus');
+  assert.equal(packageOfSpecifier('plain'), 'plain');
+
+  const ranges = checkOxlintSpec({ packages: { a: '^1.0.0', b: '1.2', c: 3, d: '1.2.3' }, entries: {} }, oxCatalog([]), 'oxlint.json').join('\n');
+  assert.match(ranges, /package a must have an exact version such as 1\.2\.3, not "\^1\.0\.0"/);
+  assert.match(ranges, /package b must have an exact version/);
+  assert.match(ranges, /package c must have an exact version/);
+  assert.doesNotMatch(ranges, /package d/);
+  assert.match(checkOxlintSpec({ packages: ['x'], entries: {} }, oxCatalog([]), 'oxlint.json').join('\n'), /"packages" must be an object/);
+
+  const bad = {
+    packages: { 'vite-plus': '1.10.0' },
+    entries: {
+      'N-001': { rules: { 'a/b': 'error' }, jsPlugins: ['@tanstack/eslint-plugin-query', 'vite-plus/oxlint-plugin'], typeAware: true },
+      'N-002': { rules: { 'a/c': 'error' }, jsPlugins: 'vite-plus/oxlint-plugin', typeAware: 'yes' },
+    },
+  };
+  const text = checkOxlintSpec(bad, catalog, 'oxlint.json').join('\n');
+  assert.match(text, /N-001: jsPlugins @tanstack\/eslint-plugin-query needs the package @tanstack\/eslint-plugin-query in "packages" of oxlint\.json/);
+  assert.doesNotMatch(text, /N-001: jsPlugins vite-plus/);
+  assert.match(text, /N-001: "typeAware" needs the package oxlint-tsgolint in "packages"/);
+  assert.match(text, /N-002: "jsPlugins" must be a non-empty list of package specifiers/);
+  assert.match(text, /N-002: "typeAware" must be true when present/);
+  assert.match(checkOxlintSpec({ entries: { 'N-001': { rules: { 'a/b': 'error' }, jsPlugins: ['x/y'] } } }, catalog, 'oxlint.json').join('\n'), /needs the package x in "packages"/);
+});
+
+test('Oxlint render: jsPlugins are written once in a stable order and options.typeAware only when an entry needs it', () => {
+  const plain = { ids: ['N-001'], texts: ['N-001: r'], plugins: ['react'], rules: [['react/button-has-type', 'error']], exempt: [] };
+  const typed = { ...plain, ids: ['N-002'], texts: ['N-002: r'], plugins: ['typescript'], typeAware: true, jsPlugins: ['vite-plus/oxlint-plugin', '@tanstack/eslint-plugin-query'], rules: [['typescript/unbound-method', 'error']] };
+  const other = { ...plain, ids: ['N-003'], texts: ['N-003: r'], jsPlugins: ['vite-plus/oxlint-plugin'], rules: [['vite-plus/prefer-vite-plus-imports', 'error']] };
+  for (const proof of [false, true]) {
+    const config = JSON.parse(noComments(renderOxlint([plain, typed, other], { proof })));
+    assert.deepEqual(config.jsPlugins, ['@tanstack/eslint-plugin-query', 'vite-plus/oxlint-plugin']);
+    assert.deepEqual(config.options, { typeAware: true });
+    assert.deepEqual(config.plugins, ['react', 'typescript']);
+    assert.equal(config.typeAware, undefined);
+  }
+  const without = JSON.parse(noComments(renderOxlint([plain, other])));
+  assert.equal(without.options, undefined);
+  assert.deepEqual(without.jsPlugins, ['vite-plus/oxlint-plugin']);
+  const none = JSON.parse(noComments(renderOxlint([plain])));
+  assert.equal(none.options, undefined);
+  assert.equal(none.jsPlugins, undefined);
+});
+
+test('Oxlint extras: only the packages the entries in scope need are named, and an oxlint-only scope needs none', () => {
+  const spec = { packages: PACKAGES, entries: { 'N-001': TYPED, 'N-002': PLUGGED, 'N-003': ALT, 'N-004': { draft: 'x' }, 'N-005': { rules: { 'a/b': 'error' }, jsPlugins: ['vite-plus/oxlint-plugin'] } } };
+  assert.deepEqual(oxlintExtras(spec, ['N-003', 'N-004']), []);
+  assert.deepEqual(oxlintExtras(spec, ['N-001']), ['oxlint-tsgolint@7.0.2007']);
+  assert.deepEqual(oxlintExtras(spec, ['N-005']), ['vite-plus@1.10.0']);
+  assert.deepEqual(oxlintExtras(spec, ['N-002', 'N-001', 'N-005']), ['@tanstack/eslint-plugin-query@5.108.7', 'oxlint-tsgolint@7.0.2007', 'vite-plus@1.10.0']);
+  assert.deepEqual(oxlintExtras({ entries: {} }, ['N-001']), []);
+});
+
+test('Oxlint compile: a JS plugin and a type-aware entry reach the fragment as jsPlugins and options.typeAware', (t) => {
+  const entries = [
+    oxEntry('N-001', { rule: 'No needless condition.' }),
+    oxEntry('N-002', { rule: 'Plugins.' }),
+    oxEntry('N-003', { rule: 'Alt.' }),
+  ];
+  const spec = { packages: PACKAGES, entries: { 'N-001': TYPED, 'N-002': PLUGGED, 'N-003': ALT } };
+  const root = makeRoot(t, entries, { entries: {} }, { oxlint: spec });
+  const { json } = compileOxlint(loadCatalog(root), spec, 'nextjs');
+  assert.deepEqual(JSON.parse(noComments(json)), {
+    plugins: ['jsx-a11y', 'typescript'],
+    jsPlugins: ['@tanstack/eslint-plugin-query', 'vite-plus/oxlint-plugin'],
+    options: { typeAware: true },
+    rules: {
+      'typescript/no-unnecessary-condition': 'error',
+      '@tanstack/query/exhaustive-deps': 'error',
+      'vite-plus/prefer-vite-plus-imports': 'error',
+      'jsx-a11y/alt-text': ['error', { img: ['Image'] }],
+    },
+  });
+});
+
+// An npm and an oxlint that run offline: npm records its arguments and creates node_modules/.bin/oxlint, which
+// records where it ran and reports a diagnostic for a file holding BAD.
+function fakeNpmPath(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-fake-npm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const record = path.join(dir, 'record.json');
+  const oxlintBody = `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const files = process.argv.slice(2).filter((a) => /\\.tsx$/.test(a));
+const runs = fs.existsSync(${JSON.stringify(record)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(record)}, 'utf8')) : { npm: [], runs: [] };
+runs.runs.push({ cwd: process.cwd(), tsconfig: fs.existsSync('tsconfig.json'), path: process.env.PATH.split(path.delimiter)[0] });
+fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify(runs));
+const diagnostics = files.filter((f) => fs.readFileSync(f, 'utf8').includes('BAD')).map((f) => ({ code: 'x(y)', filename: f }));
+process.stdout.write(JSON.stringify({ diagnostics }));
+`;
+  const npmBody = `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const prefix = args[args.indexOf('--prefix') + 1];
+fs.mkdirSync(path.join(prefix, 'node_modules', '.bin'), { recursive: true });
+fs.writeFileSync(path.join(prefix, 'node_modules', '.bin', 'oxlint'), ${JSON.stringify(oxlintBody)}, { mode: 0o755 });
+const runs = fs.existsSync(${JSON.stringify(record)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(record)}, 'utf8')) : { npm: [], runs: [] };
+runs.npm.push(args);
+fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify(runs));
+`;
+  writeFileSync(path.join(dir, 'npm'), npmBody);
+  chmodSync(path.join(dir, 'npm'), 0o755);
+  return { dir, read: () => JSON.parse(readFileSync(record, 'utf8')) };
+}
+
+test('Oxlint prove: one npm install names oxlint and only the extras the entries being proved need, and runs happen under it', (t) => {
+  const withExamples = { rule: 'r.', checks: OX_DRAFT, examples: { bad: 'BAD', good: 'fine' } };
+  const spec = { packages: PACKAGES, entries: { 'N-001': TYPED, 'N-002': PLUGGED, 'N-003': ALT } };
+  const noPhp = () => ({ stdout: JSON.stringify({ totalViolations: 0, details: {} }), stderr: '' });
+  const root = makeRoot(t, [oxEntry('N-001', withExamples), oxEntry('N-002', withExamples), oxEntry('N-003', withExamples)], { entries: {} }, { oxlint: spec });
+  const savedPath = process.env.PATH;
+  const runCase = (only) => {
+    const fake = fakeNpmPath(t);
+    process.env.PATH = `${fake.dir}${path.delimiter}${savedPath}`;
+    try {
+      const result = prove(root, { only: new Set(only) }, noPhp);
+      return { result, ...fake.read() };
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  };
+  const base = ['--no-audit', '--no-fund', '--ignore-scripts'];
+  const alt = runCase(['N-003']);
+  assert.equal(alt.npm.length, 1);
+  assert.deepEqual(alt.npm[0].slice(3), [`oxlint@${OXLINT_VERSION}`, ...base]);
+  const typed = runCase(['N-001']);
+  assert.deepEqual(typed.npm[0].slice(3), [`oxlint@${OXLINT_VERSION}`, 'oxlint-tsgolint@7.0.2007', ...base]);
+  const all = runCase(['N-001', 'N-002', 'N-003']);
+  assert.equal(all.npm.length, 1);
+  assert.deepEqual(all.npm[0].slice(3), [`oxlint@${OXLINT_VERSION}`, '@tanstack/eslint-plugin-query@5.108.7', 'oxlint-tsgolint@7.0.2007', 'vite-plus@1.10.0', ...base]);
+  const prefix = all.npm[0][1] === '--prefix' ? all.npm[0][2] : undefined;
+  assert.ok(prefix);
+  assert.ok(all.runs.length > 0);
+  const realPrefix = path.join(realpathSync(path.dirname(prefix)), path.basename(prefix));
+  for (const run of all.runs) {
+    assert.ok(run.cwd.startsWith(`${realPrefix}${path.sep}`), `${run.cwd} is under ${realPrefix}`);
+    assert.equal(run.tsconfig, true);
+    assert.equal(run.path, path.join(prefix, 'node_modules', '.bin'));
+  }
+  assert.equal(existsSync(prefix), false, 'the install folder is removed when the proof ends');
+});
+
+test('Oxlint prove: a run folder holds a strict tsconfig.json and sits under the folder it is given', () => {
+  const base = mkdtempSync(path.join(tmpdir(), 'kanon-compile-base-'));
+  try {
+    const seen = [];
+    const run = (job) => {
+      const tsconfig = JSON.parse(readFileSync(path.join(job.cwd, 'tsconfig.json'), 'utf8'));
+      seen.push({ cwd: job.cwd, strict: tsconfig.compilerOptions.strict });
+      return fakeOxlint(job);
+    };
+    const item = { id: 'N-001', entry: oxEntry('N-001', { rule: 'r.', examples: { bad: 'BAD', good: 'fine' } }) };
+    assert.deepEqual(proveOxlintEntry(item, ALT, run, [], { dir: base }), { proven: true });
+    assert.ok(seen.length >= 2);
+    assert.ok(seen.every((s) => path.dirname(s.cwd) === base && s.strict === true));
+    assert.deepEqual(readdirSync(base), [], 'the run folders are removed');
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('Oxlint prove: Oxlint that cannot find tsgolint prints text and exits 1, which is a crash and no result', () => {
+  const missing = 'Failed to find type-aware linter executable. Install oxlint-tsgolint or set OXLINT_TSGOLINT_PATH.';
+  const run = () => ({ stdout: `${missing}\n`, stderr: '', status: 1 });
+  assert.equal(parseOxlint(run()).crashed, missing);
+  const item = { id: 'N-001', entry: oxEntry('N-001', { rule: 'r.', examples: { bad: 'BAD', good: 'fine' } }) };
+  const result = proveOxlintEntry(item, TYPED, run);
+  assert.equal(result.proven, false);
+  assert.equal(result.crashed, true);
+  assert.match(result.reason, /Oxlint could not run the rule typescript\/no-unnecessary-condition: Failed to find type-aware linter executable/);
+});
+
+test('Oxlint packages: kanon-compile SKILL.md names every pinned package with its version', () => {
+  const spec = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/kanon-compile/oxlint.json'), 'utf8'));
+  const skill = readFileSync(path.join(repoRoot, 'kanon/kanon-compile/SKILL.md'), 'utf8');
+  assert.deepEqual(Object.keys(spec.packages).sort(), ['@tanstack/eslint-plugin-query', 'oxlint-tsgolint', 'vite-plus']);
+  for (const [name, version] of Object.entries(spec.packages)) {
+    assert.match(version, /^\d+\.\d+\.\d+$/, name);
+    assert.ok(skill.includes(`${name}@${version}`), `SKILL.md names ${name}@${version}`);
+  }
+  assert.ok(skill.includes(`oxlint@${OXLINT_VERSION}`));
+});
+
+test('Oxlint compile: the real catalog and spec put TOOLING-005, TOOLING-011 and TYPES-022 in the fragment with their plugins and options', () => {
+  const spec = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/kanon-compile/oxlint.json'), 'utf8'));
+  const { json } = compileOxlint(loadCatalog(repoRoot), spec, 'nextjs');
+  for (const id of ['TOOLING-005', 'TOOLING-011', 'TYPES-022']) assert.match(json, new RegExp(`^\\s*// ${id}: `, 'm'));
+  const config = JSON.parse(noComments(json));
+  assert.deepEqual(config.jsPlugins, ['@tanstack/eslint-plugin-query', 'vite-plus/oxlint-plugin']);
+  assert.deepEqual(config.options, { typeAware: true });
+  assert.ok(config.plugins.includes('typescript'));
+  for (const rule of ['exhaustive-deps', 'no-rest-destructuring', 'stable-query-client', 'no-unstable-deps', 'infinite-query-property-order', 'mutation-property-order']) {
+    assert.equal(config.rules[`@tanstack/query/${rule}`], 'error', rule);
+  }
+  assert.equal(config.rules['@tanstack/query/prefer-query-options'], undefined);
+  assert.equal(config.rules['typescript/no-unnecessary-condition'], 'error');
+  assert.equal(config.rules['typescript/unbound-method'], 'error');
+  assert.equal(config.rules['vite-plus/prefer-vite-plus-imports'], 'error');
 });
