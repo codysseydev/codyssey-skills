@@ -38,10 +38,11 @@ jobs, application services, middleware.
 
 ## Dependency injection: no facades, no helpers
 
-- Production classes **MUST NOT** use facades or global helpers. Inject contracts:
+- Production classes **MUST NOT** use facades or global helpers. Pure static helper
+  classes (`Str`, `Arr`) are not facades and stay allowed. Inject contracts:
   - `config()` -> `Illuminate\Contracts\Config\Repository`
   - `event()` -> `Illuminate\Contracts\Events\Dispatcher`
-  - `now()` -> `CarbonImmutable::now()` (explicit import)
+  - `now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\Clock\ClockInterface`
   - `Log::` -> `Psr\Log\LoggerInterface`
   - `DB::` -> `Illuminate\Database\ConnectionInterface`
   - `Auth::` -> `Illuminate\Contracts\Auth\Factory` (controllers, middleware,
@@ -90,12 +91,15 @@ jobs, application services, middleware.
 - Controllers **MUST** be single-action (`__invoke()` only), never multi-action
   resource controllers.
 - A handler **MUST** expose exactly one public `handle(Command|Query): ReturnType`.
-- Handlers **MUST** return typed Result DTOs, never associative arrays. A handler
-  with nothing to return **MAY** return `void`.
-- A handler **MUST** receive the acting user as a parameter on its command; it
-  **MUST NOT** read the authenticated user itself. Queued jobs and console commands
-  have no logged-in user. The controller takes the actor from the authenticated
-  principal, never from request input (see `authorization.md`).
+- Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent
+  models. A handler with nothing to return **MAY** return `void`. A list of
+  same-shaped report rows **MAY** stay a list of arrays.
+- A handler **MUST** receive the acting user, and the id of any other user or
+  subject the use case writes (a guest id, not the guest model), as a parameter on
+  its command or its `handle()` call; it **MUST NOT** read the authenticated user
+  itself. Queued jobs and console commands have no logged-in user. The controller
+  takes the actor from the authenticated principal, never from request input (see
+  `authorization.md`).
 - A handler **MAY** check, start or end a session through a module-owned session
   contract (for example `assertAvailable()`, `start($accountId)`, `end()`),
   implemented by an adapter that holds the guard and the session. It still **MUST
@@ -133,9 +137,10 @@ jobs, application services, middleware.
 - Audit/history records **MUST NOT** be written inline in handlers, jobs, or model
   methods. Pattern: state change -> domain event -> a dedicated `final readonly`
   listener records it.
-- Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via
-  an injected `Mailer`, never the `Mail` facade and never inline from a command
-  handler. Email is a side effect of a domain event.
+- Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener
+  via an injected `Mailer`, never the `Mail` facade and never inline from a command
+  handler. Email is a side effect of a domain event. A queued mailable **MUST**
+  carry ids or a small DTO, never an Eloquent model, like a queued job.
 - A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never
   runs before the transaction commits.
 
@@ -145,7 +150,9 @@ jobs, application services, middleware.
   run in a `ShouldQueue` job, never synchronously in a handler or controller.
 - Every queued job/mailable **MUST** set its queue explicitly in the constructor via
   a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`),
-  never a raw string and never the implicit default.
+  never a raw string and never the implicit default. A job that runs on the
+  default queue still names it, through a `DEFAULT` case
+  (`QueueName::DEFAULT->value`).
 - Jobs that talk to external systems **MUST** declare explicit `$tries` and
   `$backoff`.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small

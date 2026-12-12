@@ -2030,7 +2030,9 @@
       "keyword": "MUST NOT",
       "signals": [
         "all()->filter()",
-        "get()->where()"
+        "get()->where()",
+        "get()->sortByDesc()->take()",
+        "get()->count()"
       ]
     },
     {

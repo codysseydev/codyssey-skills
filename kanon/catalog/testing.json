@@ -313,7 +313,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every business-rule exception **MUST** have a test triggering it and asserting the HTTP status and message.",
+          "rule": "Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself.",
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"

@@ -305,21 +305,86 @@ def architecture_tests(repo, files, entries, sources):
     return sorted(found)
 
 
-def siblings(repo, php_files, sha, entries):
-    """Up to 3 PHP files for each of the 25 class kinds with the most files, the most recently committed before sha first.
+def limit_kinds(repo, sha, kinds):
+    """{kind: up to MAX_PER_KIND paths} for the MAX_KINDS kinds with the most paths, sorted by kind.
 
-    Only class files count: a file with no class, interface, trait or enum (a bootstrap script, an index, a config
-    array), a Blade template and a file over MAX_SIBLING_BYTES form no kind. Kinds tied on file count are kept by name.
+    kinds maps a kind to its paths. Kinds tied on path count are kept by name, and each kind lists the paths most
+    recently committed before sha first. PHP and TypeScript siblings share this.
     """
     order = _names(log(repo, "--format=", "--name-only", "-z", sha, "--"))
     rank = {}
     for index, name in enumerate(order):
         rank.setdefault(name, index)
+    biggest = sorted(kinds, key=lambda kind: (-len(kinds[kind]), kind))[:MAX_KINDS]
+    return {kind: sorted(kinds[kind], key=lambda p: (rank.get(p, len(order)), p))[:MAX_PER_KIND] for kind in sorted(biggest)}
+
+
+def php_siblings(repo, php_files, sha, entries):
+    """Up to 3 PHP files for each of the 25 class kinds with the most files, the most recently committed before sha first.
+
+    Only class files count: a file with no class, interface, trait or enum (a bootstrap script, an index, a config
+    array), a Blade template and a file over MAX_SIBLING_BYTES form no kind. Kinds tied on file count are kept by name.
+    """
     kinds = collections.defaultdict(list)
     for path in class_files(repo, php_files, entries):
         kinds[sibling_kind(path)].append(path)
-    biggest = sorted(kinds, key=lambda kind: (-len(kinds[kind]), kind))[:MAX_KINDS]
-    return {kind: sorted(kinds[kind], key=lambda p: (rank.get(p, len(order)), p))[:MAX_PER_KIND] for kind in sorted(biggest)}
+    return limit_kinds(repo, sha, kinds)
+
+
+# The files a Next.js app/ folder reads by name. Their stem is the kind, because every folder holds a page or a layout
+# and the folder name says nothing about the file's role.
+NEXT_ROUTE_FILES = {"page", "layout", "template", "loading", "error", "global-error", "not-found", "route", "default"}
+
+
+def ts_sibling_kind(path):
+    """The kind of a TypeScript file: the stem of a Next.js route file under an app folder, else the parent folder.
+
+    A file at the repo root has no folder, so its stem is the kind."""
+    *folders, name = path.split("/")
+    stem = name.removesuffix(".tsx").removesuffix(".ts")
+    if "app" in folders and stem in NEXT_ROUTE_FILES:
+        return stem
+    return folders[-1] if folders else stem
+
+
+def ts_siblings(repo, code, sha, entries):
+    """Up to 3 .ts and .tsx files for each of the 25 folder kinds with the most files, the most recently committed before sha first.
+
+    A declaration file (*.d.ts) and a file over MAX_SIBLING_BYTES form no kind. Tests and stories count, and so does
+    a file with no export: the report reads a sibling for its pattern, and the checker accepts only paths listed here.
+    """
+    kinds = collections.defaultdict(list)
+    for path in code:
+        if path.endswith((".ts", ".tsx")) and not path.endswith(".d.ts") and (entries[path][1] or 0) <= MAX_SIBLING_BYTES:
+            kinds[ts_sibling_kind(path)].append(path)
+    return limit_kinds(repo, sha, kinds)
+
+
+def is_nextjs(repo, entries):
+    """True when the tree has no root composer.json and the root package.json lists `next` as a dependency.
+
+    Reads the blob through git. A package.json that is missing, unreadable, not JSON, not an object or with a
+    dependencies section that is not an object means no: it never raises, so a PHP repo with a broken one is unchanged.
+    peerDependencies alone do not count. SKILL.md states the same rule."""
+    if "composer.json" in entries or "package.json" not in entries:
+        return False
+    shown = git(repo, "cat-file", "blob", entries["package.json"][0])
+    if shown.returncode != 0:
+        return False
+    try:
+        package = json.loads(shown.stdout.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(package, dict):
+        return False
+    return any(isinstance(package.get(section), dict) and "next" in package[section] for section in ("dependencies", "devDependencies", "optionalDependencies"))
+
+
+def siblings(repo, code, sha, entries):
+    """The sibling files among code, grouped by kind: TypeScript files in a Next.js project, PHP classes in any other."""
+    if is_nextjs(repo, entries):
+        return ts_siblings(repo, code, sha, entries)
+    return php_siblings(repo, [f for f in code if f.endswith(".php")], sha, entries)
 
 
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
@@ -355,7 +420,8 @@ def branches(repo):
 
 def listing(repo, sha, ignored):
     """What may be read at commit sha: {"tracked", "sources", "code", "siblings", "sizes"}, ignored paths left out of all but tracked.
-    sizes maps each listed path to its byte size at sha, None when its blob is missing.
+    sizes maps each listed path to its byte size at sha, None when its blob is missing. siblings holds TypeScript files
+    when the tree is a Next.js project (see is_nextjs) and PHP classes otherwise.
 
     check-overlay.py calls this too, so the paths a citation may name never come from inventory.json.
     """
@@ -365,8 +431,7 @@ def listing(repo, sha, ignored):
     sources = classify(files)
     sources["architecture_tests"] = architecture_tests(repo, files, entries, sources)
     code = [f for f in files if CODE_FILE.fullmatch(f) and not CONFIG_FILE.fullmatch(f.rsplit("/", 1)[-1]) and f not in sources["linters"] and f not in sources["framework_config"]]
-    php = [f for f in code if f.endswith(".php")]
-    found = {"tracked": tracked, "sources": sources, "code": code, "siblings": siblings(repo, php, sha, entries)}
+    found = {"tracked": tracked, "sources": sources, "code": code, "siblings": siblings(repo, code, sha, entries)}
     found["sizes"] = {path: entries[path][1] for path in sorted(listed_paths(found))}
     return found
 

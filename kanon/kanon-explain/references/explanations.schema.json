@@ -1,0 +1,57 @@
+{
+  "type": "object",
+  "required": ["run", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "run": {
+      "type": "object",
+      "required": ["framework", "base", "head"],
+      "additionalProperties": false,
+      "properties": {
+        "framework": { "enum": ["laravel", "symfony", "php", "nextjs"] },
+        "base": { "type": "string" },
+        "head": { "type": "string" }
+      }
+    },
+    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "required": ["id", "family", "keyword", "rule", "items", "table", "why", "examples", "sources", "findings"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
+        "family": { "type": "string" },
+        "keyword": { "enum": ["MUST", "MUST NOT", "SHOULD", "SHOULD NOT", "MAY"] },
+        "rule": { "type": "string" },
+        "items": { "oneOf": [{ "$ref": "#/$defs/lines" }, { "type": "null" }] },
+        "table": { "oneOf": [{ "$ref": "#/$defs/lines" }, { "type": "null" }] },
+        "why": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "examples": { "oneOf": [{ "$ref": "#/$defs/examples" }, { "type": "null" }] },
+        "sources": { "type": "array", "items": { "type": "string" } },
+        "findings": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/location" } }
+      }
+    },
+    "lines": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+    "examples": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bad": { "type": "string" },
+        "good": { "type": "string" }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["file", "line", "kind", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer" },
+        "kind": { "enum": ["finding", "suggestion"] },
+        "why": { "type": "string" }
+      }
+    }
+  }
+}

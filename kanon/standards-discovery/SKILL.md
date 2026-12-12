@@ -104,7 +104,7 @@ python3 <skill dir>/scripts/catalog-digest.py --framework <laravel|symfony|nextj
 Open a reference file (named in `catalog/families.json`) only for a rule whose digest line is not enough to decide the effect. Name each Kanon rule by its ID. A convention that matches rules in several families gets one overlay entry per rule ID, each with its own evidence (`references/overlay.md`). For each convention pick one effect: `adopt`, `change`, `off`, or `project-only` when the Kanon has no rule for it. Write three outputs into the work folder:
 
 - `standards-report.md`, following `references/standards-report.md`.
-- `.ai/kanon.yml`, following `references/overlay.md`. Write `mode: project-first`. Quote `'off'`.
+- `.ai/kanon.yml`, following `references/overlay.md`. Write `mode: project-first` and `ai_policy: required` on the next line. Quote `'off'`.
 - `.ai/rules/project/<topic>.md` for each `change`, and for each `project-only` convention the code shows but nothing writes down.
 
 ## Step 5: check
@@ -129,4 +129,4 @@ The script reruns the policy check and the overlay check, then reads `commit_ai_
 - `no`: it writes nothing under the repo. The files stay in the work folder. Its `next` line holds the `load` command with absolute paths. Tell the owner that running it copies the overlay into the working tree and adds two lines to `.git/info/exclude`, so `git status` stays empty. `load` stops when a target path is committed at `HEAD`, already exists with other content, or sits behind a symlink or a file, when `info/exclude` or its folder is a symlink, and when the record says `yes`.
 - Exit 1: the record, the overlay check or a branch of that name blocks. Report it.
 
-When the overlay lands on origin/main, the repo is project-first, and factory runs on it stop on `record` until the owner's registry has an entry for the client. Tell the owner.
+When the overlay lands on origin/main, `ai_policy: required` marks the repo as a client repo, and factory runs on it stop on `record` until the owner's registry has an entry for the client. `mode: project-first` only makes the project's rule win in the Kanon audits. Tell the owner.

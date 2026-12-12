@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -9,11 +9,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, MOVED_FILES, install, makeDeps } from './install.mjs';
 
+// Everything the tests create lives under this one folder, which is deleted at the end. Leaked
+// per-test folders had piled up in $TMPDIR and slowed mkdtemp and git there.
+const TMP = mkdtempSync(join(tmpdir(), 'install-test-'));
+after(() => rmSync(TMP, { recursive: true, force: true }));
+
 // The real ~/.claude/scheduled-tasks holds the live Desktop task prompts. Every run below gets its
 // own FACTORY_TASKS_DIR; this default only catches a run that forgets it.
-process.env.FACTORY_TASKS_DIR = mkdtempSync(join(tmpdir(), 'install-tasks-'));
+process.env.FACTORY_TASKS_DIR = join(TMP, 'tasks');
+mkdirSync(process.env.FACTORY_TASKS_DIR);
 // Same for the user-scope agents folder (~/.claude/agents).
-process.env.FACTORY_CLAUDE_AGENTS_DIR = mkdtempSync(join(tmpdir(), 'install-claude-agents-'));
+process.env.FACTORY_CLAUDE_AGENTS_DIR = join(TMP, 'claude-agents');
+mkdirSync(process.env.FACTORY_CLAUDE_AGENTS_DIR);
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const REPO = join(dirname(SCRIPT), '..', '..');
@@ -61,6 +68,7 @@ const baseFiles = (v) => [
   ...['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
   ['kanon/kanon-drift/scripts/drift.mjs', `drift ${v}\n`],
+  ['kanon/kanon-explain/scripts/explain.mjs', `explain ${v}\n`],
   ['kanon/not-listed/SKILL.md', 'not listed\n'],
   ['factory/event-model/scripts/check.py', `check ${v}\n`],
   ['factory/not-listed/SKILL.md', 'not listed\n'],
@@ -73,16 +81,20 @@ const baseFiles = (v) => [
 // A bare repo, a seed clone to push from, and a clone as the install's --source. Targets and
 // FACTORY_HOME are temp dirs, so nothing here touches the real home.
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'install-'));
+  const root = mkdtempSync(join(TMP, 'f-'));
   const bare = join(root, 'origin.git');
   const seed = join(root, 'seed');
   const source = join(root, 'source');
   git(root, 'init', '-q', '--bare', '-b', 'main', bare);
-  git(root, 'clone', '-q', bare, seed);
+  // A push otherwise starts a detached `git maintenance run --auto` in origin.git. Its repack deletes loose
+  // objects while the next local clone hard-links them (#254, #322).
+  git(bare, 'config', 'receive.autogc', 'false');
+  // No background `git maintenance` in the clones: it could write into the fixture while `after` deletes it.
+  git(root, 'clone', '-q', '-c', 'maintenance.auto=false', bare, seed);
   git(seed, 'checkout', '-q', '-b', 'main');
   const sha1 = commit(seed, baseFiles('v1'), 'v1');
   git(seed, 'push', '-q', 'origin', 'main');
-  git(root, 'clone', '-q', bare, source);
+  git(root, 'clone', '-q', '-c', 'maintenance.auto=false', bare, source);
   const agentsDir = join(root, 'agents');
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
@@ -171,7 +183,7 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
 });
 
 test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
-  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
+  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-explain', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
@@ -204,6 +216,8 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon-audit/SKILL.md'), 'nextjs-kanon-audit v1\n');
   assert.equal(readOrNull(f.skillsDir, 'kanon-drift/SKILL.md'), 'kanon-drift v1\n');
   assert.equal(readOrNull(f.skillsDir, 'kanon-drift/scripts/drift.mjs'), 'drift v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-explain/SKILL.md'), 'kanon-explain v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-explain/scripts/explain.mjs'), 'explain v1\n');
 });
 
 test('a dirty working tree in the source is not installed', () => {

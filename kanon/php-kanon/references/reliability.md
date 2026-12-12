@@ -6,4 +6,4 @@ Applies to: batch imports, bulk jobs and other code that processes many independ
 
 ## Batch processing
 
-- `REL-001` A batch import **SHOULD** catch per-row domain failures, record the row's source reference, and continue with the remaining rows. One bad row should not discard the good ones, and the recorded reference lets someone fix and re-run that row.
+- `REL-001` A batch import **SHOULD** catch per-row domain failures, record the row's source reference, and continue with the remaining rows. The per-row catch covers only named domain exceptions, never a framework or generic exception (`ModelNotFoundException`, `\Throwable`). One bad row should not discard the good ones, and the recorded reference lets someone fix and re-run that row.

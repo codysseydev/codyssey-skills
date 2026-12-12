@@ -11,6 +11,14 @@ import { becauseText, checkToolEntries, inStack, isPlainObject, isStringList } f
 export const OXLINT_VERSION = '1.94.0';
 
 const SEVERITIES = new Set(['error', 'warn']);
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
+// The package that makes a rule type-aware: Oxlint hands such a rule to it.
+const TSGOLINT = 'oxlint-tsgolint';
+// What a run dir's tsconfig.json says: `strict` gives no-unnecessary-condition its strictNullChecks.
+const TSCONFIG = `${JSON.stringify({
+  compilerOptions: { strict: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', jsx: 'react-jsx', noEmit: true, skipLibCheck: true },
+  include: ['*.ts', '*.tsx'],
+}, null, 2)}\n`;
 const EXAMPLE = 'Example.tsx';
 const CONFIG = 'kanon.oxlintrc.json';
 
@@ -19,10 +27,28 @@ const CONFIG = 'kanon.oxlintrc.json';
 const severityOf = (value) => (Array.isArray(value) ? value[0] : value);
 const validRule = (value) => SEVERITIES.has(severityOf(value)) && (!Array.isArray(value) || value.length > 1);
 
+// The npm package a JS plugin specifier loads from: a scoped specifier is its first two path segments, any other its
+// first one (`vite-plus/oxlint-plugin` is in `vite-plus`).
+export const packageOfSpecifier = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
+
+// The spec file's `packages`: the exact version of every extra npm package a check needs next to Oxlint (a JS plugin,
+// or oxlint-tsgolint for type-aware rules).
+function checkPackages(packages, specFile) {
+  if (packages === undefined) return [];
+  if (!isPlainObject(packages)) return [`${specFile}: "packages" must be an object of package name to exact version`];
+  return Object.entries(packages)
+    .filter(([, version]) => typeof version !== 'string' || !EXACT_VERSION.test(version))
+    .map(([name, version]) => `${specFile}: package ${name} must have an exact version such as 1.2.3, not ${JSON.stringify(version)}`);
+}
+
 // An entry's spec: `rules` (Oxlint rule name -> "error", "warn" or [severity, ...options]), optional `plugins`
-// (Oxlint plugin names the rules need) and `exempt` (globs where the rules are off), or a `draft` reason.
+// (Oxlint plugin names the rules need), `jsPlugins` (JS plugin specifiers, each from a package in the top-level
+// `packages`), `typeAware: true` (the rules need type information, so `packages` holds oxlint-tsgolint) and `exempt`
+// (globs where the rules are off), or a `draft` reason.
 export function checkOxlintSpec(spec, catalog, specFile) {
-  const problems = checkToolEntries({
+  const packages = isPlainObject(spec.packages) ? spec.packages : {};
+  const problems = checkPackages(spec.packages, specFile);
+  problems.push(...checkToolEntries({
     tool: 'Oxlint',
     specFile,
     entries: spec.entries ?? {},
@@ -44,12 +70,23 @@ export function checkOxlintSpec(spec, catalog, specFile) {
         }
         if (value.plugins !== undefined && !isStringList(value.plugins)) own.push(`${id}: "plugins" must be a non-empty list of plugin names`);
         if (value.exempt !== undefined && !isStringList(value.exempt)) own.push(`${id}: "exempt" must be a non-empty list of globs`);
+        if (value.jsPlugins !== undefined) {
+          if (!isStringList(value.jsPlugins)) own.push(`${id}: "jsPlugins" must be a non-empty list of package specifiers`);
+          else {
+            for (const specifier of value.jsPlugins) {
+              const name = packageOfSpecifier(specifier);
+              if (!Object.hasOwn(packages, name)) own.push(`${id}: jsPlugins ${specifier} needs the package ${name} in "packages" of ${specFile}`);
+            }
+          }
+        }
+        if (value.typeAware !== undefined && value.typeAware !== true) own.push(`${id}: "typeAware" must be true when present`);
+        if (value.typeAware === true && !Object.hasOwn(packages, TSGOLINT)) own.push(`${id}: "typeAware" needs the package ${TSGOLINT} in "packages" of ${specFile}`);
       }
       if (value.note !== undefined && !hasSpec) own.push(`${id}: "note" belongs on an entry with "rules"; a "draft" reason already says what is missing`);
       if (value.note !== undefined && (typeof value.note !== 'string' || value.note.trim() === '')) own.push(`${id}: "note" must be a non-empty string`);
       return { problems: own, used: new Set(), hasSpec };
     },
-  });
+  }));
   // One rule name set twice would make the fragment ambiguous: two entries may share it only with one setting.
   const first = new Map();
   for (const [id, value] of Object.entries(spec.entries ?? {})) {
@@ -66,15 +103,20 @@ export function checkOxlintSpec(spec, catalog, specFile) {
 
 // ---- rendering ---------------------------------------------------------------------------
 
-// groups: `{ ids, texts, plugins, rules: [[name, setting]], exempt }`, one per catalog entry (a rule two entries share
-// is in the first group, and its comment lists every ID). The fragment is JSON with `//` comments, which Oxlint reads
-// in a config file: each rule has a comment naming its rule ID.
+// groups: `{ ids, texts, plugins, jsPlugins, typeAware, rules: [[name, setting]], exempt }`, one per catalog entry (a
+// rule two entries share is in the first group, and its comment lists every ID). The fragment is JSON with `//`
+// comments, which Oxlint reads in a config file: each rule has a comment naming its rule ID. `jsPlugins` are bare
+// package specifiers, which Oxlint resolves from the config file's folder; `options.typeAware` turns on type-aware
+// rules, which Oxlint skips without it.
 export function renderOxlint(groups, { proof = false } = {}) {
   const plugins = [...new Set(groups.flatMap((g) => g.plugins))].sort();
+  const jsPlugins = [...new Set(groups.flatMap((g) => g.jsPlugins ?? []))].sort();
   const rows = groups.flatMap((g) => g.rules.map(([name, setting]) => ({ name, setting, texts: [...g.texts, ...(g.shared?.[name] ?? [])] })));
   const lines = ['{'];
   if (proof) lines.push('  "categories": { "correctness": "off" },');
   lines.push(`  "plugins": ${JSON.stringify(plugins)},`);
+  if (jsPlugins.length > 0) lines.push(`  "jsPlugins": ${JSON.stringify(jsPlugins)},`);
+  if (groups.some((g) => g.typeAware)) lines.push('  "options": { "typeAware": true },');
   const overrides = overridesOf(groups);
   lines.push('  "rules": {');
   rows.forEach(({ name, setting, texts }, i) => {
@@ -110,6 +152,8 @@ const groupOf = (id, entry, entrySpec) => ({
   ids: [id],
   texts: [becauseText(id, [entry.title, entry.rule].filter(Boolean).join(' '))],
   plugins: entrySpec.plugins ?? [],
+  jsPlugins: entrySpec.jsPlugins ?? [],
+  typeAware: entrySpec.typeAware === true,
   rules: Object.entries(entrySpec.rules),
   exempt: entrySpec.exempt ?? [],
 });
@@ -146,11 +190,26 @@ export function compileOxlint(catalog, oxlintSpec, stack) {
 
 // ---- running Oxlint ----------------------------------------------------------------------
 
-// Installs the pinned oxlint into a scratch folder with `npm install --prefix`, as the PHP tools come from Composer.
-// `error` is set when it could not.
-export function installOxlint() {
+// The extra packages the entries with a spec need next to oxlint, as `name@version`: the package of each JS plugin,
+// and oxlint-tsgolint for a type-aware entry. Oxlint-only entries need none.
+export function oxlintExtras(oxlintSpec, ids) {
+  const packages = oxlintSpec.packages ?? {};
+  const names = new Set();
+  for (const id of ids) {
+    const entrySpec = oxlintSpec.entries?.[id];
+    if (!entrySpec?.rules) continue;
+    for (const specifier of entrySpec.jsPlugins ?? []) names.add(packageOfSpecifier(specifier));
+    if (entrySpec.typeAware) names.add(TSGOLINT);
+  }
+  return [...names].sort().map((name) => `${name}@${packages[name]}`);
+}
+
+// Installs the pinned oxlint, and the extra packages (`name@version`) the entries being proved need, into a scratch
+// folder with one `npm install --prefix`, as the PHP tools come from Composer. The runs happen in folders under it, so
+// a bare plugin specifier and oxlint-tsgolint resolve from its node_modules. `error` is set when it could not install.
+export function installOxlint(extras = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-oxlint-'));
-  const run = spawnSync('npm', ['install', '--prefix', dir, `oxlint@${OXLINT_VERSION}`, '--no-audit', '--no-fund', '--ignore-scripts'], { encoding: 'utf8' });
+  const run = spawnSync('npm', ['install', '--prefix', dir, `oxlint@${OXLINT_VERSION}`, ...extras, '--no-audit', '--no-fund', '--ignore-scripts'], { encoding: 'utf8' });
   const bin = path.join(dir, 'node_modules', '.bin', 'oxlint');
   const dispose = () => rmSync(dir, { recursive: true, force: true });
   if (run.error || run.status !== 0) {
@@ -158,14 +217,16 @@ export function installOxlint() {
       ? 'npm is missing or not on PATH'
       : `${run.stderr}\n${run.stdout}`.split('\n').map((l) => l.trim()).find((l) => /error|ERR/i.test(l)) ?? `npm exited ${run.status}`;
     dispose();
-    return { error: `oxlint@${OXLINT_VERSION} could not be installed with "npm install --prefix" (prove needs Node, npm and the network): ${why}`, dispose: () => {} };
+    return { error: `${['oxlint', ...extras].join(', ')} could not be installed with "npm install --prefix" (prove needs Node, npm and the network): ${why}`, dispose: () => {} };
   }
-  return { run: (job) => runOxlint(bin, job), dispose };
+  return { run: (job) => runOxlint(bin, job), dir, dispose };
 }
 
-// job: `{ config, files, cwd }`, files relative to cwd. Returns what spawnSync does, as strings.
+// job: `{ config, files, cwd }`, files relative to cwd. Returns what spawnSync does, as strings. The folder of `bin`
+// is first on PATH, where Oxlint looks for tsgolint (`node` must be on PATH too).
 export function runOxlint(bin, { config, files, cwd }) {
-  const run = spawnSync(bin, ['-c', config, '--format', 'json', ...files], { encoding: 'utf8', cwd });
+  const env = { ...process.env, PATH: `${path.dirname(bin)}${path.delimiter}${process.env.PATH ?? ''}` };
+  const run = spawnSync(bin, ['-c', config, '--format', 'json', ...files], { encoding: 'utf8', cwd, env });
   return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? String(run.error) : ''}`, status: run.status };
 }
 
@@ -194,10 +255,13 @@ const resultFor = (parsed, file) => (parsed.crashed ? parsed : parsed.files[file
 
 // ---- prove -------------------------------------------------------------------------------
 
-const withDir = (config, files, work) => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-oxlint-run-'));
+// A run folder under `base` (the install folder, when there is one) holding the config, a tsconfig.json for the
+// type-aware rules and the example files.
+const withDir = (base, config, files, work) => {
+  const dir = mkdtempSync(path.join(base, 'run-'));
   try {
     writeFileSync(path.join(dir, CONFIG), config);
+    writeFileSync(path.join(dir, 'tsconfig.json'), TSCONFIG);
     for (const [name, code] of files) writeFileSync(path.join(dir, name), code);
     return work(dir);
   } finally {
@@ -220,12 +284,12 @@ export function judgeOxlint({ name, bad, good }) {
 // others: `{ id, good }` of the other entries in the stack. Each rule of the entry is run alone on the bad and the
 // good example, then all its rules together over the good examples of the others: a check that proves on its own
 // examples must leave theirs alone.
-export function proveOxlintEntry({ id, entry }, entrySpec, run, others = []) {
+export function proveOxlintEntry({ id, entry }, entrySpec, run, others = [], { dir = tmpdir() } = {}) {
   const { bad, good } = entry.examples ?? {};
   if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
   if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
   const group = groupOf(id, entry, entrySpec);
-  const once = (config, files) => withDir(config, files, (cwd) => parseOxlint(run({ config: CONFIG, files: files.map(([name]) => name), cwd })));
+  const once = (config, files) => withDir(dir, config, files, (cwd) => parseOxlint(run({ config: CONFIG, files: files.map(([name]) => name), cwd })));
   for (const [name, setting] of group.rules) {
     const config = renderOxlint([{ ...group, rules: [[name, setting]], exempt: [] }], { proof: true });
     const parsed = once(config, [[EXAMPLE, bad]]);

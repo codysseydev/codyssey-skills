@@ -12,13 +12,17 @@ import {
   SCHEMA_PATH,
   buildFindings,
   loadedFamilies,
+  locationSpan,
   main,
   moduleOf,
+  nameSpan,
+  proseText,
   parseKanonYml,
   parseRules,
   readAuditorLines,
   renderReport,
   severityOf,
+  unusualName,
   validate,
   validateFindingsFile,
 } from './findings.mjs';
@@ -240,6 +244,13 @@ test('kanon.yml subset: quoting, comments and refusals name the line', () => {
   assert.throws(() => parseKanonYml('mode: project-first\nmode: canon-first\n'), /line 2: mode given twice/);
   assert.throws(() => parseKanonYml('mode: sideways\n'), /line 1: mode must be/);
   assert.throws(() => parseKanonYml('mode: project-first\nflow: [a, b]\n'), /line 2: unknown top-level key/);
+  assert.equal(parseKanonYml('mode: project-first\nai_policy: required\n').ai_policy, 'required');
+  assert.equal(parseKanonYml('ai_policy: required\n').mode, null);
+  assert.equal(parseKanonYml('mode: project-first\n').ai_policy, null);
+  assert.throws(() => parseKanonYml('mode: project-first\nai_policy: optional\n'), /line 2: ai_policy must be required/);
+  assert.throws(() => parseKanonYml('ai_policy: true\n'), /line 1: quote this value: true/);
+  assert.throws(() => parseKanonYml('ai_policy:\n'), /line 1: ai_policy needs a value/);
+  assert.throws(() => parseKanonYml('ai_policy: required\nai_policy: required\n'), /line 2: ai_policy given twice/);
   assert.throws(() => parseKanonYml('mode: project-first\noverlay:\n  - id: ORCH-008\n    nope: x\n'), /line 4: unknown key "nope"/);
 });
 
@@ -482,6 +493,9 @@ const PARITY_GOOD = [
   "mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - 'a\tb.php:1'\n",
   'mode: project-first\n# c\n\noverlay:\n  # c\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - "src/a b.php:3-4"\n',
   "mode: project-first\noverlay:\n  - id: 'ORCH-008'\n    effect: \"change\"\n    rule: '.ai/rules/project/it''s.md'\n    evidence:\n      - a.php:1\n      - b.php:2\n",
+  'mode: project-first\nai_policy: required\n',
+  'ai_policy: required\n',
+  'ai_policy: required\noverlay:\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - a.php:1\n',
 ];
 const PARITY_BAD = [
   'mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n',
@@ -544,6 +558,7 @@ test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
     assert.equal(js.ok, i < PARITY_GOOD.length, `${label}: sample is in the wrong list`);
     if (js.ok) {
       assert.equal(js.value.mode, expected[i].value.mode ?? null, label);
+      assert.equal(js.value.ai_policy, expected[i].value.ai_policy ?? null, label);
       assert.deepEqual(js.value.overlay, expected[i].value.overlay ?? [], label);
     }
   }
@@ -574,6 +589,34 @@ test('L5: project-first through main() writes a suggestion, with the mode source
   assert.equal(result.run.mode_source, '.ai/kanon.yml at b');
   assert.equal(result.findings[0].kind, 'suggestion');
   assert.match(readFileSync(path.join(dir, 'report.md'), 'utf8'), /\*\*Verdict:\*\* no findings, 1 suggestion$/m);
+});
+
+test('--kanon-yml-from replaces the base-ref wording in mode_source and the report header', (t) => {
+  const dir = scratch(t);
+  const outside = path.join(dir, 'overlays');
+  mkdirSync(outside);
+  const yml = path.join(outside, 'kanon.yml');
+  const cases = [
+    ['mode: project-first\n', yml, 'project-first'],
+    ['', `${yml} is empty, canon-first by default`, 'canon-first'],
+    ["overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n", `${yml} has no mode key, canon-first by default`, 'canon-first'],
+  ];
+  for (const [text, source, mode] of cases) {
+    writeFileSync(yml, text);
+    assert.equal(cli(base(dir, ['--kanon-yml', yml, '--kanon-yml-from', yml])), 0);
+    const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+    assert.equal(result.run.mode, mode);
+    assert.equal(result.run.mode_source, source);
+    assert.ok(readFileSync(path.join(dir, 'report.md'), 'utf8').includes(`Mode: ${mode} (${source})`));
+  }
+});
+
+test('--kanon-yml-from without --kanon-yml is exit 2', (t) => {
+  const dir = scratch(t);
+  const result = quietly(() => cli(base(dir, ['--kanon-yml-from', '/x/kanon.yml'])));
+  assert.equal(result.value, 2);
+  assert.ok(result.messages.some((m) => m.includes('--kanon-yml-from needs --kanon-yml')));
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
 });
 
 test('L5: an output that fails the schema is exit 1 naming the output', (t) => {
@@ -719,6 +762,82 @@ test('L4: the report collapses whitespace, the JSON keeps the original text', ()
   const report = renderReport(result);
   assert.match(report, /first second third Fix: do this/);
   assert.equal(report.split('\n').filter((l) => l.startsWith('- `')).length, 1);
+});
+
+// What must never reach report.md: C0 (newline allowed), DEL, C1, and the Unicode bidi controls.
+const RAW_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+test('escape: an unusual file name is JSON-escaped in its code span and listed once under Unusual file names', () => {
+  const names = ['app/A/a`b.php', 'app/A/new\nline.php', 'app/A/rlo\u202efdp.php'];
+  const input = names.map((file, i) => ({ id: 'ORCH-008', file, line: 10 + i, why: `why ${i}`, fix: `fix ${i}` }));
+  input.push({ id: 'ORCH-008', file: 'app/A/Normal.php', line: 12, why: 'why n', fix: 'fix n' });
+  const { result } = run(null, 'laravel', input);
+  assert.deepEqual(result.findings.map((f) => f.file), [...names, 'app/A/Normal.php']);
+  const report = renderReport(result);
+  assert.ok(report.includes('`"app/A/a\\u0060b.php":10`'));
+  assert.ok(report.includes('`"app/A/new\\nline.php":11`'));
+  assert.ok(report.includes('`"app/A/rlo\\u202efdp.php":12`'));
+  assert.ok(report.includes('`app/A/Normal.php:12`'));
+  assert.match(report, /^### Unusual file names \(3\)$/m);
+  assert.match(report, /^These names hold control characters or a backtick, so they are shown JSON-escaped\.$/m);
+  assert.ok(report.includes('- `"app/A/a\\u0060b.php"`\n- `"app/A/new\\nline.php"`\n- `"app/A/rlo\\u202efdp.php"`\n'));
+  assert.ok(report.indexOf('### Unusual file names') < report.indexOf('**Verdict:**'));
+  assert.doesNotMatch(report, RAW_CONTROL);
+  assert.doesNotMatch(renderReport(run(null).result), /Unusual file names/);
+  assert.equal(result.findings[1].file, 'app/A/new\nline.php');
+});
+
+test('escape: helpers leave a normal path as it was and escape prose control characters in place', () => {
+  assert.equal(unusualName('app/X.php'), false);
+  assert.equal(nameSpan('app/X.php'), '`app/X.php`');
+  assert.equal(locationSpan('app/X.php', 12), '`app/X.php:12`');
+  assert.equal(locationSpan('a`b.php', 3), '`"a\\u0060b.php":3`');
+  assert.equal(proseText('keep `code` \u202e\u001b\u0085\u009b\u007f'), 'keep `code` \\u202e\\u001b\\u0085\\u009b\\u007f');
+});
+
+test('escape: no raw control or bidi character from any field reaches report.md through the CLI', (t) => {
+  const dir = scratch(t);
+  const bad = '\u202e\u001b\u0085\u009b';
+  const adoptId = [...rules].find(([id, r]) => id !== 'ORCH-008' && r.family === 'orchestration-di')[0];
+  const input = [
+    { id: 'ORCH-008', file: `app/A/f${bad}.php`, line: 3, why: `why ${bad}`, fix: `fix ${bad}`, justification: `just ${bad}` },
+    { id: adoptId, file: `app/A/g${bad}.php`, line: 4, why: `why2 ${bad}`, fix: `fix2 ${bad}`, justification: `just2 ${bad}` },
+    { id: `NOPE-${bad}`, file: `app/A/h${bad}.php`, line: 5, why: 'w', fix: 'f' },
+    { id: 'ORCH-008', file: `app/A/f${bad}.php`, line: 3, why: 'again', fix: 'again' },
+  ];
+  const inputPath = path.join(dir, 'in.jsonl');
+  writeFileSync(inputPath, input.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const yml = path.join(dir, 'kanon.yml');
+  const ymlBad = '\u202e\u200f'; // kanon.yml refuses C0, C1 and the line separators, bidi controls get through
+  writeFileSync(
+    yml,
+    `mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: change\n    rule: 'rule ${ymlBad}'\n    evidence:\n      - CLAUDE.md:1\n  - id: ${adoptId}\n    effect: adopt\n    rule: 'adopt ${ymlBad}'\n    evidence:\n      - CLAUDE.md:1\n  - id: 'GONE-${ymlBad}'\n    effect: adopt\n    evidence:\n      - CLAUDE.md:1\n`
+  );
+  const args = base(dir, ['--kanon-yml', yml, '--note', `note ${bad}`]);
+  args[args.indexOf('--input') + 1] = inputPath;
+  args[args.indexOf('--head') + 1] = `h${bad}`;
+  assert.equal(cli(args), 0);
+  const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
+  assert.doesNotMatch(report, RAW_CONTROL);
+  const expected = [
+    '### Suggestions',
+    '### Dropped',
+    '### Unusual file names (3)',
+    'Note: note \\u202e\\u001b\\u0085\\u009b',
+    'Note: overlay entry GONE-\\u202e\\u200f names no rule',
+    '(rule \\u202e\\u200f)',
+    '(adopt \\u202e\\u200f)',
+    'just2 \\u202e\\u001b\\u0085\\u009b',
+    'NOPE-\\u202e\\u001b\\u0085\\u009b',
+    '..h\\u202e\\u001b\\u0085\\u009b',
+    'duplicate of ORCH-008 at app/A/f\\u202e\\u001b\\u0085\\u009b.php:3',
+  ];
+  for (const part of expected) assert.ok(report.includes(part), part);
+  const stored = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.equal(stored.findings[0].why, `why ${bad}`);
+  assert.equal(stored.findings[0].file, `app/A/f${bad}.php`);
+  assert.equal(stored.run.head, `h${bad}`);
+  assert.equal(stored.dropped.length, 2);
 });
 
 test('L5: repeats with different justifications are not merged', () => {

@@ -41,6 +41,8 @@ checks:
     run: node --test kanon/kanon-codebase-audit/scripts/hotspots.test.mjs
   - name: kanon-drift-tests
     run: node --test kanon/kanon-drift/scripts/drift.test.mjs
+  - name: kanon-explain-tests
+    run: node --test kanon/kanon-explain/scripts/explain.test.mjs
   - name: kanon-compile-tests
     run: node --test kanon/kanon-compile/scripts/compile.test.mjs
   # Needs the network: it installs the pinned oxlint into a scratch folder with `npm install --prefix`.

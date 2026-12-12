@@ -37,7 +37,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body. One endpoint serving several intents forces a single authorization rule to cover all of them.",
+          "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body, and one intent **MUST NOT** be reachable through two routes (a status change on a `PATCH` next to a dedicated cancel route). One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "why": "One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
@@ -132,6 +132,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
+          "duplicate_of": "ORCH-037",
           "status": "active"
         }
       ]
@@ -301,7 +302,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204.",
+          "rule": "Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204. A Form Request **SHOULD NOT** keep a validation rule for a field the handler no longer reads: delete the rule, or mark the field `prohibited` when clients may still send it.",
           "why": "clients get a 422 instead of a silent 204",
           "detect": {
             "signals": [

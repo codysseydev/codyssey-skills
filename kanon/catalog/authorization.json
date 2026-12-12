@@ -233,9 +233,10 @@
           "family": "authorization",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Capability-gated endpoints **MUST** use ability middleware with a typed constant (`'abilities:'.PublishingAbility::NAME`), never a string literal.",
+          "rule": "Capability-gated endpoints **MUST** use ability middleware with a typed constant (`'abilities:'.PublishingAbility::NAME`), never a string literal. A Gate ability checked in a Form Request's `authorize()` **MUST** also be named by a typed constant (`$this->user()->can(FrontDeskAbility::CHECK_IN)`), never a string literal.",
           "applies_to": [
-            "capability-gated endpoints"
+            "capability-gated endpoints",
+            "Gate ability checks in a Form Request `authorize()`"
           ],
           "detect": {
             "signals": [

@@ -38,7 +38,10 @@ rule.
 ## Capabilities and guards
 
 - Capability-gated endpoints **MUST** use ability middleware with a typed constant
-  (`'abilities:'.PublishingAbility::NAME`), never a string literal.
+  (`'abilities:'.PublishingAbility::NAME`), never a string literal. A Gate ability
+  checked in a Form Request's `authorize()` **MUST** also be named by a typed
+  constant (`$this->user()->can(FrontDeskAbility::CHECK_IN)`), never a string
+  literal.
 - Separate application surfaces **MUST** use separate guards; an admin panel
   authenticates through its own guard plus an access check
   (`canAccessPanel()`-style), never the customer app's guard or role enums (see

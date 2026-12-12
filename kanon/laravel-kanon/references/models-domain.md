@@ -4,7 +4,7 @@
 
 Applies to: Eloquent models (with their observers, accessors and casts), enums, domain events, value objects/DTOs, specifications, read models, exceptions.
 
-Lane boundaries: exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.
+Lane boundaries: exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here; ORCH-006 in `orchestration-di.md` repeats the lookup rule and is marked `duplicate_of` MD-030. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below.
 
 ## Eloquent models
 
@@ -21,7 +21,7 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 - `MD-038` A controller, console command or job **MUST NOT** open a transaction around a handler call; a transaction, where MD-036 requires one, is opened inside the handler.
 - `MD-040` A pricing or other domain-rule class (not a Laravel authorization Policy) **MUST NOT** take an Eloquent model as a parameter to read attributes; it **MUST** receive the values or value objects it computes from, and the caller that loaded the model passes them in.
 - `MD-008` Model observers and model events **MUST NOT** call `save()` on the row that triggered them; decide every column first and write once. "Model events" means Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a nested `save()` re-fires the same events and can loop or write twice.
-- `MD-009` Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row.
+- `MD-009` Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row. An accessor **MUST NOT** read a column that only some queries load (a `withSum()` or `withCount()` alias); expose that value through a named model method, so strict mode guards the missing attribute and the call site shows the precondition.
 - `MD-010` Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and **MUST** eager-load what they iterate.
 - `MD-011` A query rule used by more than one handler **SHOULD** live in one Specification (or named scope) object instead of being repeated.
 - `MD-012` Custom traits **MUST NOT** be created; only framework/package traits are allowed (`HasFactory`, `SoftDeletes`, `RefreshDatabase`, ...). Shared behavior goes into a class, not a trait.
@@ -43,7 +43,7 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 ## Events
 
 - `MD-021` Events **MUST** be past-tense facts (`MemberSignedUp`, `OrderRefunded`) with no `Event` suffix, and **MUST** be dispatched only after the state change succeeds.
-- `MD-022` Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id.
+- `MD-022` Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id. An event another module listens to **MUST** carry only ids, scalars and PHP's own types; it **MUST NOT** carry a value object or any other class of the module that dispatches it.
 - `MD-023` Events **MUST** be pure data: `final readonly`, constructor only, no query or business helper methods. Decisions about an event belong in its listener.
 - `MD-042` A handler **MUST** dispatch domain events after its transaction has committed, never from inside the transaction closure.
 
@@ -60,9 +60,9 @@ Lane boundaries: exception types and the not-found carve-out are owned here; `or
 ## Exceptions
 
 - `MD-029` Each module **MUST** have a base exception with `render(): JsonResponse`; concrete domain exceptions extend it and override the status code. Exceptions render themselves; controllers never catch them.
-- `MD-030` A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Custom exceptions are reserved for genuine domain errors needing a specific status or message.
+- `MD-030` A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. Custom exceptions are reserved for genuine domain errors needing a specific status or message.
 - `MD-031` An outcome the caller handles in the same flow (try the next coupon, show a price without discount) **SHOULD** be returned as a Result object: a `final readonly` result value object (see DTOs and value objects above). A broken rule that ends the use case **MUST** throw a domain exception, which still renders itself per the base-exception rule above.
-- `MD-032` Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`).
+- `MD-032` Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`). A value object constructor **MAY** throw `InvalidArgumentException` for invalid input (a malformed email, a negative amount); a broken business rule still throws a named domain exception.
 - `MD-034` A domain exception for a rule the current state breaks (already cancelled, has active reservations) **SHOULD** render 409; 422 stays for invalid input.
 
 ## Shape

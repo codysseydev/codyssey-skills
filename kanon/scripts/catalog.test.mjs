@@ -721,7 +721,7 @@ test('words and code spans of every converted family match its base fixture (cri
   assert.ok(convertedRows(root).some((row) => row.family === 'orchestration-di'));
   assert.deepEqual(baseFixtureProblems(root, fixtures, repoRoot), []);
   const base = readFileSync(path.join(fixtures, 'orchestration-di.base.md'), 'utf8');
-  assert.equal(spans(base).length, 87);
+  assert.equal(spans(base).length, 93);
 });
 
 test('a converted family with no base fixture is reported by name', (t) => {
@@ -1097,6 +1097,46 @@ test('duplicate_of naming an entry in another family file passes', (t) => {
   writeJson(root, ORCH_JSON, cat);
   const r = run(root, 'check');
   assert.equal(r.status, 0, r.out);
+});
+
+const PROV = {
+  url: 'https://symfony.com/doc/current/rate_limiter.html',
+  quote: 'Symfony uses the token bucket algorithm',
+  package: 'symfony/rate-limiter 8.1+',
+};
+
+test('an entry with a valid provenance item passes check', (t) => {
+  const root = makeRoot(t);
+  const cat = readJson(root, ORCH_JSON);
+  find(cat, 'ORCH-005').entry.provenance = [PROV];
+  writeJson(root, ORCH_JSON, cat);
+  const r = run(root, 'check');
+  assert.equal(r.status, 0, r.out);
+});
+
+test('a provenance item missing package, or with an extra key, fails and names the entry', (t) => {
+  for (const bad of [{ url: PROV.url, quote: PROV.quote }, { ...PROV, note: 'x' }, { ...PROV, url: 'not a url' }]) {
+    const root = makeRoot(t);
+    const cat = readJson(root, ORCH_JSON);
+    const { s, e, entry } = find(cat, 'ORCH-005');
+    entry.provenance = [bad];
+    writeJson(root, ORCH_JSON, cat);
+    const r = run(root, 'check');
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.lines[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
+    assert.ok(r.lines[0].includes('provenance'), r.out);
+  }
+});
+
+test('a provenance item is not rendered into the reference, even with render_notes on', () => {
+  const cat = readJson(repoRoot, 'kanon/catalog/tooling.json');
+  assert.equal(cat.render_notes, true);
+  const before = render(cat).text;
+  const entry = cat.sections.flatMap((sec) => sec.entries).find((x) => x.id);
+  entry.provenance = [PROV];
+  const after = render(cat).text;
+  assert.equal(after, before);
+  assert.ok(!after.includes(PROV.quote));
 });
 
 test('audit fixture: the expected IDs are active rules and the diff holds the violation', () => {
