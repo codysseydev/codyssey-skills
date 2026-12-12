@@ -38,7 +38,8 @@ jobs, application services, middleware.
 
 ## Dependency injection: no facades, no helpers
 
-- Production classes **MUST NOT** use facades or global helpers. Inject contracts:
+- Production classes **MUST NOT** use facades or global helpers. Pure static helper
+  classes (`Str`, `Arr`) are not facades and stay allowed. Inject contracts:
   - `config()` -> `Illuminate\Contracts\Config\Repository`
   - `event()` -> `Illuminate\Contracts\Events\Dispatcher`
   - `now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\Clock\ClockInterface`

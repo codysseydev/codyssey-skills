@@ -40,8 +40,10 @@ them).
    plus `assertDispatched(...)` including assertions on the event's properties.
 6. Side effects **MUST** be asserted: `Mail::assertQueued`, `Bus::assertDispatched`,
    `Notification::assertSentTo`.
-7. Every business-rule exception **MUST** have a test triggering it and asserting
-   the HTTP status and message.
+7. Every business-rule exception **MUST** have a test triggering it, asserted once
+   at the lowest layer that enforces the rule (the model or handler test). Each
+   slice **MUST** also have one thin HTTP test asserting the status and message its
+   exceptions map to; feature tests do not re-assert the business rule itself.
 8. Every authenticated endpoint **MUST** have a test asserting 401 when
    unauthenticated; every owned-resource endpoint **MUST** have a test asserting
    the failure when a non-owner tries it.

@@ -155,7 +155,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Production classes **MUST NOT** use facades or global helpers. Inject contracts:",
+          "rule": "Production classes **MUST NOT** use facades or global helpers. Pure static helper classes (`Str`, `Arr`) are not facades and stay allowed. Inject contracts:",
           "items": [
             "`config()` -> `Illuminate\\Contracts\\Config\\Repository`",
             "`event()` -> `Illuminate\\Contracts\\Events\\Dispatcher`",

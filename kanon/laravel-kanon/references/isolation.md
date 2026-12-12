@@ -6,7 +6,7 @@ Applies to: anything touching two modules, cross-module data, or two application
 
 ## Module isolation
 
-- `ISO-001` A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts.
+- `ISO-001` A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Two exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, and a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature.
 - `ISO-002` Cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never direct imports or new-ing up another module's classes.
 - `ISO-003` The consumer **MUST** define the contract; the provider implements it. An interface lives in the module that needs the capability, not the one that fulfills it.
 - `ISO-004` There is no shared kernel for domain concepts: a module **MUST** own its own copy of any value object it needs rather than importing another module's. Only a dedicated shared-infrastructure namespace (`Framework\`, `Shared\`) holding pure infrastructure **MAY** be used from anywhere.
