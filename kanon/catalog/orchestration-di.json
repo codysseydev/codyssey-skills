@@ -691,7 +691,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default.",
+          "rule": "Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default. A job that runs on the default queue still names it, through a `DEFAULT` case (`QueueName::DEFAULT->value`).",
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
           ],
