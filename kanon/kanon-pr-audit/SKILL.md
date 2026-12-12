@@ -23,6 +23,8 @@ Two modes decide what a violation is. They come from `.ai/kanon.yml` in the audi
 - **canon-first** (no file, or no `mode:` key): the Kanon is the standard. The project's CLAUDE.md, docs and sibling files are not rule sources and not excuses. A violation is a finding even when the project's overlay changes that rule.
 - **project-first**: a rule the overlay marks `change` or `off` is reported as a suggestion, not a finding. Everything else is still a finding.
 
+`.ai/kanon.yml` may also carry `ai_policy: required`. It marks a client repo for the AI policy check and does not change the audit.
+
 Say the mode in the report header so nobody mistakes the audit for a house-style review. This is distinct from `/code-review` (bugs) and from `laravel-standards-review` (the project's own rules).
 
 ## Severity comes from the rule's keyword

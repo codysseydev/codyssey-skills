@@ -249,9 +249,10 @@ function scalar(raw, n) {
   return text;
 }
 
-// Returns { mode: string | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
+// Returns { mode: string | null, ai_policy: 'required' | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
+// ai_policy marks a client repo for the AI policy check (check-policy.py); the audit ignores it.
 export function parseKanonYml(text) {
-  const out = { mode: null, overlay: [] };
+  const out = { mode: null, ai_policy: null, overlay: [] };
   const seenTop = new Set();
   const ids = new Map();
   const starts = [];
@@ -302,6 +303,12 @@ export function parseKanonYml(text) {
         const v = scalar(value, n);
         if (v !== 'canon-first' && v !== 'project-first') fail(`mode must be canon-first or project-first (got ${JSON.stringify(v)})`);
         out.mode = v;
+        top = null;
+      } else if (key === 'ai_policy') {
+        if (value === '') fail('ai_policy needs a value');
+        const v = scalar(value, n);
+        if (v !== 'required') fail(`ai_policy must be required (got ${JSON.stringify(v)})`);
+        out.ai_policy = v;
         top = null;
       } else if (key === 'overlay') {
         if (value !== '') fail('overlay is a list');

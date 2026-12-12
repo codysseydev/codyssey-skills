@@ -7,9 +7,12 @@ Two forms, exactly one of --record and --registry:
   check-policy.py --registry <file> --repo-name <owner/name> --repo <dir> --model <id>
                   [--tool claude-code] [--step read-code]
 
-The second form is the factory's. It reads `mode:` from `.ai/kanon.yml` on origin/main through
-git, never from the working tree, then looks the repo up in the registry (a JSON object of
-owner/name -> record path). A repo in the registry is a client repo whatever the file says.
+The second form is the factory's. It reads `mode:` and `ai_policy:` from `.ai/kanon.yml` on
+origin/main through git, never from the working tree, then looks the repo up in the registry (a JSON
+object of owner/name -> record path). A repo is a client repo when the file says `ai_policy: required`
+or the registry lists it. `mode:` only sets which rule wins in the Kanon audits and no longer marks a
+client repo. `ai_policy` accepts only `required`; any other value, an empty value, the key given twice
+or a case variant of its spelling stops the check with field `ai_policy`.
 
 One JSON object on stdout. Exit 0 for `continue` and `not-client`, 1 for `stop`, 2 for bad usage.
 On `continue` the scan of the repo's policy files adds warnings: the registry form scans origin/main
@@ -25,6 +28,7 @@ import sys
 
 STEPS = {"read-code": ["read-code"], "factory-run": ["read-code", "factory-run"]}
 MODES = ("canon-first", "project-first")
+AI_POLICIES = ("required",)
 BASE_REF = "refs/remotes/origin/main"
 
 
@@ -275,13 +279,23 @@ _DOC_START = re.compile(r"^---(?:[ \t]+#.*|[ \t]*)$")
 _DOC_END = re.compile(r"^\.\.\.(?:[ \t]+#.*|[ \t]*)$")
 
 
-def read_modes(text):
-    """The raw `mode` values at the root of a kanon.yml, as unquoted strings. Raises ValueError on any shape it does not read.
+class KanonYmlError(ValueError):
+    """A kanon.yml shape the reader rejects. `field` is the check field it stops on."""
+
+    def __init__(self, message, field="mode"):
+        super().__init__(message)
+        self.field = field
+
+
+def read_root_values(text):
+    """The raw `mode` and `ai_policy` values at the root of a kanon.yml, as {key: [unquoted strings]}.
+
+    Raises ValueError on any shape it does not read; a KanonYmlError names the field it stops on.
 
     An allow-list, not a YAML parser: one document, root keys at column 0 as plain or quoted names, and
     everything indented (or a list item) under a key skipped. Anything else is unreadable.
     """
-    given = []
+    given = {"mode": [], "ai_policy": []}
     started = content = False
     for number, line in enumerate(text.splitlines(), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -302,47 +316,56 @@ def read_modes(text):
             raise ValueError(f"line {number}: not a root key: {line.strip()[:40]}")
         content = True
         key = found.group(1) or found.group(2) or found.group(3)
-        if key.casefold() == "mode" and key != "mode":
-            raise ValueError(f"line {number}: key {key} is not spelled mode")
-        if key == "mode":
-            given.append(_unquote(re.sub(r"(?:^|[ \t]+)#.*$", "", found.group(4) or "")))
+        for name in given:
+            if key.casefold() == name and key != name:
+                raise KanonYmlError(f"line {number}: key {key} is not spelled {name}", name)
+        if key in given:
+            given[key].append(_unquote(re.sub(r"(?:^|[ \t]+)#.*$", "", found.group(4) or "")))
     return given
 
 
 def client_record(registry, repo_name, repo):
-    """(mode, record path, blocking). A record path of None with no blocking means not a client repo."""
+    """(mode, record path, blocking, ai_policy). A record path of None with no blocking means not a client repo."""
     for name in registry:
         if not valid_repo_name(name):
-            return None, None, [{"field": "record", "reason": f"registry key is not owner/name: {name}"}]
+            return None, None, [{"field": "record", "reason": f"registry key is not owner/name: {name}"}], None
     colliding = _case_collisions(registry)
     if colliding:
-        return None, None, [{"field": "record", "reason": f"registry keys differ only in case: {colliding}"}]
+        return None, None, [{"field": "record", "reason": f"registry keys differ only in case: {colliding}"}], None
     try:
         require_top_level(repo)
         text = kanon_yml_at(repo)
     except RuntimeError as error:
-        return None, None, [{"field": "mode", "reason": f"unreadable: {error}"}]
+        return None, None, [{"field": "mode", "reason": f"unreadable: {error}"}], None
     try:
-        given = read_modes(text or "")
+        values = read_root_values(text or "")
     except ValueError as error:
-        return None, None, [{"field": "mode", "reason": f"unreadable: {error}"}]
+        return None, None, [{"field": getattr(error, "field", "mode"), "reason": f"unreadable: {error}"}], None
+    given, policy = values["mode"], values["ai_policy"]
     if len(given) > 1:
-        return None, None, [{"field": "mode", "reason": "mode given twice in .ai/kanon.yml"}]
+        return None, None, [{"field": "mode", "reason": "mode given twice in .ai/kanon.yml"}], None
     mode = given[0] if given else "canon-first"
     if mode == "":
-        return None, None, [{"field": "mode", "reason": "empty"}]
+        return None, None, [{"field": "mode", "reason": "empty"}], None
     if mode not in MODES:
-        return mode, None, [{"field": "mode", "reason": f"not an allowed value: {mode}"}]
+        return mode, None, [{"field": "mode", "reason": f"not an allowed value: {mode}"}], None
+    if len(policy) > 1:
+        return mode, None, [{"field": "ai_policy", "reason": "ai_policy given twice in .ai/kanon.yml"}], None
+    ai_policy = policy[0] if policy else None
+    if ai_policy == "":
+        return mode, None, [{"field": "ai_policy", "reason": "empty"}], None
+    if ai_policy is not None and ai_policy not in AI_POLICIES:
+        return mode, None, [{"field": "ai_policy", "reason": f"not an allowed value: {ai_policy}"}], ai_policy
     by_name = {name.casefold(): path for name, path in registry.items()}
     path = by_name.get(repo_name.casefold())
     if path is not None:
         path = os.path.expanduser(path)
         if not os.path.isabs(path):
-            return mode, None, [{"field": "record", "reason": f"relative path not allowed: {path}"}]
-        return mode, path, []
-    if mode == "project-first":
-        return mode, None, [{"field": "record", "reason": "missing, no registry entry"}]
-    return mode, None, []
+            return mode, None, [{"field": "record", "reason": f"relative path not allowed: {path}"}], ai_policy
+        return mode, path, [], ai_policy
+    if ai_policy == "required":
+        return mode, None, [{"field": "record", "reason": "missing, no registry entry"}], ai_policy
+    return mode, None, [], ai_policy
 
 
 def _no_duplicate_keys(pairs):
@@ -550,12 +573,13 @@ def main(argv=None):
 
     result = {"result": "stop", "step": args.step, "record": args.record, "blocking": [], "warnings": []}
     if args.registry:
-        result["mode"] = None
+        result["mode"] = result["ai_policy"] = None
         try:
             registry = read_registry(args.registry)
             if not isinstance(registry, dict) or not all(isinstance(v, str) for v in registry.values()):
                 raise ValueError("not an object of owner/name to path")
-            result["mode"], result["record"], result["blocking"] = client_record(registry, args.repo_name, args.repo)
+            result["mode"], result["record"], result["blocking"], result["ai_policy"] = client_record(
+                registry, args.repo_name, args.repo)
         except (OSError, ValueError) as error:
             result["blocking"] = [{"field": "record", "reason": f"unreadable registry: {error}"}]
         if not result["blocking"] and result["record"] is None:

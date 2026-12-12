@@ -68,16 +68,17 @@ A factory run finds the record through `~/.factory/ai-policy.json`, written by t
 {"acme/shop": "/Users/me/brains/acme/ai-policy.md"}
 ```
 
-A repo listed there is a client repo whatever its `.ai/kanon.yml` says. This covers a client whose overlay is kept out of git.
+A repo is a client repo when `.ai/kanon.yml` on origin/main says `ai_policy: required`, or when it is listed there, whatever its `.ai/kanon.yml` says. The registry covers a client whose overlay is kept out of git. `mode:` only sets which rule wins in the Kanon audits: `mode: project-first` with no `ai_policy` key and no registry entry is not a client repo.
 
 Rules for the registry:
 
 - Keys are `owner/name`, matched without regard to case. Each part holds letters, digits, `.`, `_` and `-`, is not `.` or `..`, and the key does not end in `.git`. A key in any other form (a URL, `git@...`, a trailing slash, spaces) stops the check on `record`. Two keys that differ only in case stop it too. `--repo-name` follows the same rule, and a bad one is a usage error, exit 2.
 - A record path is absolute, and `~` at its start expands to the home folder. A relative path stops the check on `record`.
 - A registry path with no file at it counts as empty, and so does one under a folder that does not exist. A registry file that is there but cannot be read stops the check on `record`: bad JSON, an exact duplicate key, a dangling symlink at the file's own path or at a folder on its path, a folder in its place, or a folder on the path that cannot be entered.
-- The mode is read from `.ai/kanon.yml` on origin/main, with the git environment variables (`GIT_DIR` and the rest) removed and `git replace` refs ignored. These stop the check on `mode`:
+- The mode and `ai_policy` are read from `.ai/kanon.yml` on origin/main, with the git environment variables (`GIT_DIR` and the rest) removed and `git replace` refs ignored. These stop the check on `mode`:
   - a `--repo` that is not the top level of its git repo;
   - two `mode:` lines, or an empty one (`mode:`, `mode: ""`);
+  - on field `ai_policy`: two `ai_policy:` lines, an empty one, a value other than `required`, or the key in another case (`AI_POLICY`);
   - a root entry that is `.ai` in another case, or an entry of `.ai/` that is `kanon.yml` or `kanon.yaml` in another case (`.AI`, `Kanon.yml`, `kanon.yaml`);
   - `.ai` that is not a folder (a symlink, a file, a gitlink), or `.ai/kanon.yml` that is not a regular file (a symlink, a folder, a gitlink);
   - a file the reader below does not accept.
@@ -88,8 +89,8 @@ The reader for `.ai/kanon.yml` is not a YAML parser. It accepts only this, after
 
 - Blank, or a comment (first non-space character `#`).
 - `---` before the first content line. A later `---` or `...` is a second document and stops the check. So does a `%` directive.
-- A root key line, `key:` or `key: value` at column 0. The key is `[A-Za-z0-9_-]+`, plain or in single or double quotes. The first content line must be one. A key that is `mode` in another case (`Mode`, `MODE`) stops the check.
+- A root key line, `key:` or `key: value` at column 0. The key is `[A-Za-z0-9_-]+`, plain or in single or double quotes. The first content line must be one. A key that is `mode` or `ai_policy` in another case (`Mode`, `MODE`, `AI_POLICY`) stops the check.
 - After a root key line, a line that starts with a space, or a `- ` item at column 0. These are skipped, so `rules:\n  mode: x` does not set the mode.
 - Anything else stops the check: a tab at the start of a line, a flow mapping (`{mode: project-first}`), `? key`, `<<`, `*alias`, `&anchor`, an escaped quoted key, or any other column-0 line.
 
-The `mode` value drops a trailing ` # comment` and its quotes. A value that is not `canon-first` or `project-first` stops the check. The overlay writer must emit `.ai/kanon.yml` inside this grammar.
+The `mode` and `ai_policy` values drop a trailing ` # comment` and their quotes. A `mode` that is not `canon-first` or `project-first` stops the check, and so does an `ai_policy` that is not `required`. The overlay writer must emit `.ai/kanon.yml` inside this grammar.
