@@ -47,8 +47,11 @@ Query-shape performance rules
   Eloquent lifecycle events (`saving`, `updated`, ...), not domain events. Why: a
   nested `save()` re-fires the same events and can loop or write twice.
 - Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed
-  from data already loaded. Why: strict mode does not catch it, and a list then
-  runs one query per row.
+  from data already loaded. Why: strict mode does not catch it, and a list then runs
+  one query per row. An accessor **MUST NOT** read a column that only some queries
+  load (a `withSum()` or `withCount()` alias); expose that value through a named
+  model method, so strict mode guards the missing attribute and the call site shows
+  the precondition.
 - Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and
   **MUST** eager-load what they iterate.
 - A query rule used by more than one handler **SHOULD** live in one Specification
