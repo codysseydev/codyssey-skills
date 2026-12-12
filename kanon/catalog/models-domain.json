@@ -3,7 +3,7 @@
   "title": "Models, Enums, DTOs, Events & Exceptions",
   "intro": [
     "Applies to: Eloquent models (with their observers, accessors and casts), enums, domain events, value objects/DTOs, specifications, read models, exceptions.",
-    "Lane boundaries: exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below."
+    "Lane boundaries: exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here; ORCH-006 in `orchestration-di.md` repeats the lookup rule and is marked `duplicate_of` MD-030. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below."
   ],
   "sections": [
     {
@@ -88,6 +88,7 @@
             "https://codyssey.dev/courses/laravel-best-practices/laravel-accessors-that-run-queries",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
+          "duplicate_of": "PERS-011",
           "status": "active"
         },
         {
@@ -694,6 +695,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
           ],
           "lane_note": "File-shape rules (`strict_types`, `final readonly`, promotion) are owned by `orchestration-di.md`; cross-reference it, do not re-audit them here.",
+          "duplicate_of": "ORCH-012",
           "status": "active"
         },
         {
@@ -876,7 +878,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Custom exceptions are reserved for genuine domain errors needing a specific status or message.",
+          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. Custom exceptions are reserved for genuine domain errors needing a specific status or message.",
           "detect": {
             "signals": [
               "findOrFail()",
@@ -888,7 +890,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
-          "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
+          "lane_note": "Exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here. ORCH-006 in `orchestration-di.md` states the same lookup rule and is marked `duplicate_of` this entry.",
           "status": "active"
         },
         {
@@ -947,7 +949,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
           ],
-          "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
+          "lane_note": "Exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here (MD-030); ORCH-006 in `orchestration-di.md` is marked `duplicate_of` MD-030.",
           "status": "active"
         },
         {

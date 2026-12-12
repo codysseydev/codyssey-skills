@@ -124,6 +124,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
+          "duplicate_of": "MD-030",
           "status": "active"
         },
         {

@@ -3,9 +3,10 @@
 Applies to: Eloquent models (with their observers, accessors and casts), enums,
 domain events, value objects/DTOs, specifications, read models, exceptions.
 
-Lane boundaries: exception types and the not-found carve-out are owned here;
-`orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` /
-`findOrFail()`), so do not re-audit it here. Query-shape performance rules
+Lane boundaries: exception types, the not-found carve-out and the lookup-method
+rule (`findByXOrFail()` / `findOrFail()`) are owned here; ORCH-006 in
+`orchestration-di.md` repeats the lookup rule and is marked `duplicate_of` MD-030.
+Query-shape performance rules
 (filtering in the database, `$with`, column selection, report queries) are owned by
 `performance.md`, which builds on the eager-loading rule below.
 
@@ -116,8 +117,10 @@ Lane boundaries: exception types and the not-found carve-out are owned here;
   domain exceptions extend it and override the status code. Exceptions render
   themselves; controllers never catch them.
 - A custom not-found exception **MUST NOT** be invented for a plain id lookup; use
-  `findOrFail()` and let `ModelNotFoundException` become the 404. Custom exceptions
-  are reserved for genuine domain errors needing a specific status or message.
+  `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups
+  **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the
+  caller. Custom exceptions are reserved for genuine domain errors needing a
+  specific status or message.
 - An outcome the caller handles in the same flow (try the next coupon, show a
   price without discount) **SHOULD** be returned as a Result object: a `final
   readonly` result value object (see DTOs and value objects above). A broken rule
