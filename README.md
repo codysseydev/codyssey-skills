@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP or Next.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP or Next.js project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -35,6 +35,12 @@ Five folders, five different jobs:
   month's and last month's, and writes a report of new, fixed and still-open violations
   per rule and per module. A script does the counting, so the same files give the same
   report. Install it next to `kanon-pr-audit`, whose validator and schema it uses.
+- `kanon-explain`: reads a `findings.json` and the `kanon/catalog/` folder and writes
+  `explanations.json` and `explanations.md`: one entry per broken rule with the rule text, the
+  catalog `why`, the bad and good examples, the Codyssey source links and every place it was
+  found. A script does the lookup, so the same inputs give the same files. It finds no new
+  problem and changes no finding. Install it next to `kanon-pr-audit`, whose validator and
+  schema it uses.
 - `laravel-kanon-audit`: now a pointer to `kanon-pr-audit`. It stays so existing
   installs and project templates that call `/laravel-kanon-audit` keep working.
 - `core-kanon`: the language-agnostic layer of the Kanon (`core.md`): the rules that hold in any
@@ -230,8 +236,8 @@ writes them into the Desktop task folders.
 ## Install
 
 Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/` to
-use it in every project. Install `laravel-kanon`, `core-kanon`, `php-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`
-and `kanon-drift` side by side, and `nextjs-kanon`, `core-kanon` and `nextjs-kanon-audit` side by side.
+use it in every project. Install `laravel-kanon`, `core-kanon`, `php-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`,
+`kanon-drift` and `kanon-explain` side by side, and `nextjs-kanon`, `core-kanon` and `nextjs-kanon-audit` side by side.
 Install `symfony-kanon` next to `php-kanon` too, because it reads files from
 `php-kanon`'s `references/` folder.
 
@@ -239,7 +245,7 @@ For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-wr
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
 `laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`) and the scheduled task prompts,
+`kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
 run the install script from a checkout of this repo:
 
 ```

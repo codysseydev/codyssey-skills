@@ -1,0 +1,60 @@
+{
+  "family": "architecture",
+  "title": "Fixture architecture",
+  "intro": [
+    "Fixture catalog for the kanon-explain tests."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "note": "A note item the loader must skip."
+        },
+        {
+          "id": "ARCH-001",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A handler MUST live in the folder of its use case.",
+          "why": "A handler outside its use case folder hides what the feature does.",
+          "examples": {
+            "bad": "namespace App\\Services;\n\nfinal class Renewer {}\n\n```php\nnested fence\n```",
+            "good": "namespace App\\Subscriptions\\RenewSubscription;\n\nfinal class RenewSubscriptionCommandHandler {}"
+          },
+          "sources": [
+            "https://codyssey.dev/code-reviews/fixture-first-review",
+            "https://codyssey.dev/courses/fixture-course/fixture-lesson"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "ORCH-001",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "A controller SHOULD call one handler.",
+          "status": "active"
+        },
+        {
+          "id": "ORCH-002",
+          "family": "architecture",
+          "scope": "laravel",
+          "keyword": "MUST NOT",
+          "rule": "A controller **MUST NOT**:",
+          "items": [
+            "contain business logic;",
+            "touch the database directly."
+          ],
+          "table": [
+            "| Layer | Does |",
+            "| --- | --- |",
+            "| Controller | route |"
+          ],
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

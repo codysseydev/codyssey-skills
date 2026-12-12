@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+// Kanon explain: attaches each rule's catalog why, examples and Codyssey sources to the rules of a findings file.
+//
+//   node explain.mjs --findings <findings.json> --catalog <kanon/catalog dir> --out-json <explanations.json> --out-report <explanations.md>
+//
+// Plain node, no packages, no network. Exit 0 ok, 1 unexpected error or own output failing its schema, 2 bad input.
+// Needs kanon-pr-audit installed next to this skill: it validates the findings file with that skill's schema.
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { validate, validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'explanations.schema.json');
+const FLAGS = ['findings', 'catalog', 'out-json', 'out-report'];
+const NOT_A_FAMILY_FILE = new Set(['schema.json', 'families.json']);
+const SEVERITY_RANK = { high: 0, med: 1, low: 2 };
+export const NO_SOURCE = 'No Codyssey source yet.';
+
+// Plain code-unit order, so the output does not depend on the locale.
+const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// Reads every family file in the catalog folder and indexes the entries by ID. Throws on bad input.
+export function loadCatalog(dir) {
+  let names;
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith('.json') && !NOT_A_FAMILY_FILE.has(n)).sort(byteOrder);
+  } catch (error) {
+    throw new Error(`cannot read the catalog folder ${dir}: ${error.message}`);
+  }
+  const index = new Map();
+  for (const name of names) {
+    const file = path.join(dir, name);
+    let data;
+    try {
+      data = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (error) {
+      throw new Error(`${file}: not readable as JSON: ${error.message}`);
+    }
+    for (const section of Array.isArray(data?.sections) ? data.sections : []) {
+      for (const entry of Array.isArray(section?.entries) ? section.entries : []) {
+        if (typeof entry?.id !== 'string') continue;
+        if (index.has(entry.id)) {
+          const first = index.get(entry.id).file;
+          throw new Error(
+            first === name
+              ? `rule ${entry.id} appears twice in ${name}`
+              : `rule ${entry.id} appears in two catalog files: ${first} and ${name}`,
+          );
+        }
+        index.set(entry.id, { file: name, entry });
+      }
+    }
+  }
+  return index;
+}
+
+const highest = (locations) => Math.min(...locations.map((l) => SEVERITY_RANK[l.severity]));
+const severityName = (rank) => Object.keys(SEVERITY_RANK).find((k) => SEVERITY_RANK[k] === rank);
+
+// Returns { explanations, severities } where explanations is the JSON object and severities maps rule ID to its
+// highest severity. Throws when an ID is missing from the catalog.
+export function buildExplanations(findingsFile, catalog) {
+  const groups = new Map();
+  for (const f of findingsFile.findings) {
+    if (!groups.has(f.id)) groups.set(f.id, []);
+    groups.get(f.id).push(f);
+  }
+  for (const id of [...groups.keys()].sort(byteOrder)) {
+    if (!catalog.has(id)) {
+      throw new Error(`rule ${id} is not in the catalog: the catalog copy may be stale, refresh it and run again`);
+    }
+  }
+  const severities = new Map();
+  const rules = [...groups.entries()].map(([id, members]) => {
+    const { entry } = catalog.get(id);
+    severities.set(id, severityName(highest(members)));
+    const findings = members
+      .map((f) => ({ file: f.file, line: f.line, kind: f.kind, why: f.why }))
+      .sort((a, b) => byteOrder(a.file, b.file) || a.line - b.line || byteOrder(a.kind, b.kind) || byteOrder(a.why, b.why));
+    return {
+      id,
+      family: members[0].family,
+      keyword: entry.keyword,
+      rule: entry.rule,
+      items: entry.items ?? null,
+      table: entry.table ?? null,
+      why: entry.why ?? null,
+      examples: entry.examples ?? null,
+      sources: entry.sources ?? [],
+      findings,
+      rank: highest(members),
+    };
+  });
+  rules.sort((a, b) => a.rank - b.rank || byteOrder(a.id, b.id));
+  const { framework, base, head } = findingsFile.run;
+  return { explanations: { run: { framework, base, head }, rules: rules.map(({ rank, ...rule }) => rule) }, severities };
+}
+
+const oneLine = (text) => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+
+// A fence longer than any backtick run in the text, so an example that contains a fence cannot close it early.
+function fenced(text) {
+  const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+  const fence = '`'.repeat(Math.max(3, longest + 1));
+  return [fence, text.replace(/\n+$/, ''), fence];
+}
+
+export function renderReport(explanations, severities) {
+  const { framework, base, head } = explanations.run;
+  const locations = explanations.rules.flatMap((r) => r.findings);
+  const suggestions = locations.filter((l) => l.kind === 'suggestion').length;
+  const out = [
+    '# Kanon explanations',
+    '',
+    `Audit of ${base}..${head}, framework ${framework}. ${explanations.rules.length} rule(s), ${locations.length - suggestions} finding(s) and ${suggestions} suggestion(s).`,
+  ];
+  for (const r of explanations.rules) {
+    out.push('', `## ${r.id} (family ${r.family}, ${r.keyword}, highest severity ${severities.get(r.id)})`, '', r.rule);
+    // Same order and form as the generated references (kanon/scripts/catalog.mjs): the table, then the items as bullets.
+    if (r.table !== null) out.push('', ...r.table);
+    if (r.items !== null) out.push('', ...r.items.map((item) => `- ${item}`));
+    if (r.why !== null) out.push('', '**Why the rule exists**', '', r.why);
+    for (const [label, key] of [['Bad', 'bad'], ['Good', 'good']]) {
+      if (r.examples?.[key] !== undefined) out.push('', `**${label}**`, '', ...fenced(r.examples[key]));
+    }
+    out.push('', '**Codyssey sources**', '');
+    out.push(...(r.sources.length === 0 ? [NO_SOURCE] : r.sources.map((url) => `- [${url}](${url})`)));
+    out.push('', '**Where it was found**', '');
+    for (const l of r.findings) {
+      out.push(`- \`${l.file}:${l.line}\` (${l.kind})`);
+      if (r.why === null) out.push(`  Finding's own why: ${oneLine(l.why)}`);
+    }
+  }
+  return out.join('\n') + '\n';
+}
+
+function parseArgs(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i]?.replace(/^--/, '');
+    if (!argv[i]?.startsWith('--') || !FLAGS.includes(key) || argv[i + 1] === undefined) {
+      throw new Error(`bad argument ${JSON.stringify(argv[i])}; see the usage at the top of explain.mjs`);
+    }
+    if (argv[i + 1].startsWith('--')) throw new Error(`--${key} has no value (got ${JSON.stringify(argv[i + 1])})`);
+    if (Object.hasOwn(args, key)) throw new Error(`--${key} given twice`);
+    args[key] = argv[i + 1];
+  }
+  for (const key of FLAGS) if (args[key] === undefined) throw new Error(`missing --${key}`);
+  return args;
+}
+
+// Compares file identity, so a case variant of a path on a case-insensitive disk, a link and a hard link all match.
+function sameFile(a, b) {
+  if (path.resolve(a) === path.resolve(b)) return true;
+  try {
+    const x = statSync(a);
+    const y = statSync(b);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch {
+    return false;
+  }
+}
+
+function run(argv) {
+  let args;
+  try {
+    args = parseArgs(argv);
+  } catch (error) {
+    console.error(`explain.mjs: ${error.message}`);
+    return 2;
+  }
+  const outs = ['out-json', 'out-report'];
+  const clash = outs.find((k) => sameFile(args[k], args.findings) || sameFile(args[k], args[outs.find((o) => o !== k)]));
+  if (clash !== undefined) {
+    console.error(`explain.mjs: --${clash} is the same file as another file argument (${args[clash]}); nothing was changed`);
+    return 2;
+  }
+  for (const key of outs) {
+    try {
+      rmSync(args[key], { force: true });
+    } catch (error) {
+      console.error(`explain.mjs: cannot remove the old output ${args[key]}: ${error.message}`);
+      return 2;
+    }
+  }
+  const errors = validateFindingsFile(args.findings);
+  if (errors.length > 0) {
+    for (const e of errors) console.error(e);
+    return 2;
+  }
+  let built;
+  try {
+    const findingsFile = JSON.parse(readFileSync(args.findings, 'utf8'));
+    built = buildExplanations(findingsFile, loadCatalog(args.catalog));
+  } catch (error) {
+    console.error(`explain.mjs: ${error.message}`);
+    return 2;
+  }
+  try {
+    writeFileSync(args['out-json'], JSON.stringify(built.explanations, null, 2) + '\n');
+  } catch (error) {
+    console.error(`explain.mjs: cannot write ${args['out-json']}: ${error.message}`);
+    return 2;
+  }
+  const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
+  const problems = validate(schema, JSON.parse(readFileSync(args['out-json'], 'utf8')));
+  if (problems.length > 0) {
+    for (const p of problems) console.error(`${args['out-json']}: ${p.path.join('.') || '(root)'}: ${p.message}`);
+    rmSync(args['out-json'], { force: true });
+    return 1;
+  }
+  try {
+    writeFileSync(args['out-report'], renderReport(built.explanations, built.severities));
+  } catch (error) {
+    console.error(`explain.mjs: cannot write ${args['out-report']}: ${error.message}`);
+    return 2;
+  }
+  return 0;
+}
+
+// Exit 0 ok, 1 unexpected error or own output failing the schema, 2 bad input.
+export function main(argv) {
+  try {
+    return run(argv);
+  } catch (error) {
+    console.error(`explain.mjs: unexpected error: ${String(error?.message ?? error).split('\n')[0]}`);
+    return 1;
+  }
+}
+
+const isMain = import.meta.main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href);
+if (isMain) process.exitCode = main(process.argv.slice(2));
