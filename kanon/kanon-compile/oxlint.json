@@ -19,7 +19,12 @@
       "rules": { "typescript/consistent-type-definitions": ["error", "type"] }
     },
     "TYPES-021": {
-      "draft": "Two rules, and vitest/no-restricted-matchers takes a matcher list; left for a later issue."
+      "plugins": ["vitest"],
+      "rules": {
+        "vitest/expect-expect": "error",
+        "vitest/no-restricted-matchers": ["error", { "toBeDefined": "TYPES-021: assert the exact expected value.", "toBeTruthy": "TYPES-021: assert the exact expected value.", "toBeFalsy": "TYPES-021: assert the exact expected value." }]
+      },
+      "note": "The matcher ban is stricter than the rule: it forbids toBeDefined, toBeTruthy and toBeFalsy even next to an exact assertion. A test whose only assertion is a typeof check stays a review check."
     },
     "TYPES-022": {
       "draft": "typescript/unbound-method is type-aware, and vite-plus/prefer-vite-plus-imports loads through a JS plugin."

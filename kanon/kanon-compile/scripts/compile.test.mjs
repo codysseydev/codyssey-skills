@@ -1367,6 +1367,37 @@ test('Oxlint compile: the command writes the fragment for --stack nextjs, and an
   assert.equal(existsSync(empty), false);
 });
 
+const VITEST_MATCHERS = { toBeDefined: 'N-001: exact.', toBeTruthy: 'N-001: exact.' };
+const VITEST_SPEC = {
+  plugins: ['vitest'],
+  rules: { 'vitest/expect-expect': 'error', 'vitest/no-restricted-matchers': ['error', VITEST_MATCHERS] },
+};
+
+test('Oxlint compile: a rule whose setting is an option map is written whole, under its rule ID comment', (t) => {
+  const root = makeRoot(t, [oxEntry('N-001', { rule: 'Assert the exact value.' })], { entries: {} }, { oxlint: { entries: { 'N-001': VITEST_SPEC } } });
+  const out = path.join(root, '.oxlintrc.json');
+  const run = cli('oxlint', '--stack', 'nextjs', '--out', out, '--root', root);
+  assert.equal(run.code, 0, run.out + run.err);
+  assert.match(run.out, /2 rule\(s\) from 1 check\(s\)/);
+  const json = readFileSync(out, 'utf8');
+  assert.match(json, /\/\/ N-001: Assert the exact value\.\n    "vitest\/expect-expect": "error",\n    \/\/ N-001: Assert the exact value\.\n    "vitest\/no-restricted-matchers": \["error",\{"toBeDefined":"N-001: exact\.","toBeTruthy":"N-001: exact\."\}\]/);
+  assert.deepEqual(JSON.parse(noComments(json)), {
+    plugins: ['vitest'],
+    rules: { 'vitest/expect-expect': 'error', 'vitest/no-restricted-matchers': ['error', VITEST_MATCHERS] },
+  });
+});
+
+test('Oxlint compile: the real catalog and spec put both TYPES-021 vitest rules, with the matcher map, in the nextjs fragment', () => {
+  const spec = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/kanon-compile/oxlint.json'), 'utf8'));
+  const { json } = compileOxlint(loadCatalog(repoRoot), spec, 'nextjs');
+  assert.match(json, /^\s*\/\/ TYPES-021: /m);
+  const config = JSON.parse(noComments(json));
+  assert.ok(config.plugins.includes('vitest'));
+  assert.equal(config.rules['vitest/expect-expect'], 'error');
+  assert.deepEqual(Object.keys(config.rules['vitest/no-restricted-matchers'][1]), ['toBeDefined', 'toBeTruthy', 'toBeFalsy']);
+  assert.equal(config.rules['vitest/no-restricted-matchers'][0], 'error');
+});
+
 test('Oxlint proof config: the proof turns the default categories off, and the fragment does not', () => {
   const group = { ids: ['N-001'], texts: ['N-001: r'], plugins: ['react'], rules: [['react/button-has-type', 'error']], exempt: [] };
   assert.match(renderOxlint([group], { proof: true }), /"categories": \{ "correctness": "off" \}/);

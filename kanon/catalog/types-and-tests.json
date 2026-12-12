@@ -314,9 +314,13 @@
             {
               "tool": "Oxlint",
               "coverage": "the sheet's idea: `vitest/expect-expect`, plus `vitest/no-restricted-matchers` for `toBeDefined`, `toBeTruthy` and `toBeFalsy`. Oxlint 1.94 lists both rules under those names.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "import { expect, test } from 'vite-plus/test';\nimport { applyDiscount } from './discount';\n\ntest('applies the discount', () => {\n  expect(applyDiscount(100, 0.1)).toBeDefined();\n});\n\ntest('a zero rate is accepted', () => {\n  applyDiscount(100, 0);\n});\n",
+            "good": "import { expect, test } from 'vite-plus/test';\nimport { applyDiscount } from './discount';\n\ntest('applies a 10% discount once', () => {\n  expect(applyDiscount(100, 0.1)).toBe(90);\n});\n\ntest('a zero rate leaves the total unchanged', () => {\n  expect(applyDiscount(100, 0)).toBe(100);\n});\n"
+          },
           "sources": [
             "Your Tests Are Green and the Bug Shipped Anyway vault: Content/Insights/Your Tests Are Green and the Bug Shipped Anyway.md"
           ],
