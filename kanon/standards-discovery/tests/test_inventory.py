@@ -828,6 +828,135 @@ class InventoryWritesNothing(Inventory):
         self.assertEqual(fs.snapshot(repo), before)
 
 
+class NextjsSiblings(Inventory):
+    NEXT = json.dumps({"dependencies": {"next": "15.0.0"}})
+    TS = "export const a = 1;\n"
+
+    def siblings(self, files):
+        repo = self.plain_repo(files)
+        code, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual((code, out["result"]), (0, "inventory"), out)
+        return out["siblings"]
+
+    def next_repo(self, files, package=None):
+        return {"package.json": package or self.NEXT, **files}
+
+    def test_the_fixture_lists_its_ts_and_tsx_files_by_kind(self):
+        repo, _ = self.nextjs_client()
+        _, out = self.run_inventory(repo, self.policy(repo))
+        self.assertEqual(out["siblings"], {
+            "components": ["src/features/orders/components/order-list.tsx"],
+            "layout": ["src/app/layout.tsx"],
+            "lib": ["src/lib/apiClient.ts"],
+        })
+        for paths in out["siblings"].values():
+            for path in paths:
+                self.assertIn(path, out["sizes"])
+
+    def test_a_special_route_file_under_app_takes_its_stem_as_kind(self):
+        stems = ["page", "layout", "template", "loading", "error", "global-error", "not-found", "route", "default"]
+        files = {f"src/app/orders/{stem}.tsx": self.TS for stem in stems}
+        files["src/app/orders/order-card.tsx"] = self.TS
+        files["app/page.tsx"] = self.TS
+        siblings = self.siblings(self.next_repo(files))
+        self.assertEqual(sorted(siblings), sorted(stems + ["orders"]))
+        self.assertEqual(sorted(siblings["page"]), ["app/page.tsx", "src/app/orders/page.tsx"])
+        self.assertEqual(siblings["orders"], ["src/app/orders/order-card.tsx"])
+
+    def test_a_special_name_outside_an_app_folder_takes_its_folder(self):
+        siblings = self.siblings(self.next_repo({"src/features/orders/page.tsx": self.TS, "src/application/layout.tsx": self.TS}))
+        self.assertEqual(siblings, {"application": ["src/application/layout.tsx"], "orders": ["src/features/orders/page.tsx"]})
+
+    def test_a_file_at_the_repo_root_takes_its_stem_as_kind(self):
+        self.assertEqual(self.siblings(self.next_repo({"middleware.ts": self.TS})), {"middleware": ["middleware.ts"]})
+
+    def test_declaration_files_are_not_siblings(self):
+        siblings = self.siblings(self.next_repo({"src/types/env.d.ts": self.TS, "src/types/order.ts": self.TS}))
+        self.assertEqual(siblings, {"types": ["src/types/order.ts"]})
+
+    def test_tests_and_stories_stay_in_and_other_extensions_stay_out(self):
+        files = {"src/lib/a.test.ts": self.TS, "src/ui/b.stories.tsx": self.TS, "src/lib/c.js": self.TS, "src/lib/d.mjs": self.TS}
+        self.assertEqual(self.siblings(self.next_repo(files)), {"lib": ["src/lib/a.test.ts"], "ui": ["src/ui/b.stories.tsx"]})
+
+    def test_a_ts_file_over_the_size_cap_is_not_a_sibling(self):
+        cap = 32 * 1024
+        files = {"src/lib/at-cap.ts": "x" * cap, "src/lib/over-cap.ts": "x" * (cap + 1)}
+        repo = self.plain_repo(self.next_repo(files))
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["siblings"], {"lib": ["src/lib/at-cap.ts"]})
+        self.assertNotIn("src/lib/over-cap.ts", out["sizes"])
+
+    def test_a_ts_file_the_ai_policy_ignores_is_not_a_sibling(self):
+        files = self.next_repo({".aiignore": "src/legacy/\n", "src/legacy/old.ts": self.TS, "src/lib/new.ts": self.TS})
+        self.assertEqual(self.siblings(files), {"lib": ["src/lib/new.ts"]})
+
+    def test_config_files_and_vendor_folders_are_not_siblings(self):
+        files = {"vitest.config.ts": self.TS, "next.config.ts": self.TS, "node_modules/x/index.ts": self.TS, "vendor/y/z.ts": self.TS, "src/lib/a.ts": self.TS}
+        self.assertEqual(self.siblings(self.next_repo(files)), {"lib": ["src/lib/a.ts"]})
+
+    def test_three_per_kind_with_the_most_recently_committed_first(self):
+        repo = self.plain_repo(self.next_repo({}))
+        for name in ("a", "b", "c", "d"):
+            put(repo, f"src/lib/{name}.ts", self.TS)
+            git(repo, "add", "-A")
+            git(repo, "commit", "-q", "-m", f"add {name}")
+        _, out = self.run_inventory(repo, self.fake_policy())
+        self.assertEqual(out["siblings"], {"lib": ["src/lib/d.ts", "src/lib/c.ts", "src/lib/b.ts"]})
+
+    def test_at_most_25_kinds_the_largest_first_with_ties_by_name(self):
+        files = {f"src/k{n:02d}/a.ts": self.TS for n in range(1, 28)}
+        files.update({"src/k27/b.ts": self.TS, "src/k26/b.ts": self.TS})
+        siblings = self.siblings(self.next_repo(files))
+        self.assertEqual(sorted(siblings), [f"k{n:02d}" for n in range(1, 24)] + ["k26", "k27"])
+        self.assertEqual(list(siblings), sorted(siblings))
+
+    def test_a_package_with_next_in_dev_or_optional_dependencies_counts(self):
+        for section in ("devDependencies", "optionalDependencies"):
+            with self.subTest(section=section):
+                package = json.dumps({section: {"next": "15.0.0"}})
+                self.assertEqual(self.siblings({"package.json": package, "src/lib/a.ts": self.TS}), {"lib": ["src/lib/a.ts"]})
+
+    def test_a_root_composer_json_keeps_the_php_siblings_even_when_package_json_lists_next(self):
+        files = {
+            "composer.json": "{}\n", "package.json": self.NEXT, "resources/js/app.ts": self.TS,
+            "app/Http/OrderController.php": "<?php\nclass OrderController {}\n",
+        }
+        self.assertEqual(self.siblings(files), {"Controller": ["app/Http/OrderController.php"]})
+
+    def test_a_package_without_next_gets_no_ts_siblings(self):
+        package = json.dumps({"dependencies": {"react": "19.0.0"}})
+        self.assertEqual(self.siblings({"package.json": package, "src/lib/a.ts": self.TS}), {})
+
+    def test_next_as_a_peer_dependency_only_is_not_a_next_project(self):
+        package = json.dumps({"peerDependencies": {"next": ">=14"}})
+        self.assertEqual(self.siblings({"package.json": package, "src/lib/a.ts": self.TS}), {})
+
+    def test_no_package_json_gets_no_ts_siblings(self):
+        self.assertEqual(self.siblings({"src/lib/a.ts": self.TS}), {})
+
+    def test_a_package_json_that_is_not_readable_never_stops_the_run(self):
+        bad = {
+            "bad json": "{not json",
+            "not an object": "[1, 2]",
+            "null": "null",
+            "deps not a dict": json.dumps({"dependencies": ["next"]}),
+            "empty": "",
+        }
+        for label, package in bad.items():
+            with self.subTest(label=label):
+                self.assertEqual(self.siblings({"package.json": package, "src/lib/a.ts": self.TS}), {})
+
+    def test_a_broken_package_json_leaves_the_php_siblings_as_they_were(self):
+        files = {"package.json": "{not json", "app/Http/OrderController.php": "<?php\nclass OrderController {}\n", "src/lib/a.ts": self.TS}
+        self.assertEqual(self.siblings(files), {"Controller": ["app/Http/OrderController.php"]})
+
+    def test_the_package_json_is_read_at_the_commit_not_from_the_working_tree(self):
+        repo = self.plain_repo({"package.json": self.NEXT, "src/lib/a.ts": self.TS})
+        put(repo, "package.json", "{}\n")
+        found = inv().listing(repo, git(repo, "rev-parse", "HEAD"), set())
+        self.assertEqual(found["siblings"], {"lib": ["src/lib/a.ts"]})
+
+
 class InventoryOfANextjsProject(Inventory):
     def test_the_fixture_lists_both_lint_configs_and_the_next_sources(self):
         repo, _ = self.nextjs_client()
