@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -9,11 +9,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, MOVED_FILES, install, makeDeps } from './install.mjs';
 
+// Everything the tests create lives under this one folder, which is deleted at the end. Leaked
+// per-test folders had piled up in $TMPDIR and slowed mkdtemp and git there.
+const TMP = mkdtempSync(join(tmpdir(), 'install-test-'));
+after(() => rmSync(TMP, { recursive: true, force: true }));
+
 // The real ~/.claude/scheduled-tasks holds the live Desktop task prompts. Every run below gets its
 // own FACTORY_TASKS_DIR; this default only catches a run that forgets it.
-process.env.FACTORY_TASKS_DIR = mkdtempSync(join(tmpdir(), 'install-tasks-'));
+process.env.FACTORY_TASKS_DIR = join(TMP, 'tasks');
+mkdirSync(process.env.FACTORY_TASKS_DIR);
 // Same for the user-scope agents folder (~/.claude/agents).
-process.env.FACTORY_CLAUDE_AGENTS_DIR = mkdtempSync(join(tmpdir(), 'install-claude-agents-'));
+process.env.FACTORY_CLAUDE_AGENTS_DIR = join(TMP, 'claude-agents');
+mkdirSync(process.env.FACTORY_CLAUDE_AGENTS_DIR);
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const REPO = join(dirname(SCRIPT), '..', '..');
@@ -73,7 +80,7 @@ const baseFiles = (v) => [
 // A bare repo, a seed clone to push from, and a clone as the install's --source. Targets and
 // FACTORY_HOME are temp dirs, so nothing here touches the real home.
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'install-'));
+  const root = mkdtempSync(join(TMP, 'f-'));
   const bare = join(root, 'origin.git');
   const seed = join(root, 'seed');
   const source = join(root, 'source');
@@ -81,11 +88,12 @@ function fixture() {
   // A push otherwise starts a detached `git maintenance run --auto` in origin.git. Its repack deletes loose
   // objects while the next local clone hard-links them (#254, #322).
   git(bare, 'config', 'receive.autogc', 'false');
-  git(root, 'clone', '-q', bare, seed);
+  // No background `git maintenance` in the clones: it could write into the fixture while `after` deletes it.
+  git(root, 'clone', '-q', '-c', 'maintenance.auto=false', bare, seed);
   git(seed, 'checkout', '-q', '-b', 'main');
   const sha1 = commit(seed, baseFiles('v1'), 'v1');
   git(seed, 'push', '-q', 'origin', 'main');
-  git(root, 'clone', '-q', bare, source);
+  git(root, 'clone', '-q', '-c', 'maintenance.auto=false', bare, source);
   const agentsDir = join(root, 'agents');
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
