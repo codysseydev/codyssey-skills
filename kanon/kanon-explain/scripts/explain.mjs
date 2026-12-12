@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { validate, validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { locationSpan, nameSpan, proseText, unusualName, validate, validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'explanations.schema.json');
@@ -113,10 +113,10 @@ export function renderReport(explanations, severities) {
   const out = [
     '# Kanon explanations',
     '',
-    `Audit of ${base}..${head}, framework ${framework}. ${explanations.rules.length} rule(s), ${locations.length - suggestions} finding(s) and ${suggestions} suggestion(s).`,
+    `Audit of ${proseText(base)}..${proseText(head)}, framework ${framework}. ${explanations.rules.length} rule(s), ${locations.length - suggestions} finding(s) and ${suggestions} suggestion(s).`,
   ];
   for (const r of explanations.rules) {
-    out.push('', `## ${r.id} (family ${r.family}, ${r.keyword}, highest severity ${severities.get(r.id)})`, '', r.rule);
+    out.push('', `## ${r.id} (family ${proseText(r.family)}, ${r.keyword}, highest severity ${severities.get(r.id)})`, '', r.rule);
     // Same order and form as the generated references (kanon/scripts/catalog.mjs): the table, then the items as bullets.
     if (r.table !== null) out.push('', ...r.table);
     if (r.items !== null) out.push('', ...r.items.map((item) => `- ${item}`));
@@ -125,12 +125,17 @@ export function renderReport(explanations, severities) {
       if (r.examples?.[key] !== undefined) out.push('', `**${label}**`, '', ...fenced(r.examples[key]));
     }
     out.push('', '**Codyssey sources**', '');
-    out.push(...(r.sources.length === 0 ? [NO_SOURCE] : r.sources.map((url) => `- [${url}](${url})`)));
+    out.push(...(r.sources.length === 0 ? [NO_SOURCE] : r.sources.map((url) => `- [${proseText(url)}](${proseText(url)})`)));
     out.push('', '**Where it was found**', '');
     for (const l of r.findings) {
-      out.push(`- \`${l.file}:${l.line}\` (${l.kind})`);
-      if (r.why === null) out.push(`  Finding's own why: ${oneLine(l.why)}`);
+      out.push(`- ${locationSpan(l.file, l.line)} (${l.kind})`);
+      if (r.why === null) out.push(`  Finding's own why: ${proseText(oneLine(l.why))}`);
     }
+  }
+  const odd = [...new Set(locations.map((l) => l.file))].filter(unusualName);
+  if (odd.length > 0) {
+    out.push('', `## Unusual file names (${odd.length})`, '', 'These names hold control characters or a backtick, so they are shown JSON-escaped.', '');
+    for (const name of odd) out.push(`- ${nameSpan(name)}`);
   }
   return out.join('\n') + '\n';
 }
