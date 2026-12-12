@@ -85,7 +85,9 @@ Query-shape performance rules
 - Events **MUST** be past-tense facts (`MemberSignedUp`, `OrderRefunded`) with no
   `Event` suffix, and **MUST** be dispatched only after the state change succeeds.
 - Events **MUST** carry ids and scalars (or value objects), never Eloquent models.
-  The listener loads the entity by id.
+  The listener loads the entity by id. An event another module listens to **MUST**
+  carry only ids, scalars and PHP's own types; it **MUST NOT** carry a value
+  object or any other class of the module that dispatches it.
 - Events **MUST** be pure data: `final readonly`, constructor only, no query or
   business helper methods. Decisions about an event belong in its listener.
 
