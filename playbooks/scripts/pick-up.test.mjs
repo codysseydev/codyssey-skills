@@ -164,7 +164,7 @@ test('evaluateIssue: lock, open dependency, plan, implement, archive', () => {
   assert.equal(evaluateIssue(dep, R, { hasLock: false, depState: () => 'OPEN' }).eligible, false);
   assert.equal(evaluateIssue(dep, R, ok).action, 'plan');
   assert.equal(evaluateIssue(issue(1, ['factory', 'plan-approved']), R, ok).action, 'implement');
-  assert.equal(evaluateIssue(issue(1, ['factory', 'plan-approved'], { state: 'CLOSED' }), R, ok).action, 'archive');
+  assert.equal(evaluateIssue(issue(1, ['factory', 'plan-approved'], { state: 'CLOSED' }), R, { ...ok, closingPrMerged: () => true }).action, 'archive');
   assert.equal(evaluateIssue(issue(1, ['factory'], { state: 'CLOSED' }), R, ok).eligible, false);
   assert.equal(evaluateIssue(issue(1, ['plan-approved']), R, ok).eligible, false);
 });
@@ -737,8 +737,8 @@ test('makeGh issueState maps the REST issue to a dependency state', () => {
 
 const P_HIGH = 'priority:high';
 const P_LOW = 'priority:low';
-const claimOrder = async (issues, repos = [R]) => {
-  const { d } = fake({ issues: structuredClone(issues) });
+const claimOrder = async (issues, repos = [R], extra = {}) => {
+  const { d } = fake({ issues: structuredClone(issues), ...extra });
   const out = [];
   for (let i = 0; i < 10; i += 1) {
     const c = await cmdClaim(d, { repos, runId: `r${i}`, dryRun: false });
@@ -747,7 +747,7 @@ const claimOrder = async (issues, repos = [R]) => {
   }
   return out;
 };
-const listed = (issues, repos = [R]) => cmdList(fake({ issues }).d, { repos }).candidates;
+const listed = (issues, repos = [R], extra = {}) => cmdList(fake({ issues, ...extra }).d, { repos }).candidates;
 
 test('ownPriority: high, low, normal, and both labels count as high', () => {
   assert.equal(ownPriority(issue(1, ['factory', P_HIGH])), 'high');
@@ -773,9 +773,11 @@ test('order: an archive and an implement issue each beat a high-priority plan is
     issue(1, ['factory', P_HIGH]),
     issue(2, ['factory', 'plan-approved']),
     issue(3, ['factory', 'plan-approved'], { state: 'CLOSED' }),
+    { ...issue(9, ['factory']), state: 'MERGED' },
   ] };
-  assert.deepEqual(await claimOrder(issues), ['o/r#3', 'o/r#2', 'o/r#1']);
-  assert.deepEqual(listed(issues).map((c) => c.action), ['archive', 'implement', 'plan']);
+  const closing = { closing: { [`${R}#3`]: [{ repo: R, number: 9 }] } };
+  assert.deepEqual(await claimOrder(issues, [R], closing), ['o/r#3', 'o/r#2', 'o/r#1']);
+  assert.deepEqual(listed(issues, [R], closing).map((c) => c.action), ['archive', 'implement', 'plan']);
 });
 
 test('order: a low blocker of a high issue inherits high', async () => {
@@ -2437,7 +2439,7 @@ test('evaluateIssue: an unparseable or same-repo Builds on line blocks an open i
 
 test('evaluateIssue: Builds on is not read on archive paths or when Children is present', () => {
   const never = withBuilds(OPEN_V, { buildsOn: () => assert.fail('must not read') });
-  assert.deepEqual(evaluateIssue(approved(BUILDS_BODY, { state: 'CLOSED' }), R, never), { eligible: true, action: 'archive' });
+  assert.deepEqual(evaluateIssue(approved(BUILDS_BODY, { state: 'CLOSED' }), R, { ...never, closingPrMerged: () => true }), { eligible: true, action: 'archive' });
   assert.deepEqual(evaluateIssue(issue(1, ['factory', 'plan-approved', 'post-merge-check'], { body: BUILDS_BODY }), R, never), { eligible: true, action: 'archive' });
   assert.deepEqual(evaluateIssue(approved(`${BUILDS_BODY}\nChildren: #2`), R, states({ 'o/r#2': 'CLOSED' })), { eligible: true, action: 'archive' });
 });
@@ -2770,7 +2772,7 @@ const archiveLookups = (f) => f.calls.filter(([n]) => n === 'openArchivePrs');
 
 test('evaluateIssue: needs-pr-read on a closed issue is lifted only when closedByMergedPr is true', () => {
   const i = closedRead(1);
-  assert.equal(evaluateIssue(i, R, { ...ok, closedByMergedPr: () => true }).action, 'archive');
+  assert.equal(evaluateIssue(i, R, { ...ok, closingPrMerged: () => true, closedByMergedPr: () => true }).action, 'archive');
   for (const dep of [undefined, () => false]) {
     const r = evaluateIssue(i, R, { ...ok, closedByMergedPr: dep });
     assert.deepEqual(r, { eligible: false, reason: 'has label needs-pr-read' });
@@ -2965,4 +2967,130 @@ test('makeGh openArchivePrs lists open PRs whose head branch is factory/<n>-arch
   assert.deepEqual(seen, [['pr', 'list', '--repo', 'codysseydev/codyssey', '--state', 'open', '--head', 'factory/917-archive', '--json', 'number']]);
   assert.deepEqual(makeGh(() => '[]').openArchivePrs(R, 1), []);
   assert.throws(() => makeGh(() => { throw new Error('gh down'); }).openArchivePrs(R, 1), /gh down/);
+});
+
+// ---------- archive of a closed plan-approved issue needs a merged closing PR ----------
+
+const closedApproved = (n = 1, extra = {}) => issue(n, ['factory', 'plan-approved'], { state: 'CLOSED', ...extra });
+
+test('evaluateIssue: a closed plan-approved issue archives only when closingPrMerged is true', () => {
+  const i = closedApproved();
+  assert.deepEqual(evaluateIssue(i, R, { ...ok, closingPrMerged: () => true }), { eligible: true, action: 'archive' });
+  assert.deepEqual(evaluateIssue(i, R, { ...ok, closingPrMerged: () => false }), { eligible: false, reason: 'closed with no merged closing PR' });
+  assert.deepEqual(evaluateIssue(i, R, { ...ok, closingPrMerged: () => undefined }), { eligible: false, reason: 'closing PRs unreadable' });
+  assert.deepEqual(evaluateIssue(i, R, ok), { eligible: false, reason: 'closing PRs unreadable' });
+});
+
+test('evaluateIssue: closingPrMerged is not asked for an open issue, a closed parent or a closed issue without plan-approved', () => {
+  const never = { ...ok, closingPrMerged: () => assert.fail('must not ask') };
+  assert.equal(evaluateIssue(issue(1, ['factory', 'plan-approved']), R, never).action, 'implement');
+  assert.equal(evaluateIssue(issue(1, ['factory', 'plan-approved', 'post-merge-check']), R, never).action, 'archive');
+  assert.equal(evaluateIssue(issue(1, ['factory'], CLOSED), R, never).reason, 'closed');
+  assert.equal(evaluateIssue(closedApproved(1, { body: 'Children: #2' }), R, { ...never, depState: () => 'CLOSED' }).action, 'archive');
+});
+
+test('claim: closed plan-approved + merged closing PR is archive', async () => {
+  const f = fake({
+    issues: { [R]: [closedApproved(), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.action, 'archive');
+  assert.equal(archiveLookups(f).length, 0);
+});
+
+test('claim: closed plan-approved + no closing PR is skipped as closed with no merged closing PR', async () => {
+  const f = fake({ issues: { [R]: [closedApproved()] } });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'closed with no merged closing PR');
+});
+
+test('claim: closed plan-approved + closing PR closed unmerged is skipped as closed with no merged closing PR', async () => {
+  const f = fake({
+    issues: { [R]: [closedApproved(), prEntry(9, 'CLOSED_UNMERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'closed with no merged closing PR');
+});
+
+test('claim: closed plan-approved + failed closing-PR read is skipped as closing PRs unreadable', async () => {
+  const f = fake({
+    issues: { [R]: [closedApproved()] },
+    closing: { [`${R}#1`]: new Error('gh down') },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'none');
+  assert.equal(out.reason, 'closing PRs unreadable');
+  assert.deepEqual(cmdList(f.d, { repos: [R] }).skipped.map((x) => x.reason), ['closing PRs unreadable']);
+});
+
+test('claim: closed plan-approved + unreadable closing PR state and no merged PR is skipped as closing PRs unreadable', async () => {
+  const f = fake({
+    issues: { [R]: [closedApproved()] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 404 }] },
+  });
+  f.d.gh.issueState = () => { throw new Error('gh down'); };
+  assert.equal((await claimOnly(f, 1)).reason, 'closing PRs unreadable');
+});
+
+test('claim: closed parent with every child closed and no closing PR is archive', async () => {
+  const f = fake({
+    issues: { [R]: [closedApproved(1, { body: 'Children: #2, #3' }), issue(2, ['factory'], CLOSED), issue(3, ['factory'], CLOSED)] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.action, 'archive');
+  assert.equal(lookups(f).length, 0);
+});
+
+test('claim: closed parent with an open child is still skipped', async () => {
+  const f = fake({
+    issues: { [R]: [closedApproved(1, { body: 'Children: #2' }), issue(2, ['factory'])] },
+  });
+  assert.equal((await claimOnly(f, 1)).reason, 'open child o/r#2');
+});
+
+test('list: closed plan-approved issues are archive candidates only with a merged closing PR', () => {
+  const f = fake({
+    issues: { [R]: [
+      closedApproved(1), prEntry(91, 'MERGED'),
+      closedApproved(2),
+      closedApproved(3), prEntry(93, 'CLOSED_UNMERGED'),
+      closedApproved(4),
+    ] },
+    closing: {
+      [`${R}#1`]: [{ repo: R, number: 91 }],
+      [`${R}#3`]: [{ repo: R, number: 93 }],
+      [`${R}#4`]: new Error('gh down'),
+    },
+  });
+  const out = cmdList(f.d, { repos: [R] });
+  assert.deepEqual(out.candidates.map((c) => [c.issue, c.action]), [[1, 'archive']]);
+  const skipped = Object.fromEntries(out.skipped.map((x) => [x.issue, x.reason]));
+  assert.deepEqual(skipped, { 2: 'closed with no merged closing PR', 3: 'closed with no merged closing PR', 4: 'closing PRs unreadable' });
+});
+
+test('claim: closed + needs-pr-read + merged closing PR + open old-flow archive PR keeps the needs-pr-read skip, and the closing PRs are read once', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+    archive: { [`${R}#1`]: [950] },
+  });
+  const out = await claimOnly(f, 1);
+  assert.equal(out.reason, 'has label needs-pr-read');
+  assert.equal(lookups(f).length, 1);
+  assert.equal(archiveLookups(f).length, 1);
+});
+
+test('claim: closed + needs-pr-read + merged closing PR and no open archive PR is archive with one closing-PR read', async () => {
+  const f = fake({
+    issues: { [R]: [closedRead(1), prEntry(9, 'MERGED')] },
+    closing: { [`${R}#1`]: [{ repo: R, number: 9 }] },
+  });
+  assert.equal((await claimOnly(f, 1)).action, 'archive');
+  assert.equal(lookups(f).length, 1);
 });
