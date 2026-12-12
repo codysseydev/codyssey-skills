@@ -40,7 +40,7 @@ node <skill>/scripts/explain.mjs \
 - Each location holds `file`, `line`, `kind` and the finding's own `why`. The kind is written next to every location, so a suggestion is never shown as a violation.
 - Records sort by the highest severity among their findings (high, med, low), then by ID. Locations sort by file, then line, then kind.
 - The shape is checked against `references/explanations.schema.json` before the markdown is written.
-- The markdown has a header with the audit range, the framework and the counts, then one section per rule: the rule text, the table rows and the items as bullets (as the generated references show them), `Why the rule exists` (left out when the catalog has no `why`), the bad and good examples as code blocks, the source links and the locations.
+- The markdown has a header with the audit range, the framework and the counts, then one section per rule: the rule text, the table rows and the items as bullets (as the generated references show them), `Why the rule exists` (left out when the catalog has no `why`), the bad and good examples as code blocks, the source links and the locations. File names, the range and the family are escaped so a crafted value cannot add markdown or bidirectional text; a name with a control character or a backtick is shown JSON-escaped and listed again under a closing `Unusual file names` section.
 - A rule without a catalog `why` shows the finding's own `why` under each location, labelled `Finding's own why`. That text is the auditor's note about that one line, not the reason the rule exists, and different findings of one rule can differ.
 - A rule without `sources` shows the line `No Codyssey source yet.`
 

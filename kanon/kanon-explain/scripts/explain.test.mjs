@@ -262,3 +262,66 @@ test('items and table are copied from the catalog (null when absent) and rendere
   assert.ok(section.indexOf('A controller **MUST NOT**:') < section.indexOf('| Layer | Does |'));
   assert.ok(section.indexOf('| Controller | route |') < section.indexOf('- contain business logic;'));
 });
+
+const BIDI = '\u202e';
+const lineOf = (md, needle) => md.split('\n').find((l) => l.includes(needle));
+
+test('a file name with a backtick and a bidi character is shown JSON-escaped in one code span and listed once more', (t) => {
+  const file = withFindings(t, (v) => {
+    v.findings.find((f) => f.id === 'ORCH-001' && f.line === 10).file = `app/Orders/x${BIDI}\`y.php`;
+  });
+  const r = runFixture(t, { findings: file });
+  assert.equal(r.code, 0, r.stderr);
+  const md = readFileSync(r.outReport, 'utf8');
+  assert.equal(md.includes(BIDI), false);
+  assert.ok(md.includes('- `"app/Orders/x\\u202e\\u0060y.php":10` (finding)\n'));
+  assert.ok(md.includes('\\u0060'));
+  const section = md.split('\n## Unusual file names (1)\n')[1];
+  assert.ok(section !== undefined);
+  assert.equal(section, '\nThese names hold control characters or a backtick, so they are shown JSON-escaped.\n\n- `"app/Orders/x\\u202e\\u0060y.php"`\n');
+  assert.ok(md.endsWith('\n') && !md.endsWith('\n\n'));
+});
+
+test('a finding why with block markdown and a bidi character stays on one escaped line', (t) => {
+  const file = withFindings(t, (v) => {
+    v.findings.find((f) => f.id === 'ORCH-001' && f.line === 10).why = `first\n## Heading\n- item ${BIDI} tail`;
+  });
+  const r = runFixture(t, { findings: file });
+  assert.equal(r.code, 0, r.stderr);
+  const md = readFileSync(r.outReport, 'utf8');
+  assert.equal(md.includes(BIDI), false);
+  for (const line of md.split('\n')) {
+    assert.equal(line.startsWith('## Heading'), false);
+    assert.equal(line.startsWith('- item'), false);
+  }
+  assert.ok(md.includes("\n  Finding's own why: first ## Heading - item \\u202e tail\n"));
+});
+
+test('a run base or head with a bidi or newline character is escaped in the header line', (t) => {
+  const file = withFindings(t, (v) => {
+    v.run.base = `base${BIDI}0`;
+    v.run.head = 'head\n# Injected';
+  });
+  const r = runFixture(t, { findings: file });
+  assert.equal(r.code, 0, r.stderr);
+  const md = readFileSync(r.outReport, 'utf8');
+  assert.equal(md.includes(BIDI), false);
+  assert.ok(md.includes('Audit of base\\u202e0..head\\u000a# Injected, framework'));
+  assert.equal(md.split('\n').some((l) => l.startsWith('# Injected')), false);
+});
+
+test('a finding family with a newline is escaped in the rule heading', (t) => {
+  const file = withFindings(t, (v) => {
+    for (const f of v.findings.filter((x) => x.id === 'ORCH-001')) f.family = 'archi\n## Injected';
+  });
+  const r = runFixture(t, { findings: file });
+  assert.equal(r.code, 0, r.stderr);
+  const md = readFileSync(r.outReport, 'utf8');
+  assert.ok(lineOf(md, '## ORCH-001 (family archi\\u000a## Injected, '));
+  assert.equal(md.split('\n').some((l) => l.startsWith('## Injected')), false);
+});
+
+test('a normal run has no Unusual file names section', (t) => {
+  const { md } = loaded(t);
+  assert.doesNotMatch(md, /Unusual file names/);
+});
