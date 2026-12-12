@@ -98,6 +98,10 @@ generated from them and say so on line 1. Do not edit them by hand.
   exists on `origin/main` is gone.
 - `duplicate_of` on an entry names the rule it repeats. The check fails when that ID
   does not exist.
+- `provenance` on an entry is an array of `{ url, quote, package }` objects: the
+  primary-source page, a short exact quote that backs the rule, and the Composer
+  package and version floor the rule needs (`php 8.2+` for language claims). It stays
+  in the catalog and is not written into the reference.
 
 Then regenerate and check:
 
