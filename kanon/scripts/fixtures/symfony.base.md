@@ -4,7 +4,7 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 
 ## Dependency injection
 
-- Services **MUST NOT** be fetched with `$container->get()`; they **MUST** be autowired through the constructor. This is the Symfony form of the no-service-location rule in `php-core.md` (`laravel-kanon` skill).
+- Services **MUST NOT** be fetched with `$container->get()`; they **MUST** be autowired through the constructor. This is the Symfony form of the no-service-location rule in `php-core.md` (`php-kanon` skill).
 - Product modules **MUST NOT** depend on a `ContainerInterface` (a closed locator under SYM-005 excepted), and production classes **MUST** inject contracts (`LoggerInterface`, `ClockInterface`, `Security` in controllers only) instead of globals; `Framework\` is exempt.
 - Credentials and config values **MUST** come from `%env(...)%` parameters or the secrets vault, and production classes **MUST NOT** call `getenv()` or read `$_ENV` or `$_SERVER` outside `Framework\`.
 - A service locator with a closed, declared service list (`#[AutowireLocator]`, `getSubscribedServices()`) **MAY** be used for runtime selection such as a keyed strategy map; `->get()` on such a closed locator is not the container fetch SYM-001 bans.

@@ -15,7 +15,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "Services **MUST NOT** be fetched with `$container->get()`; they **MUST** be autowired through the constructor. This is the Symfony form of the no-service-location rule in `php-core.md` (`laravel-kanon` skill).",
+          "rule": "Services **MUST NOT** be fetched with `$container->get()`; they **MUST** be autowired through the constructor. This is the Symfony form of the no-service-location rule in `php-core.md` (`php-kanon` skill).",
           "detect": {
             "signals": [
               "$container->get()"
