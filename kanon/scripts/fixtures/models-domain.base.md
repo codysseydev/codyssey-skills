@@ -93,6 +93,8 @@ Query-shape performance rules
   object or any other class of the module that dispatches it.
 - Events **MUST** be pure data: `final readonly`, constructor only, no query or
   business helper methods. Decisions about an event belong in its listener.
+- A handler **MUST** dispatch domain events after its transaction has committed, never
+  from inside the transaction closure.
 
 ## DTOs and value objects
 

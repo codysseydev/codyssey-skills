@@ -18,6 +18,9 @@ kind, decoded external payloads, classes that consume config values.
 - The interface a handler depends on for an integration **MUST** be named for
   the domain role (`Mailer`, `Payments`), never for the vendor; vendor names
   stay on the classes behind it (adapter, connector, requests).
+- An exception that wraps a vendor failure **MUST NOT** render the vendor's HTTP
+  status to our client; it **MUST** map to a status of our own (502 for a failed
+  upstream call).
 
 ## Inbound data
 

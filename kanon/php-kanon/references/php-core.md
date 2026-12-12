@@ -67,3 +67,5 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 ## Testing
 
 - `PHP-066` A test **SHOULD** assert outcomes through a fake or spy, not call counts or private methods; a mock fits only when the call sequence is the contract.
+- `PHP-077` A change **MUST NOT** add an entry to a static-analysis or architecture-test baseline to get a check passing, and a new inline analyser ignore **MUST** carry a stated reason (`// @phpstan-ignore identifier (reason)`).
+- `PHP-078` A project **MUST** run its formatter, static analyzer, architecture check and tests in an automated gate that fails the build on a violation, not only on a developer machine.

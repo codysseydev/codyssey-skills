@@ -33,6 +33,8 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 - `HTTP-035` A controller **MUST** convert an enum-validated field into its enum case (`$request->enum()`) before it builds the command or query; a handler **MUST NOT** receive a raw wire string for a field that has an enum type.
 - `HTTP-014` A field rule **MUST** stay in the Form Request even when a value object also enforces it, so form users get a field-level 422 instead of a 500 (the value object's invariants are in `models-domain.md`).
 - `HTTP-015` `validated()` **MUST NOT** be spread into `create()`/`update()`; the handler **MUST** list the columns it writes. Models are unguarded (see `models-domain.md`), so every validated key would become a column write.
+- `HTTP-036` A list endpoint **MUST** bound its result set: a client-chosen limit or page size has a default and a maximum set in the Form Request, and the query never receives a null or unvalidated limit.
+- `HTTP-037` A Form Request used for an update **SHOULD** exclude the current record from any `unique` rule with `Rule::unique(...)->ignore($id)`, so a caller can resubmit its own value; `$id` is a cast integer or a validated ULID, never free-form request input.
 
 ## HTTP status discipline
 

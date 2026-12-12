@@ -70,6 +70,13 @@ This file owns what the rules accept and how input reaches the handler.
 - `validated()` **MUST NOT** be spread into `create()`/`update()`; the handler
   **MUST** list the columns it writes. Models are unguarded (see
   `models-domain.md`), so every validated key would become a column write.
+- A list endpoint **MUST** bound its result set: a client-chosen limit or page size
+  has a default and a maximum set in the Form Request, and the query never receives a
+  null or unvalidated limit.
+- A Form Request used for an update **SHOULD** exclude the current record from any
+  `unique` rule with `Rule::unique(...)->ignore($id)`, so a caller can resubmit its
+  own value; `$id` is a cast integer or a validated ULID, never free-form request
+  input.
 
 ## HTTP status discipline
 

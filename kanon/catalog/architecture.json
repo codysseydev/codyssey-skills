@@ -49,7 +49,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/planning-before-you-code",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -101,6 +103,9 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A project **SHOULD** keep a domain glossary (ubiquitous language table) in its docs; a slice that introduces a new context **SHOULD** add its key terms there.",
+          "sources": [
+            "OpenSpec and Claude Code: Write the Plan Before the Code https://codyssey.dev/insights/write-the-plan-before-claude-code-writes-the-code"
+          ],
           "status": "active"
         }
       ]
@@ -199,7 +204,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -260,7 +267,11 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },

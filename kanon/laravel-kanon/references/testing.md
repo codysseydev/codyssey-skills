@@ -12,6 +12,7 @@ Applies to: all tests, and to any behavioral change (which is incomplete without
 - `TEST-004` Tests touching the database **MUST** use `RefreshDatabase`.
 - `TEST-005` Test data **MUST** come from factories and factory states; manual `Model::create([...])` where a factory state exists is a violation.
 - `TEST-006` Tests **MAY** use facades and helpers freely. When invoking a job's `handle()` directly with injected dependencies, use `$this->app->call([$job, 'handle'])`.
+- `TEST-018` A test that asserts on a time-dependent value **MUST** freeze or fake the clock first (`freezeTime()` or `travelTo()`), never compare against a fresh `now()`.
 - Filament/Livewire page-test rules (`Livewire::test`, `setCurrentPanel`, displayed-field assertions) are owned by `filament.md`.
 
 ## The ten rules
