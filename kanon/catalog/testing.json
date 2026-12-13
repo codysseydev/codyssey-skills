@@ -175,7 +175,17 @@
             }
           ],
           "sources": [
-            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
           ],
           "status": "active"
         },

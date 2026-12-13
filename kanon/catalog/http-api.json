@@ -758,6 +758,13 @@
               "loadRoutesFrom()"
             ]
           },
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
           "status": "active"
         },
         {
@@ -773,6 +780,18 @@
               "markFailed($error)"
             ]
           },
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
           "status": "active"
         },
         {

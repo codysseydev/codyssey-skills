@@ -1,0 +1,981 @@
+{
+  "family": "domain-correctness",
+  "title": "Domain correctness",
+  "intro": [
+    "Applies to: code that handles money, time, scarce capacity, retried or repeated requests, and events that arrive late or out of order."
+  ],
+  "sections": [
+    {
+      "heading": "Time and calendars",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-001",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A point in time **MUST** be stored and passed between systems as a UTC instant or with its offset, converted to a local time only where a person reads or enters it and shown with its zone or offset, and a date-time that arrives with no offset or zone **MUST** be refused unless the system fixes the zone in a setting.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review where date-times are stored, sent and shown: a field that holds a local time with no zone or offset, formatting with no zone argument, and request parsing that accepts a date-time with no offset when no setting fixes the zone. In PHP look at `new DateTimeImmutable($input)` on request input and `DateTimeZone` handling.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-002",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A time zone **MUST** be held as an IANA region name validated against the zone database where it is entered, and an unknown name, a fixed offset or an abbreviation **MUST** be refused at that write, never later when a date is computed.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review the path where a zone is entered or stored: a zone string saved or passed to a zone constructor without a membership check, a field named utc_offset used as a person's zone, and a missing refusal of CET or +01:00. In PHP, `new DateTimeZone()` accepts abbreviations such as CET and offsets such as +01:00, so a refusal must be an explicit check, for example `in_array($zone, DateTimeZone::listIdentifiers(), true)`; the default group excludes CET, but `ALL_WITH_BC` includes it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-003",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "Code **MUST NOT** depend on the host's default time zone: every conversion to or from local time **MUST** name its zone from a setting, and the test suite **MUST** give the same results when run under two different host zones.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `date_default_timezone_get()` and `date_default_timezone_set()`, local-time formatting with no explicit zone argument, and a suite that is only ever run under one host zone.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-004",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A recurring schedule (weekly hours, a standing appointment) **SHOULD** be stored as a local wall time plus its named zone and expanded to an instant for each date, never as one UTC instant repeated every week.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review schedule rows that hold a UTC start per weekday and code that adds seven days to a stored instant to get the next occurrence; a test dated on each side of a clock change.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-005",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A window counted in calendar days, or released at a local time of day, **MUST** be computed from the local date in a named time zone and then converted to an instant, never by adding a multiple of 24 hours to an instant.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `+ N * 24 hours`, `+ 168 hours`, `addHours(24 *`, `strtotime('+N days')` in scheduling or release code; `startOfDay` is taken in the instance's zone, so on a UTC value it gives the UTC day, not the business day; review that the zone is the one the business named and that a test crosses a clock change (In PHP, `modify('+N days')` and `strtotime('+N days')` move the calendar date in the object's or default zone, and Carbon `addDays` does the same. Hour-based forms such as `+24 hours`, `addHours(24)` and `PT24H` can give 23 or 24 elapsed hours depending on API and version, so the check is for the intent: calendar days versus elapsed time.).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-006",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A cutoff, expiry or duration promised in hours **MUST** be computed as elapsed time between instants, never from the difference of two wall-clock readings or by moving the same clock time to another day, and each such figure **MUST** state whether it counts elapsed time or calendar days.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review cutoff and expiry code that subtracts a day from a local date-time or compares local clock text, and that each stated duration is classed as elapsed or calendar; a test that crosses both clock-change nights (a 23-hour and a 25-hour day).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-007",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A calendar-day boundary (a search by date, a daily report, a trading-day cutoff, a holiday) **MUST** be cut from the local time in the zone of the party that owns the rule, never from the UTC date or the host's zone.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review date filters and month or day grouping on UTC columns or server time; tests on the last included day, a time exactly on the cutoff and both clock-change nights (a 23-hour and a 25-hour day).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-008",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A value that is a calendar day with no time of day (a start date, a birthday) **SHOULD** be stored as a date and read in the zone of the thing it belongs to, not as a timestamp that moves with the viewer.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a date-only field stored as a timestamp or converted with the viewer's zone.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-009",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Code that turns a local wall time into an instant **MUST** apply one documented policy for a time that does not exist (the clock jumps forward) and a time that occurs twice (the clock goes back), resolving it to a named instant or refusing it, and **MUST** have a test on each change date.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review local-to-instant conversions that give no handling of a missing or doubled local time, and the absence of a test dated on a clock-change day.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-010",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A time window **SHOULD** have its start and end instants decided once as inside or outside it, written down, and tested one tick before and at each edge.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review comparisons that mix `<=` and `<` on the same boundary and deadline tests that have only a mid-window case.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-011",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Two time ranges on one resource **MUST** be treated as overlapping only when each starts before the other ends, so a range that starts exactly when another ends is allowed and a range that starts earlier but ends inside another is caught.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags overlap checks that compare only starts or use `<=` on an end; review tests with back-to-back, one-minute-overlap and same-start pairs.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Races and claims",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-012",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A rule that two ranges or records on one resource must not overlap **MUST** be enforced where the concurrent writers meet, not by a check followed by a separate write in application code, because two requests can each find the resource free.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review that the booking path enforces the rule where writers meet (a constraint or a lock taken before the check and held until the write); grep a select followed by an insert with no lock or constraint; a test that fires two overlapping requests together.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-013",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A limited quantity (stock, seats, credits, attempts) **MUST** be checked and taken in one atomic step, and a read followed by a separate write **MUST NOT** decide the claim.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a read of a remaining count followed by a separate write of count minus n, and decrements with no guard; check that the claim is conditional or locked and refused when short; a test that fires two claims at the same moment.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-014",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A basket or order with several lines **SHOULD** add up the quantities per product before checking stock, so two lines for the same product are checked against the stock together.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a loop that compares each line's quantity to the stock on its own; check that per-product totals are taken before the check.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-015",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "An effect that must happen once (a refund, a capture, an admission, a release) **MUST** be claimed first by an atomic change on the expected current state, so a repeated or simultaneous attempt applies it once and leaves the first outcome unchanged, and the project states whether a repeat is refused or answered with that first outcome.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review transitions written as read-then-update with no condition on the current status, and second attempts that overwrite the first timestamp; a test that fires the trigger twice at the same moment.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-016",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A state change **SHOULD** be accepted only from the states that allow it and refused with the state unchanged otherwise, and a change that already happened **SHOULD** change nothing when it is repeated, whether the repeat is refused or answered as already done.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a transition table per status; tests from every source state and a repeat of each legal change.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-017",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Seeding or repairing a counter, and any first-start setup, **MUST** be safe to run twice and **MUST NOT** reset or double a value that users have already changed.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review repair or startup code that sets counters to capacity or inserts them with no existence check; a test that runs the seed twice and counts rows.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-018",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A value that follows from other records (a balance, a remaining count, an expiry date, a right to access) **MUST** be derived from them, not kept as a separate figure that any code path can set by hand or that several flows overwrite.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a stored balance, remaining or access column with a setter, a form field or several writers, and a check that recomputes the figure from the records and compares.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Holds",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-019",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A hold on limited capacity or credit (a seat, a stock unit, a waitlist offer, a credit with an expiry) **MUST** carry its own end instant and be released by the system when that instant passes, never by someone remembering to release it, and whether it is still usable **MUST** be decided at the moment it is used by comparing that end instant with the clock, not from a status that a cleanup job maintains.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review hold rows with no end instant, a release that needs a manual step, and spend or confirm paths that trust a status column a sweeper writes; a test that moves the clock past the end and checks the capacity is free, and one that confirms one tick before and at the end instant.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-020",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A flow that takes more than one scarce resource before it finishes (a stock hold and a card authorisation, a slot and a credit) **MUST** release every one on every failure path, including a success message that arrives after the flow was cancelled or expired, and a late completion **MUST** re-check that the hold still belongs to the caller before it confirms.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review each failure path and the late-callback path for a release of every hold taken; a test that delivers the authorisation after the stock hold expired.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Retries and keys",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-021",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A request that moves money at an outside system (a charge, a refund, a payout) **MUST** carry one key made once for that operation and resent unchanged on every retry, so a retry after a timeout or a crash cannot act twice.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review outbound charge, refund and payout calls built with no key or with a fresh key per attempt; a test in which the provider answers late and the captures are counted.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-022",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "An endpoint that creates something or moves money and that a client may send twice (a double tap, a lost answer, a retry) **MUST** accept a caller-generated key, return the first answer for a repeat with the same content (including one that arrives at the same moment), and refuse the same key arriving with different content.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review create, refund and payout endpoints with no key, or a key checked by lookup-then-insert; a test that sends the same request twice at once and once with changed content.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-023",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A call to an outside system that times out or gets no answer **MUST** be treated as an unknown outcome, its amount **MUST** stay reserved, and it **MUST** be settled by asking about or repeating the same request, never by sending a new one.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review what state a timeout stores and whether the retry reuses the key; check that captured plus reserved never exceeds the total.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-024",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A handler that causes an external side effect **MUST** first write a durable record of the intent, and a recovery step on restart **MUST** settle every intent that has no recorded result.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review external calls made before any intent row is written, and the lack of a startup or scheduled recovery for rows with no result.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-025",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A batch run that moves money or sends messages (a payout, a refund of every order, a renewal) **MUST** act once per record, so that running it twice, at the same moment or after a kill part-way does only what was not yet done, and one failing record **MUST NOT** stop the rest.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a payout or send loop with no per-record done marker or unique key; a test that kills the run midway and starts it again, and one with a permanently failing record among many.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-026",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A reminder or notice tied to an occurrence **SHOULD** go out once per recipient and occurrence and **SHOULD** re-read the occurrence's current state when it is sent, so a moved or cancelled occurrence sends nothing for its old time.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review reminders queued with no recipient and occurrence key, and send paths that do not re-read the booking.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Ordering and events",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-027",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "State built from messages or batches that can arrive late, twice or out of order **MUST** be derived from the event time or sequence the sender states (or from a fresh read of the source), never from arrival order, so an older message that arrives later changes nothing, any arrival order gives the same result, and events with the same time are ordered by one stated rule.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a handler that overwrites status with the latest message received; a test that replays the same messages and batches in every order and compares the final state.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-028",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A status driven by messages from an outside system **SHOULD** move only along declared forward transitions; a message that would move it backward or sideways **SHOULD** be recorded and ignored, and a later fact **SHOULD** imply the earlier steps it needs.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review that the status update uses a transition table; a test that delivers the same messages in every order.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-029",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A record created from a delayed or batched source (an offline terminal, a webhook, an import) **MUST** keep the time the event happened and the time the system received it as two values, the received time taken from the server's own clock, and a report **MUST** assign the record to a period by the event time.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags a single created_at used as the business time; review that tables fed by offline sync, webhooks or imports hold both timestamps.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-030",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A deadline, limit or window that decides an outcome **SHOULD** be judged on the server's clock; a time sent by a device or caller is data to store, never the basis for the decision.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a refund, grading or expiry decision that reads a request-supplied timestamp.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-031",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "State that depends on notices from an outside system **MUST** also be re-read from that system on a schedule, so a notice that never arrives is corrected without a person acting.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review external state kept only from webhooks with no scheduled re-read and no operator trigger.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-032",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A message that refers to something the system cannot match (a payment for an unknown order) **SHOULD** be acknowledged and recorded for an operator, not refused, so the sender does not retry it forever.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review a webhook handler that returns an error for an unknown reference.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-033",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A projection fed from changes (a search index, an availability badge, a listing) **MUST** be rebuildable from the source by an idempotent command, never replace a newer value with an older one, and catch up after a crash without a manual step.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review that the projector has a version or timestamp guard and a rebuild command; a test that kills the process between save and projection.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-034",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A side effect that must follow a committed change (opening access after a payment, a ticket email, a follow-up charge) **MUST** still happen once after a crash between the commit and the effect, without anyone running a repair.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review, for each follow-up effect, what happens if the process dies after the commit; a test that kills the process at that point and restarts.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Money arithmetic and records",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-035",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A record **MUST** keep the values it was made with (the unit price, a rule parameter, an end time, the business day) or point to an immutable numbered version of them, so a later change to a price, a rule or a setting never alters it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review joins from a record to a current price or settings table in totals, refunds and reports, and update paths on a published version; a test that changes the setting and re-reads the old record.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-036",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "The amount of an order or payment **MUST** come from server-side data saved as a quote when the order is created, a request that names its own amount **MUST** be refused, and a payment message whose amount differs from the order **MUST NOT** mark it paid.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review an order or checkout request that accepts an amount, payment code that recomputes the price at charge time, and a test that posts a mismatching amount.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-037",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "The total returned for one charge **MUST NOT** exceed the amount captured, and every path that returns money (customer refund, dispute, goodwill credit) **MUST** be checked against the amount already returned, so the provider never has to refuse an oversized refund.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review two refund paths that each compare with the charge but not with each other; a test that fires a refund and a dispute together.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-038",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "Splitting or sharing an amount (shipping, a discount, a tip pool) **MUST** be done in whole minor units under one stated rule for the leftover units, so the shares add up to the total exactly.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags per-share rounding applied to a proportional share; review a test with an awkward remainder that checks the shares sum to the total, and that a partial refund of a share uses the difference between cumulative shares (stated by two-location only).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-039",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A threshold on a ratio (90 percent of a length) **SHOULD** be compared in whole numbers by cross-multiplying, not by dividing and comparing fractions.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags float division compared with a fraction in threshold code.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-040",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A measured quantity that must not drift (a weight) **SHOULD** be stored as an integer in its smallest unit.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags float or decimal columns and fields for weights and similar measures.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-041",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD NOT",
+          "rule": "A ratio over several groups (a prime cost percent for three sites) **SHOULD NOT** be an average of the groups' ratios; it **SHOULD** be computed from the summed numerators and denominators, with rounding for display last.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review group-level percent formulas; a test with two unequal sites (the brief's example gives 63.0 percent, not 67.5).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Ledgers and reconciliation",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "DC-042",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A ledger, a history, an evidence record, or an issued statement or report for a closed period **MUST NOT** be edited, deleted or recomputed in place; a correction is a new entry that refers to the earlier one, says who made it and why, and keeps the earlier figure readable.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags UPDATE or DELETE on ledger, history, evidence and issued-report tables and routes; review that corrections are inserts with an actor and a reason, that a count appends the difference, and that a late change to a closed period is a labelled entry in the next one.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-043",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A system that holds money, balances or entitlements **MUST** have a reconciliation check that compares its records with an independent source (the provider's report, or a second calculation that shares no code), lists every difference, and exits non-zero on any difference, and the check **MUST** have been seen to fail on a planted violation.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review for a reconciliation job per external money holder, a check that reads only the system's own view, and a test that plants a fault.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+          ],
+          "status": "candidate"
+        }
+      ]
+    }
+  ]
+}

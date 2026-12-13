@@ -4,8 +4,8 @@ description: >-
   The Kanon's framework-agnostic PHP rules. Load this BEFORE writing or editing PHP
   in any project when the user invokes /php-kanon, says "php kanon", or asks for the
   canon in a plain PHP project (a library, a CLI, a Slim or Laminas app). It holds
-  `php-core.md` and `reliability.md`; `laravel-kanon` and `symfony-kanon` read the
-  same files for their frameworks. Do NOT auto-apply this in a codebase with
+  `php-core.md`, `reliability.md` and `domain-correctness.md`; `laravel-kanon` and
+  `symfony-kanon` read the same files for their frameworks. Do NOT auto-apply this in a codebase with
   established team standards unless the user explicitly asks for the canon there.
   PHP code is audited by kanon-pr-audit.
 ---
@@ -44,12 +44,13 @@ Each rule in the reference files starts with its ID, a stable code such as `PHP-
 |---|---|
 | Any production PHP class (applies to every change) | `references/php-core.md` |
 | Batch imports, bulk jobs | `references/reliability.md` |
+| Money, time, scarce capacity, retried requests, late events | `references/domain-correctness.md` |
 | Any change in any language (applies to every change) | `../core-kanon/references/core.md` |
 
 ## Companions
 
 - `kanon-pr-audit` audits a branch, PR, or diff against these same references.
 - `laravel-kanon` and `symfony-kanon` add framework rules on top. Both read
-  `php-core.md` and `reliability.md` from this skill's `references/` folder.
+  `php-core.md`, `reliability.md` and `domain-correctness.md` from this skill's `references/` folder.
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs, security, and performance.

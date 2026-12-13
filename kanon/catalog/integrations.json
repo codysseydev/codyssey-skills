@@ -44,7 +44,10 @@
           "rule": "Vendor vocabulary **MUST NOT** leak past the gateway. The gateway interprets the vendor's statuses, codes, and payload shapes into the module's own value objects and enums at the boundary; domain code never branches on raw vendor strings.",
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform"
           ],
           "status": "active"
         },
@@ -159,6 +162,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Timeouts and retry behavior **MUST** be explicit on the connector, never left to client defaults.",
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue"
+          ],
           "status": "active"
         },
         {
@@ -299,6 +306,10 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Calls to external systems **MUST** run in queued jobs, never synchronously inside a request-cycle handler (see `orchestration-di.md`).",
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform"
+          ],
           "duplicate_of": "ORCH-029",
           "status": "active"
         },
