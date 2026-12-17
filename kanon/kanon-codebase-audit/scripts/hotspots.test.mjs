@@ -1065,16 +1065,17 @@ test('recency tie-break: files that tie on count and on recency fall back to pat
 
 test('recency tie-break: a file name that looks like a log header cannot forge a timestamp', () => {
   const dir = initRepo();
-  // Git lists names in byte order, so this out-of-scope name comes first in the old commit, ahead of every old file.
-  // A parser that trusts a fixed `\x01<digits>\x01` marker reads it as a header and gives the old files a 2033 timestamp.
-  const forged = '\u00011999999999\u0001';
+  // Git lists names in byte order, so these out-of-scope names come first in the old commit, ahead of every old file.
+  // The first one follows the header and the second does not, so a parser that trusts a fixed `\x01<digits>\x01` marker
+  // reads at least one of them as a header and gives the old files a 2065 timestamp.
+  const forged = ['\u00011999999999\u0001', '\u00012999999999\u0001'];
   const oldFiles = Array.from({ length: 6 }, (_, i) => `app/Zeta/Old${i}.php`);
   const newFiles = Array.from({ length: 12 }, (_, i) => `app/Alpha/New${pad2(i)}.php`);
-  commit(dir, { [forged]: 'x\n', ...Object.fromEntries(oldFiles.map((f) => [f, php('class Old {}')])) }, '2025-01-01T12:00:00Z', 'old');
+  commit(dir, { ...Object.fromEntries(forged.map((f) => [f, 'x\n'])), ...Object.fromEntries(oldFiles.map((f) => [f, php('class Old {}')])) }, '2025-01-01T12:00:00Z', 'old');
   newFiles.forEach((file, i) => commit(dir, { [file]: php('class New {}') }, `2025-02-${pad2(i + 1)}T12:00:00Z`, `new ${i}`));
 
   const { coverage } = plan(dir);
-  assert.equal(entry(coverage, forged), undefined);
+  for (const name of forged) assert.equal(entry(coverage, name), undefined);
   assert.equal(coverage.in_scope_count, 18);
   assert.equal(coverage.hotspot_count, 10);
   assert.deepEqual(hotspotPaths(coverage), newFiles.slice(2));
