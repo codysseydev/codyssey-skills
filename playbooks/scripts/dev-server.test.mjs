@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { lockName } from './pick-up.mjs';
 import {
   LOOKUP_TIMEOUT_MS, LockTimeoutError, RefusedError, UsageError, cmdLock, cmdRelease, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
@@ -612,13 +612,20 @@ const cli = (args, factoryHome) => {
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : undefined, err: r.stderr };
 };
 
-// Everything a real-process test starts or creates is recorded here and removed by cleanup(), so a throwing
-// assertion or an aborted run cannot leave detached servers or temp folders behind (#344).
-const trackedPids = new Set();
+// Everything a real-process test starts or creates is recorded here. cleanup() runs when a scenario ends,
+// by return or by a throwing assertion, and once more when the file ends.
+// A pid is stored with the command line it had when it was recorded, and is signalled only while it still has it.
+const trackedPids = new Map();
 const trackedRoots = new Set();
-const track = (...pids) => { for (const pid of pids) if (Number.isInteger(pid) && pid > 1) trackedPids.add(pid); };
+const commandOf = (pid) => {
+  const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+};
+const track = (...pids) => {
+  for (const pid of pids) if (Number.isInteger(pid) && pid > 1 && !trackedPids.has(pid)) trackedPids.set(pid, commandOf(pid));
+};
 const trackRoot = (dir) => { trackedRoots.add(dir); return dir; };
-const present = (target) => { try { process.kill(target, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const present = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // The pids that `start` wrote to dev-server.json in the folder or in a folder one level below it.
 function statePids(dir) {
@@ -631,15 +638,20 @@ function statePids(dir) {
   return pids;
 }
 
+// Never throws, so it cannot hide the failure that made a scenario end early.
 function cleanup() {
-  for (const dir of trackedRoots) track(...statePids(dir));
-  for (const pid of trackedPids) {
+  for (const dir of trackedRoots) {
+    try { track(...statePids(dir)); } catch { /* nothing more to find */ }
+  }
+  for (const [pid, command] of trackedPids) {
+    if (command === undefined || !present(pid) || commandOf(pid) !== command) continue;
     for (const target of [-pid, pid]) {
-      if (!present(target)) continue;
-      try { process.kill(target, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
+      try { process.kill(target, 'SIGKILL'); } catch { /* already gone, or not ours */ }
     }
   }
-  for (const dir of trackedRoots) rmSync(dir, { recursive: true, force: true });
+  for (const dir of trackedRoots) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`cleanup could not remove ${dir}: ${e.message}`); }
+  }
   trackedPids.clear();
   trackedRoots.clear();
 }
@@ -735,8 +747,8 @@ async function runScenario({ failAt, seen = {} } = {}) {
     for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
     assert.deepEqual(await makeSys().listeners(port), []);
   } finally {
-    cleanup();
     delete process.env.PORT;
+    cleanup();
   }
 }
 
@@ -762,6 +774,36 @@ for (const point of ['before-start', 'before-track', 'after-start']) {
     }
   }, { timeout: 600_000 });
 }
+
+test('#344: cleanup leaves a pid alone when its command line is no longer the recorded one', () => {
+  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  try {
+    track(child.pid);
+    trackedPids.set(child.pid, 'a command this pid did not have when it was recorded');
+    cleanup();
+    assert.equal(present(child.pid), true, 'the pid was not signalled');
+    assert.equal(trackedPids.size, 0, 'the registry is emptied');
+  } finally {
+    child.kill('SIGKILL');
+  }
+});
+
+test('#344: cleanup reports a folder it cannot remove and does not throw', () => {
+  const parent = tmp();
+  const stuck = trackRoot(join(parent, 'stuck'));
+  mkdirSync(stuck);
+  writeFileSync(join(stuck, 'file'), 'x');
+  chmodSync(parent, 0o500);
+  const errors = mock.method(console, 'error', () => {});
+  try {
+    assert.doesNotThrow(cleanup);
+    assert.match(String(errors.mock.calls[0]?.arguments[0]), /cleanup could not remove .*stuck/);
+  } finally {
+    errors.mock.restore();
+    chmodSync(parent, 0o700);
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
 
 // A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
 // The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
