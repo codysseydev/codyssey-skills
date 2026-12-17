@@ -98,7 +98,7 @@ All 15 are `published` and `access_level: free`. The brief texts are not copied 
 
 ## Method
 
-Nothing below has run yet. The sections describe the method and the outputs the PR will carry. Counts are filled in at the PR, not here.
+The mapping and the strict re-check ran as described below. The sections record the method and the outputs the PR carries. Results and counts are under Mapping result.
 
 ### Mapping
 
