@@ -1048,7 +1048,7 @@ test('recency tie-break: a higher commit count beats a newer commit, recency ord
   assert.deepEqual(low.filter((file) => entry(coverage, file).hotspot), []);
 });
 
-// Passes on main today by design: it pins path order as the last tie-break.
+// Pins path order as the last tie-break.
 test('recency tie-break: files that tie on count and on recency fall back to path order', () => {
   const dir = initRepo();
   const all = Array.from({ length: 24 }, (_, i) => `app/F${pad2(i)}.php`);
@@ -1113,7 +1113,7 @@ test('recency tie-break: a commit with an empty committer time keeps its commit 
   assert.deepEqual(added.filter((f) => entry(coverage, f).hotspot), []);
 });
 
-test('recency tie-break: a parser guard: empty commits, out-of-scope-only commits and a leading-newline name keep counts and recency', () => {
+test('recency tie-break: empty commits, out-of-scope-only commits and a leading-newline name keep counts and recency', () => {
   const dir = initRepo();
   const old = ['app/Old0.php', 'app/Old1.php'];
   const lead = '\napp/Lead.php';

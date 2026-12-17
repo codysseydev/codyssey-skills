@@ -185,7 +185,7 @@ function churn(repo, since, present) {
   for (const token of log.toString('utf8').split('\0')) {
     const match = header.exec(token);
     if (match !== null) {
-      time = Number(match[1] || 0);
+      time = Number(match[1]);
       firstName = true;
       continue;
     }
@@ -433,7 +433,7 @@ export function plan(args) {
   const ranked = tree
     .map((f) => f.path)
     .filter((f) => (counts.get(f) ?? 0) >= 1)
-    .sort((a, b) => counts.get(b) - counts.get(a) || (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
+    .sort((a, b) => counts.get(b) - counts.get(a) || newest.get(b) - newest.get(a) || (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, cut);
   const hotspots = new Set(ranked);
 
