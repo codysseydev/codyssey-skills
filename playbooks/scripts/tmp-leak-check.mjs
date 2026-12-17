@@ -51,7 +51,7 @@ export function exitCodeFor({ code, signal, leaked, spawnFailed, error }) {
   return leaked.length > 0 ? 1 : 0;
 }
 
-// `state.child` is set once the command is running; `state.signal` is the first signal the helper got.
+// `state.child` is set once the command is running.
 function runCommand(command, privateDir, state) {
   return new Promise((resolve) => {
     const env = { ...process.env, TMPDIR: privateDir, TMP: privateDir, TEMP: privateDir };
@@ -77,9 +77,8 @@ export async function main(argv) {
   }
   // The handlers stay installed until cleanup has finished, so a signal that arrives after the
   // command exited cannot kill the helper in the middle of removing the private folder.
-  const state = { child: null, signal: null };
+  const state = { child: null };
   const onSignal = (signal) => {
-    state.signal ??= signal;
     const { child } = state;
     if (child && child.exitCode === null && child.signalCode === null) child.kill(signal);
   };
@@ -91,8 +90,7 @@ export async function main(argv) {
     let error = null;
     try {
       privateDir = mkdtempSync(join(tmpdir(), 'tmp-leak-check-'));
-      // A signal that came before the command started means nobody wants it to run.
-      result = state.signal ? { signal: state.signal } : await runCommand(command, privateDir, state);
+      result = await runCommand(command, privateDir, state);
       leaked = readdirSync(privateDir).sort();
     } catch (err) {
       error = err.message;
