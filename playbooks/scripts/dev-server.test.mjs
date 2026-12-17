@@ -619,7 +619,7 @@ spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('
 setInterval(() => {}, 1e6);
 `;
 
-test('integration: start, take over, stop and reap against real node processes', async () => {
+async function runScenario({ failAfterStart = false, seen = {} } = {}) {
   const port = await freePort();
   const root = tmp();
   const worktree = join(root, 'wt');
@@ -688,7 +688,9 @@ test('integration: start, take over, stop and reap against real node processes',
 
   rmSync(root, { recursive: true, force: true });
   delete process.env.PORT;
-}, { timeout: 600_000 });
+}
+
+test('integration: start, take over, stop and reap against real node processes', () => runScenario(), { timeout: 600_000 });
 
 // A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
 // The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
