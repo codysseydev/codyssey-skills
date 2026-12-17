@@ -1,4 +1,4 @@
-import importlib.util, json, os, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "prove-recipe.py")
@@ -22,8 +22,21 @@ teardown:
 """
 
 
+def make_tmp():
+    d = tempfile.mkdtemp(prefix="prove-recipe-test-")
+    unittest.addModuleCleanup(shutil.rmtree, d, True)
+    return d
+
+
+def remove_file(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def make_repo(recipe, untracked=True):
-    d = tempfile.mkdtemp()
+    d = make_tmp()
     run = lambda *a: subprocess.run(a, cwd=d, check=True, capture_output=True)
     run("git", "init", "-q", "-b", "main")
     run("git", "config", "user.email", "t@example.com")
@@ -72,6 +85,7 @@ class ParserTest(unittest.TestCase):
 class ProveTest(unittest.TestCase):
     def run_script(self, repo, *extra):
         out = os.path.join(repo, "..", os.path.basename(repo) + ".json")
+        self.addCleanup(remove_file, out)
         p = subprocess.run([sys.executable, SCRIPT, repo, "--out", out, *extra], capture_output=True, text=True)
         with open(out) as f:
             return p.returncode, json.load(f)
@@ -132,7 +146,7 @@ def commit_recipe(repo, recipe, msg):
 
 class ProveOptionsTest(unittest.TestCase):
     def run_script(self, repo, *extra, env=None):
-        out = os.path.join(tempfile.mkdtemp(), "ev.json")
+        out = os.path.join(make_tmp(), "ev.json")
         e = dict(os.environ, **(env or {}))
         p = subprocess.run([sys.executable, SCRIPT, repo, "--out", out, *extra], capture_output=True,
                            text=True, env=e)
@@ -140,7 +154,7 @@ class ProveOptionsTest(unittest.TestCase):
             return p.returncode, json.load(f), p
 
     def gates(self, repo, *extra):
-        gf = os.path.join(tempfile.mkdtemp(), "gates.json")
+        gf = os.path.join(make_tmp(), "gates.json")
         code, ev, _ = self.run_script(repo, "--gates-out", gf, *extra)
         rows = None
         if os.path.exists(gf):
@@ -150,7 +164,7 @@ class ProveOptionsTest(unittest.TestCase):
 
     def test_linked_worktree(self):
         repo = make_repo(GOOD)
-        wt = os.path.join(tempfile.mkdtemp(), "wt")
+        wt = os.path.join(make_tmp(), "wt")
         subprocess.run(["git", "worktree", "add", "-q", "-b", "feat", wt], cwd=repo, check=True,
                        capture_output=True)
         sha = commit_recipe(wt, GOOD + "# changed\n", "on feat")
@@ -236,18 +250,18 @@ class ProveOptionsTest(unittest.TestCase):
 
     def test_bad_tmpdir_env_does_not_crash_and_workdir_is_used(self):
         repo = make_repo(GOOD)
-        bad = os.path.join(tempfile.mkdtemp(), "missing")
+        bad = os.path.join(make_tmp(), "missing")
         code, ev, p = self.run_script(repo, env={"TMPDIR": bad})
         self.assertNotIn("Traceback", p.stderr)
         self.assertIn(code, (0, 2))
-        ok = os.path.join(tempfile.mkdtemp(), "nested", "work")
+        ok = os.path.join(make_tmp(), "nested", "work")
         code, ev, _ = self.run_script(repo, "--workdir", ok, env={"TMPDIR": bad})
         self.assertEqual(code, 0, ev)
         self.assertEqual(ev["workdir"], ok)
         self.assertEqual(os.listdir(ok), [])
 
     def test_workdir_is_not_creatable(self):
-        blocker = os.path.join(tempfile.mkdtemp(), "file")
+        blocker = os.path.join(make_tmp(), "file")
         open(blocker, "w").close()
         code, ev, p = self.run_script(make_repo(GOOD), "--workdir", os.path.join(blocker, "sub"))
         self.assertEqual(code, 2)
