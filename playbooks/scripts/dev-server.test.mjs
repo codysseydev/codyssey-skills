@@ -629,6 +629,7 @@ async function runScenario({ failAfterStart = false, seen = {} } = {}) {
   const launcher = join(root, 'pnpm.cjs');
   writeFileSync(launcher, SERVER);
   process.env.PORT = String(port);
+  Object.assign(seen, { port, root });
   const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
   const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
 
@@ -638,11 +639,14 @@ async function runScenario({ failAfterStart = false, seen = {} } = {}) {
     const c = spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('x')).listen(Number(process.env.PORT),'127.0.0.1');setInterval(()=>{},1e6)"], { detached: true, stdio: 'ignore' });
     c.unref(); console.log(c.pid);`], { encoding: 'utf8' });
   const outsiderPid = Number(outsider.stdout.trim());
+  seen.outsiderPid = outsiderPid;
   for (let i = 0; i < 50 && !(await makeSys().listeners(port)).length; i += 1) await new Promise((r) => setTimeout(r, 100));
   assert.ok(alive(outsiderPid), 'outsider server runs');
 
   const started = cli(['start', ...common, '--', process.execPath, launcher], root);
   assert.equal(started.code, 0, started.err);
+  seen.startedPids = started.out.pids;
+  if (failAfterStart) throw new Error('forced failure after start');
   assert.equal(started.out.took_over.length, 1);
   assert.equal(started.out.took_over[0].pid, outsiderPid);
   assert.equal(alive(outsiderPid), false, 'outsider is gone');
@@ -691,6 +695,24 @@ async function runScenario({ failAfterStart = false, seen = {} } = {}) {
 }
 
 test('integration: start, take over, stop and reap against real node processes', () => runScenario(), { timeout: 600_000 });
+
+test('#344: a scenario that throws after start leaves no process, listener or temp folder behind', async () => {
+  const seen = {};
+  const exists = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+  try {
+    await assert.rejects(runScenario({ failAfterStart: true, seen }), /forced failure after start/);
+    for (const pid of [seen.outsiderPid, ...seen.startedPids]) assert.equal(exists(pid), false, `pid ${pid} is gone`);
+    assert.deepEqual(await makeSys().listeners(seen.port), []);
+    assert.equal(existsSync(seen.root), false, 'temp root is removed');
+  } finally {
+    // Whatever the assertions found, this test removes its own leftovers.
+    for (const pid of [seen.outsiderPid, ...(seen.startedPids ?? [])].filter(Boolean)) {
+      for (const target of [-pid, pid]) { try { process.kill(target, 'SIGKILL'); } catch { /* already gone */ } }
+    }
+    if (seen.root) rmSync(seen.root, { recursive: true, force: true });
+    delete process.env.PORT;
+  }
+}, { timeout: 600_000 });
 
 // A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
 // The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
