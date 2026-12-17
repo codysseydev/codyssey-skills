@@ -15,12 +15,14 @@ checks:
     run: node --test playbooks/scripts/trial-decision.test.mjs
   - name: test-first-tests
     run: node --test playbooks/scripts/test-first.test.mjs
+  - name: tmp-leak-check-tests
+    run: node --test playbooks/scripts/tmp-leak-check.test.mjs
   - name: bootstrap-tests
-    run: python3 -m unittest discover -s factory/bootstrap/tests
+    run: node playbooks/scripts/tmp-leak-check.mjs -- python3 -m unittest discover -s factory/bootstrap/tests
   - name: event-model-tests
     run: python3 -m unittest discover -s factory/event-model/tests
   - name: factory-onboard-tests
-    run: python3 -m unittest discover -s factory/factory-onboard/tests
+    run: node playbooks/scripts/tmp-leak-check.mjs -- python3 -m unittest discover -s factory/factory-onboard/tests
   - name: standards-discovery-tests
     run: python3 -m unittest discover -s kanon/standards-discovery/tests
   - name: install-tests
