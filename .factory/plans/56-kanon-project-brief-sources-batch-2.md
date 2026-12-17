@@ -2,7 +2,7 @@
 
 Issue codysseydev/codyssey-skills#56. Base origin/main ece1145 (includes #55 as PR #356). Kind: feature.
 
-Estimate: not known until the mapping is done. This plan is written before the mapping, so the figure below is a range built from batch 1. Expect about 900 to 1500 changed lines, tests included, and a plan file of about 300 lines. The basis is under Verification. The split check was waived for #55 by owner decision 14; nobody has waived it for #56, so it is open question 1.
+Estimate: not known until the mapping is done. This plan is written before the mapping, so the figure below is a range built from batch 1. Expect about 900 to 1500 changed lines, tests included, and a plan file of about 160 lines. The basis is under Verification. The split check was waived for #55 by owner decision 14; the owner waived it for #56 at plan approval (decision 6).
 
 ## Goal
 
@@ -29,6 +29,16 @@ The issue body says "The next 14 briefs, same rules as #55". The owner's boundar
 3. New DC candidates go in now, numbered DC-044 onward. A batch 2 idea that is a near-duplicate of DC-001 to DC-043 is merged into that entry: the brief is added to its `sources`, its `rule` text is not changed, and any wording the new brief suggests goes to #368 as a comment.
 4. A batch 2 item that repeats an open item of #350, #351, #354, #355 or #368 becomes one comment per issue there, with the batch 2 brief links. Only new items go to new follow-up issues.
 5. Label `needs-pr-read` at PR open. The owner decides each candidate in the PR before the merge (the candidate review in the #56 body), and the run then applies the decisions.
+
+Decisions 6 to 12 answer the plan's open questions, at plan approval (2026-12-17):
+
+6. One PR; the split check is waived for #56 (estimate 900 to 1500 changed lines).
+7. New out-of-topic ideas that do not repeat a #355 item go to one new follow-up issue that decides their families and scope, with the brief links, as #355 did.
+8. A new section in the DC family is allowed when an idea fits none of the seven; the PR names each new section. Each costs a section object, a heading in the generated `domain-correctness.md` and a heading in `kanon/scripts/fixtures/domain-correctness.base.md`.
+9. Draft keywords: SHOULD (or SHOULD NOT) when only one theme backs a candidate; MUST (or MUST NOT) only for firm ideas stated in two or more themes. The owner sets each keyword in the PR.
+10. #56 merges first, with every new entry still a candidate; the #368 decisions go on top. No audit wiring in #56.
+11. Link URL form `https://codyssey.dev/projects/<slug>`, since `get_project_brief` returns no `url` field.
+12. Every brief is re-read on the day the PR opens; a changed title is relinked with the new value and noted in the PR, and a brief no longer published is dropped and listed.
 
 Decisions 5, 6, 7 and 11 of #356 are met by the existing state (family home, name and prefix, candidate-only stage, label). Decisions 12 and 14 to 16 and 19 to 22 are not carried; the open ones are in the questions at the end.
 
@@ -110,7 +120,7 @@ A brief idea that matches DC-001 to DC-043 is merged: the brief goes into that e
 
 ## Decisions commit (only if a DC entry becomes active)
 
-After the owner's candidate decisions in the PR: revert the archive commit, apply the decisions, then archive again with the same subject. A new batch 2 candidate that the owner turns active is a status change in the family file plus a regenerated `domain-correctness.md` and fixture lines (about 4 lines per active entry). If the family has no active entry yet at that point, that commit also carries the full wiring listed in #368 (`findings.mjs` `FRAMEWORK_FAMILIES` and its pins, `family-routes.json`, `STACKS` in `kanon-compile/scripts/shared.mjs`, `check-overlay.py` lists and their pins, the golden standards report, `fan-out.md`, the SKILL.md files and `README.md`). If #368 has already landed that wiring, the commit holds only the status changes, the regenerated reference and the fixture lines. Which of the two applies depends on the merge order in open question 5.
+After the owner's candidate decisions in the PR: revert the archive commit, apply the decisions, then archive again with the same subject. A new batch 2 candidate that the owner turns active is a status change in the family file plus a regenerated `domain-correctness.md` and fixture lines (about 4 lines per active entry). If the family has no active entry yet at that point, that commit also carries the full wiring listed in #368 (`findings.mjs` `FRAMEWORK_FAMILIES` and its pins, `family-routes.json`, `STACKS` in `kanon-compile/scripts/shared.mjs`, `check-overlay.py` lists and their pins, the golden standards report, `fan-out.md`, the SKILL.md files and `README.md`). If #368 has already landed that wiring, the commit holds only the status changes, the regenerated reference and the fixture lines. Which of the two applies depends on the merge order in decision 10.
 
 ## Steps
 
@@ -130,7 +140,7 @@ After the owner's candidate decisions in the PR: revert the archive commit, appl
 - `git diff origin/main -- kanon` shows no change to `detect.json`, no new rule line in any reference, and no change to `families.json`.
 - Tier 3 (the change touches `kanon/catalog/*.json`): one independent diff review on the default model. No Kanon audit (no PHP in the repo). No diagram, event model or board: internal data change.
 
-Estimate basis, from batch 1: a DC candidate costs about 21.5 changed lines in the JSON (923 lines for 43 entries), and a link about 1.3 lines (137 lines for 95 links including the new-array and comma lines). Batch 2 is a range of 60 to 100 links (80 to 135 lines) and 15 to 40 new candidates (320 to 860 lines), plus merge sources, the plan file (about 300 lines) and, per new section, about 10 lines. The decisions commit is about 60 lines of wiring if the family is still unwired, and about 4 lines per entry turned active. No test or fixture line changes in the build commit unless a section is added.
+Estimate basis, from batch 1: a DC candidate costs about 21.5 changed lines in the JSON (923 lines for 43 entries), and a link about 1.3 lines (137 lines for 95 links including the new-array and comma lines). Batch 2 is a range of 60 to 100 links (80 to 135 lines) and 15 to 40 new candidates (320 to 860 lines), plus merge sources, the plan file (about 160 lines) and, per new section, about 10 lines. The decisions commit is about 60 lines of wiring if the family is still unwired, and about 4 lines per entry turned active. No test or fixture line changes in the build commit unless a section is added.
 
 ## Out of scope
 
@@ -143,12 +153,4 @@ Estimate basis, from batch 1: a DC candidate costs about 21.5 changed lines in t
 
 ## Open questions for the owner
 
-Recommendation first in each.
-
-1. Split check. One PR as in #55 (recommended: the links, the candidates and the merges share one catalog change and one set of gates), or split by theme or by links against candidates. #55 had decision 14 waiving the check; for #56 the waiver was not asked. `.factory/playbook.md` holds no size threshold that I could find by searching for "split", so the line count that triggers the check is not stated there.
-2. New out-of-topic ideas (not repeats of #355). One new follow-up issue that decides their families and scope, as #355 did (recommended), or a comment adding them to #355.
-3. New DC sections. Allowed when an idea fits none of the seven existing sections (recommended; each costs a section object, a heading in the generated reference and a heading in the base fixture), or fit every idea into the seven. Candidate topics likely to ask for one are offline sync and merge, recurring billing, and access windows; none is created before the mapping shows the need.
-4. Single-brief keywords. Decision 21 of #356 made DC-004, DC-014, DC-026, DC-028 and DC-030 SHOULD and DC-041 SHOULD NOT because one theme or one brief backed them. Draft a batch 2 candidate as SHOULD when only one theme backs it, MUST only for firm ideas stated in two or more themes (recommended), or draft as the first pass proposes and let the owner set it in the PR.
-5. Order against #368. #368 will edit `domain-correctness.json` (status, wording, removals) while this PR adds entries and sources to the same file. Merge #56 first, with all new entries still candidates, and take the #368 decisions on top (recommended: the file stays candidate-only, so no wiring is needed here), or settle #368 first and rebase this PR. A merge source on a DC entry that #368 later rejects is removed with it.
-6. URL form. The `get_project_brief` object has no `url` field, so decision 9's "URL from the Codyssey MCP" cannot be read from it. Use `https://codyssey.dev/projects/<slug>` as in batch 1 (recommended; all 15 answer 200), or take the URL from another MCP tool.
-7. Briefs 28 to 30 (published 2026-12-10) and every other brief are re-read on the day of the PR. If a title or status changed, relink with the new value (recommended) or stop and ask.
+All seven were answered at plan approval; see decisions 6 to 12.
