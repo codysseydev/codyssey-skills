@@ -40,6 +40,25 @@ Decisions 6 to 12 answer the plan's open questions, at plan approval (2026-12-17
 11. Link URL form `https://codyssey.dev/projects/<slug>`, since `get_project_brief` returns no `url` field.
 12. Every brief is re-read on the day the PR opens; a changed title is relinked with the new value and noted in the PR, and a brief no longer published is dropped and listed.
 
+Decisions 13 to 28, after the mapping (2026-12-17 and 2026-12-18):
+
+13. One new DC section only, "Availability and pausing" (stop intake, pause causes, silence from restart); every other candidate goes in one of the seven existing sections.
+14. The clock-setting control candidate (old DC-047) is dropped as the same idea as B8 in #356 and listed in `issue56-dropped-ideas.tsv`; the later candidates are renumbered, so the 29 candidates are DC-044 to DC-072.
+15. The eight doubted candidates stay as SHOULD candidates; each open question states the rule-or-product-feature doubt plainly.
+16. The refused-device-change, person-worked list and frozen-records impact-list candidates stay separate; each open question names the shared idea.
+17. Disputed links (ORCH-046, SYM-094, HTTP-028, SYM-056, ORCH-031, SYM-093) follow the later strict re-pass; dropped pairs are listed as strict-drop and DOUBT pairs stay linked with a "doubt" note.
+18. Per-request clock follows batch 1 F02: a request-supplied time with the real clock as fallback does not contradict PHP-041; PHP-041 is linked on every pair a strict re-check kept, with no departure item and one #368 wording line under DC-030.
+19. A status move saved together with its history entry (Plumbing offline, Delivery log) is a departure from ORCH-027 and SYM-019, listed as a new departure item with a cross-reference to #354 item 2; the weak MD-036 and SYM-027 links stay.
+20. DC-043 links on non-money subjects stay, flagged weak, with one #368 line asking whether DC-043 should widen beyond money, balances and entitlements.
+21. Sample breaks (DC-020, DC-023, DC-027, DC-032, DC-036, DC-041, AUTH-001) stay unlinked; each of the six DC cases gets one #368 wording line; AUTH-001 is a scope-limit detail as in batch 1.
+22. FD-01 gets weak MD-036 links for Lunch book and Pizzeria desk (and SYM-027 where the re-check kept it) and no candidate.
+23. SYM-079 and short typed public codes go to one new rewording item; MD-014 is linked, SYM-079 is not.
+24. The kept-and-applied-later message candidate stays its own candidate, with the contrast to DC-032 in its open question.
+25. Links that exist only through a re-checker reclass stay flagged weak.
+26. A merged candidate takes the lowest firmness of its sources; keywords stay per decision 9.
+27. Creator platform UTC billing days stay unlinked to DC-007, with one #368 line under DC-007 naming the disagreement with Membership site.
+28. Meal-prep kitchen to DC-026 stays dropped.
+
 Decisions 5, 6, 7 and 11 of #356 are met by the existing state (family home, name and prefix, candidate-only stage, label). Decisions 12 and 14 to 16 and 19 to 22 are not carried; the open ones were answered as decisions 6 to 12.
 
 ## Measured on origin/main ece1145
@@ -109,6 +128,20 @@ A brief idea that matches DC-001 to DC-043 is merged: the brief goes into that e
 - New out-of-topic ideas that do not repeat #355: one new issue (decision 7).
 - Repeats of a closed issue's settled item: checked against that decision and listed in the PR only.
 - No yield: listed in a PR comment per brief with a reason class (project-specific business rule, process advice, UI or product requirement, other, already covered, tool choice or scope limit).
+
+## Mapping result
+
+Counts from the mapping and the owner's decisions 13 to 28:
+
+- Links to non-DC entries: 148 pairs over 41 entries (132 to active entries, 16 to the candidates PHP-019, PHP-031, PHP-041 and PHP-045); 70 weak, 43 Symfony twins, 8 flagged doubt; no PHP-059 link.
+- DC merges: 258 pairs over 43 DC entries, 54 weak; no `rule` text changes.
+- New candidates: 29 (DC-044 to DC-072). Keyword: MUST 2 (DC-044, DC-061), SHOULD 26, SHOULD NOT 1 (DC-049). Firmness: 15 firm, 14 borderline. Themes backing: one 25, two 3, three 1.
+- Candidates per section: Time and calendars 3, Races and claims 3, Holds 2, Retries and keys 2, Ordering and events 3, Money arithmetic and records 4, Ledgers and reconciliation 9, Availability and pausing (new) 3.
+- Dropped idea: 1 (old DC-047, decision 14).
+- Follow-ups: 57 rows. By target: #354 8, #355 17, #368 11, #204 2 (settled), new 19 (rewording 2, departure 1, out-of-topic 16). None for #350 or #351. #368 wording lines: 50.
+- Unlinked: 50 rows. Strict-drop 22, sample-break 10, #356 decision 17 10, rewording 5, reclassed-away 2, departure 1.
+- No yield: 172 ideas over the 15 briefs. Business rule 86, UI or product requirement 21, #356 decision 17 20, tool choice or scope limit 19, process advice 18, other 8.
+- Line estimate: 29 x 21.5 + 406 x 1.3 + 10 = about 1,161 changed lines in the build, inside the 900 to 1500 range of decision 6.
 
 ## Build
 
