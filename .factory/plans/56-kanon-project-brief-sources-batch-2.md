@@ -40,7 +40,7 @@ Decisions 6 to 12 answer the plan's open questions, at plan approval (2026-12-17
 11. Link URL form `https://codyssey.dev/projects/<slug>`, since `get_project_brief` returns no `url` field.
 12. Every brief is re-read on the day the PR opens; a changed title is relinked with the new value and noted in the PR, and a brief no longer published is dropped and listed.
 
-Decisions 5, 6, 7 and 11 of #356 are met by the existing state (family home, name and prefix, candidate-only stage, label). Decisions 12 and 14 to 16 and 19 to 22 are not carried; the open ones are in the questions at the end.
+Decisions 5, 6, 7 and 11 of #356 are met by the existing state (family home, name and prefix, candidate-only stage, label). Decisions 12 and 14 to 16 and 19 to 22 are not carried; the open ones were answered as decisions 6 to 12.
 
 ## Measured on origin/main ece1145
 
@@ -48,7 +48,7 @@ Decisions 5, 6, 7 and 11 of #356 are met by the existing state (family home, nam
 - Catalog counts, from a script over `kanon/catalog/*.json` without `families.json` and `schema.json`: 805 rule entries, 722 active, 82 candidate (39 php-core candidates from before plus the 43 DC), 1 deprecated. The highest DC ID is DC-043; DC-044 is the first free number. The seven section headings of `kanon/php-kanon/references/domain-correctness.md` (lines 7 to 19) are Time and calendars, Races and claims, Holds, Retries and keys, Ordering and events, Money arithmetic and records, Ledgers and reconciliation.
 - `sources` strings containing `/projects/`: 287, which is the 95 links on 21 existing entries plus the 192 candidate sources of batch 1 on the DC entries. None contains a batch 2 slug (0 matches for the 15 slugs).
 - `kanon/catalog/families.json` has 34 rows. `kanon/scripts/catalog.test.mjs:831` pins `families.length` at 34. No new family is created in #56, so `families.json`, the php-kanon `SKILL.md` mention and that pin do not change. No test pins the count of DC entries or of candidates (a search of the kanon test files for 805, 43 and 82 finds only an unrelated `orchId(43)` at `catalog.test.mjs:808`).
-- If batch 2 needs a new `##` section in the DC family: `catalog.mjs:251` to `:252` writes `## <heading>` for every section of the family file, with no check for entries, and `:257` skips every candidate when listing rules. So a new section renders its heading into `kanon/php-kanon/references/domain-correctness.md` even with no active entry. `baseFixtureProblems` (`catalog.test.mjs:687`) compares the rendered family with `kanon/scripts/fixtures/domain-correctness.base.md` (comparison at `:707` to `:713`), so the heading must also be added to that fixture or the test fails. Per new section the change is the section object in `domain-correctness.json`, one heading line in the generated reference and one in the base fixture. No section is created by this plan; whether to allow one is open question 3.
+- If batch 2 needs a new `##` section in the DC family: `catalog.mjs:251` to `:252` writes `## <heading>` for every section of the family file, with no check for entries, and `:257` skips every candidate when listing rules. So a new section renders its heading into `kanon/php-kanon/references/domain-correctness.md` even with no active entry. `baseFixtureProblems` (`catalog.test.mjs:687`) compares the rendered family with `kanon/scripts/fixtures/domain-correctness.base.md` (comparison at `:707` to `:713`), so the heading must also be added to that fixture or the test fails. Per new section the change is the section object in `domain-correctness.json`, one heading line in the generated reference and one in the base fixture. No section is created by this plan; whether to allow one is settled by decision 8.
 - Overlap and render facts from #55 still hold at ece1145: candidates are skipped by the reference body (`catalog.mjs:257`) and by `detect.json` (`:175`), and `sources` on a family without `render_notes` never reach a reference.
 - Open follow-ups at ece1145, all OPEN: #350 (insight departures), #351 (insight rewordings), #354 (9 rewording items from briefs 1 to 15), #355 (20 out-of-topic ideas) and #368 (the 43 DC decisions).
 - Recipe: `.factory/recipe.yml` has 1 setup step (`kanon-compile-deps`) and 22 checks. The catalog ones are `kanon-catalog-check` (`catalog.mjs check --base origin/main`) and `kanon-catalog-tests`; `kanon-compile-prove` needs the network.
@@ -97,7 +97,7 @@ Not linked and listed in a PR comment, with the class of each row: strict drop, 
 
 ### Candidate outcomes
 
-New candidates go to `kanon/catalog/domain-correctness.json`, numbered DC-044 onward, each `status: candidate`, `scope: php-core`, one draft `checks` item (`tool` `review` or `grep`, `status: draft`), the brief links as `sources`, and a keyword the first pass proposes. An idea goes into an existing section when it fits one of the seven; a fit with none is open question 3. Drafts follow decision 15: near-duplicates merged, text trimmed to what the kept briefs state, disagreements between briefs stated as open questions. The PR holds a candidate table (ID, section, keyword, rule, check idea, sources, open question) in comments, as #356 did.
+New candidates go to `kanon/catalog/domain-correctness.json`, numbered DC-044 onward, each `status: candidate`, `scope: php-core`, one draft `checks` item (`tool` `review` or `grep`, `status: draft`), the brief links as `sources`, and a keyword the first pass proposes. An idea goes into an existing section when it fits one of the seven; a fit with none follows decision 8. Drafts follow decision 15: near-duplicates merged, text trimmed to what the kept briefs state, disagreements between briefs stated as open questions. The PR holds a candidate table (ID, section, keyword, rule, check idea, sources, open question) in comments, as #356 did.
 
 A brief idea that matches DC-001 to DC-043 is merged: the brief goes into that entry's `sources`, the `rule` text stays, and wording the brief suggests goes to #368 as a comment.
 
@@ -106,7 +106,7 @@ A brief idea that matches DC-001 to DC-043 is merged: the brief goes into that e
 - Repeats of open items (#350, #351, #354, #355, #368): one comment per issue with the batch 2 brief links (decision 4).
 - New rewording items: one new issue, one decision each.
 - New departures: one new issue (not needed if every departure is settled by an earlier decision, as in #55, where #204 items 10 and 13 settled both).
-- New out-of-topic ideas that do not repeat #355: question 2.
+- New out-of-topic ideas that do not repeat #355: one new issue (decision 7).
 - Repeats of a closed issue's settled item: checked against that decision and listed in the PR only.
 - No yield: listed in a PR comment per brief with a reason class (project-specific business rule, process advice, UI or product requirement, other, already covered, tool choice or scope limit).
 
