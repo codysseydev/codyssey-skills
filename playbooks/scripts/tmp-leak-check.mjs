@@ -22,6 +22,8 @@
 // folder is still removed, but SIGKILL cannot be handled. A step timeout in prove-recipe.py sends
 // SIGKILL, so a timed-out run leaves its private folder behind. A grandchild that outlives the
 // command can also still write into the private folder while the helper lists and removes it.
+// Exit 70 can leave the private folder behind when its removal is what failed. Ctrl-C from a terminal
+// reaches the command twice: once through the process group and once through the helper's forwarding.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
