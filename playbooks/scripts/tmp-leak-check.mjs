@@ -1,0 +1,87 @@
+// Run a command with a private, empty temp folder and report what it leaves behind.
+//
+// Usage:
+//   node tmp-leak-check.mjs -- <command> [args...]
+//
+// The helper creates a fresh empty folder, runs the command with TMPDIR, TMP and TEMP set to it,
+// lists what is left in that folder when the command ends, removes that folder (and only that
+// folder, the one it created), and prints one line on stdout: { "leaked": ["name", ...] }.
+// The command's own stdout goes to the helper's stderr, so stdout holds nothing but that line.
+//
+// Exit code: the command's own code when it is non-zero (128 plus the signal number when a signal
+// ended it, 127 when it could not be started), else 1 when anything leaked, else 0. Exit 2 for a
+// usage error. A private folder, not a before/after count of the shared TMPDIR, because other
+// sessions run the same suites on the same machine at the same time.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { constants, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export class UsageError extends Error {}
+
+const FORWARDED = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+// The command is everything after the first `--`. Anything before it is a usage error.
+export function parseArgs(argv) {
+  const at = argv.indexOf('--');
+  if (at !== 0) throw new UsageError('usage: tmp-leak-check.mjs -- <command> [args...]');
+  const command = argv.slice(1);
+  if (command.length === 0) throw new UsageError('no command after `--`');
+  return command;
+}
+
+export function exitCodeFor({ code, signal, leaked, spawnFailed }) {
+  if (spawnFailed) return 127;
+  if (signal) return 128 + (constants.signals[signal] ?? 0);
+  if (code) return code;
+  return leaked.length > 0 ? 1 : 0;
+}
+
+function runCommand(command, privateDir) {
+  return new Promise((resolve) => {
+    const env = { ...process.env, TMPDIR: privateDir, TMP: privateDir, TEMP: privateDir };
+    // stdout of the command goes to our stderr, so our stdout is only the result line.
+    const child = spawn(command[0], command.slice(1), { env, stdio: ['inherit', 2, 'inherit'] });
+    const forward = (signal) => child.kill(signal);
+    for (const s of FORWARDED) process.on(s, forward);
+    const done = (result) => {
+      for (const s of FORWARDED) process.off(s, forward);
+      resolve(result);
+    };
+    child.on('error', (err) => {
+      process.stderr.write(`tmp-leak-check: cannot start ${command[0]}: ${err.message}\n`);
+      done({ spawnFailed: true });
+    });
+    child.on('close', (code, signal) => done({ code, signal }));
+  });
+}
+
+export async function main(argv) {
+  let command;
+  try {
+    command = parseArgs(argv);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    process.stderr.write(`${err.message}\n`);
+    return 2;
+  }
+  const privateDir = mkdtempSync(join(tmpdir(), 'tmp-leak-check-'));
+  let leaked = [];
+  let result;
+  try {
+    result = await runCommand(command, privateDir);
+    leaked = readdirSync(privateDir).sort();
+  } finally {
+    rmSync(privateDir, { recursive: true, force: true });
+  }
+  process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)} }\n`);
+  return exitCodeFor({ ...result, leaked });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then((code) => process.exit(code), (err) => {
+    process.stderr.write(`tmp-leak-check: ${err.stack ?? err}\n`);
+    process.exit(1);
+  });
+}

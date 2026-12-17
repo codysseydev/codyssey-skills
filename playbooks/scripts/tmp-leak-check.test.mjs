@@ -1,0 +1,128 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { UsageError, exitCodeFor, parseArgs } from './tmp-leak-check.mjs';
+
+const SCRIPT = fileURLToPath(new URL('./tmp-leak-check.mjs', import.meta.url));
+
+// A scratch folder for the files this test file writes. It is not the helper's private folder.
+const SCRATCH = mkdtempSync(join(tmpdir(), 'tmp-leak-check-test-'));
+after(() => rmSync(SCRATCH, { recursive: true, force: true }));
+
+let seq = 0;
+// Runs the helper over a node one-liner. The one-liner gets the path of a file to write its TMPDIR to.
+function runHelper(body, { args = [] } = {}) {
+  const record = join(SCRATCH, `tmpdir-${seq++}.txt`);
+  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', body, record, ...args], { encoding: 'utf8' });
+  const seen = existsSync(record) ? readFileSync(record, 'utf8').split('\n') : [];
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, leaked: JSON.parse(r.stdout).leaked, seen: { tmpdir: seen[0], tmp: seen[1], temp: seen[2], entries: seen[3] } };
+}
+
+const RECORD = "const fs=require('fs');fs.writeFileSync(process.argv[1],[process.env.TMPDIR,process.env.TMP,process.env.TEMP].join('\\n'));";
+const LEAK_ONE = "fs.mkdirSync(require('path').join(process.env.TMPDIR,'leaky-one'));";
+const LEAK_FILE = "fs.writeFileSync(require('path').join(process.env.TMPDIR,'stray.txt'),'x');";
+
+test('a command that leaves a folder fails and names it', () => {
+  const r = runHelper(RECORD + LEAK_ONE);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.leaked, ['leaky-one']);
+  assert.match(r.stdout, /^\{ "leaked": \["leaky-one"\] \}\n$/);
+});
+
+test('a file left behind counts as a leak, and names come back sorted', () => {
+  const r = runHelper(`${RECORD}${LEAK_FILE}fs.mkdirSync(require('path').join(process.env.TMPDIR,'a-dir'));`);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.leaked, ['a-dir', 'stray.txt']);
+});
+
+test('a command that cleans up after itself passes', () => {
+  const r = runHelper(`${RECORD}const d=fs.mkdtempSync(require('path').join(process.env.TMPDIR,'tmp'));fs.writeFileSync(require('path').join(d,'f'),'x');fs.rmSync(d,{recursive:true});`);
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.leaked, []);
+  assert.equal(r.stdout, '{ "leaked": [] }\n');
+});
+
+test('a failing command keeps its exit code, with or without a leak', () => {
+  const plain = runHelper(`${RECORD}process.exit(7)`);
+  assert.equal(plain.status, 7);
+  assert.deepEqual(plain.leaked, []);
+  const leaky = runHelper(`${RECORD}${LEAK_ONE}process.exit(7)`);
+  assert.equal(leaky.status, 7);
+  assert.deepEqual(leaky.leaked, ['leaky-one']);
+});
+
+test('the command sees one private, empty TMPDIR, TMP and TEMP, not the shared one', () => {
+  const r = runHelper(`${RECORD}fs.appendFileSync(process.argv[1],'\\n'+fs.readdirSync(process.env.TMPDIR).length)`);
+  assert.equal(r.status, 0);
+  assert.ok(r.seen.tmpdir && r.seen.tmpdir !== process.env.TMPDIR && r.seen.tmpdir !== tmpdir());
+  assert.equal(r.seen.tmp, r.seen.tmpdir);
+  assert.equal(r.seen.temp, r.seen.tmpdir);
+  assert.equal(r.seen.entries, '0');
+});
+
+test('the private folder is removed after a clean run, a leaking run and a failing run', () => {
+  for (const body of [RECORD, RECORD + LEAK_ONE, RECORD + LEAK_ONE + 'process.exit(3)']) {
+    const r = runHelper(body);
+    assert.ok(r.seen.tmpdir, 'the command recorded its TMPDIR');
+    assert.equal(existsSync(r.seen.tmpdir), false, `${r.seen.tmpdir} still exists after: ${body}`);
+  }
+});
+
+test('it removes only its own folder: a folder next to it in the shared temp dir survives and is not reported', () => {
+  const bystander = mkdtempSync(join(tmpdir(), 'tmp-leak-check-bystander-'));
+  try {
+    const r = runHelper(RECORD + LEAK_ONE);
+    assert.deepEqual(r.leaked, ['leaky-one']);
+    assert.equal(existsSync(bystander), true);
+  } finally {
+    rmSync(bystander, { recursive: true, force: true });
+  }
+});
+
+test('a command that cannot be started exits 127 and still removes the private folder', () => {
+  const r = spawnSync(process.execPath, [SCRIPT, '--', join(SCRATCH, 'no-such-command')], { encoding: 'utf8' });
+  assert.equal(r.status, 127);
+  assert.equal(r.stdout, '{ "leaked": [] }\n');
+  assert.match(r.stderr, /cannot start/);
+});
+
+test('a command ended by a signal exits 128 plus the signal number', () => {
+  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', "process.kill(process.pid,'SIGTERM')"], { encoding: 'utf8' });
+  assert.equal(r.status, 143);
+});
+
+test('the command output goes to stderr, so stdout is only the result line', () => {
+  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', "console.log('from the command')"], { encoding: 'utf8' });
+  assert.equal(r.stdout, '{ "leaked": [] }\n');
+  assert.match(r.stderr, /from the command/);
+});
+
+test('usage errors exit 2 and run nothing', () => {
+  const marker = join(SCRATCH, 'ran-anyway');
+  for (const argv of [[], ['--'], ['node', '-e', '0'], ['--help'], ['x', '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'')`]]) {
+    const r = spawnSync(process.execPath, [SCRIPT, ...argv], { encoding: 'utf8' });
+    assert.equal(r.status, 2, argv.join(' '));
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /usage|no command/);
+  }
+  assert.equal(existsSync(marker), false);
+});
+
+test('parseArgs takes everything after a leading --', () => {
+  assert.deepEqual(parseArgs(['--', 'python3', '-m', 'unittest', '--', 'x']), ['python3', '-m', 'unittest', '--', 'x']);
+  assert.throws(() => parseArgs([]), UsageError);
+  assert.throws(() => parseArgs(['--']), UsageError);
+  assert.throws(() => parseArgs(['a', '--', 'b']), UsageError);
+});
+
+test('exitCodeFor: a command failure wins over a leak, a leak wins over success', () => {
+  assert.equal(exitCodeFor({ code: 0, leaked: [] }), 0);
+  assert.equal(exitCodeFor({ code: 0, leaked: ['x'] }), 1);
+  assert.equal(exitCodeFor({ code: 5, leaked: ['x'] }), 5);
+  assert.equal(exitCodeFor({ code: null, signal: 'SIGKILL', leaked: [] }), 137);
+  assert.equal(exitCodeFor({ spawnFailed: true, leaked: [] }), 127);
+});
