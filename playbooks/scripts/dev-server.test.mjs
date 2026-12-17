@@ -654,77 +654,82 @@ setInterval(() => {}, 1e6);
 
 async function runScenario({ failAfterStart = false, seen = {} } = {}) {
   const port = await freePort();
-  const root = tmp();
-  const worktree = join(root, 'wt');
-  const evidence = join(root, 'evidence');
-  mkdirSync(worktree);
-  // A script named pnpm.cjs makes the parent node process a launcher, like `node .../pnpm.cjs exec next dev`.
-  const launcher = join(root, 'pnpm.cjs');
-  writeFileSync(launcher, SERVER);
-  process.env.PORT = String(port);
-  Object.assign(seen, { port, root });
-  const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
-  const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
+  const root = trackRoot(tmp());
+  try {
+    const worktree = join(root, 'wt');
+    const evidence = join(root, 'evidence');
+    mkdirSync(worktree);
+    // A script named pnpm.cjs makes the parent node process a launcher, like `node .../pnpm.cjs exec next dev`.
+    const launcher = join(root, 'pnpm.cjs');
+    writeFileSync(launcher, SERVER);
+    process.env.PORT = String(port);
+    Object.assign(seen, { port, root });
+    const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+    const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
 
-  // 1. A server the factory did not start holds the port: start takes it over.
-  const outsider = spawnSync(process.execPath, ['-e', `
-    const { spawn } = require('node:child_process');
-    const c = spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('x')).listen(Number(process.env.PORT),'127.0.0.1');setInterval(()=>{},1e6)"], { detached: true, stdio: 'ignore' });
-    c.unref(); console.log(c.pid);`], { encoding: 'utf8' });
-  const outsiderPid = Number(outsider.stdout.trim());
-  seen.outsiderPid = outsiderPid;
-  for (let i = 0; i < 50 && !(await makeSys().listeners(port)).length; i += 1) await new Promise((r) => setTimeout(r, 100));
-  assert.ok(alive(outsiderPid), 'outsider server runs');
+    // 1. A server the factory did not start holds the port: start takes it over.
+    const outsider = spawnSync(process.execPath, ['-e', `
+      const { spawn } = require('node:child_process');
+      const c = spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('x')).listen(Number(process.env.PORT),'127.0.0.1');setInterval(()=>{},1e6)"], { detached: true, stdio: 'ignore' });
+      c.unref(); console.log(c.pid);`], { encoding: 'utf8' });
+    const outsiderPid = Number(outsider.stdout.trim());
+    seen.outsiderPid = outsiderPid;
+    track(outsiderPid);
+    for (let i = 0; i < 50 && !(await makeSys().listeners(port)).length; i += 1) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(alive(outsiderPid), 'outsider server runs');
 
-  const started = cli(['start', ...common, '--', process.execPath, launcher], root);
-  assert.equal(started.code, 0, started.err);
-  seen.startedPids = started.out.pids;
-  if (failAfterStart) throw new Error('forced failure after start');
-  assert.equal(started.out.took_over.length, 1);
-  assert.equal(started.out.took_over[0].pid, outsiderPid);
-  assert.equal(alive(outsiderPid), false, 'outsider is gone');
-  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
-  const state = JSON.parse(readFileSync(join(evidence, 'dev-server.json'), 'utf8'));
-  assert.ok(state.pids.length >= 2, 'parent and listener recorded');
-  assert.ok(existsSync(join(evidence, 'dev-server.log')));
-  assert.equal(JSON.parse(readFileSync(join(evidence, 'dev-server-takeover.json'), 'utf8'))[0].pid, outsiderPid);
+    const started = cli(['start', ...common, '--', process.execPath, launcher], root);
+    assert.equal(started.code, 0, started.err);
+    seen.startedPids = started.out.pids;
+    track(...started.out.pids);
+    if (failAfterStart) throw new Error('forced failure after start');
+    assert.equal(started.out.took_over.length, 1);
+    assert.equal(started.out.took_over[0].pid, outsiderPid);
+    assert.equal(alive(outsiderPid), false, 'outsider is gone');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+    const state = JSON.parse(readFileSync(join(evidence, 'dev-server.json'), 'utf8'));
+    assert.ok(state.pids.length >= 2, 'parent and listener recorded');
+    assert.ok(existsSync(join(evidence, 'dev-server.log')));
+    assert.equal(JSON.parse(readFileSync(join(evidence, 'dev-server-takeover.json'), 'utf8'))[0].pid, outsiderPid);
 
-  // 2. Reap leaves it alone: its cwd is outside the factory worktrees root.
-  const reaped = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
-  assert.equal(reaped.code, 0);
-  assert.deepEqual(reaped.out.reaped, []);
-  assert.ok(state.pids.every(alive), 'still running after reap');
+    // 2. Reap leaves it alone: its cwd is outside the factory worktrees root.
+    const reaped = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
+    assert.equal(reaped.code, 0);
+    assert.deepEqual(reaped.out.reaped, []);
+    assert.ok(state.pids.every(alive), 'still running after reap');
 
-  // 3. Stop kills the whole tree and frees the port.
-  const stopped = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
-  console.log('integration stop output:', JSON.stringify(stopped.out));
-  assert.equal(stopped.code, 0, stopped.err);
-  assert.deepEqual(stopped.out.stopped.sort(), [...state.pids].sort());
-  for (const p of state.pids) assert.equal(alive(p), false, `pid ${p} gone`);
-  assert.deepEqual(await makeSys().listeners(port), []);
-  assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+    // 3. Stop kills the whole tree and frees the port.
+    const stopped = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
+    console.log('integration stop output:', JSON.stringify(stopped.out));
+    assert.equal(stopped.code, 0, stopped.err);
+    assert.deepEqual(stopped.out.stopped.sort(), [...state.pids].sort());
+    for (const p of state.pids) assert.equal(alive(p), false, `pid ${p} gone`);
+    assert.deepEqual(await makeSys().listeners(port), []);
+    assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
 
-  // 4. Stop again is a no-op.
-  const again = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
-  assert.equal(again.code, 0);
-  assert.deepEqual(again.out, { ok: true, stopped: [] });
+    // 4. Stop again is a no-op.
+    const again = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
+    assert.equal(again.code, 0);
+    assert.deepEqual(again.out, { ok: true, stopped: [] });
 
-  // 5. Reap kills a leftover inside the factory worktrees root.
-  const fwt = join(root, 'factory-worktrees', 'codyssey-frontend-1040');
-  mkdirSync(fwt, { recursive: true });
-  const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher], root);
-  assert.equal(left.code, 0, left.err);
-  const leftPids = left.out.pids;
-  const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
-  console.log('integration reap output:', JSON.stringify(reaped2.out));
-  assert.equal(reaped2.code, 0);
-  assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
-  assert.ok(leftPids.length >= 2, 'launcher and listener both reaped');
-  for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
-  assert.deepEqual(await makeSys().listeners(port), []);
-
-  rmSync(root, { recursive: true, force: true });
-  delete process.env.PORT;
+    // 5. Reap kills a leftover inside the factory worktrees root.
+    const fwt = join(root, 'factory-worktrees', 'codyssey-frontend-1040');
+    mkdirSync(fwt, { recursive: true });
+    const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher], root);
+    assert.equal(left.code, 0, left.err);
+    const leftPids = left.out.pids;
+    track(...leftPids);
+    const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
+    console.log('integration reap output:', JSON.stringify(reaped2.out));
+    assert.equal(reaped2.code, 0);
+    assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
+    assert.ok(leftPids.length >= 2, 'launcher and listener both reaped');
+    for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
+    assert.deepEqual(await makeSys().listeners(port), []);
+  } finally {
+    cleanup();
+    delete process.env.PORT;
+  }
 }
 
 test('integration: start, take over, stop and reap against real node processes', () => runScenario(), { timeout: 600_000 });
@@ -734,16 +739,16 @@ test('#344: a scenario that throws after start leaves no process, listener or te
   const exists = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   try {
     await assert.rejects(runScenario({ failAfterStart: true, seen }), /forced failure after start/);
-    for (const pid of [seen.outsiderPid, ...seen.startedPids]) assert.equal(exists(pid), false, `pid ${pid} is gone`);
+    // A killed process can stay visible for a moment until init reaps it.
+    for (const pid of [seen.outsiderPid, ...seen.startedPids]) {
+      for (let i = 0; i < 50 && exists(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+      assert.equal(exists(pid), false, `pid ${pid} is gone`);
+    }
     assert.deepEqual(await makeSys().listeners(seen.port), []);
     assert.equal(existsSync(seen.root), false, 'temp root is removed');
   } finally {
-    // Whatever the assertions found, this test removes its own leftovers.
-    for (const pid of [seen.outsiderPid, ...(seen.startedPids ?? [])].filter(Boolean)) {
-      for (const target of [-pid, pid]) { try { process.kill(target, 'SIGKILL'); } catch { /* already gone */ } }
-    }
-    if (seen.root) rmSync(seen.root, { recursive: true, force: true });
-    delete process.env.PORT;
+    // The scenario cleans up after itself; this covers a failing assertion above.
+    cleanup();
   }
 }, { timeout: 600_000 });
 
