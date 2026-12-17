@@ -621,19 +621,24 @@ const commandOf = (pid) => {
   const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
   return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
 };
-const track = (...pids) => {
-  for (const pid of pids) if (Number.isInteger(pid) && pid > 1 && !trackedPids.has(pid)) trackedPids.set(pid, commandOf(pid));
+const record = (pid, command) => {
+  if (Number.isInteger(pid) && pid > 1 && !trackedPids.has(pid)) trackedPids.set(pid, command ?? commandOf(pid));
 };
+const track = (...pids) => { for (const pid of pids) record(pid); };
 const trackRoot = (dir) => { trackedRoots.add(dir); return dir; };
 const present = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
-// The pids that `start` wrote to dev-server.json in the folder or in a folder one level below it.
+// The [pid, command] pairs that `start` wrote to dev-server.json in the folder or in a folder one level below it.
+// The command is undefined when the file has none for that pid.
 function statePids(dir) {
   let names = [];
   try { names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* no such folder */ }
   const pids = [];
   for (const file of [join(dir, 'dev-server.json'), ...names.map((n) => join(dir, n, 'dev-server.json'))]) {
-    try { pids.push(...JSON.parse(readFileSync(file, 'utf8')).pids); } catch { /* no state file, or not readable */ }
+    try {
+      const state = JSON.parse(readFileSync(file, 'utf8'));
+      for (const pid of state.pids) pids.push([pid, state.commands?.[pid] || undefined]);
+    } catch { /* no state file, or not readable */ }
   }
   return pids;
 }
@@ -641,7 +646,7 @@ function statePids(dir) {
 // Never throws, so it cannot hide the failure that made a scenario end early.
 function cleanup() {
   for (const dir of trackedRoots) {
-    try { track(...statePids(dir)); } catch { /* nothing more to find */ }
+    try { for (const [pid, command] of statePids(dir)) record(pid, command); } catch { /* nothing more to find */ }
   }
   for (const [pid, command] of trackedPids) {
     if (command === undefined || !present(pid) || commandOf(pid) !== command) continue;
@@ -775,27 +780,30 @@ for (const point of ['before-start', 'before-track', 'after-start']) {
   }, { timeout: 600_000 });
 }
 
-test('#344: cleanup leaves a pid alone when its command line is no longer the recorded one', () => {
+test('#344: cleanup leaves a pid alone when its command line is no longer the recorded one', async () => {
   const child = spawn('sleep', ['60'], { stdio: 'ignore' });
   try {
     track(child.pid);
     trackedPids.set(child.pid, 'a command this pid did not have when it was recorded');
     cleanup();
-    assert.equal(present(child.pid), true, 'the pid was not signalled');
+    // A signalled child would exit within this time.
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(child.exitCode, null);
+    assert.equal(child.signalCode, null, 'the pid was not signalled');
     assert.equal(trackedPids.size, 0, 'the registry is emptied');
   } finally {
     child.kill('SIGKILL');
   }
 });
 
-test('#344: cleanup reports a folder it cannot remove and does not throw', () => {
+test('#344: cleanup reports a folder it cannot remove and does not throw', { skip: process.getuid?.() === 0 && 'root can remove files inside a read-only folder' }, () => {
   const parent = tmp();
   const stuck = trackRoot(join(parent, 'stuck'));
   mkdirSync(stuck);
   writeFileSync(join(stuck, 'file'), 'x');
-  chmodSync(parent, 0o500);
   const errors = mock.method(console, 'error', () => {});
   try {
+    chmodSync(parent, 0o500);
     assert.doesNotThrow(cleanup);
     assert.match(String(errors.mock.calls[0]?.arguments[0]), /cleanup could not remove .*stuck/);
   } finally {
