@@ -678,7 +678,8 @@
             "https://codyssey.dev/quick-tips/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "lane_note": "Laravel counterpart: ORCH-005 and the condition-plus-action half of MD-006. Symfony counterpart: SYM-064. Finders are left out of this entry on purpose: MD-006 puts finders on the model while SYM-064 says \"finders MUST NOT live on the entity\", so each overlay keeps its own finder rule. Logic spanning several aggregates stays in a handler, as in MD-006 and SYM-064. PHP-006 (do not chain through objects) is a different rule.",
           "status": "candidate"
@@ -1039,7 +1040,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
-            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform"
           ],
           "applies_to": [
             "domain classes",
@@ -1344,7 +1347,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         }
@@ -1394,7 +1398,19 @@
             "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro",
             "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
             "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "candidate",
           "id": "PHP-041",
@@ -1524,6 +1540,9 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
           "status": "candidate",
           "id": "PHP-045",
           "keyword": "MUST",

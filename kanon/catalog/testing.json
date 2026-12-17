@@ -111,7 +111,10 @@
             ]
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -185,7 +188,14 @@
             "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
             "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
             "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Supporters-Only Library https://codyssey.dev/projects/build-a-supporters-only-library",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -352,7 +362,8 @@
           "keyword": "MUST",
           "rule": "State transitions **MUST** be tested from every relevant source state, not just the happy one.",
           "sources": [
-            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },

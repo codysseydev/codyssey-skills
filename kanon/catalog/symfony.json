@@ -1264,7 +1264,16 @@
             "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        // command.bus runs doctrine_transaction: it flushes and commits after this returns\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "provenance": [
             {
@@ -2459,6 +2468,9 @@
             "bad": "return ['data' => ['created_at' => $this->createdAt->format('d/m/Y H:i')]];",
             "good": "return ['data' => ['created_at' => $this->createdAt->format(\\DATE_ATOM)]];"
           },
+          "sources": [
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
           "provenance": [
             {
               "url": "https://www.php.net/manual/en/datetime.constants.php",
@@ -2580,7 +2592,14 @@
             "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
             "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
             "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
           ],
           "provenance": [
             {
@@ -2647,7 +2666,16 @@
             "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
             "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
             "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
           ],
           "lane_note": "Laravel counterpart: HTTP-028 (webhook processing queued and idempotent).",
           "status": "active"
@@ -2804,6 +2832,11 @@
             "bad": "namespace Orders\\CancelOrder;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private ServiceEntityRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->find($command->orderId);\n        if ($order->ownerId !== $command->actorId) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel();\n    }\n}",
             "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\Security\\Core\\Authorization\\AuthorizationCheckerInterface;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
           },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm"
+          ],
           "provenance": [
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/Voter/Voter.php",
@@ -4119,6 +4152,9 @@
             "bad": "public function __construct(private HttpClientInterface $httpClient)\n{\n}\n\npublic function charge(): void\n{\n    $this->httpClient->request('POST', 'https://api.acme-pay.com/charges');\n}",
             "good": "// config/packages/acme_pay.php\n$container->extension('framework', [\n    'http_client' => [\n        'scoped_clients' => [\n            'acme_pay.client' => [\n                'base_uri' => '%env(ACME_PAY_BASE_URI)%',\n                'timeout' => 5,\n                'max_duration' => 15,\n                'retry_failed' => ['max_retries' => 2],\n            ],\n        ],\n    ],\n]);\n\n// In the gateway:\npublic function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n{\n}"
           },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+          ],
           "provenance": [
             {
               "url": "https://symfony.com/doc/8.1/http_client.html",
@@ -4300,7 +4336,9 @@
           },
           "sources": [
             "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
-            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform"
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
           ],
           "provenance": [
             {
@@ -4396,7 +4434,13 @@
           "sources": [
             "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
             "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform"
           ],
           "provenance": [
             {
@@ -4451,7 +4495,9 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform"
           ],
           "provenance": [
             {
@@ -4891,6 +4937,9 @@
             "bad": "namespace Billing\\Invoice;\n\nfinal readonly class InvoiceRenderer\n{\n    public function render(Invoice $invoice): string\n    {\n        $name = $this->members->nameOf($invoice->memberId); // cross-module call on every render\n    }\n}",
             "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class SyncBillingContactOnContactRenamedListener\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(ContactRenamed $event): void // the Contacts module's published event (SYM-101)\n    {\n        // event.bus has no doctrine_transaction: the command updates Billing's own table\n        $this->commandBus->dispatch(new RenameBillingContactCommand($event->memberId, $event->name));\n    }\n}"
           },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+          ],
           "lane_note": "Laravel counterpart: ISO-008 (materialize data you need from another module).",
           "status": "active"
         },
@@ -5098,6 +5147,10 @@
             "bad": "final class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        // rows persisted here are still there in the next test\n    }\n}",
             "good": "// phpunit.xml.dist: <extensions><bootstrap class=\"Zenstruck\\Foundry\\PHPUnit\\FoundryExtension\"/></extensions>\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n}"
           },
+          "sources": [
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
+          ],
           "provenance": [
             {
               "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
