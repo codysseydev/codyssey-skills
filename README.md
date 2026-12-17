@@ -60,9 +60,9 @@ Five folders, five different jobs:
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
   of every rule.
-- `typescript-kanon`: the TypeScript rules shared by `nextjs-kanon` and `node-kanon`, the ones
-  that hold in any TypeScript codebase, such as strict mode and `import type`. It sits above
-  `core-kanon` and can be loaded alone with `/typescript-kanon`. The four rule files
+- `typescript-kanon`: the TypeScript rules shared by the planned `node-kanon` and `nextjs-kanon`
+  (once #273 lands), the ones that hold in any TypeScript codebase, such as strict mode and
+  `import type`. It sits above `core-kanon` and can be loaded alone with `/typescript-kanon`. The four rule files
   (`ts-types.md`, `ts-tests.md`, `ts-design.md`, `ts-tooling.md`) are stubs, filled by #269.
   `references/index.md` holds the extraction map: for each of 72 `nextjs-kanon` rules, whether
   it is copied here under a new id, goes to `core-kanon` or stays in `nextjs-kanon`.
@@ -250,7 +250,7 @@ use it in every project. Install `laravel-kanon`, `core-kanon`, `php-kanon`, `ka
 `kanon-drift` and `kanon-explain` side by side, and `nextjs-kanon`, `core-kanon` and `nextjs-kanon-audit` side by side.
 Install `symfony-kanon` next to `php-kanon` too, because it reads files from
 `php-kanon`'s `references/` folder.
-Install `typescript-kanon` next to `core-kanon`. `node-kanon` and, once #273 lands, `nextjs-kanon` read
+Install `typescript-kanon` next to `core-kanon`. The planned `node-kanon` and, once #273 lands, `nextjs-kanon` read
 files from its `references/` folder.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
