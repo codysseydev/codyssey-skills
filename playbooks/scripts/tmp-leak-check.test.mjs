@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -93,6 +93,21 @@ test('a command that cannot be started exits 127 and still removes the private f
 test('a command ended by a signal exits 128 plus the signal number', () => {
   const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', "process.kill(process.pid,'SIGTERM')"], { encoding: 'utf8' });
   assert.equal(r.status, 143);
+});
+
+test('it runs the command when the script is started through a symlink', () => {
+  const real = join(SCRATCH, 'real-dir');
+  mkdirSync(real);
+  copyFileSync(SCRIPT, join(real, 'tmp-leak-check.mjs'));
+  symlinkSync(real, join(SCRATCH, 'linked-dir'));
+  symlinkSync(join(real, 'tmp-leak-check.mjs'), join(SCRATCH, 'linked-file.mjs'));
+  for (const entry of [join(SCRATCH, 'linked-dir', 'tmp-leak-check.mjs'), join(SCRATCH, 'linked-file.mjs')]) {
+    const marker = join(SCRATCH, `ran-${seq++}`);
+    const r = spawnSync(process.execPath, [entry, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran')`], { encoding: 'utf8' });
+    assert.equal(existsSync(marker), true, `the command did not run when started as ${entry}: exit ${r.status}, stdout ${r.stdout}`);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '{ "leaked": [] }\n');
+  }
 });
 
 test('the command output goes to stderr, so stdout is only the result line', () => {

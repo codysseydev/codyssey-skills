@@ -13,7 +13,7 @@
 // usage error. A private folder, not a before/after count of the shared TMPDIR, because other
 // sessions run the same suites on the same machine at the same time.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,7 +79,9 @@ export async function main(argv) {
   return exitCodeFor({ ...result, leaked });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// argv[1] may reach the script through a symlink; import.meta.url is already the real path. A plain
+// string comparison would be false there, and the helper would run nothing and exit 0.
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (err) => {
     process.stderr.write(`tmp-leak-check: ${err.stack ?? err}\n`);
     process.exit(1);
