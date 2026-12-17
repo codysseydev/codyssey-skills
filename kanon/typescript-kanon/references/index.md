@@ -24,11 +24,11 @@ A rule that holds in any language is not given an id here. It is cited by its id
 ## Entry format
 
 ```
-- `TS-001` **<title>** <rule text> **MUST**.
-  - Why: <reason, with a neutral example>
-  - Check: <the lint rule, `tsc` option or guard-test row> (only where one exists)
-  - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
-  - From: <nextjs-kanon id>, for example TYPES-015
+  - `TS-001` **<title>** <rule text> **MUST**.
+    - Why: <reason, with a neutral example>
+    - Check: <the lint rule, `tsc` option or guard-test row> (only where one exists)
+    - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
+    - From: <nextjs-kanon id>, for example TYPES-015
 ```
 
 - The id is in a code span, the shape `kanon/kanon-pr-audit/scripts/findings.mjs` reads.
@@ -221,14 +221,14 @@ The five rules that go to `core.md` keep their ids: `TYPES-024`, `TYPES-031`, `T
 
 ### Row notes
 
-- `TYPES-016`: in `nextjs-kanon` it keeps `verbatimModuleSyntax` and `exactOptionalPropertyTypes` off. The layer rule keeps the six flags listed in TYPES-016 and leaves those two to the stack skill. Open for review.
-- `TYPES-022` and `TOOLING-004`: the Vite+ text stays in `nextjs-kanon`: the `vite-plus/test` import, the `vite-plus/prefer-vite-plus-imports` check, `vp config`, `.vite-hooks/` and the `staged` block of `vite.config.ts`. What is kept assumes Vitest (`vi.hoisted`) and pnpm (`allowBuilds`). #270 confirms the test runner and the package manager before the entries are written. The same assumption sits under `TYPES-021` and `TYPES-030` (Vitest).
-- `TOOLING-005`: the rule stays in `nextjs-kanon`. Its plugin guards TanStack Query hooks, and its `Check:` loads the plugin as an Oxlint JS plugin.
-- `TYPES-027`: the row assumes a Node project may also ship a guard test. If #270 says it will not, the row moves to stays.
-- `DESIGN-006`: the layer rule keeps only "convert once at the boundary". The `nextjs-kanon` premise is a first-party typed API with no runtime validation (its `design-principles.md` lists runtime schema validation as not proposed). That premise does not hold for a backend that reads request bodies, so #270 decides validation.
-- `TOOLING-008`: workflow least privilege holds in any language. It is mapped to `ts-tooling.md` because its scope tag today is `nextjs`. It is a re-tag candidate for `language-agnostic`; if it is re-tagged, it goes to #261 and `TSTOOL-009` stays reserved.
-- `DESIGN-012`: its rule text is general and its fail-loudly half overlaps `PHP-056` in `core.md`. It is a candidate for the `language-agnostic` scope. It has the provisional id `TSDESIGN-008` so the ids of the rows after it are stable; if it is re-tagged, `TSDESIGN-008` stays reserved and is never reused.
-- `TYPES-036` and `TYPES-039` sit in `types-and-tests.md` today and are tooling rules, so they target `ts-tooling.md` and take `TSTOOL-001` and `TSTOOL-002`.
+- **`TYPES-016`**: in `nextjs-kanon` it keeps `verbatimModuleSyntax` and `exactOptionalPropertyTypes` off. The layer rule keeps the six flags listed in TYPES-016 and leaves those two to the stack skill. Open for review.
+- **`TYPES-022` and `TOOLING-004`**: the Vite+ text stays in `nextjs-kanon`: the `vite-plus/test` import, the `vite-plus/prefer-vite-plus-imports` check, `vp config`, `.vite-hooks/` and the `staged` block of `vite.config.ts`. What is kept assumes Vitest (`vi.hoisted`) and pnpm (`allowBuilds`). #270 confirms the test runner and the package manager before the entries are written. The same assumption sits under `TYPES-021` and `TYPES-030` (Vitest).
+- **`TOOLING-005`**: the rule stays in `nextjs-kanon`. Its plugin guards TanStack Query hooks, and its `Check:` loads the plugin as an Oxlint JS plugin.
+- **`TYPES-027`**: the row assumes a Node project may also ship a guard test. If #270 says it will not, the row moves to stays.
+- **`DESIGN-006`**: the layer rule keeps only "convert once at the boundary". The `nextjs-kanon` premise is a first-party typed API with no runtime validation (its `design-principles.md` lists runtime schema validation as not proposed). That premise does not hold for a backend that reads request bodies, so #270 decides validation.
+- **`TOOLING-008`**: workflow least privilege holds in any language. It is mapped to `ts-tooling.md` because its scope tag today is `nextjs`. It is a re-tag candidate for `language-agnostic`; if it is re-tagged, it goes to #261 and `TSTOOL-009` stays reserved.
+- **`DESIGN-012`**: its rule text is general and its fail-loudly half overlaps `PHP-056` in `core.md`. It is a candidate for the `language-agnostic` scope. It has the provisional id `TSDESIGN-008` so the ids of the rows after it are stable; if it is re-tagged, `TSDESIGN-008` stays reserved and is never reused.
+- **`TYPES-036` and `TYPES-039`** sit in `types-and-tests.md` today and are tooling rules, so they target `ts-tooling.md` and take `TSTOOL-001` and `TSTOOL-002`.
 
 ### Checks that name Oxlint or a guard test
 
@@ -253,11 +253,11 @@ The five rules that go to `core.md` keep their ids: `TYPES-024`, `TYPES-031`, `T
 The map keeps the draft assignment. These are the points where a reading of the rule text raises a question; none is decided here.
 
 1. Bucket totals. The issue text of #268 sorted the rules a 46, b 12, c 14 at bbaa186 under looser definitions (it put `TYPES-022` and `TOOLING-004`, which name Vite+, in a). This map uses the stricter definitions above and counts a 11, b 37, c 24. c is larger because rules that depend on React, TanStack Query, Storybook, the feature folder layout or the template's guard tests stay in `nextjs-kanon`. The target counts are 13, 7, 12, 11, 5 and 24.
-2. `DESIGN-016` stays, but its idea (imports point one way) holds in any TypeScript codebase. The text depends on `STRUCT-011` and `STRUCT-012`, which stay. A rule on the same idea could be written fresh for `node-kanon` (#270).
-3. `TYPES-008` and `TYPES-009` stay, but a Node service that calls another API has the same nullable-field, id-type and cached-response exposure. Their text names the backend resource classes and the `apiClient` services of the frontend.
-4. `TYPES-036` is nearly all Vite+ gate names. After rewording, `TSTOOL-001` is one short rule, "a change passes every gate CI runs", and #270 names the gates. It could be a `node-kanon` rule instead.
-5. `TOOLING-006` is left with one idea once Storybook and the Vite+ family are dropped: packages that peer-pin each other move together, with grouped Dependabot updates. It may be too thin for a rule of its own.
-6. `TOOLING-008` and `DESIGN-012` are re-tag candidates for `language-agnostic` (see the row notes). Moving them out leaves `TSTOOL-009` and `TSDESIGN-008` reserved.
-7. `TYPES-027` moves to stays if #270 says a Node project ships no guard test.
+2. **`DESIGN-016`** stays, but its idea (imports point one way) holds in any TypeScript codebase. The text depends on `STRUCT-011` and `STRUCT-012`, which stay. A rule on the same idea could be written fresh for `node-kanon` (#270).
+3. **`TYPES-008` and `TYPES-009`** stay, but a Node service that calls another API has the same nullable-field, id-type and cached-response exposure. Their text names the backend resource classes and the `apiClient` services of the frontend.
+4. **`TYPES-036`** is nearly all Vite+ gate names. After rewording, `TSTOOL-001` is one short rule, "a change passes every gate CI runs", and #270 names the gates. It could be a `node-kanon` rule instead.
+5. **`TOOLING-006`** is left with one idea once Storybook and the Vite+ family are dropped: packages that peer-pin each other move together, with grouped Dependabot updates. It may be too thin for a rule of its own.
+6. **`TOOLING-008` and `DESIGN-012`** are re-tag candidates for `language-agnostic` (see the row notes). Moving them out leaves `TSTOOL-009` and `TSDESIGN-008` reserved.
+7. **`TYPES-027`** moves to stays if #270 says a Node project ships no guard test.
 8. #270 confirms Vitest and pnpm before the entries of `TYPES-021`, `TYPES-022`, `TYPES-030` and `TOOLING-004` are written.
 9. `SKILL.md` says `kanon-pr-audit` does not read this layer yet, because the layer is prose outside the catalog. The wording is open for review.

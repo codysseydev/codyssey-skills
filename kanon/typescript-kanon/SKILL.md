@@ -3,7 +3,7 @@ name: typescript-kanon
 description: >-
   The Kanon's shared TypeScript rules: the ones that hold in any TypeScript codebase
   (strict mode, no `any`, a `switch` that ends in a `never` check, `import type`).
-  `node-kanon` (planned) and `nextjs-kanon` (once #273 lands) read its `references/`
+  `node-kanon` and `nextjs-kanon` (once #273 lands) read its `references/`
   folder, so a Node or Next.js project gets these rules through its own Kanon skill.
   Load it alone with /typescript-kanon BEFORE writing or editing TypeScript in a project
   of your own. It sits above `core-kanon`, the language-agnostic rules. Do NOT
@@ -60,7 +60,7 @@ Each rule in the reference files starts with its ID, a stable code such as `TS-0
 
 ## Who reads it
 
-`node-kanon` (planned) and `nextjs-kanon` (once #273 lands) read this skill's
+`node-kanon` and `nextjs-kanon` (once #273 lands) read this skill's
 `references/` folder from the sibling skill folder:
 `.claude/skills/typescript-kanon/references/` in a project install,
 `~/.claude/skills/typescript-kanon/references/` in a global install. Install it next to
