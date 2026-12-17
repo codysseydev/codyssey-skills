@@ -173,19 +173,19 @@ export function monthsBefore(isoDate, months) {
 // Counts the in-window commits that touched each file at HEAD and keeps the newest committer time (seconds) of those commits.
 // A file name can hold any byte but NUL, so a fixed header marker could be forged by a name. The header carries a random
 // nonce that the repo cannot know. Under -z --name-only a record is `\x01<nonce><ct>\x01`, NUL, a newline, then the names
-// each ended by NUL, so the first name of a record has one leading newline and only that one is stripped.
+// each ended by NUL, so the first name of a record has one leading newline and only that one is stripped. An empty committer time counts as 0.
 function churn(repo, since, present) {
   const counts = new Map();
   const newest = new Map();
   const nonce = randomBytes(16).toString('hex');
-  const header = new RegExp(`^\\x01${nonce}(\\d+)\\x01$`);
+  const header = new RegExp(`^\\x01${nonce}(\\d*)\\x01$`);
   const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', `--format=%x01${nonce}%ct%x01`, 'HEAD']);
   let time = 0;
   let firstName = false;
   for (const token of log.toString('utf8').split('\0')) {
     const match = header.exec(token);
     if (match !== null) {
-      time = Number(match[1]);
+      time = Number(match[1] || 0);
       firstName = true;
       continue;
     }
