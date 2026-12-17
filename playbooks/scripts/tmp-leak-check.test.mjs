@@ -31,12 +31,14 @@ test('a command that leaves a folder fails and names it', () => {
   assert.equal(r.status, 1);
   assert.deepEqual(r.leaked, ['leaky-one']);
   assert.match(r.stdout, /^\{ "leaked": \["leaky-one"\] \}\n$/);
+  assert.match(r.stderr, /tmp-leak-check: left behind: leaky-one\n/);
 });
 
 test('a file left behind counts as a leak, and names come back sorted', () => {
   const r = runHelper(`${RECORD}${LEAK_FILE}fs.mkdirSync(require('path').join(process.env.TMPDIR,'a-dir'));`);
   assert.equal(r.status, 1);
   assert.deepEqual(r.leaked, ['a-dir', 'stray.txt']);
+  assert.match(r.stderr, /tmp-leak-check: left behind: a-dir, stray\.txt\n/);
 });
 
 test('a command that cleans up after itself passes', () => {
@@ -44,6 +46,7 @@ test('a command that cleans up after itself passes', () => {
   assert.equal(r.status, 0);
   assert.deepEqual(r.leaked, []);
   assert.equal(r.stdout, '{ "leaked": [] }\n');
+  assert.doesNotMatch(r.stderr, /left behind/);
 });
 
 test('a failing command keeps its exit code, with or without a leak', () => {

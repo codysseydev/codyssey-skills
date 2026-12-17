@@ -101,6 +101,7 @@ export async function main(argv) {
       process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)}, "error": ${JSON.stringify(error)} }\n`);
       return exitCodeFor({ error });
     }
+    if (leaked.length > 0) process.stderr.write(`tmp-leak-check: left behind: ${leaked.join(', ')}\n`);
     process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)} }\n`);
     return exitCodeFor({ ...result, leaked });
   } finally {
