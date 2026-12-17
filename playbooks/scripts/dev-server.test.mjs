@@ -1,4 +1,4 @@
-import test, { mock } from 'node:test';
+import test, { after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -611,6 +611,39 @@ const cli = (args, factoryHome) => {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 180_000, env: { ...process.env, FACTORY_HOME: factoryHome } });
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : undefined, err: r.stderr };
 };
+
+// Everything a real-process test starts or creates is recorded here and removed by cleanup(), so a throwing
+// assertion or an aborted run cannot leave detached servers or temp folders behind (#344).
+const trackedPids = new Set();
+const trackedRoots = new Set();
+const track = (...pids) => { for (const pid of pids) if (Number.isInteger(pid) && pid > 1) trackedPids.add(pid); };
+const trackRoot = (dir) => { trackedRoots.add(dir); return dir; };
+const present = (target) => { try { process.kill(target, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+// The pids that `start` wrote to dev-server.json in the folder or in a folder one level below it.
+function statePids(dir) {
+  let names = [];
+  try { names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* no such folder */ }
+  const pids = [];
+  for (const file of [join(dir, 'dev-server.json'), ...names.map((n) => join(dir, n, 'dev-server.json'))]) {
+    try { pids.push(...JSON.parse(readFileSync(file, 'utf8')).pids); } catch { /* no state file, or not readable */ }
+  }
+  return pids;
+}
+
+function cleanup() {
+  for (const dir of trackedRoots) track(...statePids(dir));
+  for (const pid of trackedPids) {
+    for (const target of [-pid, pid]) {
+      if (!present(target)) continue;
+      try { process.kill(target, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
+    }
+  }
+  for (const dir of trackedRoots) rmSync(dir, { recursive: true, force: true });
+  trackedPids.clear();
+  trackedRoots.clear();
+}
+after(cleanup);
 
 // The parent node process spawns a child that listens, so the tree has a parent and a listener child.
 const SERVER = `
