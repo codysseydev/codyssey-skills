@@ -998,3 +998,136 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
   assert.ok(out.coverage.fallback_families.core.includes('PHP-055'), 'the moved rules route by the core fallback');
   assert.ok(entry(out.coverage, 'app/Services/Billing.php').families.some((f) => f.family === 'core'));
 });
+
+// ---- recency tie-break (#367) ------------------------------------------------------------
+const pad2 = (n) => String(n).padStart(2, '0');
+const hotspotPaths = (coverage) => coverage.files.filter((f) => f.hotspot).map((f) => f.path);
+
+test('recency tie-break: flat counts rank module files above older template files', () => {
+  const dir = initRepo();
+  const templates = Array.from({ length: 12 }, (_, i) => (i === 0 ? 'Framework/Kernel.php' : i === 1 ? 'Framework/Bus/CommandBus.php' : `Framework/Support/Template${pad2(i)}.php`));
+  commit(dir, Object.fromEntries(templates.map((f) => [f, php('class Template {}')])), '2025-01-01T12:00:00Z', 'framework');
+  const modules = ['Orders', 'Sessions', 'Users'];
+  const moduleFiles = Array.from({ length: 12 }, (_, i) => `${modules[i % 3]}/Handler${pad2(i)}.php`);
+  moduleFiles.forEach((file, i) => commit(dir, { [file]: php('class Handler {}') }, `2025-02-${pad2(i + 1)}T12:00:00Z`, `module ${i}`));
+
+  const first = plan(dir);
+  const { coverage } = first;
+  assert.equal(coverage.in_scope_count, 24);
+  for (const file of [...templates, ...moduleFiles]) assert.equal(entry(coverage, file).commits, 1, file);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), moduleFiles.slice(2).sort());
+  assert.deepEqual(templates.filter((file) => entry(coverage, file).hotspot), []);
+
+  const again = plan(dir);
+  assert.deepEqual(readFileSync(again.out), readFileSync(first.out));
+
+  const md = path.join(fresh('md'), 'coverage.md');
+  assert.equal(cli(['report', '--coverage', first.out, '--out', md]).status, 0);
+  assert.match(readFileSync(md, 'utf8'), /ranked by commits in the window, then by the newest commit in the window, then by path/i);
+});
+
+test('recency tie-break: a higher commit count beats a newer commit, recency orders the boundary tier', () => {
+  const dir = initRepo();
+  const top = ['app/T0.php', 'app/T1.php'];
+  const mid = Array.from({ length: 12 }, (_, i) => `app/M${pad2(i)}.php`);
+  const low = Array.from({ length: 16 }, (_, i) => `app/S${pad2(i)}.php`);
+  commit(dir, Object.fromEntries([...top, ...mid].map((f) => [f, php('// 1')])), '2025-01-01T12:00:00Z', 'initial');
+  commit(dir, Object.fromEntries(top.map((f) => [f, php('// 2')])), '2025-01-02T12:00:00Z');
+  commit(dir, Object.fromEntries(top.map((f) => [f, php('// 3')])), '2025-01-03T12:00:00Z');
+  mid.forEach((file, i) => commit(dir, { [file]: php('// 2') }, `2025-02-${pad2(i + 1)}T12:00:00Z`));
+  low.forEach((file, i) => commit(dir, { [file]: php('// 1') }, `2025-03-${pad2(i + 1)}T12:00:00Z`));
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 30);
+  for (const file of top) assert.equal(entry(coverage, file).commits, 3, file);
+  for (const file of mid) assert.equal(entry(coverage, file).commits, 2, file);
+  for (const file of low) assert.equal(entry(coverage, file).commits, 1, file);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), [...top, ...mid.slice(4)].sort());
+  assert.deepEqual(low.filter((file) => entry(coverage, file).hotspot), []);
+});
+
+// Pins path order as the last tie-break.
+test('recency tie-break: files that tie on count and on recency fall back to path order', () => {
+  const dir = initRepo();
+  const all = Array.from({ length: 24 }, (_, i) => `app/F${pad2(i)}.php`);
+  const sameSecond = '2025-03-01T12:00:00Z';
+  commit(dir, Object.fromEntries(all.filter((_, i) => i % 2 === 0).map((f) => [f, php('// a')])), sameSecond, 'even');
+  commit(dir, Object.fromEntries(all.filter((_, i) => i % 2 === 1).map((f) => [f, php('// b')])), sameSecond, 'odd');
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 24);
+  for (const file of all) assert.equal(entry(coverage, file).commits, 1, file);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), all.slice(0, 10));
+});
+
+test('recency tie-break: a file name that looks like a log header cannot forge a timestamp', () => {
+  const dir = initRepo();
+  // Git lists names in byte order, so these out-of-scope names come first in the old commit, ahead of every old file.
+  // The first one follows the header and the second does not, so a parser that trusts a fixed `\x01<digits>\x01` marker
+  // reads at least one of them as a header and gives the old files a 2065 timestamp.
+  const forged = ['\u00011999999999\u0001', '\u00012999999999\u0001'];
+  const oldFiles = Array.from({ length: 6 }, (_, i) => `app/Zeta/Old${i}.php`);
+  const newFiles = Array.from({ length: 12 }, (_, i) => `app/Alpha/New${pad2(i)}.php`);
+  commit(dir, { ...Object.fromEntries(forged.map((f) => [f, 'x\n'])), ...Object.fromEntries(oldFiles.map((f) => [f, php('class Old {}')])) }, '2025-01-01T12:00:00Z', 'old');
+  newFiles.forEach((file, i) => commit(dir, { [file]: php('class New {}') }, `2025-02-${pad2(i + 1)}T12:00:00Z`, `new ${i}`));
+
+  const { coverage } = plan(dir);
+  for (const name of forged) assert.equal(entry(coverage, name), undefined);
+  assert.equal(coverage.in_scope_count, 18);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), newFiles.slice(2));
+  assert.deepEqual(oldFiles.filter((file) => entry(coverage, file).hotspot), []);
+});
+
+test('recency tie-break: a commit with an empty committer time keeps its commit counts', () => {
+  const dir = initRepo();
+  const files = Array.from({ length: 11 }, (_, i) => `app/F${pad2(i)}.php`);
+  commit(dir, Object.fromEntries(files.map((f) => [f, php('// 1')])), '2025-01-01T12:00:00Z', 'initial');
+
+  // Git prints an empty %ct for a committer date such as `-5 +0000`, and `git log --since` still lists the commit.
+  const added = ['app/F03x.php', 'app/F03y.php'];
+  for (const f of ['app/F03.php', 'app/F05.php', ...added]) write(dir, f, php('// 2'));
+  git(dir, ['add', '-A']);
+  const tree = git(dir, ['write-tree']).trim();
+  const parent = git(dir, ['rev-parse', 'HEAD']).trim();
+  const body = `tree ${tree}\nparent ${parent}\nauthor t <t@example.invalid> 1735732800 +0000\ncommitter t <t@example.invalid> -5 +0000\n\nbad date\n`;
+  const made = spawnSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '--literally', '-w', '--stdin'], { input: body, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } });
+  assert.equal(made.status, 0, made.stderr);
+  git(dir, ['update-ref', 'refs/heads/main', made.stdout.trim()]);
+  git(dir, ['reset', '-q', '--hard']);
+  assert.equal(git(dir, ['log', '-1', '--format=%ct']).trim(), '');
+  commit(dir, { 'app/F11.php': php('// 1') }, '2025-02-01T12:00:00Z', 'normal');
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 14);
+  assert.equal(entry(coverage, 'app/F03.php').commits, 2);
+  assert.equal(entry(coverage, 'app/F05.php').commits, 2);
+  for (const f of added) assert.equal(entry(coverage, f).commits, 1, f);
+  assert.equal(entry(coverage, 'app/F11.php').commits, 1);
+  // The files of the bad-date commit count as time 0, so they rank below the same-count files of the dated commit.
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), ['app/F00.php', 'app/F01.php', 'app/F02.php', 'app/F03.php', 'app/F04.php', 'app/F05.php', 'app/F06.php', 'app/F07.php', 'app/F08.php', 'app/F11.php']);
+  assert.deepEqual(added.filter((f) => entry(coverage, f).hotspot), []);
+});
+
+test('recency tie-break: empty commits, out-of-scope-only commits and a leading-newline name keep counts and recency', () => {
+  const dir = initRepo();
+  const old = ['app/Old0.php', 'app/Old1.php'];
+  const lead = '\napp/Lead.php';
+  const fresh9 = Array.from({ length: 9 }, (_, i) => `app/N${pad2(i)}.php`);
+  commit(dir, Object.fromEntries(old.map((f) => [f, php('// o')])), '2025-01-01T12:00:00Z', 'old');
+  // Both commits below are dated after HEAD, so a header that is skipped or reused would give the old files a newer time.
+  git(dir, ['commit', '--allow-empty', '-q', '-m', 'empty', '--date', '2025-03-01T12:00:00Z'], '2025-03-01T12:00:00Z');
+  commit(dir, { 'docs/a.txt': 'x\n' }, '2025-03-02T12:00:00Z', 'docs');
+  commit(dir, { [lead]: php('// l') }, '2025-02-01T12:00:00Z', 'lead');
+  fresh9.forEach((f, i) => commit(dir, { [f]: php('// n') }, `2025-02-${pad2(i + 2)}T12:00:00Z`));
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 12);
+  assert.equal(entry(coverage, lead).commits, 1);
+  assert.deepEqual(hotspotPaths(coverage), [lead, ...fresh9].sort());
+  assert.deepEqual(old.filter((f) => entry(coverage, f).hotspot), []);
+});
