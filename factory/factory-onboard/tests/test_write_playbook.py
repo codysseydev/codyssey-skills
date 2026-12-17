@@ -1,4 +1,4 @@
-import importlib.util, json, os, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "write-playbook.py")
@@ -20,7 +20,8 @@ teardown:
 
 
 def make_repo(files, folder=None):
-    d = tempfile.mkdtemp()
+    d = tempfile.mkdtemp(prefix="write-playbook-test-")
+    unittest.addModuleCleanup(shutil.rmtree, d, True)
     if folder:
         d = os.path.join(d, folder)
         os.makedirs(d)
