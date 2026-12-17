@@ -26,7 +26,7 @@ A rule that holds in any language is not given an id here. It is cited by its id
 ```
 - `TS-001` **<title>** <rule text> **MUST**.
   - Why: <reason, with a neutral example>
-  - Check: <the lint rule, `tsc` option or guard-test row, or the sheet's check idea> (only where one exists)
+  - Check: <the lint rule, `tsc` option or guard-test row> (only where one exists)
   - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
   - From: <nextjs-kanon id>, for example TYPES-015
 ```
@@ -45,7 +45,7 @@ A source that is live on https://codyssey.dev/ when the rule is written cites it
 
 One row for each of the 72 source rules. The rows follow the source files in the order `types-and-tests.md`, `tooling.md`, `design-principles.md`, then the rule number.
 
-The bucket is a draft for the owner's review, not a decision:
+The bucket is a draft, open for review, not a decision:
 
 - **a**: the rule text and its `Check:` port as written. A reference to another rule that moves too is re-pointed to its new id and does not make a row b.
 - **b**: the idea is general, but the rule text or its `Check:` names the Next.js stack, Vite+, a project path or a `nextjs-kanon` rule that stays, so it needs rewording.
@@ -61,10 +61,10 @@ The columns:
 | source id | bucket | scope tag today | target | rewording needed | target id |
 |---|---|---|---|---|---|
 | TYPES-001 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: drop the sentence on the CI typecheck script and stories (Storybook); keep `"strict": true` | `TS-001` |
-| TYPES-002 | a | nextjs (proposed: typescript) | `ts-types.md` | no. Check kept: Oxlint `typescript/no-explicit-any` | `TS-002` |
+| TYPES-002 | a | nextjs (proposed: typescript) | `ts-types.md` | no for the rule text and the Check; the Why sentence "each component that reads it" becomes "each place that reads it". Check kept: Oxlint `typescript/no-explicit-any` | `TS-002` |
 | TYPES-003 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: `apiClient.get<OrderResponse>` and "the core API client" become a generic typed HTTP call | `TS-003` |
 | TYPES-004 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: drop the feature folder path `types/*.types.ts`; keep "declare the shape once and import it" | `TS-004` |
-| TYPES-005 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: the disable-directive example names an ESLint-namespaced rule; use the Oxlint rule name. Check kept: Oxlint `typescript/consistent-type-definitions` | `TS-005` |
+| TYPES-005 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: the title and the example say "component props" and a React component and become a neutral object shape; the disable-directive example names an ESLint-namespaced rule, so use the Oxlint rule name. Check kept: Oxlint `typescript/consistent-type-definitions` | `TS-005` |
 | TYPES-006 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: drop `types/*.enums.ts` and the STRUCT-020 reference; keep "an enum for a meaningful reused set, declared once" | `TS-006` |
 | TYPES-007 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: the feature folder layout of STRUCT-024 and STRUCT-025 | none |
 | TYPES-008 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: backend resource classes, `apiClient` services and fixtures of the Next.js frontend (see Open for the owner) | none |
@@ -75,12 +75,12 @@ The columns:
 | TYPES-013 | a | nextjs (proposed: typescript) | `ts-types.md` | no | `TS-010` |
 | TYPES-014 | a | nextjs (proposed: typescript) | `ts-types.md` | no | `TS-011` |
 | TYPES-015 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: drop the template helper `src/lib/exhaustiveFallback.ts`; DESIGN-015 points to the new id. Check cites the template guard-test row: reworded or dropped | `TS-012` |
-| TYPES-016 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: keep the six flags both stacks set; leave `verbatimModuleSyntax` and `exactOptionalPropertyTypes` to the stack skill; drop `next build`, `tsconfig.scripts.json` and the `at()` test helper. Flagged for the owner's diff read | `TS-013` |
+| TYPES-016 | b | nextjs (proposed: typescript) | `ts-types.md` | yes: keep the six flags listed in TYPES-016; leave `verbatimModuleSyntax` and `exactOptionalPropertyTypes` to the stack skill; drop `next build`, the sentence "stories and `.storybook` are inside it", `tsconfig.scripts.json` and the `at()` test helper. Confirmed against node-kanon by #269. Open for review | `TS-013` |
 | TYPES-017 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: the `tests/` folder layout of the template (`src/lib/`, `app/`) | none |
 | TYPES-018 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: the placement exception for `src/lib/` and `app/` | none |
 | TYPES-019 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: the `@vitest-environment node` pragma separates DOM tests from Node tests; a Node project has one environment | none |
 | TYPES-020 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: Testing Library and React component tests | none |
-| TYPES-021 | a | nextjs (proposed: typescript) | `ts-tests.md` | no. Check kept: Oxlint `vitest/expect-expect` and `vitest/no-restricted-matchers`; they assume Vitest, which #270 confirms | `TSTEST-001` |
+| TYPES-021 | b | nextjs (proposed: typescript) | `ts-tests.md` | yes: the catalog examples (bad and good) in `kanon/catalog/types-and-tests.json` import from `vite-plus/test`; the examples are reworded to import from `vitest`; the Check coverage drops the Oxlint version number. Check kept: Oxlint `vitest/expect-expect` and `vitest/no-restricted-matchers`; they assume Vitest, which #270 confirms | `TSTEST-001` |
 | TYPES-022 | b | nextjs (proposed: typescript) | `ts-tests.md` | yes: drop the `vite-plus/test` import and the Check `vite-plus/prefer-vite-plus-imports` (Vite+ plugin); keep `vi.mock`, `vi.hoisted` and Check `typescript/unbound-method`; Vitest confirmed by #270. Check reworded | `TSTEST-002` |
 | TYPES-023 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: TanStack Query `QueryClientProvider` in component tests | none |
 | TYPES-024 | a | language-agnostic | `core.md` (`core-kanon`) | no: already `language-agnostic`, rendered in `core.md` as TYPES-024 | `TYPES-024` (existing, no new id) |
@@ -105,9 +105,9 @@ The columns:
 | TOOLING-003 | a | nextjs (proposed: typescript) | `ts-tooling.md` | no | `TSTOOL-005` |
 | TOOLING-004 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: drop the Vite+ hook text (`vp config`, `.vite-hooks/`, the `staged` block of `vite.config.ts`); keep the `allowBuilds` rule. Assumes pnpm, which #270 confirms | `TSTOOL-006` |
 | TOOLING-005 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: `@tanstack/eslint-plugin-query` guards TanStack Query hooks and loads as an Oxlint JS plugin | none |
-| TOOLING-006 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: drop the Storybook and Vite+ families; keep "packages that peer-pin each other move together with exact specifiers" and the grouped Dependabot updates | `TSTOOL-007` |
+| TOOLING-006 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: drop the Storybook and Vite+ families; the "exact specifiers" part lives in the Vite+ `catalog:` block of `pnpm-workspace.yaml` and is dropped with it; the kept rule is the grouped Dependabot updates for packages that peer-pin each other | `TSTOOL-007` |
 | TOOLING-007 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: drop `tsconfig.scripts.json`, the `verbatimModuleSyntax` aside (TYPES-016) and the template guard; keep TypeScript scripts run with Node type stripping and `erasableSyntaxOnly`. Check (guard) reworded or dropped | `TSTOOL-008` |
-| TOOLING-008 | a | nextjs (proposed: typescript) | `ts-tooling.md` | no. Re-tag candidate: holds in any language, so #261 may take it into `core-kanon` instead | `TSTOOL-009` |
+| TOOLING-008 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: the rule text names project paths of this template, the `paths-ignore` list (`docs/`, `/*.md`, `.agents/`, `.claude/`), and it is dropped; keep least-privilege `permissions` and the shared typecheck and lint job as a neutral statement. Re-tag candidate: holds in any language, so #261 may take it into `core-kanon` instead | `TSTOOL-009` |
 | TOOLING-009 | a | nextjs (proposed: typescript) | `ts-tooling.md` | no | `TSTOOL-010` |
 | TOOLING-010 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: the `import { Metadata } from 'next'` example becomes a neutral one. Check kept: Oxlint `typescript/consistent-type-imports` | `TSTOOL-011` |
 | TOOLING-011 | b | nextjs (proposed: typescript) | `ts-tooling.md` | yes: drop the `overrides` entry in `vite.config.ts` and the `app/`, `src/` folder list. Check kept: Oxlint `typescript/no-unnecessary-condition`, type-aware | `TSTOOL-012` |
@@ -137,20 +137,20 @@ The columns:
 
 | bucket | rows |
 |---|---|
-| a | 13 |
-| b | 35 |
+| a | 11 |
+| b | 37 |
 | c | 24 |
 | total | 72 |
 
 | target | rows | a | b | c |
 |---|---|---|---|---|
 | `ts-types.md` | 13 | 3 | 10 | 0 |
-| `ts-tests.md` | 7 | 1 | 6 | 0 |
-| `ts-tooling.md` | 12 | 3 | 9 | 0 |
+| `ts-tests.md` | 7 | 0 | 7 | 0 |
+| `ts-tooling.md` | 12 | 2 | 10 | 0 |
 | `ts-design.md` | 11 | 1 | 10 | 0 |
 | `core.md` (no new id) | 5 | 5 | 0 | 0 |
 | stays in `nextjs-kanon` | 24 | 0 | 0 | 24 |
-| total | 72 | 13 | 35 | 24 |
+| total | 72 | 11 | 37 | 24 |
 
 ### Target ids
 
@@ -221,12 +221,12 @@ The five rules that go to `core.md` keep their ids: `TYPES-024`, `TYPES-031`, `T
 
 ### Row notes
 
-- `TYPES-016`: `node-kanon` uses `verbatimModuleSyntax`, and `TYPES-016` keeps it and `exactOptionalPropertyTypes` off. The layer rule keeps the flags both stacks set and leaves those two to the stack skill. Flagged for the owner's diff read.
+- `TYPES-016`: in `nextjs-kanon` it keeps `verbatimModuleSyntax` and `exactOptionalPropertyTypes` off. The layer rule keeps the six flags listed in TYPES-016 and leaves those two to the stack skill. Open for review.
 - `TYPES-022` and `TOOLING-004`: the Vite+ text stays in `nextjs-kanon`: the `vite-plus/test` import, the `vite-plus/prefer-vite-plus-imports` check, `vp config`, `.vite-hooks/` and the `staged` block of `vite.config.ts`. What is kept assumes Vitest (`vi.hoisted`) and pnpm (`allowBuilds`). #270 confirms the test runner and the package manager before the entries are written. The same assumption sits under `TYPES-021` and `TYPES-030` (Vitest).
 - `TOOLING-005`: the rule stays in `nextjs-kanon`. Its plugin guards TanStack Query hooks, and its `Check:` loads the plugin as an Oxlint JS plugin.
 - `TYPES-027`: the row assumes a Node project may also ship a guard test. If #270 says it will not, the row moves to stays.
 - `DESIGN-006`: the layer rule keeps only "convert once at the boundary". The `nextjs-kanon` premise is a first-party typed API with no runtime validation (its `design-principles.md` lists runtime schema validation as not proposed). That premise does not hold for a backend that reads request bodies, so #270 decides validation.
-- `TOOLING-008`: workflow least privilege holds in any language. It is mapped to `ts-tooling.md` because its scope tag today is `nextjs`. It is a re-tag candidate for `language-agnostic`; if the owner re-tags it, it goes to #261 and `TSTOOL-009` stays reserved.
+- `TOOLING-008`: workflow least privilege holds in any language. It is mapped to `ts-tooling.md` because its scope tag today is `nextjs`. It is a re-tag candidate for `language-agnostic`; if it is re-tagged, it goes to #261 and `TSTOOL-009` stays reserved.
 - `DESIGN-012`: its rule text is general and its fail-loudly half overlaps `PHP-056` in `core.md`. It is a candidate for the `language-agnostic` scope. It has the provisional id `TSDESIGN-008` so the ids of the rows after it are stable; if it is re-tagged, `TSDESIGN-008` stays reserved and is never reused.
 - `TYPES-036` and `TYPES-039` sit in `types-and-tests.md` today and are tooling rules, so they target `ts-tooling.md` and take `TSTOOL-001` and `TSTOOL-002`.
 
@@ -252,7 +252,7 @@ The five rules that go to `core.md` keep their ids: `TYPES-024`, `TYPES-031`, `T
 
 The map keeps the draft assignment. These are the points where a reading of the rule text raises a question; none is decided here.
 
-1. Bucket totals. The draft sort of the plan counted a 15, b 33, c 24. This reading of each rule text counts a 13, b 35, c 24. The target counts (13, 7, 12, 11, 5, 24) are the same. The borderline rows are `TYPES-010`, `TOOLING-010`, `TYPES-001` and `TYPES-035`: each needs only a small rewording (a dropped example or a list swapped), and they are b here. Moving two of them to a gives the draft totals.
+1. Bucket totals. The issue text of #268 sorted the rules a 46, b 12, c 14 at bbaa186 under looser definitions (it put `TYPES-022` and `TOOLING-004`, which name Vite+, in a). This map uses the stricter definitions above and counts a 11, b 37, c 24. c is larger because rules that depend on React, TanStack Query, Storybook, the feature folder layout or the template's guard tests stay in `nextjs-kanon`. The target counts are 13, 7, 12, 11, 5 and 24.
 2. `DESIGN-016` stays, but its idea (imports point one way) holds in any TypeScript codebase. The text depends on `STRUCT-011` and `STRUCT-012`, which stay. A rule on the same idea could be written fresh for `node-kanon` (#270).
 3. `TYPES-008` and `TYPES-009` stay, but a Node service that calls another API has the same nullable-field, id-type and cached-response exposure. Their text names the backend resource classes and the `apiClient` services of the frontend.
 4. `TYPES-036` is nearly all Vite+ gate names. After rewording, `TSTOOL-001` is one short rule, "a change passes every gate CI runs", and #270 names the gates. It could be a `node-kanon` rule instead.
@@ -260,4 +260,4 @@ The map keeps the draft assignment. These are the points where a reading of the 
 6. `TOOLING-008` and `DESIGN-012` are re-tag candidates for `language-agnostic` (see the row notes). Moving them out leaves `TSTOOL-009` and `TSDESIGN-008` reserved.
 7. `TYPES-027` moves to stays if #270 says a Node project ships no guard test.
 8. #270 confirms Vitest and pnpm before the entries of `TYPES-021`, `TYPES-022`, `TYPES-030` and `TOOLING-004` are written.
-9. `SKILL.md` says `kanon-pr-audit` does not read this layer yet, because the layer is prose outside the catalog. The wording is the builder's; the owner may prefer a different one.
+9. `SKILL.md` says `kanon-pr-audit` does not read this layer yet, because the layer is prose outside the catalog. The wording is open for review.
