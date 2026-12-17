@@ -2575,6 +2575,13 @@
             "bad": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\n#[IsGranted('IS_AUTHENTICATED_FULLY')]\nfinal readonly class ReceivePaymentWebhookController {}",
             "good": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\nfinal readonly class ReceivePaymentWebhookController\n{\n    public function __invoke(Request $request): Response\n    {\n        if (!$this->signatures->isValid($request->getContent(), (string) $request->headers->get('X-Signature'))) {\n            return new Response(null, Response::HTTP_UNAUTHORIZED);\n        }\n\n        $this->commands->dispatch(new ProcessPaymentWebhookCommand($request->getContent()));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}"
           },
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
           "provenance": [
             {
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Webhook/CHANGELOG.md",
@@ -2630,6 +2637,18 @@
             "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ProcessPaymentWebhookCommandHandler\n{\n    public function __invoke(ProcessPaymentWebhookCommand $command): void\n    {\n        $this->payments->applyEvent($command->payload);\n    }\n}",
             "good": "// ProcessPaymentWebhookCommand carries #[AsMessage('async')]\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ProcessPaymentWebhookCommandHandler\n{\n    public function __invoke(ProcessPaymentWebhookCommand $command): void\n    {\n        $event = $this->webhookEvents->getByKey($command->eventId);\n        if ($event->isProcessed()) {\n            return;\n        }\n        $this->payments->applyEvent($command->payload);\n        $event->markProcessed();\n    }\n}"
           },
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
           "lane_note": "Laravel counterpart: HTTP-028 (webhook processing queued and idempotent).",
           "status": "active"
         },
@@ -4279,6 +4298,10 @@
             "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class RegisterMemberCommandHandler\n{\n    public function __invoke(RegisterMemberCommand $command): void\n    {\n        $this->members->add(new Member($command->memberId));\n        $this->crmClient->push($command->memberId); // HTTP call inside the request\n    }\n}",
             "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class RegisterMemberCommandHandler\n{\n    public function __invoke(RegisterMemberCommand $command): void\n    {\n        $this->members->add(new Member($command->memberId));\n        // held until the transaction commits, then sent to the async transport\n        $this->commandBus->dispatch(new PushMemberToCrmCommand($command->memberId), [new DispatchAfterCurrentBusStamp()]);\n    }\n}\n#[AsMessage('async')]\nfinal readonly class PushMemberToCrmCommand\n{\n    public function __construct(public string $memberId) {}\n}"
           },
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform"
+          ],
           "provenance": [
             {
               "url": "https://symfony.com/doc/8.1/messenger.html",
@@ -4370,6 +4393,11 @@
             "bad": "// config/packages/messenger.php\n'transports' => [\n    'async' => ['dsn' => '%env(MESSENGER_TRANSPORT_DSN)%'],\n],",
             "good": "// config/packages/messenger.php\n'failure_transport' => 'failed',\n'transports' => [\n    'async' => [\n        'dsn' => '%env(MESSENGER_TRANSPORT_DSN)%',\n        'retry_strategy' => ['max_retries' => 3, 'delay' => 1000, 'multiplier' => 2],\n    ],\n    'failed' => ['dsn' => 'doctrine://default?queue_name=failed'],\n],"
           },
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+          ],
           "provenance": [
             {
               "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
@@ -4422,7 +4450,8 @@
             "good": "public function __invoke(ChargeCardCommand $command): void\n{\n    if ($declined) {\n        throw new UnrecoverableMessageHandlingException('Card declined');\n    }\n    if ($gatewayTimedOut) {\n        throw new RecoverableMessageHandlingException('Gateway timed out');\n    }\n}"
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office"
           ],
           "provenance": [
             {

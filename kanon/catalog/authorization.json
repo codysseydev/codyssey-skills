@@ -125,7 +125,8 @@
           ],
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio"
           ],
           "status": "active"
         },

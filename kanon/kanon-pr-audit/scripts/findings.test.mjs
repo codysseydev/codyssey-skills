@@ -210,7 +210,13 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
 });
 
 test('framework family sets cover the catalog families exactly', () => {
-  const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
+  const rowsAll = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'));
+  const viewed = new Set(rowsAll.filter((f) => f.view !== undefined).map((f) => f.view));
+  // A family counts once an active entry renders into its own reference: a family that holds only
+  // candidates is registered but has no rule line to parse, so no framework lists it yet.
+  const hasActiveRule = (family) => JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog', `${family}.json`), 'utf8')).sections
+    .some((s) => s.entries.some((e) => e.status === 'active' && !viewed.has(e.scope)));
+  const families = rowsAll.filter((f) => f.view !== undefined || hasActiveRule(f.family)).map((f) => f.family);
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 14);
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['core', 'php-core', 'reliability']);
   assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 19);
