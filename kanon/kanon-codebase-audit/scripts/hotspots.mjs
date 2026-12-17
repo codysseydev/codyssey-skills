@@ -7,6 +7,7 @@
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -169,13 +170,32 @@ export function monthsBefore(isoDate, months) {
   return target.toISOString().slice(0, 10);
 }
 
+// Counts the in-window commits that touched each file at HEAD and keeps the newest committer time (seconds) of those commits.
+// A file name can hold any byte but NUL, so a fixed header marker could be forged by a name. The header carries a random
+// nonce that the repo cannot know. Under -z --name-only a record is `\x01<nonce><ct>\x01`, NUL, a newline, then the names
+// each ended by NUL, so the first name of a record has one leading newline and only that one is stripped.
 function churn(repo, since, present) {
   const counts = new Map();
-  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', '--format=', 'HEAD']);
-  for (const file of log.toString('utf8').split('\0')) {
-    if (present.has(file)) counts.set(file, (counts.get(file) ?? 0) + 1);
+  const newest = new Map();
+  const nonce = randomBytes(16).toString('hex');
+  const header = new RegExp(`^\\x01${nonce}(\\d+)\\x01$`);
+  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', `--format=%x01${nonce}%ct%x01`, 'HEAD']);
+  let time = 0;
+  let firstName = false;
+  for (const token of log.toString('utf8').split('\0')) {
+    const match = header.exec(token);
+    if (match !== null) {
+      time = Number(match[1]);
+      firstName = true;
+      continue;
+    }
+    const file = firstName ? token.replace(/^\n/, '') : token;
+    firstName = false;
+    if (!present.has(file)) continue;
+    counts.set(file, (counts.get(file) ?? 0) + 1);
+    newest.set(file, Math.max(newest.get(file) ?? 0, time));
   }
-  return counts;
+  return { counts, newest };
 }
 
 // ---- args ------------------------------------------------------------------------------
@@ -408,12 +428,12 @@ export function plan(args) {
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
-  const counts = churn(repo, since, new Set(tree.map((f) => f.path)));
+  const { counts, newest } = churn(repo, since, new Set(tree.map((f) => f.path)));
   const cut = Math.min(tree.length, Math.max(MIN_HOTSPOTS, Math.ceil((args.topPercent / 100) * tree.length)));
   const ranked = tree
     .map((f) => f.path)
     .filter((f) => (counts.get(f) ?? 0) >= 1)
-    .sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : a > b ? 1 : 0))
+    .sort((a, b) => counts.get(b) - counts.get(a) || (newest.get(b) ?? 0) - (newest.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0))
     .slice(0, cut);
   const hotspots = new Set(ranked);
 
@@ -490,6 +510,7 @@ export function renderCoverage(coverage) {
   const out = ['## Coverage', ''];
   const { window: win, files } = coverage;
   out.push(`Churn window: commits since ${win.since}. Cut: top ${coverage.top_percent}% of ${coverage.in_scope_count} in-scope files at ${coverage.head.slice(0, 12)}, at least ${MIN_HOTSPOTS} files, ${coverage.hotspot_count} hotspots.`);
+  out.push('', 'Hotspots are ranked by commits in the window, then by the newest commit in the window, then by path.');
   out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
