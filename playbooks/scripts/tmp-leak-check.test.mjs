@@ -126,3 +126,17 @@ test('exitCodeFor: a command failure wins over a leak, a leak wins over success'
   assert.equal(exitCodeFor({ code: null, signal: 'SIGKILL', leaked: [] }), 137);
   assert.equal(exitCodeFor({ spawnFailed: true, leaked: [] }), 127);
 });
+
+// #353: the Python factory suites made temp folders with tempfile.mkdtemp() and never removed them.
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const PYTHON_SUITES = ['factory/bootstrap/tests', 'factory/factory-onboard/tests'];
+
+test('#353: the bootstrap and factory-onboard suites pass and leave nothing in TMPDIR', { timeout: 10 * 60 * 1000 }, () => {
+  const runs = PYTHON_SUITES.map((dir) => {
+    const r = spawnSync(process.execPath, [SCRIPT, '--', 'python3', '-m', 'unittest', 'discover', '-s', dir], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return { dir, status: r.status, stderr: r.stderr, leaked: JSON.parse(r.stdout).leaked };
+  });
+  const leaks = runs.filter((r) => r.leaked.length > 0).map((r) => `${r.dir} leaked ${r.leaked.length}: ${r.leaked.join(', ')}`);
+  assert.deepEqual(leaks, [], `Python suites left folders in TMPDIR:\n${leaks.join('\n')}`);
+  for (const r of runs) assert.equal(r.status, 0, `${r.dir} exited ${r.status}:\n${r.stderr.split('\n').slice(-30).join('\n')}`);
+});
