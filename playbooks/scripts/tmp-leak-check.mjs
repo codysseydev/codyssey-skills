@@ -66,6 +66,14 @@ function runCommand(command, privateDir, state) {
   });
 }
 
+// The first names, then a count. The recipe keeps only the tail of stdout plus stderr (4000
+// characters), so a long list on this line would push its own prefix out. The JSON line has them all.
+const NAMES_SHOWN = 20;
+export function summarize(leaked) {
+  const shown = leaked.slice(0, NAMES_SHOWN).join(', ');
+  return leaked.length > NAMES_SHOWN ? `${shown}, and ${leaked.length - NAMES_SHOWN} more` : shown;
+}
+
 export async function main(argv) {
   let command;
   try {
@@ -107,7 +115,7 @@ export async function main(argv) {
       process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)}, "error": ${JSON.stringify(error)} }\n`);
       return exitCodeFor({ error });
     }
-    if (leaked.length > 0) process.stderr.write(`tmp-leak-check: left behind: ${leaked.join(', ')}\n`);
+    if (leaked.length > 0) process.stderr.write(`tmp-leak-check: left behind: ${summarize(leaked)}\n`);
     process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)} }\n`);
     return exitCodeFor({ ...result, leaked });
   } finally {
@@ -131,8 +139,10 @@ function isEntryPoint() {
 }
 
 if (isEntryPoint()) {
-  main(process.argv.slice(2)).then((code) => process.exit(code), (err) => {
+  // Set the exit code and let the event loop drain. process.exit() right after a write to a pipe
+  // cuts the result line at the pipe buffer (64 KiB) when the reader is slow.
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
     process.stderr.write(`tmp-leak-check: ${err.stack ?? err}\n`);
-    process.exit(1);
+    process.exitCode = 1;
   });
 }

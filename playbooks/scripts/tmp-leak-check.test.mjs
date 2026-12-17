@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { EXIT_INTERNAL_ERROR, UsageError, exitCodeFor, parseArgs } from './tmp-leak-check.mjs';
+import { EXIT_INTERNAL_ERROR, UsageError, exitCodeFor, parseArgs, summarize } from './tmp-leak-check.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./tmp-leak-check.mjs', import.meta.url));
 
@@ -185,6 +185,38 @@ test('an internal error exits 70 and still prints one JSON line with an error fi
   assert.match(out.error, /ENOENT/);
   assert.match(r.stderr, /internal error/);
   assert.equal(existsSync(marker), false, 'the command ran although the private folder could not be created');
+});
+
+test('a large leak list reaches a slow stdout reader as complete JSON, and stderr names only the first 20', async () => {
+  const COUNT = 3000;
+  const body = `const fs=require('fs');for(let i=0;i<${COUNT};i++)fs.writeFileSync(require('path').join(process.env.TMPDIR,'n'+String(i).padStart(4,'0')+'-'+'x'.repeat(110)),'');`;
+  const helper = spawn(process.execPath, [SCRIPT, '--', process.execPath, '-e', body], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  helper.stderr.on('data', (d) => { stderr += d; });
+  const closed = new Promise((resolve) => helper.on('close', (code, signal) => resolve({ code, signal })));
+  const giveUp = setTimeout(() => helper.kill('SIGKILL'), 60_000);
+  // Nobody reads stdout for a while, so the result line (about 350 KB) cannot fit in the pipe buffer.
+  await new Promise((r) => setTimeout(r, 1500));
+  helper.stdout.on('data', (d) => { stdout += d; });
+  const { code, signal } = await closed;
+  clearTimeout(giveUp);
+  assert.equal(code, 1, `exit ${code}, signal ${signal}, stderr: ${stderr.slice(-500)}`);
+  assert.ok(stdout.endsWith('\n'), `stdout was cut after ${stdout.length} bytes`);
+  const { leaked } = JSON.parse(stdout);
+  assert.equal(leaked.length, COUNT);
+  const line = stderr.split('\n').find((l) => l.startsWith('tmp-leak-check: left behind: '));
+  assert.ok(line, stderr.slice(-500));
+  assert.match(line, new RegExp(`^tmp-leak-check: left behind: n0000-x+, n0001-.*, n0019-x+, and ${COUNT - 20} more$`));
+  assert.doesNotMatch(line, /n0020-/);
+  assert.ok(line.length < 4000 - 200, `the stderr line is ${line.length} characters`);
+});
+
+test('summarize lists up to 20 names and counts the rest', () => {
+  const names = Array.from({ length: 25 }, (_, i) => `d${i}`);
+  assert.equal(summarize(names.slice(0, 20)), names.slice(0, 20).join(', '));
+  assert.equal(summarize(names), `${names.slice(0, 20).join(', ')}, and 5 more`);
+  assert.equal(summarize(['a']), 'a');
 });
 
 test('the command output goes to stderr, so stdout is only the result line', () => {
