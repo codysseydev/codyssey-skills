@@ -12,8 +12,16 @@
 // ended it, 127 when it could not be started), else 1 when anything leaked, else 0. Exit 2 for a
 // usage error. Exit 70 when the helper itself failed (it could not create, list or remove its
 // private folder): the line on stdout then also carries an "error" field, and 70 wins over the
-// command's own code because the leak list cannot be trusted. A private folder, not a before/after count of the shared TMPDIR, because other
-// sessions run the same suites on the same machine at the same time.
+// command's own code because the leak list cannot be trusted. When something leaked, one line on
+// stderr, "tmp-leak-check: left behind: a, b", names it too.
+//
+// A private folder, not a before/after count of the shared TMPDIR, because other sessions run the
+// same suites on the same machine at the same time.
+//
+// Limits: SIGINT, SIGTERM and SIGHUP sent to the helper are forwarded to the command and the
+// folder is still removed, but SIGKILL cannot be handled. A step timeout in prove-recipe.py sends
+// SIGKILL, so a timed-out run leaves its private folder behind. A grandchild that outlives the
+// command can also still write into the private folder while the helper lists and removes it.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { constants, tmpdir } from 'node:os';
