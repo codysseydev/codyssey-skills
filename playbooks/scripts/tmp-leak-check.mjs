@@ -117,9 +117,22 @@ export async function main(argv) {
   }
 }
 
-// argv[1] may reach the script through a symlink; import.meta.url is already the real path. A plain
-// string comparison would be false there, and the helper would run nothing and exit 0.
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+// Whether this file is the entry point. argv[1] may reach it through a symlink, and under
+// --preserve-symlinks-main import.meta.url keeps the symlink path too, so both sides are resolved.
+// Fail closed: when argv[1] cannot be resolved (for example `node - < file`), this file is the
+// entry point. The failure to avoid is the opposite one: running nothing and exiting 0.
+function isEntryPoint() {
+  if (process.argv.length < 2) return false;
+  let entry;
+  try {
+    entry = realpathSync(process.argv[1]);
+  } catch {
+    return true;
+  }
+  return realpathSync(fileURLToPath(import.meta.url)) === entry;
+}
+
+if (isEntryPoint()) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (err) => {
     process.stderr.write(`tmp-leak-check: ${err.stack ?? err}\n`);
     process.exit(1);

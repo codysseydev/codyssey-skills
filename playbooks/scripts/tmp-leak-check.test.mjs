@@ -126,6 +126,19 @@ test('it runs the command when the script is started through a symlink', () => {
   }
 });
 
+test('it runs the command under --preserve-symlinks-main when started through a symlink', () => {
+  const real = join(SCRATCH, 'preserve-real');
+  mkdirSync(real);
+  copyFileSync(SCRIPT, join(real, 'tmp-leak-check.mjs'));
+  symlinkSync(real, join(SCRATCH, 'preserve-linked'));
+  const entry = join(SCRATCH, 'preserve-linked', 'tmp-leak-check.mjs');
+  const marker = join(SCRATCH, `ran-${seq++}`);
+  const r = runNode(['--preserve-symlinks-main', entry, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran');process.exit(5)`]);
+  assert.equal(existsSync(marker), true, `the command did not run: exit ${r.status}, stdout ${r.stdout}, stderr ${r.stderr}`);
+  assert.equal(r.status, 5);
+  assert.equal(r.stdout, '{ "leaked": [] }\n');
+});
+
 // Starts the helper over a node child that records when it gets SIGTERM, waits until the child is
 // running, and sends SIGTERM to the helper (not to the child).
 async function terminateHelperWhileChildRuns() {
