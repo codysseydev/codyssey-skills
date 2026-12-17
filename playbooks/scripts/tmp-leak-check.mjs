@@ -69,8 +69,10 @@ function runCommand(command, privateDir, state) {
 // The first names, then a count. The recipe keeps only the tail of stdout plus stderr (4000
 // characters), so a long list on this line would push its own prefix out. The JSON line has them all.
 const NAMES_SHOWN = 20;
+// A name can hold a newline or an escape sequence; show control characters as \xNN.
+const escapeName = (name) => name.replace(/[\x00-\x1f\x7f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
 export function summarize(leaked) {
-  const shown = leaked.slice(0, NAMES_SHOWN).join(', ');
+  const shown = leaked.slice(0, NAMES_SHOWN).map(escapeName).join(', ');
   return leaked.length > NAMES_SHOWN ? `${shown}, and ${leaked.length - NAMES_SHOWN} more` : shown;
 }
 

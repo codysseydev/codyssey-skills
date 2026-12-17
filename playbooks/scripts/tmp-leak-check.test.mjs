@@ -212,6 +212,15 @@ test('a large leak list reaches a slow stdout reader as complete JSON, and stder
   assert.ok(line.length < 4000 - 200, `the stderr line is ${line.length} characters`);
 });
 
+test('control characters in a leaked name are escaped on the stderr line', () => {
+  const r = runHelper(`${RECORD}fs.writeFileSync(require('path').join(process.env.TMPDIR,'bad\\nname\\x1b[31m'),'')`);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.leaked, ['bad\nname\x1b[31m']);
+  assert.match(r.stderr, /tmp-leak-check: left behind: bad\\x0aname\\x1b\[31m\n/);
+  assert.equal(r.stderr.split('\n').filter((l) => l.startsWith('name')).length, 0);
+  assert.equal(r.stderr.includes('\x1b'), false);
+});
+
 test('summarize lists up to 20 names and counts the rest', () => {
   const names = Array.from({ length: 25 }, (_, i) => `d${i}`);
   assert.equal(summarize(names.slice(0, 20)), names.slice(0, 20).join(', '));
