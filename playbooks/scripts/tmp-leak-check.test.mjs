@@ -14,12 +14,25 @@ const SCRATCH = mkdtempSync(join(tmpdir(), 'tmp-leak-check-test-'));
 after(() => rmSync(SCRATCH, { recursive: true, force: true }));
 
 let seq = 0;
+
+// spawnSync blocks the event loop, so a timeout option on test() could not fire on a hang: the
+// timeout has to be on the spawn itself.
+function runNode(args, options = {}) {
+  return spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024, ...options });
+}
+
+// A dead or hung helper gives a readable assertion here, not a SyntaxError from JSON.parse.
+function parseResult(r, what) {
+  assert.notEqual(r.status, null, `${what} did not exit (signal ${r.signal}, ${r.error?.message ?? 'no spawn error'}):\n${r.stderr}`);
+  assert.match(r.stdout, /^\{ "leaked": /, `${what} printed no result line (exit ${r.status}):\n${r.stdout}\n${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
 // Runs the helper over a node one-liner. The one-liner gets the path of a file to write its TMPDIR to.
 function runHelper(body, { args = [] } = {}) {
   const record = join(SCRATCH, `tmpdir-${seq++}.txt`);
-  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', body, record, ...args], { encoding: 'utf8' });
+  const r = runNode([SCRIPT, '--', process.execPath, '-e', body, record, ...args]);
   const seen = existsSync(record) ? readFileSync(record, 'utf8').split('\n') : [];
-  return { status: r.status, stdout: r.stdout, stderr: r.stderr, leaked: JSON.parse(r.stdout).leaked, seen: { tmpdir: seen[0], tmp: seen[1], temp: seen[2], entries: seen[3] } };
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, leaked: parseResult(r, 'the helper').leaked, seen: { tmpdir: seen[0], tmp: seen[1], temp: seen[2], entries: seen[3] } };
 }
 
 const RECORD = "const fs=require('fs');fs.writeFileSync(process.argv[1],[process.env.TMPDIR,process.env.TMP,process.env.TEMP].join('\\n'));";
@@ -87,14 +100,14 @@ test('it removes only its own folder: a folder next to it in the shared temp dir
 });
 
 test('a command that cannot be started exits 127 and still removes the private folder', () => {
-  const r = spawnSync(process.execPath, [SCRIPT, '--', join(SCRATCH, 'no-such-command')], { encoding: 'utf8' });
+  const r = runNode([SCRIPT, '--', join(SCRATCH, 'no-such-command')]);
   assert.equal(r.status, 127);
   assert.equal(r.stdout, '{ "leaked": [] }\n');
   assert.match(r.stderr, /cannot start/);
 });
 
 test('a command ended by a signal exits 128 plus the signal number', () => {
-  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', "process.kill(process.pid,'SIGTERM')"], { encoding: 'utf8' });
+  const r = runNode([SCRIPT, '--', process.execPath, '-e', "process.kill(process.pid,'SIGTERM')"]);
   assert.equal(r.status, 143);
 });
 
@@ -106,7 +119,7 @@ test('it runs the command when the script is started through a symlink', () => {
   symlinkSync(join(real, 'tmp-leak-check.mjs'), join(SCRATCH, 'linked-file.mjs'));
   for (const entry of [join(SCRATCH, 'linked-dir', 'tmp-leak-check.mjs'), join(SCRATCH, 'linked-file.mjs')]) {
     const marker = join(SCRATCH, `ran-${seq++}`);
-    const r = spawnSync(process.execPath, [entry, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran')`], { encoding: 'utf8' });
+    const r = runNode([entry, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'ran')`]);
     assert.equal(existsSync(marker), true, `the command did not run when started as ${entry}: exit ${r.status}, stdout ${r.stdout}`);
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '{ "leaked": [] }\n');
@@ -150,7 +163,7 @@ test('SIGTERM sent to the helper reaches the command, the helper exits 143 and t
 test('an internal error exits 70 and still prints one JSON line with an error field', () => {
   const missing = join(SCRATCH, 'no-such-folder');
   const marker = join(SCRATCH, `ran-${seq++}`);
-  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'')`], { encoding: 'utf8', env: { ...process.env, TMPDIR: missing } });
+  const r = runNode([SCRIPT, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'')`], { env: { ...process.env, TMPDIR: missing } });
   assert.equal(r.status, 70, r.stderr);
   const lines = r.stdout.split('\n').filter(Boolean);
   assert.equal(lines.length, 1, r.stdout);
@@ -162,7 +175,7 @@ test('an internal error exits 70 and still prints one JSON line with an error fi
 });
 
 test('the command output goes to stderr, so stdout is only the result line', () => {
-  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', "console.log('from the command')"], { encoding: 'utf8' });
+  const r = runNode([SCRIPT, '--', process.execPath, '-e', "console.log('from the command')"]);
   assert.equal(r.stdout, '{ "leaked": [] }\n');
   assert.match(r.stderr, /from the command/);
 });
@@ -170,7 +183,7 @@ test('the command output goes to stderr, so stdout is only the result line', () 
 test('usage errors exit 2 and run nothing', () => {
   const marker = join(SCRATCH, 'ran-anyway');
   for (const argv of [[], ['--'], ['node', '-e', '0'], ['--help'], ['x', '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'')`]]) {
-    const r = spawnSync(process.execPath, [SCRIPT, ...argv], { encoding: 'utf8' });
+    const r = runNode([SCRIPT, ...argv]);
     assert.equal(r.status, 2, argv.join(' '));
     assert.equal(r.stdout, '');
     assert.match(r.stderr, /usage|no command/);
@@ -199,10 +212,10 @@ test('exitCodeFor: a command failure wins over a leak, a leak wins over success'
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const PYTHON_SUITES = ['factory/bootstrap/tests', 'factory/factory-onboard/tests'];
 
-test('#353: the bootstrap and factory-onboard suites pass and leave nothing in TMPDIR', { timeout: 10 * 60 * 1000 }, () => {
+test('#353: the bootstrap and factory-onboard suites pass and leave nothing in TMPDIR', () => {
   const runs = PYTHON_SUITES.map((dir) => {
-    const r = spawnSync(process.execPath, [SCRIPT, '--', 'python3', '-m', 'unittest', 'discover', '-s', dir], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    return { dir, status: r.status, stderr: r.stderr, leaked: JSON.parse(r.stdout).leaked };
+    const r = runNode([SCRIPT, '--', 'python3', '-m', 'unittest', 'discover', '-s', dir], { cwd: REPO_ROOT, timeout: 4 * 60 * 1000 });
+    return { dir, status: r.status, stderr: r.stderr, leaked: parseResult(r, dir).leaked };
   });
   const leaks = runs.filter((r) => r.leaked.length > 0).map((r) => `${r.dir} leaked ${r.leaked.length}: ${r.leaked.join(', ')}`);
   assert.deepEqual(leaks, [], `Python suites left folders in TMPDIR:\n${leaks.join('\n')}`);
