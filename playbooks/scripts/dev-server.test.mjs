@@ -652,7 +652,8 @@ spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('
 setInterval(() => {}, 1e6);
 `;
 
-async function runScenario({ failAfterStart = false, seen = {} } = {}) {
+// failAt names where the scenario throws on purpose: 'before-start', 'before-track' or 'after-start'.
+async function runScenario({ failAt, seen = {} } = {}) {
   const port = await freePort();
   const root = trackRoot(tmp());
   try {
@@ -665,6 +666,11 @@ async function runScenario({ failAfterStart = false, seen = {} } = {}) {
     process.env.PORT = String(port);
     Object.assign(seen, { port, root });
     const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+    const failHere = (point) => {
+      if (failAt !== point) return;
+      seen.aliveAtFailure = [seen.outsiderPid, ...(seen.startedPids ?? [])].filter(alive);
+      throw new Error(`forced failure at ${point}`);
+    };
     const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
 
     // 1. A server the factory did not start holds the port: start takes it over.
@@ -677,12 +683,14 @@ async function runScenario({ failAfterStart = false, seen = {} } = {}) {
     track(outsiderPid);
     for (let i = 0; i < 50 && !(await makeSys().listeners(port)).length; i += 1) await new Promise((r) => setTimeout(r, 100));
     assert.ok(alive(outsiderPid), 'outsider server runs');
+    failHere('before-start');
 
     const started = cli(['start', ...common, '--', process.execPath, launcher], root);
     assert.equal(started.code, 0, started.err);
     seen.startedPids = started.out.pids;
+    failHere('before-track');
     track(...started.out.pids);
-    if (failAfterStart) throw new Error('forced failure after start');
+    failHere('after-start');
     assert.equal(started.out.took_over.length, 1);
     assert.equal(started.out.took_over[0].pid, outsiderPid);
     assert.equal(alive(outsiderPid), false, 'outsider is gone');
@@ -734,23 +742,26 @@ async function runScenario({ failAfterStart = false, seen = {} } = {}) {
 
 test('integration: start, take over, stop and reap against real node processes', () => runScenario(), { timeout: 600_000 });
 
-test('#344: a scenario that throws after start leaves no process, listener or temp folder behind', async () => {
-  const seen = {};
-  const exists = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-  try {
-    await assert.rejects(runScenario({ failAfterStart: true, seen }), /forced failure after start/);
-    // A killed process can stay visible for a moment until init reaps it.
-    for (const pid of [seen.outsiderPid, ...seen.startedPids]) {
-      for (let i = 0; i < 50 && exists(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
-      assert.equal(exists(pid), false, `pid ${pid} is gone`);
+for (const point of ['before-start', 'before-track', 'after-start']) {
+  test(`#344: a scenario that throws ${point} leaves no process, listener or temp folder behind`, async () => {
+    const seen = {};
+    try {
+      await assert.rejects(runScenario({ failAt: point, seen }), { message: `forced failure at ${point}` });
+      const live = point === 'before-start' ? [seen.outsiderPid] : seen.startedPids;
+      assert.deepEqual([...seen.aliveAtFailure].sort(), [...live].sort(), 'the pids were running when the scenario threw');
+      assert.ok(live.length > 0);
+      // A killed process can stay visible for a moment until init reaps it.
+      for (const pid of live) {
+        for (let i = 0; i < 50 && present(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+        assert.equal(present(pid), false, `pid ${pid} is gone`);
+      }
+      assert.deepEqual(await makeSys().listeners(seen.port), []);
+      assert.equal(existsSync(seen.root), false, 'temp root is removed');
+    } finally {
+      cleanup();
     }
-    assert.deepEqual(await makeSys().listeners(seen.port), []);
-    assert.equal(existsSync(seen.root), false, 'temp root is removed');
-  } finally {
-    // The scenario cleans up after itself; this covers a failing assertion above.
-    cleanup();
-  }
-}, { timeout: 600_000 });
+  }, { timeout: 600_000 });
+}
 
 // A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
 // The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
