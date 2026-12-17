@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { UsageError, exitCodeFor, parseArgs } from './tmp-leak-check.mjs';
+import { EXIT_INTERNAL_ERROR, UsageError, exitCodeFor, parseArgs } from './tmp-leak-check.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./tmp-leak-check.mjs', import.meta.url));
 
@@ -144,6 +144,20 @@ test('SIGTERM sent to the helper reaches the command, the helper exits 143 and t
   assert.equal(existsSync(r.privateDir), false);
 });
 
+test('an internal error exits 70 and still prints one JSON line with an error field', () => {
+  const missing = join(SCRATCH, 'no-such-folder');
+  const marker = join(SCRATCH, `ran-${seq++}`);
+  const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(marker)},'')`], { encoding: 'utf8', env: { ...process.env, TMPDIR: missing } });
+  assert.equal(r.status, 70, r.stderr);
+  const lines = r.stdout.split('\n').filter(Boolean);
+  assert.equal(lines.length, 1, r.stdout);
+  const out = JSON.parse(lines[0]);
+  assert.deepEqual(out.leaked, []);
+  assert.match(out.error, /ENOENT/);
+  assert.match(r.stderr, /internal error/);
+  assert.equal(existsSync(marker), false, 'the command ran although the private folder could not be created');
+});
+
 test('the command output goes to stderr, so stdout is only the result line', () => {
   const r = spawnSync(process.execPath, [SCRIPT, '--', process.execPath, '-e', "console.log('from the command')"], { encoding: 'utf8' });
   assert.equal(r.stdout, '{ "leaked": [] }\n');
@@ -174,6 +188,8 @@ test('exitCodeFor: a command failure wins over a leak, a leak wins over success'
   assert.equal(exitCodeFor({ code: 5, leaked: ['x'] }), 5);
   assert.equal(exitCodeFor({ code: null, signal: 'SIGKILL', leaked: [] }), 137);
   assert.equal(exitCodeFor({ spawnFailed: true, leaked: [] }), 127);
+  assert.equal(exitCodeFor({ error: 'x', code: 7, leaked: ['y'] }), EXIT_INTERNAL_ERROR);
+  assert.equal(EXIT_INTERNAL_ERROR, 70);
 });
 
 // #353: the Python factory suites made temp folders with tempfile.mkdtemp() and never removed them.

@@ -10,7 +10,9 @@
 //
 // Exit code: the command's own code when it is non-zero (128 plus the signal number when a signal
 // ended it, 127 when it could not be started), else 1 when anything leaked, else 0. Exit 2 for a
-// usage error. A private folder, not a before/after count of the shared TMPDIR, because other
+// usage error. Exit 70 when the helper itself failed (it could not create, list or remove its
+// private folder): the line on stdout then also carries an "error" field, and 70 wins over the
+// command's own code because the leak list cannot be trusted. A private folder, not a before/after count of the shared TMPDIR, because other
 // sessions run the same suites on the same machine at the same time.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -31,7 +33,10 @@ export function parseArgs(argv) {
   return command;
 }
 
-export function exitCodeFor({ code, signal, leaked, spawnFailed }) {
+export const EXIT_INTERNAL_ERROR = 70;
+
+export function exitCodeFor({ code, signal, leaked, spawnFailed, error }) {
+  if (error) return EXIT_INTERNAL_ERROR;
   if (spawnFailed) return 127;
   if (signal) return 128 + (constants.signals[signal] ?? 0);
   if (code) return code;
@@ -72,15 +77,29 @@ export async function main(argv) {
   };
   for (const s of FORWARDED) process.on(s, onSignal);
   try {
-    const privateDir = mkdtempSync(join(tmpdir(), 'tmp-leak-check-'));
+    let privateDir;
     let leaked = [];
-    let result;
+    let result = {};
+    let error = null;
     try {
+      privateDir = mkdtempSync(join(tmpdir(), 'tmp-leak-check-'));
       // A signal that came before the command started means nobody wants it to run.
       result = state.signal ? { signal: state.signal } : await runCommand(command, privateDir, state);
       leaked = readdirSync(privateDir).sort();
-    } finally {
-      rmSync(privateDir, { recursive: true, force: true });
+    } catch (err) {
+      error = err.message;
+    }
+    if (privateDir) {
+      try {
+        rmSync(privateDir, { recursive: true, force: true });
+      } catch (err) {
+        error ??= `cannot remove ${privateDir}: ${err.message}`;
+      }
+    }
+    if (error) {
+      process.stderr.write(`tmp-leak-check: internal error: ${error}\n`);
+      process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)}, "error": ${JSON.stringify(error)} }\n`);
+      return exitCodeFor({ error });
     }
     process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)} }\n`);
     return exitCodeFor({ ...result, leaked });
