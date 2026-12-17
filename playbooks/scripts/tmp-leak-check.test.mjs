@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { UsageError, exitCodeFor, parseArgs } from './tmp-leak-check.mjs';
 
@@ -108,6 +108,40 @@ test('it runs the command when the script is started through a symlink', () => {
     assert.equal(r.status, 0);
     assert.equal(r.stdout, '{ "leaked": [] }\n');
   }
+});
+
+// Starts the helper over a node child that records when it gets SIGTERM, waits until the child is
+// running, and sends SIGTERM to the helper (not to the child).
+async function terminateHelperWhileChildRuns() {
+  const ready = join(SCRATCH, `ready-${seq++}`);
+  const got = join(SCRATCH, `got-${seq++}`);
+  const where = join(SCRATCH, `where-${seq++}`);
+  const body = `const fs=require('fs');fs.writeFileSync(${JSON.stringify(where)},process.env.TMPDIR);`
+    + `process.once('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(got)},'SIGTERM');process.kill(process.pid,'SIGTERM');});`
+    + `fs.mkdirSync(require('path').join(process.env.TMPDIR,'half-done'));fs.writeFileSync(${JSON.stringify(ready)},'');setInterval(()=>{},1000);`;
+  const helper = spawn(process.execPath, [SCRIPT, '--', process.execPath, '-e', body], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  helper.stdout.on('data', (d) => { stdout += d; });
+  helper.stderr.on('data', (d) => { stderr += d; });
+  const closed = new Promise((resolve) => helper.on('close', (code, signal) => resolve({ code, signal })));
+  const giveUp = setTimeout(() => helper.kill('SIGKILL'), 30_000);
+  try {
+    while (!existsSync(ready) && helper.exitCode === null) await new Promise((r) => setTimeout(r, 20));
+    helper.kill('SIGTERM');
+    const { code, signal } = await closed;
+    return { code, signal, stdout, stderr, childGotSigterm: existsSync(got), privateDir: readFileSync(where, 'utf8') };
+  } finally {
+    clearTimeout(giveUp);
+  }
+}
+
+test('SIGTERM sent to the helper reaches the command, the helper exits 143 and the private folder is removed', async () => {
+  const r = await terminateHelperWhileChildRuns();
+  assert.equal(r.childGotSigterm, true, `the command never saw SIGTERM; helper stderr: ${r.stderr}`);
+  assert.equal(r.code, 143, `signal ${r.signal}, stderr: ${r.stderr}`);
+  assert.equal(r.stdout, '{ "leaked": ["half-done"] }\n');
+  assert.equal(existsSync(r.privateDir), false);
 });
 
 test('the command output goes to stderr, so stdout is only the result line', () => {

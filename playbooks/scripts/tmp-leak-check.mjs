@@ -38,22 +38,18 @@ export function exitCodeFor({ code, signal, leaked, spawnFailed }) {
   return leaked.length > 0 ? 1 : 0;
 }
 
-function runCommand(command, privateDir) {
+// `state.child` is set once the command is running; `state.signal` is the first signal the helper got.
+function runCommand(command, privateDir, state) {
   return new Promise((resolve) => {
     const env = { ...process.env, TMPDIR: privateDir, TMP: privateDir, TEMP: privateDir };
     // stdout of the command goes to our stderr, so our stdout is only the result line.
     const child = spawn(command[0], command.slice(1), { env, stdio: ['inherit', 2, 'inherit'] });
-    const forward = (signal) => child.kill(signal);
-    for (const s of FORWARDED) process.on(s, forward);
-    const done = (result) => {
-      for (const s of FORWARDED) process.off(s, forward);
-      resolve(result);
-    };
+    state.child = child;
     child.on('error', (err) => {
       process.stderr.write(`tmp-leak-check: cannot start ${command[0]}: ${err.message}\n`);
-      done({ spawnFailed: true });
+      resolve({ spawnFailed: true });
     });
-    child.on('close', (code, signal) => done({ code, signal }));
+    child.on('close', (code, signal) => resolve({ code, signal }));
   });
 }
 
@@ -66,17 +62,31 @@ export async function main(argv) {
     process.stderr.write(`${err.message}\n`);
     return 2;
   }
-  const privateDir = mkdtempSync(join(tmpdir(), 'tmp-leak-check-'));
-  let leaked = [];
-  let result;
+  // The handlers stay installed until cleanup has finished, so a signal that arrives after the
+  // command exited cannot kill the helper in the middle of removing the private folder.
+  const state = { child: null, signal: null };
+  const onSignal = (signal) => {
+    state.signal ??= signal;
+    const { child } = state;
+    if (child && child.exitCode === null && child.signalCode === null) child.kill(signal);
+  };
+  for (const s of FORWARDED) process.on(s, onSignal);
   try {
-    result = await runCommand(command, privateDir);
-    leaked = readdirSync(privateDir).sort();
+    const privateDir = mkdtempSync(join(tmpdir(), 'tmp-leak-check-'));
+    let leaked = [];
+    let result;
+    try {
+      // A signal that came before the command started means nobody wants it to run.
+      result = state.signal ? { signal: state.signal } : await runCommand(command, privateDir, state);
+      leaked = readdirSync(privateDir).sort();
+    } finally {
+      rmSync(privateDir, { recursive: true, force: true });
+    }
+    process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)} }\n`);
+    return exitCodeFor({ ...result, leaked });
   } finally {
-    rmSync(privateDir, { recursive: true, force: true });
+    for (const s of FORWARDED) process.off(s, onSignal);
   }
-  process.stdout.write(`{ "leaked": ${JSON.stringify(leaked)} }\n`);
-  return exitCodeFor({ ...result, leaked });
 }
 
 // argv[1] may reach the script through a symlink; import.meta.url is already the real path. A plain
