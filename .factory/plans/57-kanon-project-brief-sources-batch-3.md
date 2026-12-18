@@ -41,7 +41,7 @@ The issue body says "the last 14 briefs". The owner's boundary comment on #57 of
 - If batch 3 needs a new `##` section in the DC family: the section object goes in `domain-correctness.json`, and its heading goes in the generated `domain-correctness.md` and in `kanon/scripts/fixtures/domain-correctness.base.md`, because the base-fixture test compares them. No section is created by this plan; decision 3 allows one only when an idea fits none of the eight.
 - Open follow-ups at 6fd66bd, all OPEN: #350, #351, #354, #355, #368, #377, #378 and #379.
 - Recipe: `.factory/recipe.yml` has 1 setup step (`kanon-compile-deps`) and 23 checks. The catalog ones are `kanon-catalog-check` (`catalog.mjs check --base origin/main`) and `kanon-catalog-tests`; `kanon-compile-prove` needs the network.
-- Text availability for mapping: the three published briefs are read in full through the MCP and also exist in the vault; the nine scheduled briefs exist only in the vault. The MCP and vault texts of the published briefs share about 84 to 91 percent of their 6-word runs; the rest is vault front matter, introduction and related-links blocks that the MCP does not return.
+- Text availability for mapping: the three published briefs are read in full through the MCP and also exist in the vault; the nine scheduled briefs exist only in the vault. The MCP and vault texts of the published briefs share about 84 to 91 percent of their 6-word runs; the rest is vault front matter, introduction and related-links blocks that the MCP does not return. The Commission tracker is mapped from its vault text (decision 6).
 
 ## Briefs in scope
 
@@ -139,10 +139,9 @@ Estimate basis, from batches 1 and 2: a DC candidate costs about 21.5 changed li
 - A new family, and so any change to `families.json`, the php-kanon `SKILL.md` or the pin at `catalog.test.mjs:831`.
 - Copying any brief text into the repo, the PR or an issue.
 
-## Open questions for the owner
+## Owner decisions at plan approval (2026-12-18)
 
-None of the four owner decisions are open. Three points the facts above do not settle:
-
-1. Overlap scan source for the three published briefs: the MCP text and the vault text differ by about 9 to 16 percent of 6-word runs (vault front matter, introduction and related links). The plan scans both. Confirm that the vault-only blocks count as brief text for the scan.
-2. A scheduled brief's `description` and `summary` are already returned by the MCP before publication. The plan treats them like any other brief text for the scan and the mapping. Confirm, or say they may be quoted as titles are.
-3. If a scheduled brief changes before it publishes, the plan re-maps only the changed parts after the release date. If a brief is moved to a later date or unpublished, say whether the PR waits for it, drops it with a listing (as #376 decision 12 does for an unpublished brief), or splits the late briefs into a follow-up.
+5. The plan is approved as drafted.
+6. The private copy of the Commission tracker brief used for mapping and the overlap scan is the vault text, because the MCP copy was retyped and not exact. The MCP is re-read on the day the PR opens for status and title.
+7. Overlap scan scope: every brief text counts, including the vault front matter, introduction and related-links blocks of the published briefs and the MCP summary and description of the scheduled briefs.
+8. If a scheduled brief moves to a later date or is unpublished before 2027-01-21, the run brings the facts to the owner; there is no standing rule.
