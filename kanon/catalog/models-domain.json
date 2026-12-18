@@ -173,7 +173,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
-            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },
@@ -233,7 +234,18 @@
             "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
             "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
             "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -437,7 +449,10 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         }
@@ -818,7 +833,20 @@
             "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
             "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
             "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
-            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform"
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Supporters-Only Library https://codyssey.dev/projects/build-a-supporters-only-library",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -837,7 +865,8 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
-            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
           ],
           "status": "active"
         },
@@ -1030,7 +1059,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         }

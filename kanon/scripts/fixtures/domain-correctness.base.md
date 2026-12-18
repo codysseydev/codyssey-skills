@@ -15,3 +15,5 @@ Applies to: code that handles money, time, scarce capacity, retried or repeated 
 ## Money arithmetic and records
 
 ## Ledgers and reconciliation
+
+## Availability and pausing
