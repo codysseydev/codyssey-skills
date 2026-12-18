@@ -60,15 +60,16 @@ Five folders, five different jobs:
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
   of every rule.
-- `typescript-kanon`: the TypeScript rules shared by `node-kanon` and `nextjs-kanon`
-  (once #273 lands), the ones that hold in any TypeScript codebase, such as strict mode and
+- `typescript-kanon`: the TypeScript rules shared by `node-kanon` and, once #273 lands,
+  `nextjs-kanon`, the ones that hold in any TypeScript codebase, such as strict mode and
   `import type`. It sits above `core-kanon` and can be loaded alone with `/typescript-kanon`. The four rule files
   (`ts-types.md`, `ts-tests.md`, `ts-design.md`, `ts-tooling.md`) are stubs, filled by #269.
   `references/index.md` holds the extraction map: for each of 72 `nextjs-kanon` rules, whether
   it is copied here under a new id, goes to `core-kanon` or stays in `nextjs-kanon`.
 - `node-kanon`: the Node.js backend rules, layer 3 above `core-kanon` and `typescript-kanon`. It
-  can be loaded alone with `/node-kanon`. The eight rule files (`architecture`, `isolation`, `http`,
-  `persistence`, `reliability`, `security`, `testing`, `tooling`) hold scope and headings only, filled by
+  can be loaded alone with `/node-kanon`. The eight rule files (`node-architecture.md`, `node-isolation.md`,
+  `node-http.md`, `node-persistence.md`, `node-reliability.md`, `node-security.md`,
+  `node-testing.md`, `node-tooling.md`) hold scope and headings only, filled by
   #275, #276, #277, #278, #279, #280, #281 and #282.
 - `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app
   against `nextjs-kanon`: it routes each changed file by the rule files' `paths:` globs, runs

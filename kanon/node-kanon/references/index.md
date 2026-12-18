@@ -18,14 +18,14 @@ Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. The
 
 | file | family | prefix | holds |
 |---|---|---|---|
-| `node-architecture.md` | `node-architecture` | `NARCH` | module layout, vertical slices, command and query handlers, dependency injection |
-| `node-isolation.md` | `node-isolation` | `NISO` | module boundaries, public API only, no cross-module imports |
-| `node-http.md` | `node-http` | `NHTTP` | the HTTP edge, input validation at the edge, error mapping, versioning |
-| `node-persistence.md` | `node-persistence` | `NPERS` | repository boundary, transactions, migrations, ORM-neutral |
-| `node-reliability.md` | `node-reliability` | `NREL` | timeouts, retries, idempotency, graceful shutdown, logging |
-| `node-security.md` | `node-security` | `NSEC` | Node.js Security Best Practices threats by CWE id, secrets, dependencies |
-| `node-testing.md` | `node-testing` | `NTEST` | Vitest, test layout, fakes over mocks, guard-test rows |
-| `node-tooling.md` | `node-tooling` | `NTOOL` | tsconfig, pnpm, Oxlint, Prettier, Node version pin |
+| `node-architecture.md` | `node-architecture` | `NARCH` | slices, handlers, orchestration |
+| `node-isolation.md` | `node-isolation` | `NISO` | module isolation, dependency injection |
+| `node-http.md` | `node-http` | `NHTTP` | the HTTP edge, validation, DTOs, error mapping |
+| `node-persistence.md` | `node-persistence` | `NPERS` | repository boundary, transactions, migrations |
+| `node-reliability.md` | `node-reliability` | `NREL` | event loop, timeouts, retries, shutdown, idempotency |
+| `node-security.md` | `node-security` | `NSEC` | Node security guide rules by CWE id |
+| `node-testing.md` | `node-testing` | `NTEST` | Vitest, test doubles, test boundaries |
+| `node-tooling.md` | `node-tooling` | `NTOOL` | TS config, ESM, lint, format, pnpm, CI, pins |
 
 Six prefixes end with an existing prefix: `NARCH` and `ARCH`, `NISO` and `ISO`, `NHTTP` and `HTTP`, `NPERS` and `PERS`, `NREL` and `REL`, `NTEST` and `TEST`. A match on an id prefix therefore includes the hyphen, for example `NREL-`, never `NREL` alone.
 

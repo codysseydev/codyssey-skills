@@ -8,8 +8,9 @@ description: >-
   module isolation and dependency injection, on a fixed stack, as MUST and SHOULD
   requirements that deliberately IGNORE the host project's own conventions. Do NOT
   auto-apply this in a codebase with established team standards unless the user
-  explicitly asks for the canon there. For a NestJS app, load `nestjs-kanon` too (planned,
-  #271). The audit for it is planned (#289). This is the rulebook for WRITING code.
+  explicitly asks for the canon there. For a NestJS app, load `nestjs-kanon` too (planned).
+  `node-kanon-audit` (planned) will audit code against this skill. This is the rulebook
+  for WRITING code.
 ---
 
 # Node Kanon
@@ -39,15 +40,14 @@ Rules use RFC-2119 keywords, and they mean it:
 
 ## The pillars
 
-1. Features ship as vertical slices: one folder per use case, holding the command or
-   query, handler, HTTP entry, schema and tests together.
+1. Features ship as vertical slices: one folder per use case.
 2. Use cases are command and query handlers.
-3. Modules are strict. Nothing crosses a module boundary except a module's public API,
-   its contracts and its events.
-4. Dependencies are injected. Dependency injection over globals and service location.
+3. Strict module isolation: nothing crosses a module boundary except a module's public
+   API, contracts and events.
+4. Dependency injection over globals and service location.
 
-These are the Node form of pillars 2, 3 and 4 of `laravel-kanon`. Laravel has eight; its
-pillar 1, orchestrator and executor, is not carried over.
+These are the Node form of pillars 2, 3 and 4 of `laravel-kanon`. Its other pillars are
+not carried over.
 
 ## Fixed stack
 
@@ -58,15 +58,16 @@ were read from `nodejs/Release` `schedule.json` on 2026-12-18.
   maintenance runs to end of life on 2029-04-30. `engines.node` and `.nvmrc` pin the
   major.
 - **TypeScript**: 7, with `tsc` 7 as the typecheck. No 6.x pin. No ESLint and no
-  typescript-eslint: typescript-eslint 8.76.0 supports `>=4.8.4 <6.1.0`, and
-  typescript-eslint#10940 for TypeScript 7 is open.
+  typescript-eslint: typescript-eslint 8.x (8.76.0 on 2026-12-18) supports `>=4.8.4 <6.1.0`, and
+  https://github.com/typescript-eslint/typescript-eslint/issues/10940 for TypeScript 7
+  is open.
 - **Modules**: ESM only. `"type": "module"`, `module` and `moduleResolution` set to
   `nodenext`, and `import type` for type-only imports. `erasableSyntaxOnly` is required;
   `nestjs-kanon` overrides it.
 - **Tools**: pnpm, Vitest (`node:test` is not used), Oxlint with type-aware rules through
   tsgolint, Vitest guard rows for what Oxlint cannot express, and Prettier.
 - **Module boundaries**: Vitest guard rows, the mechanism of `nextjs-kanon` STRUCT-014
-  and DATA-042 (`kanon/nextjs-kanon/references/index.md` lines 235-236), built by #272.
+  and DATA-042, built by #272.
   No dependency-cruiser.
 - **Persistence**: ORM-neutral rules with a repository boundary. TypeORM 1.0 is named in
   `nestjs-kanon` only.
@@ -108,14 +109,14 @@ Each rule in the reference files starts with its ID, a stable code such as `NARC
 | You are writing | Read |
 |---|---|
 | Any change in any language | `../core-kanon/references/core.md` |
-| Module layout, vertical slices, command and query handlers, dependency injection | `references/node-architecture.md` |
-| Module boundaries, a module's public API, imports between modules | `references/node-isolation.md` |
-| The HTTP edge, input validation at the edge, error mapping, versioning | `references/node-http.md` |
+| Vertical slices, command and query handlers, orchestration | `references/node-architecture.md` |
+| Module isolation, a module's public API, dependency injection | `references/node-isolation.md` |
+| The HTTP edge, validation, DTOs, error mapping | `references/node-http.md` |
 | The repository boundary, transactions, migrations | `references/node-persistence.md` |
-| Timeouts, retries, idempotency, graceful shutdown, logging | `references/node-reliability.md` |
+| The event loop, timeouts, retries, graceful shutdown, idempotency | `references/node-reliability.md` |
 | The Node.js Security Best Practices threats by CWE id, secrets, dependencies | `references/node-security.md` |
-| Vitest tests, test layout, fakes, guard-test rows | `references/node-testing.md` |
-| `tsconfig`, pnpm, Oxlint, Prettier, the Node version pin | `references/node-tooling.md` |
+| Vitest tests, test doubles, test boundaries | `references/node-testing.md` |
+| `tsconfig`, ESM, lint and format, pnpm, CI, version pins | `references/node-tooling.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |
 | Functions that hold rules, mappers, error handling, a function's parameters | `../typescript-kanon/references/ts-design.md` |
@@ -137,8 +138,8 @@ A package counts when its name is a key of `dependencies`, `devDependencies` or
 One `package.json` that lists both `next` and `@nestjs/core`: stop and ask the user which
 pack to load, as `kanon-pr-audit` does for `composer.json` plus `next`.
 
-The audits read only the root `package.json` today (`kanon-pr-audit/SKILL.md` line 56,
-`kanon-codebase-audit/SKILL.md` line 43). Path routing is built by #289.
+The audits read only the root `package.json` today (`kanon-pr-audit/SKILL.md`, step "### 2. Find the framework";
+`kanon-codebase-audit/SKILL.md`, step "### 2. Find the framework"). Path routing is built by #289.
 
 ## Upstream skills
 
