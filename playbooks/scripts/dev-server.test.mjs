@@ -61,7 +61,17 @@ function fakeWorld({ table = REAL_TREE, listening = { 3000: [102] }, cwds = { 10
   return w;
 }
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'dev-server-test-'));
+// The folders tmp() makes are removed in one `after`, also when a test fails. A real-process scenario
+// that starts a server tracks its root with trackRoot() as well, so cleanup() can find the pids first.
+const madeFolders = [];
+const tmp = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dev-server-test-'));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 const opts = (over = {}) => ({
   port: 3000, timeoutS: 5, graceMs: 1000, worktrees: WT_ROOT, locks: '/nonexistent', ports: '/nonexistent', command: ['pnpm', 'dev'], ...over,
 });

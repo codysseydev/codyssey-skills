@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,11 +6,22 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
+
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'run-cost.mjs');
 const SID = 'aaaaaaaa-0000-4000-8000-000000000001';
 
 function fixture() {
-  const home = mkdtempSync(join(tmpdir(), 'runcost-'));
+  const home = makeTmp('runcost-');
   const project = join(home, '.claude', 'projects', '-work-repo');
   mkdirSync(project, { recursive: true });
   return { home, project, stateDir: join(home, 'state'), main: join(project, `${SID}.jsonl`) };

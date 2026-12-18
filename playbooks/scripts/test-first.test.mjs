@@ -1,11 +1,22 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isTestFile, isValidFailure, runCommand, subjectMatches, tailLines } from './test-first.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'test-first.mjs');
 const CMD = 'sh tests/check.sh';
 
@@ -28,7 +39,7 @@ function commit(dir, subject, files) {
 // A repo on branch `fix` with origin/main at the first commit. src/value.txt holds the value the
 // test script checks.
 function repo() {
-  const dir = mkdtempSync(join(tmpdir(), 'testfirst-'));
+  const dir = makeTmp('testfirst-');
   git(dir, 'init', '-q', '-b', 'main');
   commit(dir, 'base', { 'src/value.txt': 'bad\n', 'README.md': 'x\n' });
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -318,7 +329,7 @@ test('--base starting with a dash is rejected', () => {
 
 // A fake `docker` on PATH: `ps` prints one container id, every call is logged.
 function fakeDocker() {
-  const bin = mkdtempSync(join(tmpdir(), 'fakedocker-'));
+  const bin = makeTmp('fakedocker-');
   const log = join(bin, 'calls.log');
   writeFileSync(join(bin, 'docker'), `#!/bin/sh\necho "$@" >> "${log}"\n[ "$1" = ps ] && echo abc123\nexit 0\n`);
   chmodSync(join(bin, 'docker'), 0o755);
