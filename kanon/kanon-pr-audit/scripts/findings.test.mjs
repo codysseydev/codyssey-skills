@@ -42,7 +42,7 @@ const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
 const cli = (argv, options) => main(['--families', 'orchestration-di', ...argv], options);
 const rules = parseRules([coreRefs, phpRefs, laravelRefs, symfonyRefs]);
-const lines = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
+const { lines } = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
 const run = (yml, framework = 'laravel', input = lines) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
   return {
@@ -185,6 +185,65 @@ test('a malformed auditor line is an error naming the input file and line, exit 
     console.error = quiet;
   }
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":"3","why":"w","fix":"f"}\n', 'x.jsonl'), /x\.jsonl line 1: "line"/);
+});
+
+const finding = (id) => JSON.stringify({ id, file: 'app/A.php', line: 3, why: 'w', fix: 'f' });
+const cleanRun = (t, families, input) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const inputFile = path.join(dir, 'auditor.jsonl');
+  writeFileSync(inputFile, input);
+  const outJson = path.join(dir, 'f.json');
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const code = main([
+      '--families', families, '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs,
+      '--base', 'b', '--head', 'h', '--input', inputFile, '--out-json', outJson, '--out-report', path.join(dir, 'r.md'),
+    ]);
+    return { code, findings: existsSync(outJson) ? JSON.parse(readFileSync(outJson, 'utf8')).findings : null };
+  } finally {
+    console.error = quiet;
+  }
+};
+
+test('a clean line alone is zero findings, exit 0', (t) => {
+  const { code, findings } = cleanRun(t, 'reliability', '{"clean": true, "family": "reliability"}\n');
+  assert.equal(code, 0);
+  assert.equal(findings.length, 0);
+});
+
+test('a clean line plus a finding of the same family exits 2', (t) => {
+  assert.equal(rules.get('REL-001').family, 'reliability');
+  const { code } = cleanRun(t, 'reliability', `{"clean":true,"family":"reliability"}\n${finding('REL-001')}\n`);
+  assert.equal(code, 2);
+});
+
+test('a clean line for one family beside a finding of another audited family is a normal run', (t) => {
+  assert.equal(rules.get('ORCH-008').family, 'orchestration-di');
+  const { code, findings } = cleanRun(t, 'reliability,orchestration-di', `{"clean":true,"family":"reliability"}\n${finding('ORCH-008')}\n`);
+  assert.equal(code, 0);
+  assert.equal(findings.length, 1);
+});
+
+test('prose from an auditor still exits 2', (t) => {
+  const prose = 'No violations found. REL-001 applies only to batch imports and bulk jobs processing many records; neither assigned file does that.\n';
+  assert.equal(cleanRun(t, 'reliability', prose).code, 2);
+});
+
+test('a malformed clean line throws from readAuditorLines', () => {
+  assert.throws(() => readAuditorLines('{"clean": false, "family": "x"}\n', 'x.jsonl'), /x\.jsonl line 1: "clean" must be true/);
+  assert.throws(() => readAuditorLines('{"clean": true}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line needs "family"/);
+  assert.throws(() => readAuditorLines('{"clean": true, "family": ""}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line needs "family"/);
+  assert.throws(() => readAuditorLines('{"clean": true, "family": "x", "id": "REL-001"}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line holds only "clean" and "family", not "id"/);
+  const ok = readAuditorLines('{"clean": true, "family": "x"}\n', 'x.jsonl');
+  assert.deepEqual(ok.lines, []);
+  assert.deepEqual(ok.cleanFamilies, ['x']);
+});
+
+test('a clean line for a family not in --families exits 2', (t) => {
+  assert.equal(cleanRun(t, 'reliability', '{"clean":true,"family":"php-core"}\n').code, 2);
+  assert.equal(cleanRun(t, 'none', '{"clean":true,"family":"reliability"}\n').code, 2);
 });
 
 test('parity: every active catalog entry parses to the catalog keyword and family', () => {
@@ -858,7 +917,7 @@ test('L6: line must be 1 or more, and a leading ./ is removed from file for the 
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":0,"why":"w","fix":"f"}\n', 'x.jsonl'), /x\.jsonl line 1: "line" must be an integer of 1 or more/);
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":-2,"why":"w","fix":"f"}\n', 'x.jsonl'), /"line"/);
   const parsed = readAuditorLines('{"id":"ORCH-008","file":"./app/A/B.php","line":3,"why":"w","fix":"f"}\n', 'x.jsonl');
-  assert.equal(parsed[0].file, 'app/A/B.php');
+  assert.equal(parsed.lines[0].file, 'app/A/B.php');
   const input = [
     { id: 'ORCH-008', file: './app/A/B.php', line: 3, why: 'w', fix: 'f' },
     { id: 'ORCH-008', file: 'app/A/B.php', line: 3, why: 'w', fix: 'f' },

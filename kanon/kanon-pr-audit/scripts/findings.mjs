@@ -360,9 +360,10 @@ export function severityOf(keyword, justification) {
 
 const normalizeFile = (file) => file.replace(/^(?:\.\/)+/, '');
 
-// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number.
+// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number. A clean line {"clean":true,"family":...} is no finding. Returns { lines, cleanFamilies }: the finding lines and the families that sent a clean line.
 export function readAuditorLines(text, file) {
-  const out = [];
+  const lines = [];
+  const cleanFamilies = [];
   for (const [i, raw] of text.split('\n').entries()) {
     if (raw.trim() === '') continue;
     const where = `${file} line ${i + 1}`;
@@ -373,6 +374,14 @@ export function readAuditorLines(text, file) {
       throw new Error(`${where}: not valid JSON: ${error.message}`);
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where}: expected a JSON object`);
+    if ('clean' in value) {
+      if (value.clean !== true) throw new Error(`${where}: "clean" must be true`);
+      if (typeof value.family !== 'string' || value.family === '') throw new Error(`${where}: a clean line needs "family" as a non-empty string`);
+      const extra = Object.keys(value).filter((k) => k !== 'clean' && k !== 'family');
+      if (extra.length > 0) throw new Error(`${where}: a clean line holds only "clean" and "family", not ${extra.map((k) => `"${k}"`).join(', ')}`);
+      cleanFamilies.push(value.family);
+      continue;
+    }
     for (const key of ['id', 'file', 'why', 'fix']) {
       if (typeof value[key] !== 'string' || value[key] === '') throw new Error(`${where}: "${key}" must be a non-empty string`);
     }
@@ -381,9 +390,9 @@ export function readAuditorLines(text, file) {
     if (value.file === '') throw new Error(`${where}: "file" must be a path`);
     if ('justification' in value && typeof value.justification !== 'string') throw new Error(`${where}: "justification" must be a string`);
     if ('keyword' in value && typeof value.keyword !== 'string') throw new Error(`${where}: "keyword" must be a string`);
-    out.push(value);
+    lines.push(value);
   }
-  return out;
+  return { lines, cleanFamilies };
 }
 
 // Families present in the loaded references.
@@ -650,9 +659,20 @@ function run(argv, options) {
         if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
       }
     }
-    const lines = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
+    const { lines, cleanFamilies } = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
     if (args.familyList.length === 0 && lines.length > 0) {
       throw new Error(`${args.input} has ${lines.length} finding line(s) while --families is none: no family was audited`);
+    }
+    for (const family of cleanFamilies) {
+      if (!args.familyList.includes(family)) {
+        throw new Error(`${args.input} has a clean line for family "${family}", which is not in --families (${args.familyList.join(', ') || 'none'}): no such family was audited`);
+      }
+    }
+    for (const line of lines) {
+      const family = rules.get(line.id)?.family;
+      if (family !== undefined && cleanFamilies.includes(family)) {
+        throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
+      }
     }
     result = buildFindings({
       framework: args.framework,
