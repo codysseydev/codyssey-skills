@@ -42,7 +42,7 @@ const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
 const cli = (argv, options) => main(['--families', 'orchestration-di', ...argv], options);
 const rules = parseRules([coreRefs, phpRefs, laravelRefs, symfonyRefs]);
-const lines = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
+const { lines } = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
 const run = (yml, framework = 'laravel', input = lines) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
   return {
@@ -237,7 +237,7 @@ test('a malformed clean line throws from readAuditorLines', () => {
   assert.throws(() => readAuditorLines('{"clean": true, "family": ""}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line needs "family"/);
   assert.throws(() => readAuditorLines('{"clean": true, "family": "x", "id": "REL-001"}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line holds only "clean" and "family", not "id"/);
   const ok = readAuditorLines('{"clean": true, "family": "x"}\n', 'x.jsonl');
-  assert.deepEqual(ok, []);
+  assert.deepEqual(ok.lines, []);
   assert.deepEqual(ok.cleanFamilies, ['x']);
 });
 
@@ -917,7 +917,7 @@ test('L6: line must be 1 or more, and a leading ./ is removed from file for the 
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":0,"why":"w","fix":"f"}\n', 'x.jsonl'), /x\.jsonl line 1: "line" must be an integer of 1 or more/);
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":-2,"why":"w","fix":"f"}\n', 'x.jsonl'), /"line"/);
   const parsed = readAuditorLines('{"id":"ORCH-008","file":"./app/A/B.php","line":3,"why":"w","fix":"f"}\n', 'x.jsonl');
-  assert.equal(parsed[0].file, 'app/A/B.php');
+  assert.equal(parsed.lines[0].file, 'app/A/B.php');
   const input = [
     { id: 'ORCH-008', file: './app/A/B.php', line: 3, why: 'w', fix: 'f' },
     { id: 'ORCH-008', file: 'app/A/B.php', line: 3, why: 'w', fix: 'f' },
