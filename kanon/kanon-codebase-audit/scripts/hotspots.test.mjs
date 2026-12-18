@@ -936,7 +936,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const dir = fresh('run');
   writeFileSync(path.join(dir, 'auditor.jsonl'), [
     { id: 'TOOLING-001', file: 'package.json', line: 1, why: 'w', fix: 'f' },
-    { id: 'DESIGN-011', file: 'src/lib/api.ts', line: 3, why: 'nested if', fix: 'return early' },
+    { id: 'DESIGN-011', file: 'src/lib/api.ts', line: 1, why: 'nested if', fix: 'return early' },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   assert.ok(Object.hasOwn(coverage.families, 'core'), 'the core layer is routed on a Next.js repo');
   const notes = [
@@ -948,7 +948,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const args = [
     findingsScript, '--framework', 'nextjs', ...refs.flatMap((r) => ['--references', r]),
     '--families', Object.keys(coverage.families).join(','), ...notes.flatMap((n) => ['--note', n]),
-    '--base', coverage.head, '--head', coverage.head, '--input', path.join(dir, 'auditor.jsonl'),
+    '--base', coverage.head, '--head', coverage.head, '--repo', repo, '--input', path.join(dir, 'auditor.jsonl'),
     '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'),
   ];
   const result = spawnSync('node', args, { encoding: 'utf8' });
