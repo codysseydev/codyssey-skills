@@ -435,6 +435,62 @@ class SignalTest(StepProcessTest):
         self.assertFalse(is_alive(pid), f"the step's child {pid} was left running after SIGINT")
         self.assertEqual(code, 128 + signal.SIGINT)
 
+    def start_marker_script(self, text):
+        """A step that writes one line to a marker file and exits."""
+        d = make_tmp()
+        script = os.path.join(d, "marker.sh")
+        marker = os.path.join(d, "marker")
+        with open(script, "w") as f:
+            f.write(f"echo {text} > {marker}\n")
+        return f"sh {script}", marker
+
+    def start_prove(self, recipe):
+        repo = make_repo(recipe)
+        work = make_tmp()
+        proc = subprocess.Popen([sys.executable, SCRIPT, repo, "--workdir", work], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.addCleanup(proc.communicate)
+        return proc, work
+
+    def wait_exit(self, proc):
+        try:
+            return proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.fail("prove-recipe.py did not exit after the signal")
+
+    def test_signal_teardown_still_runs_and_later_checks_do_not(self):
+        _, run, marker = self.start_script(4715)
+        later, later_marker = self.start_marker_script("later check ran")
+        down, down_marker = self.start_marker_script("teardown ran")
+        recipe = ("version: 1\nchecks:\n  - name: step\n    run: " + run + "\n  - name: later\n    run: " + later
+                  + "\nteardown:\n  - name: down\n    run: " + down + "\n")
+        proc, work = self.start_prove(recipe)
+        pid = int(wait_for(marker))
+        proc.send_signal(signal.SIGTERM)
+        code = self.wait_exit(proc)
+        self.assertTrue(os.path.exists(down_marker), "teardown did not run after SIGTERM")
+        self.assertFalse(os.path.exists(later_marker), "a check after the interrupted one ran")
+        self.assertFalse(is_alive(pid))
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assertEqual(code, 128 + signal.SIGTERM)
+
+    def test_signal_second_signal_stops_a_slow_teardown_and_still_removes_the_clone(self):
+        _, run, marker = self.start_script(4716)
+        _, down_run, down_marker = self.start_script(4717)
+        recipe = ("version: 1\nchecks:\n  - name: step\n    run: " + run
+                  + "\nteardown:\n  - name: down\n    run: " + down_run + "\n")
+        proc, work = self.start_prove(recipe)
+        wait_for(marker)
+        proc.send_signal(signal.SIGTERM)
+        down_pid = int(wait_for(down_marker))
+        self.assertTrue(is_alive(down_pid), "the slow teardown should still be running after the first signal")
+        proc.send_signal(signal.SIGINT)
+        code = self.wait_exit(proc)
+        self.assertFalse(is_alive(down_pid), f"the teardown child {down_pid} was left running after the second signal")
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assertEqual(code, 128 + signal.SIGTERM, "the exit code names the first signal")
+
 
 if __name__ == "__main__":
     unittest.main()
