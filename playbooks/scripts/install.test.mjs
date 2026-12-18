@@ -183,7 +183,7 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
 });
 
 test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
-  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-explain', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'standards-discovery', 'symfony-kanon']);
+  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-explain', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'node-kanon', 'php-kanon', 'standards-discovery', 'symfony-kanon', 'typescript-kanon']);
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
