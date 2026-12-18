@@ -187,3 +187,15 @@ Estimate basis, from batch 1: a DC candidate costs about 21.5 changed lines in t
 ## Open questions for the owner
 
 All seven were answered at plan approval; see decisions 6 to 12.
+
+## Candidate decisions (2026-12-18)
+
+- 29: the Meal platform pair for DC-041 is a strict drop, not a sample break; one #368 note on the DC-041 widening.
+- 30: the Food platform MD-007 row stays a settled departure (#204 item 13).
+- 31: decisions in #56 may keep, reword or reject a candidate; nothing turns active and no audit wiring lands in this PR (keeps decision 10; activation stays in #368).
+- 32: DC-044 to DC-049, DC-051 to DC-064, DC-066 to DC-068 and DC-070 to DC-072 are kept as written (status candidate, no text change); their open questions stay open for activation in #368. Rejected: DC-050 (one client's seat policy, single brief), DC-065 (a modelling choice; a sibling brief in the same theme moves stock in one step), DC-069 (thin; one line goes on #355 under OT-02).
+- 33: the three rejected IDs (DC-050, DC-065, DC-069) are retired and never reused; no renumbering.
+
+Final counts after the decisions: 26 candidates (DC-044 to DC-072 minus DC-050, DC-065 and DC-069). Keyword MUST 2 (DC-044, DC-061), SHOULD NOT 1 (DC-049), SHOULD 23. The 26 candidates carry 52 sources between them.
+
+Related: PR #376, issues #377, #378 and #379. origin/main was merged at 5506251.

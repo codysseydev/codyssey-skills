@@ -685,24 +685,6 @@
           "status": "candidate"
         },
         {
-          "id": "DC-050",
-          "family": "domain-correctness",
-          "scope": "php-core",
-          "keyword": "SHOULD",
-          "rule": "A scarce unit held because of an entitlement (a seat taken by a member) **SHOULD** be released by the system when that entitlement ends.",
-          "checks": [
-            {
-              "tool": "review",
-              "coverage": "Find the seat, slot or credit table that stores a member id and see what frees rows on lapse, refund, dispute or restriction; look for a test that ends the entitlement and checks the unit is free without anyone acting.",
-              "status": "draft"
-            }
-          ],
-          "sources": [
-            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform"
-          ],
-          "status": "candidate"
-        },
-        {
           "id": "DC-051",
           "family": "domain-correctness",
           "scope": "php-core",
@@ -1633,24 +1615,6 @@
           "status": "candidate"
         },
         {
-          "id": "DC-065",
-          "family": "domain-correctness",
-          "scope": "php-core",
-          "keyword": "SHOULD",
-          "rule": "Stock moved between two places **SHOULD** pass through an in-transit state so it is counted at neither place while moving, and a check **SHOULD** show that on-hand plus in-transit never changes by a transfer or a receipt.",
-          "checks": [
-            {
-              "tool": "review",
-              "coverage": "Look for a transfer handler that lowers one location and raises another in one step with no in-transit record, and for a missing conserved-total check in the tests.",
-              "status": "draft"
-            }
-          ],
-          "sources": [
-            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform"
-          ],
-          "status": "candidate"
-        },
-        {
           "id": "DC-066",
           "family": "domain-correctness",
           "scope": "php-core",
@@ -1698,25 +1662,6 @@
             {
               "tool": "review",
               "coverage": "Check that the trace query joins batch-to-lot and batch-to-order rows written at cooking time and never goes through recipe or menu membership; look for a test with two batches of one recipe using different lots that names only the orders of the batch that used the recalled lot.",
-              "status": "draft"
-            }
-          ],
-          "sources": [
-            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
-            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
-          ],
-          "status": "candidate"
-        },
-        {
-          "id": "DC-069",
-          "family": "domain-correctness",
-          "scope": "php-core",
-          "keyword": "SHOULD",
-          "rule": "A lookup by a key the system has never seen **SHOULD** be refused as unknown, so an empty result never means a typo.",
-          "checks": [
-            {
-              "tool": "review",
-              "coverage": "Look for a test where a typo in the lookup key gets a refusal and not an empty list.",
               "status": "draft"
             }
           ],
