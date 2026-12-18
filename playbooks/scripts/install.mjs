@@ -3,7 +3,7 @@
 // ~/.agents/playbooks/, ~/.claude/skills/<name>/ and ~/.claude/scheduled-tasks/<name>/.
 //
 // Usage:
-//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>]
+//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] [--kanon-only]
 //
 // Without --ref it runs `git fetch -q origin` in the checkout and installs origin/main. With
 // --ref it does not fetch. Files come from the commit (`git ls-tree`, `git cat-file`), never from
@@ -11,6 +11,8 @@
 // bytes or its executable bit differ, so a second run with nothing new moves no mtime. The install
 // deletes nothing except the named list of moved files (MOVED_FILES), and only a regular file that
 // sits in real folders inside the skills dir. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
+// The Kanon audit skills also get their own `<skills>/kanon-pr-audit/.installed-sha` and
+// `<skills>/kanon-codebase-audit/.installed-sha` (the sha the Kanon skills are at), written before install.mjs.
 //
 // A task prompt is written only when its task folder exists. Claude Desktop creates that folder
 // when the task is created, so the install updates a task and never creates one. A missing task
@@ -30,11 +32,23 @@
 // does not block it, because that run no longer uses the scripts. Transcripts are read from
 // FACTORY_CLAUDE_PROJECTS (default ~/.claude/projects).
 //
+// A refusal writes nothing else, but it records itself in ~/.agents/playbooks/.install-refused, one JSON
+// object: `wanted` (the sha the install would have installed, found without fetching, or null when the
+// ref does not resolve), `ref`, `fetched` (true when this run fetched before resolving the ref) and
+// `locks`. The Kanon audit skills read it to warn that they run on an older copy. The next full install
+// deletes it. It is not written through a symlinked ~/.agents/playbooks (exit 1).
+//
+// With --kanon-only the install skips both lock checks and installs only the Kanon skills and the
+// standards-discovery snapshot of the Kanon (every `kanon/` entry of the map), then removes the moved
+// files and writes the two audit skills' .installed-sha. It writes nothing in ~/.agents/playbooks (so
+// no .installed-sha and no .install-refused), the scheduled tasks, the session profile or ~/.claude/agents.
+// Kanon files do not touch the scripts a claim uses, so a running lock does not matter.
+//
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
 // FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_CLAUDE_AGENTS_DIR (default
 // ~/.claude/agents), FACTORY_HOME (default ~/.factory; the session profile goes to its session/.claude/).
 // One JSON object on stdout, errors on stderr.
-// Exit 0 installed (also when nothing changed), 1 unexpected error, 2 bad usage, 3 refused.
+// Exit 0 installed (also when nothing changed), 1 unexpected error, 2 bad usage, 3 refused (the refusal file is written).
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
@@ -51,6 +65,7 @@ export const KANON_SNAPSHOT = ['catalog', 'core-kanon/references', 'laravel-kano
 // Files that moved to another skill folder, relative to the skills dir. The install deletes these and nothing else.
 export const MOVED_FILES = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects'];
+export const KANON_AUDIT_SKILLS = ['kanon-pr-audit', 'kanon-codebase-audit'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
@@ -58,8 +73,9 @@ const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 // exact file (`file`) -> its folder, written under its base name.
 // One repo file can match several entries (a Kanon skill's references/ file is in its skill folder and
 // in the standards-discovery snapshot), and it installs to every matching folder.
-export function installMap({ agentsDir, skillsDir, tasksDir, stateDir, claudeAgentsDir }) {
-  return [
+// With kanonOnly, only the entries under `kanon/`.
+export function installMap({ agentsDir, skillsDir, tasksDir, stateDir, claudeAgentsDir }, { kanonOnly = false } = {}) {
+  const map = [
     { prefix: 'playbooks/', dir: join(agentsDir, 'playbooks') },
     ...FACTORY_SKILLS.map((name) => ({ prefix: `factory/${name}/`, dir: join(skillsDir, name) })),
     ...KANON_SKILLS.map((name) => ({ prefix: `kanon/${name}/`, dir: join(skillsDir, name) })),
@@ -69,9 +85,11 @@ export function installMap({ agentsDir, skillsDir, tasksDir, stateDir, claudeAge
     { prefix: 'factory/session/', dir: join(stateDir, 'session', '.claude') },
     { file: 'factory/session/agents/factory-shell.md', dir: claudeAgentsDir },
   ];
+  return kanonOnly ? map.filter((t) => t.prefix?.startsWith('kanon/')) : map;
 }
 
 const shaFile = (d) => join(d.agentsDir, 'playbooks', '.installed-sha');
+const refusedFile = (d) => join(d.agentsDir, 'playbooks', '.install-refused');
 
 // ---------- boundary (git + filesystem + clock) ----------
 
@@ -126,8 +144,8 @@ const isInside = (root, path) => {
 
 // {entries: [{src, dest, mode, blob}], skipped: [dir]}: every file of the commit that the map
 // installs, and each `existingOnly` folder that is missing, whose files are left out.
-export function planInstall(d, { source, sha }) {
-  const map = installMap(d);
+export function planInstall(d, { source, sha, kanonOnly = false }) {
+  const map = installMap(d, { kanonOnly });
   for (const { dir } of map) {
     if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to write through it`);
   }
@@ -197,35 +215,70 @@ function removeMoved({ skillsDir }) {
   return removed;
 }
 
-// -> {status: 'refused', locks} | {status: 'installed', sha, changed: [dest paths], skipped: [dirs], removed: [paths]}
-export function install(d, { source, ref }) {
-  const refusal = () => {
+// Records a refusal in <agentsDir>/playbooks/.install-refused and returns its path.
+function writeRefusal(d, { wanted, ref, fetched, locks }) {
+  const dir = join(d.agentsDir, 'playbooks');
+  if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to write through it`);
+  const bytes = Buffer.from(`${JSON.stringify({ wanted, ref, fetched, locks })}\n`);
+  syncFile(refusedFile(d), bytes, false);
+  return refusedFile(d);
+}
+
+// Deletes .install-refused when it is a regular file and returns its path, or [].
+function removeRefusal(d) {
+  const path = refusedFile(d);
+  if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return [];
+  rmSync(path);
+  return [path];
+}
+
+// -> {status: 'refused', locks, refusalFile}
+//  | {status: 'installed', sha, changed: [dest paths], skipped: [dirs], removed: [paths], kanonOnly?: true}
+// `removed` lists the moved files and, on a full install, a deleted .install-refused.
+export function install(d, { source, ref, kanonOnly = false }) {
+  const resolveSha = (target) => d.git(['-C', source, 'rev-parse', '--verify', `${target}^{commit}`]).toString('utf8').trim();
+  // `wanted` is a function so the sha is only looked up when a refusal needs it.
+  const refusal = (wanted, fetched) => {
+    if (kanonOnly) return undefined;
     const locks = liveLocks(d);
-    return locks.length ? { status: 'refused', locks } : undefined;
+    if (!locks.length) return undefined;
+    return { status: 'refused', locks, refusalFile: writeRefusal(d, { wanted: wanted(), ref: ref ?? DEFAULT_REF, fetched, locks }) };
   };
-  const first = refusal();
+  // The first check runs before any fetch, so `wanted` is what the checkout already has for the ref, or null.
+  const first = refusal(() => {
+    try {
+      return resolveSha(ref ?? DEFAULT_REF);
+    } catch {
+      return null;
+    }
+  }, false);
   if (first) return first;
   let target = ref;
+  let fetched = false;
   if (target === undefined) {
     d.git(['-C', source, 'fetch', '-q', 'origin']);
+    fetched = true;
     target = DEFAULT_REF;
   }
-  const sha = d.git(['-C', source, 'rev-parse', '--verify', `${target}^{commit}`]).toString('utf8').trim();
-  const second = refusal();
+  const sha = resolveSha(target);
+  const second = refusal(() => sha, fetched);
   if (second) return second;
-  const { entries, skipped } = planInstall(d, { source, sha });
+  const { entries, skipped } = planInstall(d, { source, sha, kanonOnly });
   // Every blob is read before the first write, so a git failure leaves the install untouched.
   // install.mjs is written after every other file: the new one imports exports that only the new
   // pick-up.mjs has, so a failure between the two writes must not leave a new installer on old scripts.
   const items = entries
     .map((e) => ({ e, bytes: d.git(['-C', source, 'cat-file', 'blob', e.blob]) }))
+    .concat(KANON_AUDIT_SKILLS.map((name) => ({ e: { src: '', dest: join(d.skillsDir, name, '.installed-sha'), mode: '100644' }, bytes: Buffer.from(`${sha}\n`) })))
     .sort((a, b) => (a.e.src === INSTALLER_SRC) - (b.e.src === INSTALLER_SRC));
   const changed = [];
   for (const { e, bytes } of items) {
     if (syncFile(e.dest, bytes, e.mode === '100755')) changed.push(e.dest);
   }
   const removed = removeMoved(d);
+  if (kanonOnly) return { status: 'installed', sha, changed, skipped, removed, kanonOnly: true };
   if (syncFile(shaFile(d), Buffer.from(`${sha}\n`), false)) changed.push(shaFile(d));
+  removed.push(...removeRefusal(d));
   return { status: 'installed', sha, changed, skipped, removed };
 }
 
@@ -239,7 +292,8 @@ export function parseArgs(argv) {
       if (i + 1 >= argv.length) throw new UsageError(`${f} needs a value`);
       return argv[++i];
     };
-    if (f === '--source') o.source = resolve(val());
+    if (f === '--kanon-only') o.kanonOnly = true;
+    else if (f === '--source') o.source = resolve(val());
     else if (f === '--ref') {
       o.ref = val();
       if (!o.ref || o.ref.startsWith('-')) throw new UsageError(`bad ref: ${o.ref}`);
@@ -259,7 +313,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
     const result = main(process.argv.slice(2));
     console.log(JSON.stringify(result));
     if (result.status === 'refused') {
-      console.error(`install refused: live claim locks, nothing written: ${result.locks.join(', ')}`);
+      console.error(`install refused: live claim locks: ${result.locks.join(', ')}; recorded in ${result.refusalFile}`);
       process.exitCode = 3;
     }
   } catch (e) {
