@@ -397,7 +397,7 @@ class TimeoutGroupTest(StepProcessTest):
     def test_timeout_group_escalates_to_sigkill_when_the_step_ignores_sigterm(self):
         _, run, marker = self.start_script(4712, ignore_term=True)
         repo = make_repo(self.recipe(run))
-        with mock.patch.object(pr, "TERM_GRACE_S", 0.3, create=True):
+        with mock.patch.object(pr, "TERM_GRACE_S", 0.3):
             r = pr.run_step("checks", {"name": "step", "run": run}, repo, 3)
         self.assertEqual(r["exit_code"], 124)
         self.assertIn("timed out", r["output_tail"])
@@ -406,21 +406,23 @@ class TimeoutGroupTest(StepProcessTest):
 
 
 class SignalTest(StepProcessTest):
+    SLEEPS = {signal.SIGTERM: 4713, signal.SIGINT: 4714, signal.SIGHUP: 4718}
+
     def stop_script_with(self, signum):
-        _, run, marker = self.start_script(4713 if signum == signal.SIGTERM else 4714)
+        _, run, marker = self.start_script(self.SLEEPS[signum])
         repo = make_repo(self.recipe(run))
         work = make_tmp()
-        proc = subprocess.Popen([sys.executable, SCRIPT, repo, "--workdir", work], stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
+        outs = [os.path.join(make_tmp(), "ev.json"), os.path.join(make_tmp(), "gates.json")]
+        proc = subprocess.Popen([sys.executable, SCRIPT, repo, "--workdir", work, "--out", outs[0],
+                                 "--gates-out", outs[1]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         self.addCleanup(proc.communicate)
         pid = int(wait_for(marker))
         self.assertEqual(len(os.listdir(work)), 1, "the clone folder should exist while the step runs")
         proc.send_signal(signum)
-        try:
-            code = proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            self.fail("prove-recipe.py did not exit after the signal")
+        code = self.wait_exit(proc)
+        for path in outs:
+            self.assertFalse(os.path.exists(path), f"{os.path.basename(path)} was written after {signum.name}")
         return code, work, pid
 
     def test_signal_sigterm_removes_the_clone_and_stops_the_step(self):
@@ -490,6 +492,28 @@ class SignalTest(StepProcessTest):
         self.assertFalse(is_alive(down_pid), f"the teardown child {down_pid} was left running after the second signal")
         self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
         self.assertEqual(code, 128 + signal.SIGTERM, "the exit code names the first signal")
+
+    def test_signal_sighup_removes_the_clone_and_stops_the_step(self):
+        code, work, pid = self.stop_script_with(signal.SIGHUP)
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind after SIGHUP")
+        self.assertFalse(is_alive(pid), f"the step's child {pid} was left running after SIGHUP")
+        self.assertEqual(code, 128 + signal.SIGHUP)
+
+    def test_signal_during_setup_skips_the_rest_and_still_runs_teardown(self):
+        _, run, marker = self.start_script(4719)
+        check, check_marker = self.start_marker_script("check ran")
+        down, down_marker = self.start_marker_script("teardown ran")
+        recipe = ("version: 1\nsetup:\n  - name: up\n    run: " + run + "\nchecks:\n  - name: later\n    run: "
+                  + check + "\nteardown:\n  - name: down\n    run: " + down + "\n")
+        proc, work = self.start_prove(recipe)
+        pid = int(wait_for(marker))
+        proc.send_signal(signal.SIGTERM)
+        code = self.wait_exit(proc)
+        self.assertFalse(os.path.exists(check_marker), "a check ran after the signal hit setup")
+        self.assertTrue(os.path.exists(down_marker), "teardown did not run after SIGTERM during setup")
+        self.assertFalse(is_alive(pid), f"the setup child {pid} was left running")
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assertEqual(code, 128 + signal.SIGTERM)
 
 
 if __name__ == "__main__":

@@ -9,16 +9,18 @@ vendor/, .env and untracked files are gone, and checks out REV (default HEAD) th
 steps in order (stops at the first failure), then every check in order (stops at the first
 failure unless --keep-going), and always runs teardown. Prints JSON evidence and writes it to
 --out. Exit code 0 only when every step passed; 1 when a step failed; 2 on bad input or an
-error before any step. Exit code 128 plus the signal number when SIGTERM or SIGINT stopped it.
+error before any step. Exit code 128 plus the signal number when SIGTERM, SIGINT or SIGHUP stopped it.
 
 Every step and every git command runs in its own session (its own process group). On a timeout the
 whole group gets SIGTERM, then SIGKILL after TERM_GRACE_S seconds, and the script waits until the
-group is gone, so no child keeps writing into the clone. SIGTERM and SIGINT stop the running child
-the same way, skip the remaining setup and checks, still run the teardown steps (each with the normal
-timeout), remove the clone and exit without printing evidence. A second SIGTERM or SIGINT while
-teardown runs stops the teardown's process group and goes straight to removing the clone. The exit
-code names the first signal. SIGKILL of the script itself cannot be handled and still leaves the
-clone behind.
+group is gone, so no child keeps writing into the clone. SIGTERM, SIGINT and SIGHUP stop the
+running child the same way, skip the remaining setup and checks, still run the teardown steps (each
+with the normal timeout), remove the clone and exit without printing evidence or writing --out or
+--gates-out. One signal does not bound the teardown: each teardown step may run up to --timeout. A
+second such signal while teardown runs stops the teardown's process group and goes straight to
+removing the clone. The exit code names the first signal. SIGKILL of the script itself cannot be
+handled: it leaves the running step and the clone behind, and because steps run in their own
+session they no longer die with the script.
 
 Right after the clone, REPO's refs/remotes/origin/* are copied into it, so origin/main in the
 clone is REPO's origin/main (a check like `git diff origin/main` then works).
@@ -51,6 +53,7 @@ POLL_S = 0.1      # how often a running child is checked for a timeout or a stop
 # clone behind. Setup, checks and git stop at the first signal, teardown at the second.
 _stop_signal = None
 _stop_count = 0
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
 class RecipeError(Exception):
@@ -197,10 +200,11 @@ def _wait_group_gone(pgid, until):
 def _run_group(args, shell, cwd, timeout, stop_at=1):
     """Run args in its own session and return (CompletedProcess, timed_out).
 
-    The child is its own process group leader. When timeout seconds pass, or SIGTERM or SIGINT
-    reaches this script (the stop_at-th one), the whole group gets SIGTERM and then SIGKILL after TERM_GRACE_S. The call
-    returns only when no process of the group is left. A timed-out child has exit code 124 and a
-    child stopped by a signal has 128 plus the signal number.
+    The child is its own process group leader. When timeout seconds pass, or the stop_at-th SIGTERM,
+    SIGINT or SIGHUP reaches this script, the whole group gets SIGTERM and then SIGKILL after
+    TERM_GRACE_S. The call returns only when no process of the group is left. A timed-out child has
+    exit code 124 and a child stopped because of a script signal has 128 plus that signal's number.
+    A child that dies from a signal on its own keeps the negative returncode Popen reports.
     """
     if _stop_count >= stop_at:
         return subprocess.CompletedProcess(args, 128 + _stop_signal, "", ""), False
@@ -414,7 +418,7 @@ def main(argv=None):
     global _stop_signal, _stop_count
     _stop_signal = None
     _stop_count = 0
-    previous = {n: signal.signal(n, _on_stop_signal) for n in (signal.SIGTERM, signal.SIGINT)}
+    previous = {n: signal.signal(n, _on_stop_signal) for n in STOP_SIGNALS}
     try:
         evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy, args.rev, args.workdir)
     finally:
