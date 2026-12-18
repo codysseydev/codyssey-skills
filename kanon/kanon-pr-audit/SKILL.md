@@ -82,7 +82,7 @@ Spawn one auditor per applicable family, as `references/fan-out.md` says, with t
 
 ### 5. Synthesize
 
-Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (an empty file when every auditor returned nothing), then run:
+Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (a clean auditor sends its one clean line; the file is empty only when no auditor was spawned, `--families none`), then run:
 
 ```bash
 node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
@@ -105,7 +105,7 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
 Exit codes:
 
 - 0: present the report and keep `findings.json`.
-- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only. Never hand-edit findings.
+- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line mixed with a finding of the same family is also exit 2. Never hand-edit findings.
 - 1: stop and report the message (a schema failure or an unexpected error).
 
 Auditors are spawned once per run. Re-prompting a single auditor whose output the script refused is allowed; spawning the others again is not.

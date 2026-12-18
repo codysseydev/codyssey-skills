@@ -2,13 +2,13 @@
 
 One auditor per applicable family, all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent, once per audit run. Do not isolate them in worktrees: they only read.
 
-Give each auditor:
+Give each auditor these parts. This is the prompt order:
 
-- the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read);
-- the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase);
-- the base and head shas, and the instruction to read `git diff <base>...<head> -- <files>` (or `git diff <base> -- <files>` when uncommitted changes are in scope) to see which lines changed. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
-- the contract in `auditor-contract.md`, verbatim;
-- when the framework's section below defines a framework-context block, that block, placed before the rule file (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it.
+1. the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read);
+2. the base and head shas, and the instruction to read `git diff <base>...<head> -- <files>` (or `git diff <base> -- <files>` when uncommitted changes are in scope) to see which lines changed. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
+3. the contract in `auditor-contract.md`, verbatim;
+4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it;
+5. the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief.
 
 Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`. They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
 
@@ -155,11 +155,11 @@ The pathspecs match the way the globs are meant: every glob starts at the repo r
 
 ### Spawn
 
-Spawn one auditor per applicable rule file with at least one routed file, all in one message (up to 19 Agent calls). Set no `model` on the Agent call: the auditors run on the session's model. Pass `--families` the families you spawned, so add-ons and the overlay appear there only when an auditor ran for them. Each prompt holds the changed files and the contract as above, plus the framework-context block and, when a PR is audited, the PR body.
+Spawn one auditor per applicable rule file with at least one routed file, all in one message (up to 19 Agent calls). Set no `model` on the Agent call: the auditors run on the session's model. Pass `--families` the families you spawned, so add-ons and the overlay appear there only when an auditor ran for them. Each prompt holds the changed files, the shas and the contract as above, plus the framework-context block and, when a PR is audited, the PR body, in that order, then the rule file.
 
 ### Framework-context block
 
-Fill this block for every Next.js auditor and place it before the rule file. It is context, not a rule source.
+Fill this block for every Next.js auditor and place it after the contract and before the rule file. It is context, not a rule source.
 
 ```
 Framework context (Next.js). This block is context only. Your rule file is the only
@@ -201,4 +201,4 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 
 ## Collecting the output
 
-Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. Pass it to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder.
+Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line. Pass it to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder.
