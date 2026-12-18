@@ -102,12 +102,13 @@ node <pr-skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \
   --note "codebase audit: churn since <window.since>, top <top_percent>% (<hotspot_count> hotspots, <d> deep-read)" \
   [<the Next.js --note lines>] \
   --base <head-sha> --head <head-sha> \
+  --repo <repo> \
   --input <scratch>/auditor.jsonl \
   --out-json <scratch>/findings.json --out-report <scratch>/report.md
 node <skill>/scripts/hotspots.mjs report --coverage <scratch>/coverage.json --out <scratch>/coverage.md
 ```
 
-`core-kanon` is passed on every run, because the family `core` is required for every framework. `php-kanon` is passed on Laravel, Symfony and `php` runs. The second `--references` is `laravel-kanon` on a Laravel app or `symfony-kanon` on a Symfony app, and is left out on a `php` run. A `nextjs` run passes the three `nextjs-kanon` folders (the script reads only the top-level `.md` files of each) and no `php-kanon`. The script stops when the references lack a family of the framework, so a Next.js run needs all three folders even when an add-on was not audited.
+`--repo <repo>` is the audited repository; the script reads each cited file at HEAD and drops a finding whose cited line is blank or past the end of the file. This audit never passes `--worktree`, because it reads HEAD only. `core-kanon` is passed on every run, because the family `core` is required for every framework. `php-kanon` is passed on Laravel, Symfony and `php` runs. The second `--references` is `laravel-kanon` on a Laravel app or `symfony-kanon` on a Symfony app, and is left out on a `php` run. A `nextjs` run passes the three `nextjs-kanon` folders (the script reads only the top-level `.md` files of each) and no `php-kanon`. The script stops when the references lack a family of the framework, so a Next.js run needs all three folders even when an add-on was not audited.
 
 The Next.js `--note` lines, one each, are the header facts of `<pr-skill>/references/fan-out.md` that apply to a whole repo, in the wording of the Coverage section's "Next.js" block (in `<scratch>/coverage.md`): `Add-ons: <family (what was found)>, ... | none. Overlay: Cloudflare (<what was found>) | none`; `Checked, not applied: <family (what is missing)>, ... | none`; `Stack: Cache Components <on|off>, React Compiler <on|off>`; `Not applied (condition): <id (setting found)>, ... | none`. `--families` is the keys of `coverage.json` `families`, or `none` when it is empty. `<window.since>`, `<top_percent>` and `<hotspot_count>` are fields of `coverage.json`; `<d>` is its `deep_count`, the number of files whose decision is `deep`. Exit codes of `findings.mjs` are those of `kanon-pr-audit` step 5: 0 present, 2 fix the input the message names (re-prompt only the one bad auditor, for JSON lines only, or the one clean line), 1 stop and report. Never hand-edit findings or auditor lines: a bad or unclear auditor line is handled by re-prompting that one auditor, as `kanon-pr-audit` step 5 says.
 
