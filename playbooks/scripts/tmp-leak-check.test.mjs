@@ -289,7 +289,7 @@ const { NODE_TEST_CONTEXT: _context, ...PLAIN_ENV } = process.env;
 
 test('#345: each recipe test file passes and leaves nothing in TMPDIR', () => {
   const runs = RECIPE_TEST_FILES.map((file) => {
-    const r = runNode([SCRIPT, '--', process.execPath, '--test', file], { cwd: REPO_ROOT, env: PLAIN_ENV, timeout: 4 * 60 * 1000 });
+    const r = runNode([SCRIPT, '--', process.execPath, '--test', '--test-reporter=tap', file], { cwd: REPO_ROOT, env: PLAIN_ENV, timeout: 4 * 60 * 1000 });
     return { file, status: r.status, stderr: r.stderr, leaked: parseResult(r, file).leaked };
   });
   const shown = (names) => `${names.slice(0, 10).join(', ')}${names.length > 10 ? `, and ${names.length - 10} more` : ''}`;
@@ -297,5 +297,6 @@ test('#345: each recipe test file passes and leaves nothing in TMPDIR', () => {
   assert.deepEqual(leaks, [], `test files left folders in TMPDIR:\n${leaks.join('\n')}`);
   for (const r of runs) assert.equal(r.status, 0, `${r.file} exited ${r.status}:\n${r.stderr.split('\n').slice(-30).join('\n')}`);
   // A run that skipped its file would exit 0 with nothing leaked, so require a count of tests that ran.
-  for (const r of runs) assert.match(r.stderr, /^ℹ pass [1-9]/m, `${r.file} ran no tests:\n${r.stderr.split('\n').slice(-30).join('\n')}`);
+  // The explicit tap reporter above fixes the format of this line, whatever the default reporter is.
+  for (const r of runs) assert.match(r.stderr, /^# pass [1-9]/m, `${r.file} ran no tests:\n${r.stderr.split('\n').slice(-30).join('\n')}`);
 });

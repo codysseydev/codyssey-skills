@@ -61,17 +61,15 @@ function fakeWorld({ table = REAL_TREE, listening = { 3000: [102] }, cwds = { 10
   return w;
 }
 
-// The folders tmp() makes are removed in one `after`, also when a test fails. A real-process scenario
-// that starts a server tracks its root with trackRoot() as well, so cleanup() can find the pids first.
+// Every folder tmp() makes goes in madeFolders. The last `after` of the file removes them (see after(cleanup)
+// below), also when a test fails. A scenario that starts a server also tracks its root with trackRoot(), so
+// cleanup() reads the pids from the root before the folder is removed.
 const madeFolders = [];
 const tmp = () => {
   const dir = mkdtempSync(join(tmpdir(), 'dev-server-test-'));
   madeFolders.push(dir);
   return dir;
 };
-after(() => {
-  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
-});
 const opts = (over = {}) => ({
   port: 3000, timeoutS: 5, graceMs: 1000, worktrees: WT_ROOT, locks: '/nonexistent', ports: '/nonexistent', command: ['pnpm', 'dev'], ...over,
 });
@@ -671,6 +669,15 @@ function cleanup() {
   trackedRoots.clear();
 }
 after(cleanup);
+// Registered after after(cleanup), so it runs last: cleanup() needs the roots to read dev-server.json from,
+// and node:test skips the later `after` hooks when one throws. Each removal has its own try/catch, so one
+// folder that cannot be removed neither stops the others nor hides a test result.
+after(() => {
+  for (const dir of madeFolders) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`cleanup could not remove ${dir}: ${e.message}`); }
+  }
+  madeFolders.length = 0;
+});
 
 // The parent node process spawns a child that listens, so the tree has a parent and a listener child.
 const SERVER = `
