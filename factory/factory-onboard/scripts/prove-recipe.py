@@ -9,7 +9,13 @@ vendor/, .env and untracked files are gone, and checks out REV (default HEAD) th
 steps in order (stops at the first failure), then every check in order (stops at the first
 failure unless --keep-going), and always runs teardown. Prints JSON evidence and writes it to
 --out. Exit code 0 only when every step passed; 1 when a step failed; 2 on bad input or an
-error before any step.
+error before any step. Exit code 128 plus the signal number when SIGTERM or SIGINT stopped it.
+
+Every step and every git command runs in its own session (its own process group). On a timeout the
+whole group gets SIGTERM, then SIGKILL after TERM_GRACE_S seconds, and the script waits until the
+group is gone, so no child keeps writing into the clone. SIGTERM and SIGINT stop the running child
+the same way, skip the remaining steps (teardown too), remove the clone and exit without printing
+evidence. SIGKILL of the script itself cannot be handled and still leaves the clone behind.
 
 Right after the clone, REPO's refs/remotes/origin/* are copied into it, so origin/main in the
 clone is REPO's origin/main (a check like `git diff origin/main` then works).
@@ -27,12 +33,19 @@ clone is REPO's origin/main (a check like `git diff origin/main` then works).
 
 The recipe is a fixed, restricted YAML shape (see parse_recipe). Anything else is an error.
 """
-import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, datetime, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 SECTIONS = ("setup", "checks", "teardown")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 TAIL_LINES = 40
 TAIL_CHARS = 4000
+TERM_GRACE_S = 5  # seconds between SIGTERM and SIGKILL of a step's process group
+KILL_WAIT_S = 5   # seconds to wait for the group to disappear after SIGKILL
+POLL_S = 0.1      # how often a running child is checked for a timeout or a stop signal
+
+# The number of the first SIGTERM or SIGINT received. The handler only records it: raising from a
+# handler could land in the middle of the clone removal and leave the clone behind.
+_stop_signal = None
 
 
 class RecipeError(Exception):
@@ -154,22 +167,98 @@ def tail(text):
     return out[-TAIL_CHARS:]
 
 
+def _group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _signal_group(pgid, signum):
+    try:
+        os.killpg(pgid, signum)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def _wait_group_gone(pgid, until):
+    while _group_alive(pgid) and time.monotonic() < until:
+        time.sleep(0.02)
+
+
+def _run_group(args, shell, cwd, timeout):
+    """Run args in its own session and return (CompletedProcess, timed_out).
+
+    The child is its own process group leader. When timeout seconds pass, or SIGTERM or SIGINT
+    reaches this script, the whole group gets SIGTERM and then SIGKILL after TERM_GRACE_S. The call
+    returns only when no process of the group is left. A timed-out child has exit code 124 and a
+    child stopped by a signal has 128 plus the signal number.
+    """
+    if _stop_signal is not None:
+        return subprocess.CompletedProcess(args, 128 + _stop_signal, "", ""), False
+    proc = subprocess.Popen(args, shell=shell, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, errors="replace", start_new_session=True)
+    pgid = proc.pid
+    start = time.monotonic()
+    term_at = kill_at = None
+    timed_out = False
+    out = err = None
+    while True:
+        try:
+            out, err = proc.communicate(timeout=POLL_S)
+            break
+        except subprocess.TimeoutExpired as e:
+            partial = (e.stdout, e.stderr)
+        now = time.monotonic()
+        if term_at is None:
+            if _stop_signal is not None or (timeout is not None and now - start >= timeout):
+                timed_out = _stop_signal is None
+                term_at = now
+                _signal_group(pgid, signal.SIGTERM)
+        elif kill_at is None:
+            if now - term_at >= TERM_GRACE_S:
+                kill_at = now
+                _signal_group(pgid, signal.SIGKILL)
+        elif now - kill_at >= KILL_WAIT_S:
+            # Something outside the group still holds the output pipes. Stop waiting for them.
+            proc.kill()
+            proc.wait()
+            out, err = (x.decode("utf-8", "replace") if isinstance(x, bytes) else (x or "") for x in partial)
+            break
+    if term_at is not None:
+        # The leader is reaped. Members that outlived it get the same two-step stop, so nothing is
+        # left writing into the folder the caller is about to remove.
+        if kill_at is None:
+            _wait_group_gone(pgid, term_at + TERM_GRACE_S)
+            if _group_alive(pgid):
+                kill_at = time.monotonic()
+                _signal_group(pgid, signal.SIGKILL)
+        if _group_alive(pgid):
+            _wait_group_gone(pgid, (kill_at or time.monotonic()) + KILL_WAIT_S)
+    if timed_out:
+        code = 124
+    elif term_at is not None and _stop_signal is not None:
+        code = 128 + _stop_signal
+    else:
+        code = proc.returncode
+    return subprocess.CompletedProcess(args, code, out or "", err or ""), timed_out
+
+
 def run_step(kind, step, cwd, timeout):
     start = time.monotonic()
-    try:
-        p = subprocess.run(step["run"], shell=True, cwd=cwd, capture_output=True, text=True,
-                           errors="replace", timeout=timeout)
-        code, out = p.returncode, (p.stdout or "") + (p.stderr or "")
-    except subprocess.TimeoutExpired as e:
-        code = 124
-        raw = (e.stdout or b"") + (e.stderr or b"")
-        out = (raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw) + f"\n[timed out after {timeout}s]"
+    p, timed_out = _run_group(step["run"], True, cwd, timeout)
+    code, out = p.returncode, (p.stdout or "") + (p.stderr or "")
+    if timed_out:
+        out += f"\n[timed out after {timeout}s]"
     return {"phase": kind, "name": step["name"], "command": step["run"], "exit_code": code,
             "passed": code == 0, "duration_s": round(time.monotonic() - start, 2), "output_tail": tail(out)}
 
 
 def git(*args, cwd=None):
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    return _run_group(["git", *args], False, cwd, None)[0]
 
 
 def gate_row(gate, command, exit_code, result):
@@ -257,6 +346,8 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
 
         ok = True
         for step in recipe["setup"]:
+            if _stop_signal is not None:
+                break
             r = run_step("setup", step, copy, timeout)
             evidence["steps"].append(r)
             if not r["passed"]:
@@ -264,6 +355,8 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
                 break
         if ok:
             for step in recipe["checks"]:
+                if _stop_signal is not None:
+                    break
                 r = run_step("checks", step, copy, timeout)
                 evidence["steps"].append(r)
                 if not r["passed"]:
@@ -271,10 +364,14 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
                     if not keep_going:
                         break
         for step in recipe["teardown"]:
+            if _stop_signal is not None:
+                break
             r = run_step("teardown", step, copy, timeout)
             evidence["steps"].append(r)
             if not r["passed"]:
                 ok = False
+        if _stop_signal is not None:
+            ok = False
         evidence["passed"] = ok
         evidence["_gates"] = build_gates(recipe, evidence["steps"])
         return evidence
@@ -284,6 +381,12 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         else:
             shutil.rmtree(tmp, ignore_errors=True)
             evidence.pop("copy", None)
+
+
+def _on_stop_signal(signum, frame):
+    global _stop_signal
+    if _stop_signal is None:
+        _stop_signal = signum
 
 
 def main(argv=None):
@@ -302,7 +405,18 @@ def main(argv=None):
     if not os.path.isdir(args.repo):
         print(f"error: {args.repo} is not a directory", file=sys.stderr)
         return 2
-    evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy, args.rev, args.workdir)
+    global _stop_signal
+    _stop_signal = None
+    previous = {n: signal.signal(n, _on_stop_signal) for n in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy, args.rev, args.workdir)
+    finally:
+        for n, handler in previous.items():
+            signal.signal(n, handler)
+    if _stop_signal is not None:
+        # prove() has stopped the running child and removed the clone. A half-run proof is not evidence.
+        print(f"stopped by {signal.Signals(_stop_signal).name}: no evidence written", file=sys.stderr)
+        return 128 + _stop_signal
     gates = evidence.pop("_gates", None)
     text = json.dumps(evidence, indent=2)
     print(text)
