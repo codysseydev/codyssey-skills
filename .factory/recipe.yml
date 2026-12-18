@@ -4,17 +4,17 @@ setup:
     run: composer install --no-interaction --no-progress --working-dir=kanon/kanon-compile
 checks:
   - name: pick-up-tests
-    run: node --test playbooks/scripts/pick-up.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/pick-up.test.mjs
   - name: post-merge-tests
-    run: node --test playbooks/scripts/post-merge.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/post-merge.test.mjs
   - name: capture-ui-tests
-    run: node --test playbooks/scripts/capture-ui.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/capture-ui.test.mjs
   - name: dev-server-tests
-    run: node --test playbooks/scripts/dev-server.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/dev-server.test.mjs
   - name: trial-decision-tests
-    run: node --test playbooks/scripts/trial-decision.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/trial-decision.test.mjs
   - name: test-first-tests
-    run: node --test playbooks/scripts/test-first.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/test-first.test.mjs
   - name: tmp-leak-check-tests
     run: node --test playbooks/scripts/tmp-leak-check.test.mjs
   - name: bootstrap-tests
@@ -28,11 +28,11 @@ checks:
   - name: install-tests
     run: node --test playbooks/scripts/install.test.mjs
   - name: startup-load-tests
-    run: node --test playbooks/scripts/startup-load.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/startup-load.test.mjs
   - name: run-now-tests
-    run: node --test playbooks/scripts/run-now.test.mjs playbooks/scripts/lanes.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/run-now.test.mjs playbooks/scripts/lanes.test.mjs
   - name: run-cost-tests
-    run: node --test playbooks/scripts/run-cost.test.mjs
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/run-cost.test.mjs
   - name: kanon-catalog-check
     run: node kanon/scripts/catalog.mjs check --base origin/main
   - name: kanon-catalog-tests

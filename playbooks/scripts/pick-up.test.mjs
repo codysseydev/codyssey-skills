@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,17 @@ import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, parseBuildsOn, buildsOnVerdict, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
   makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock,
 } from './pick-up.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const R = 'o/r';
 const T0 = Date.parse('2026-01-01T12:00:00Z');
@@ -23,7 +34,7 @@ function issue(number, labels = ['factory'], extra = {}) {
 }
 
 function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', builds = {}, closing = {}, archive = {} } = {}) {
-  const stateDir = mkdtempSync(join(tmpdir(), 'pickup-'));
+  const stateDir = makeTmp('pickup-');
   if (armed) writeFileSync(join(stateDir, 'armed'), '');
   const calls = [];
   const rec = (name, fn) => (...a) => {
@@ -1543,7 +1554,7 @@ function limitLock(f, { n = 1, repo = R, runId = OLD_RUN, claimedAt = T0 - 1 * H
   const dir = join(f.stateDir, 'locks', lockName(repo, n));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'claim.json'), JSON.stringify({ repo, issue: n, action, attempt, run_id: runId, claimed_at: new Date(claimedAt).toISOString() }));
-  f.d.claudeProjects ??= mkdtempSync(join(tmpdir(), 'projects-'));
+  f.d.claudeProjects ??= makeTmp('projects-');
   if (transcript) {
     const folder = join(f.d.claudeProjects, '-work-repo');
     mkdirSync(folder, { recursive: true });

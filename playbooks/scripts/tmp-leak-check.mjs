@@ -19,9 +19,10 @@
 // same suites on the same machine at the same time.
 //
 // Limits: SIGINT, SIGTERM and SIGHUP sent to the helper are forwarded to the command and the
-// folder is still removed, but SIGKILL cannot be handled. A step timeout in prove-recipe.py sends
-// SIGKILL, so a timed-out run leaves its private folder behind. A grandchild that outlives the
-// command can also still write into the private folder while the helper lists and removes it.
+// folder is still removed, but SIGKILL of the helper itself (for example a manual kill -9) cannot be
+// handled. A step timeout in prove-recipe.py sends SIGTERM to the step's process group first and SIGKILL
+// after a grace period, so the helper can forward the SIGTERM and remove its folder. A grandchild
+// that outlives the command can also still write into the private folder while the helper lists and removes it.
 // Exit 70 can leave the private folder behind when its removal is what failed. Ctrl-C from a terminal
 // reaches the command twice: once through the process group and once through the helper's forwarding.
 import { spawn } from 'node:child_process';

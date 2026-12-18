@@ -1,9 +1,20 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildLanes, laneForRepo, liveLaneLock, lockRegex, readProjectsConfig } from './lanes.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const T0 = Date.parse('2026-01-01T12:00:00Z');
 const H = 3600 * 1000;
@@ -51,7 +62,7 @@ test('lockRegex anchors the name, takes digits only and escapes regex characters
 });
 
 test('liveLaneLock: a fresh lock of the lane is live, others are not', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   const lanes = buildLanes({ codyssey: CODY, projects });
   const ctx = dep(stateDir);
   assert.equal(liveLaneLock(lanes[0], ctx), undefined, 'no locks dir');
@@ -63,14 +74,14 @@ test('liveLaneLock: a fresh lock of the lane is live, others are not', () => {
 });
 
 test('liveLaneLock: older than 4 hours is stale, exactly 4 hours is live, unreadable is live until its folder is 4 hours old', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   const lanes = buildLanes({ codyssey: CODY, projects });
   const ctx = dep(stateDir);
   lock(stateDir, 'codysseydev-codyssey-1', new Date(T0 - 4 * H - 1000).toISOString());
   assert.equal(liveLaneLock(lanes[0], ctx), undefined);
   lock(stateDir, 'codysseydev-codyssey-2', new Date(T0 - 4 * H).toISOString());
   assert.equal(liveLaneLock(lanes[0], ctx).name, 'codysseydev-codyssey-2');
-  const stateDir2 = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir2 = makeTmp('lanes-');
   const dir = lock(stateDir2, 'codysseydev-codyssey-3', null, null);
   utimesSync(dir, new Date(T0 - 1000), new Date(T0 - 1000));
   assert.equal(liveLaneLock(lanes[0], dep(stateDir2)).name, 'codysseydev-codyssey-3');
@@ -79,7 +90,7 @@ test('liveLaneLock: older than 4 hours is stale, exactly 4 hours is live, unread
 });
 
 test('liveLaneLock: the projects lane watches every config repo', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   const two = { ...projects, 'acme/ledger': { checkout: '/p/l', brain: '/p/ld', brain_repo: 'acme/ld' } };
   const lanes = buildLanes({ codyssey: CODY, projects: two });
   lock(stateDir, 'acme-ledger-9', new Date(T0).toISOString());
@@ -87,12 +98,12 @@ test('liveLaneLock: the projects lane watches every config repo', () => {
 });
 
 test('readProjectsConfig: missing file is no repos and no warning', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   assert.deepEqual(readProjectsConfig(stateDir), { repos: {}, warnings: [] });
 });
 
 test('readProjectsConfig: a file that does not parse warns and gives no repos', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   writeFileSync(join(stateDir, 'projects-lane.json'), '{ not json');
   const out = readProjectsConfig(stateDir);
   assert.deepEqual(out.repos, {});
@@ -102,7 +113,7 @@ test('readProjectsConfig: a file that does not parse warns and gives no repos', 
 });
 
 test('readProjectsConfig: reads repos and drops incomplete entries with a warning', () => {
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   writeFileSync(join(stateDir, 'projects-lane.json'), JSON.stringify({
     repos: { 'acme/tally': projects['acme/tally'], 'acme/bad': { checkout: 'relative' }, 'nope': projects['acme/tally'] },
   }));
@@ -126,7 +137,7 @@ test('liveLaneLock: a paused lock older than 4 hours blocks the lane, a resumabl
   const lanes = buildLanes({ codyssey: CODY, projects });
   const claimedAt = new Date(T0 - 30 * H).toISOString();
   const mk = (resetsAtMs) => {
-    const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+    const stateDir = makeTmp('lanes-');
     const projectsDir = join(stateDir, 'cp');
     lock(stateDir, 'codysseydev-codyssey-7', claimedAt, JSON.stringify({ run_id: 'r7', claimed_at: claimedAt }));
     limitTranscript(projectsDir, 'r7', claimedAt, resetsAtMs);
@@ -141,7 +152,7 @@ test('liveLaneLock: a paused lock older than 4 hours blocks the lane, a resumabl
 
 test('liveLaneLock: a hand_started lock is running even when its transcript ends at the limit', () => {
   const lanes = buildLanes({ codyssey: CODY, projects });
-  const stateDir = mkdtempSync(join(tmpdir(), 'lanes-'));
+  const stateDir = makeTmp('lanes-');
   const claimedAt = new Date(T0 - H).toISOString();
   lock(stateDir, 'codysseydev-codyssey-7', claimedAt, JSON.stringify({ run_id: 'r7', claimed_at: claimedAt, hand_started: true }));
   limitTranscript(join(stateDir, 'cp'), 'r7', claimedAt, T0 - 10 * 60 * 1000);

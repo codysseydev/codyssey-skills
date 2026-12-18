@@ -1,11 +1,22 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodeCwd, summarize } from './startup-load.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'startup-load.mjs');
 const CWD = '/work/.factory/session';
@@ -17,7 +28,7 @@ const jsonl = (recs) => `${recs.map((r) => JSON.stringify(r)).join('\n')}\n`;
 const tick = (name) => `<scheduled-task name="${name}" file="x">\nrun\n</scheduled-task>`;
 
 function fixture() {
-  const projects = mkdtempSync(join(tmpdir(), 'startup-load-'));
+  const projects = makeTmp('startup-load-');
   const dir = join(projects, encodeCwd(CWD));
   mkdirSync(dir, { recursive: true });
   const session = (id, ts, task, u, subs = []) => {
