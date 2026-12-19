@@ -9,7 +9,8 @@
 // title, parents, merge_method, tree_equals_head, deploy}. head_sha is the PR head at merge time.
 // base_sha is main before the merge: the merge commit's first parent for a squash or a merge commit,
 // and <merge_sha>~<n> for a rebase merge, with n the PR's commit count. It is null when not merged,
-// when that walk is shorter than n, or when it crosses a merge commit.
+// when that walk is shorter than n, when it crosses a merge commit, or when the PR has 250 or more
+// commits (the most GitHub lists).
 // --verified-sha is the head the factory run verified (at least 7 hex characters), and
 // tree_equals_head is true only when the merge commit's tree equals that commit's tree.
 // merge_method is merge (two parents), squash, or rebase (one parent, more than one PR commit, and a
@@ -150,6 +151,9 @@ export function mergeMethod(args) {
   return classifyMerge(args).method;
 }
 
+// GitHub lists at most 250 commits of a PR, so a count of 250 may be truncated.
+const MAX_LISTED_PR_COMMITS = 250;
+
 // main before the merge, or null. A squash or merge commit has it as first parent. A rebase merge
 // replayed `commits` one-parent commits, so it is <mergeSha>~<commits>, trusted only when that
 // resolves and no commit in the walked range is a merge commit.
@@ -159,7 +163,7 @@ function baseShaOf({ git, checkout, mergeSha, method, commits }) {
     return r.ok ? r.out.trim() : null;
   };
   if (method === 'squash' || method === 'merge') return resolve(`${mergeSha}^1`);
-  if (method !== 'rebase') return null;
+  if (method !== 'rebase' || commits >= MAX_LISTED_PR_COMMITS) return null;
   const baseSha = resolve(`${mergeSha}~${commits}`);
   if (baseSha === null) return null;
   const merges = git(['-C', checkout, 'rev-list', '--min-parents=2', `${baseSha}..${mergeSha}`]).trim();
