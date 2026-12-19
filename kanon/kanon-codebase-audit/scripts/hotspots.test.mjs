@@ -999,6 +999,46 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
   assert.ok(entry(out.coverage, 'app/Services/Billing.php').families.some((f) => f.family === 'core'));
 });
 
+test('symfony detect (#411): SYM-108 routes test files by path, SYM-100 by framework-type namespace, SYM-017 only handlers', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const dir = initRepo();
+  commit(dir, {
+    'composer.json': '{}\n',
+    'tests/Unit/InvoiceTotalTest.php': php('final class InvoiceTotalTest extends TestCase { public function testAddsTax(): void {} }'),
+    'src/Billing/Ledger.php': php("final class Ledger { public function close(): int { $this->connection->commit(); $parts = $line->split(','); return 1; } }"),
+    'src/Controller/HomeController.php': php('namespace App\\Controller;\n\nfinal class HomeController {}'),
+    'src/Billing/InvoiceTotals.php': php('final class InvoiceTotals { public function reset(): void {} public function lines(): array { return []; } }'),
+    'src/Billing/CreateInvoiceHandler.php': php('#[AsMessageHandler]\nfinal class CreateInvoiceHandler { public function __invoke(CreateInvoice $c): void {} }'),
+  }, '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const reasons = (file) => entry(coverage, file).families.find((f) => f.family === 'symfony')?.reasons ?? [];
+  const allReasons = (file) => entry(coverage, file).families.flatMap((f) => f.reasons);
+
+  assert.ok(reasons('tests/Unit/InvoiceTotalTest.php').includes('detect paths SYM-108'), JSON.stringify(entry(coverage, 'tests/Unit/InvoiceTotalTest.php')));
+
+  const ledger = entry(coverage, 'src/Billing/Ledger.php');
+  assert.equal(ledger.hits?.['SYM-108'], undefined);
+  assert.ok(!allReasons('src/Billing/Ledger.php').some((r) => r.includes('SYM-108')));
+
+  assert.ok(reasons('src/Controller/HomeController.php').includes('detect signal SYM-100'), JSON.stringify(entry(coverage, 'src/Controller/HomeController.php')));
+
+  const totals = entry(coverage, 'src/Billing/InvoiceTotals.php');
+  assert.equal(totals.hits?.['SYM-017'], undefined);
+  assert.ok(!allReasons('src/Billing/InvoiceTotals.php').some((r) => r.includes('SYM-017')));
+
+  const handler = reasons('src/Billing/CreateInvoiceHandler.php');
+  assert.ok(handler.includes('detect paths SYM-017'), JSON.stringify(handler));
+  assert.ok(handler.includes('detect signal SYM-017'), JSON.stringify(handler));
+
+  const rules = JSON.parse(readFileSync(realDetect, 'utf8')).rules;
+  for (const id of ['SYM-017', 'SYM-100', 'SYM-108']) {
+    const rule = rules.find((r) => r.id === id);
+    assert.ok(rule.signals.length > 0, id);
+    for (const signal of rule.signals) assert.ok(classifySignal(signal).needle !== undefined, `${id} ${signal}`);
+  }
+  assert.ok(!rules.find((r) => r.id === 'SYM-108').signals.includes('it('));
+});
+
 // ---- recency tie-break (#367) ------------------------------------------------------------
 const pad2 = (n) => String(n).padStart(2, '0');
 const hotspotPaths = (coverage) => coverage.files.filter((f) => f.hotspot).map((f) => f.path);

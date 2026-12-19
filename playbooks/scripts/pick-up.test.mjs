@@ -386,6 +386,13 @@ test('stale: exactly 4h is not stale, just over is', () => {
   assert.equal(isStale(at, T0 + 4 * H + 1), true);
 });
 
+test('#240: isStale judges claimed_at by its distance from now in both directions', () => {
+  const at = (ms) => new Date(ms).toISOString();
+  assert.equal(isStale(at(T0 + 4 * H), T0), false, 'exactly 4h ahead');
+  assert.equal(isStale(at(T0 - 4 * H), T0), false, 'exactly 4h behind');
+  assert.equal(isStale(at(T0 + 4 * H + 1), T0), true, 'just over 4h ahead');
+});
+
 test('stale: claim marks factory-failed, comments, deletes lock and lists it', async () => {
   const { d, calls, stateDir } = fake({ nowMs: T0 + 4 * H + 1000, issues: { [R]: [] } });
   const claimedAt = new Date(T0).toISOString();
@@ -405,6 +412,22 @@ test('stale: a lock at exactly 4h is left alone', async () => {
   const out = await cmdClaim(d, { repos: [R], runId: 'new', dryRun: false });
   assert.deepEqual(out.stale, []);
   assert.equal(existsSync(dir), true);
+});
+
+test('#240: the stale sweep keeps a lock claimed an hour ahead and finishes one claimed more than 4 hours ahead', async () => {
+  const kept = fake({ nowMs: T0, issues: { [R]: [] } });
+  const keptDir = writeLock(kept.stateDir, R, 4, 'old', new Date(T0 + 1 * H).toISOString());
+  const keptOut = await cmdClaim(kept.d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(keptOut.stale, []);
+  assert.equal(existsSync(keptDir), true);
+
+  const late = fake({ nowMs: T0, issues: { [R]: [] } });
+  const lateDir = writeLock(late.stateDir, R, 4, 'old', new Date(T0 + 4 * H + 1000).toISOString());
+  const lateOut = await cmdClaim(late.d, { repos: [R], runId: 'new', dryRun: false });
+  assert.equal(lateOut.stale.length, 1);
+  assert.equal(lateOut.stale[0].lock, 'o-r-4');
+  assert.equal(lateOut.stale[0].run_id, 'old');
+  assert.equal(existsSync(lateDir), false);
 });
 
 test('dry-run lists stale locks and changes nothing on stale issues', async () => {
@@ -457,6 +480,20 @@ test('stale: a young lock folder with no claim.json is kept and its issue stays 
   assert.deepEqual(out, { status: 'none', stale: [] });
   assert.equal(existsSync(dir), true);
   assert.deepEqual(cmdList(d, { repos: [R] }).skipped, [{ repo: R, issue: 4, reason: 'locked' }]);
+});
+
+test('#240: an unreadable lock folder dated an hour ahead is kept, one more than 4 hours ahead is stale', async () => {
+  const kept = fake({ nowMs: T0, issues: { [R]: [issue(4)] } });
+  const keptDir = rawLock(kept.stateDir, lockName(R, 4), undefined, T0 + 1 * H);
+  assert.deepEqual(await cmdClaim(kept.d, { repos: [R], runId: 'new', dryRun: false }), { status: 'none', stale: [] });
+  assert.equal(existsSync(keptDir), true);
+
+  const late = fake({ nowMs: T0, issues: { [R]: [] } });
+  const lateMtime = T0 + 4 * H + 1000;
+  const lateDir = rawLock(late.stateDir, lockName(R, 4), undefined, lateMtime);
+  const lateOut = await cmdClaim(late.d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(lateOut.stale, [{ lock: 'o-r-4', repo: R, issue: 4, reason: 'no claim.json', changed_at: new Date(lateMtime).toISOString() }]);
+  assert.equal(existsSync(lateDir), false);
 });
 
 test('stale: an unreadable lock matching a --repo marks the issue factory-failed', async () => {
@@ -1256,6 +1293,23 @@ test('expired: a folder taken exactly 4 hours ago is left alone', async () => {
   assert.deepEqual(ghWrites(calls), []);
 });
 
+test('#240: a folder in expired/ taken an hour ahead is left alone, one taken more than 4 hours ahead is finished', async () => {
+  const kept = fake({ nowMs: T0, issues: stuck() });
+  const keptDir = expiredLock(kept.stateDir, 'o-r-4', T0 + 1 * H, CLAIM4);
+  const keptOut = await cmdClaim(kept.d, { repos: [R], runId: 'new', dryRun: false });
+  assert.deepEqual(keptOut.stale, []);
+  assert.equal(existsSync(keptDir), true);
+  assert.deepEqual(ghWrites(kept.calls), []);
+
+  const late = fake({ nowMs: T0, issues: stuck(), labels: allLabels() });
+  const lateDir = expiredLock(late.stateDir, 'o-r-4', T0 + 4 * H + 1000, CLAIM4);
+  const lateOut = await cmdClaim(late.d, { repos: [R], runId: 'new', dryRun: false });
+  assert.equal(lateOut.stale.length, 1);
+  assert.equal(lateOut.stale[0].run_id, 'old');
+  assert.equal(existsSync(lateDir), false);
+  assert.deepEqual(readdirSync(join(late.stateDir, 'expired')), []);
+});
+
 test('expired: two claims sweeping one folder handle it once', async () => {
   const { d, calls, stateDir, events } = fake({ nowMs: LATER, issues: stuck() });
   expiredLock(stateDir, 'o-r-4', TAKEN, CLAIM4);
@@ -1632,6 +1686,32 @@ test('busy: reports a running lock, a paused one with paused_until, and nothing 
   assert.deepEqual(await cmdBusy(f.d, { repos: [R] }), {
     busy: true, lock: 'o-r-4', claimed_at: new Date(T0 - 1 * H).toISOString(), state: 'running', stale: [stale2],
   });
+});
+
+test('#240: busy counts a lock claimed an hour ahead as running and one more than 4 hours ahead as not busy', async () => {
+  const kept = fake({ nowMs: T0 });
+  limitLock(kept, { n: 1, transcript: false, claimedAt: T0 + 1 * H });
+  assert.deepEqual(await cmdBusy(kept.d, { repos: [R] }), {
+    busy: true, lock: 'o-r-1', claimed_at: new Date(T0 + 1 * H).toISOString(), state: 'running', stale: [],
+  });
+
+  const late = fake({ nowMs: T0 });
+  limitLock(late, { n: 1, transcript: false, claimedAt: T0 + 4 * H + 1000 });
+  assert.deepEqual((await cmdBusy(late.d, { repos: [R] })).busy, false);
+});
+
+test('busy: a lock claimed more than 4 hours ahead is listed under stale with a negative age and is not moved', async () => {
+  const f = fake({ nowMs: T0 });
+  const claimedAt = T0 + 5 * H;
+  limitLock(f, { n: 1, transcript: false, claimedAt });
+  const out = await cmdBusy(f.d, { repos: [R] });
+  assert.equal(out.busy, false);
+  assert.equal(out.stale.length, 1);
+  assert.equal(out.stale[0].lock, 'o-r-1');
+  assert.equal(out.stale[0].claimed_at, new Date(claimedAt).toISOString());
+  assert.equal(out.stale[0].age_minutes, -300);
+  assert.equal(existsSync(join(f.stateDir, 'locks', 'o-r-1')), true);
+  assert.equal(existsSync(join(f.stateDir, 'expired')) && readdirSync(join(f.stateDir, 'expired')).length > 0, false);
 });
 
 const pausedEvent = (n, runId, resetMs) => ({
