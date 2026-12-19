@@ -282,6 +282,10 @@
             "CI pipeline"
           ],
           "detect": {
+            "paths": [
+              ".github/workflows/**",
+              "composer.json"
+            ],
             "signals": [
               "lint:container"
             ]

@@ -1675,6 +1675,12 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "A project **MUST** run its formatter, static analyzer, architecture check and tests in an automated gate that fails the build on a violation, not only on a developer machine.",
+          "detect": {
+            "paths": [
+              ".github/workflows/**",
+              "composer.json"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
