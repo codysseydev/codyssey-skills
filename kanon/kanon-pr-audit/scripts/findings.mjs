@@ -3,13 +3,19 @@
 //
 //   node findings.mjs --framework laravel|symfony|php|nextjs --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
-//     --base <sha> --head <sha> --input <auditor.jsonl> --out-json <file> --out-report <file>
+//     --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
+//
+// --repo is the repository the findings cite (default: the current directory). Each cited file is read at <head>
+// (`git cat-file blob <head>:<file>`); a finding whose cited line is blank or past the end of the file goes to `dropped`.
+// --worktree (no value) reads <repo>/<file> from disk instead, for an audit that includes uncommitted changes:
+// the line numbers then refer to the working tree. Without it, --repo must be a git repository holding --head.
 //
 // --kanon-yml-from names the overlay's source in run.mode_source in place of ".ai/kanon.yml at <base>"; pass the
 // absolute path of an overlay kept outside the repo. It needs --kanon-yml.
 //
 // Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -360,9 +366,10 @@ export function severityOf(keyword, justification) {
 
 const normalizeFile = (file) => file.replace(/^(?:\.\/)+/, '');
 
-// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number.
+// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number. A clean line {"clean":true,"family":...} is no finding. Returns { lines, cleanFamilies }: the finding lines and the families that sent a clean line.
 export function readAuditorLines(text, file) {
-  const out = [];
+  const lines = [];
+  const cleanFamilies = [];
   for (const [i, raw] of text.split('\n').entries()) {
     if (raw.trim() === '') continue;
     const where = `${file} line ${i + 1}`;
@@ -373,6 +380,14 @@ export function readAuditorLines(text, file) {
       throw new Error(`${where}: not valid JSON: ${error.message}`);
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where}: expected a JSON object`);
+    if ('clean' in value) {
+      if (value.clean !== true) throw new Error(`${where}: "clean" must be true`);
+      if (typeof value.family !== 'string' || value.family === '') throw new Error(`${where}: a clean line needs "family" as a non-empty string`);
+      const extra = Object.keys(value).filter((k) => k !== 'clean' && k !== 'family');
+      if (extra.length > 0) throw new Error(`${where}: a clean line holds only "clean" and "family", not ${extra.map((k) => `"${k}"`).join(', ')}`);
+      cleanFamilies.push(value.family);
+      continue;
+    }
     for (const key of ['id', 'file', 'why', 'fix']) {
       if (typeof value[key] !== 'string' || value[key] === '') throw new Error(`${where}: "${key}" must be a non-empty string`);
     }
@@ -381,16 +396,91 @@ export function readAuditorLines(text, file) {
     if (value.file === '') throw new Error(`${where}: "file" must be a path`);
     if ('justification' in value && typeof value.justification !== 'string') throw new Error(`${where}: "justification" must be a string`);
     if ('keyword' in value && typeof value.keyword !== 'string') throw new Error(`${where}: "keyword" must be a string`);
-    out.push(value);
+    lines.push(value);
   }
-  return out;
+  return { lines, cleanFamilies };
 }
 
 // Families present in the loaded references.
 export const loadedFamilies = (rules) => new Set([...rules.values()].map((r) => r.family));
 
+const GIT_MAX_BUFFER = 1024 * 1024 * 1024;
+
+// Splits file text into lines: "\n" ends a line, a trailing "\r" is dropped, a final newline adds no line.
+export function splitLines(text) {
+  if (text === '') return [];
+  const lines = text.split('\n');
+  if (text.endsWith('\n')) lines.pop();
+  return lines.map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+}
+
+// Throws when --repo is not usable. With `worktree` only the directory has to exist; otherwise it has to be a git
+// repository in which `head` resolves to a commit.
+export function checkRepo({ repo, head, worktree }) {
+  if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new Error(`--repo ${repo} is not a directory`);
+  if (worktree) return;
+  const git = (args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    git(['rev-parse', '--git-dir']);
+  } catch {
+    throw new Error(`--repo ${repo} is not a git repository`);
+  }
+  try {
+    git(['rev-parse', '--verify', '--quiet', `${head}^{commit}`]);
+  } catch {
+    throw new Error(`--head ${head} is not a commit in ${repo}`);
+  }
+}
+
+const escapes = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+
+// Returns file => { lines } or { reason }, reading each file once. Call checkRepo first.
+export function makeLineReader({ repo, head, worktree }) {
+  const cache = new Map();
+  const root = path.resolve(repo);
+  const read = (file) => {
+    const abs = path.resolve(root, file);
+    const rel = path.relative(root, abs);
+    if (rel === '' || escapes(rel)) return { reason: 'cited file is outside --repo' };
+    if (worktree) {
+      try {
+        const real = realpathSync(abs);
+        const realRel = path.relative(realpathSync(root), real);
+        if (escapes(realRel)) return { reason: 'cited file is outside --repo' };
+        return { lines: splitLines(readFileSync(real, 'utf8')) };
+      } catch {
+        return { reason: 'cited file is not in the working tree' };
+      }
+    }
+    try {
+      const text = execFileSync('git', ['-C', root, 'cat-file', 'blob', `${head}:${rel.split(path.sep).join('/')}`], {
+        encoding: 'utf8',
+        maxBuffer: GIT_MAX_BUFFER,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      return { lines: splitLines(text) };
+    } catch {
+      return { reason: `cited file is not at ${head}` };
+    }
+  };
+  return (file) => {
+    if (!cache.has(file)) cache.set(file, read(file));
+    return cache.get(file);
+  };
+}
+
+// Why a cited line is not a finding, or null. `readFileLines(file)` gives { lines } or { reason }.
+function lineProblem(readFileLines, file, line) {
+  const read = readFileLines(file);
+  if (read.reason !== undefined) return read.reason;
+  if (line > read.lines.length) return `cited line ${line} is past the end of the file (${read.lines.length} lines)`;
+  if (/^\s*$/.test(read.lines[line - 1])) return `cited line ${line} is blank`;
+  return null;
+}
+
 // Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
-export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [] }) {
+// `readFileLines`, when given, is checked last: a finding on a blank line or past the end of its file is dropped.
+export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines }) {
   const mode = overlay?.mode ?? 'canon-first';
   const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const inScope = new Set(FRAMEWORK_FAMILIES[framework]);
@@ -415,6 +505,11 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
     } else if (line.keyword !== undefined && !rule.keywords.includes(line.keyword)) {
       drop(`keyword ${JSON.stringify(line.keyword)} is not a bold keyword of ${line.id} (${rule.keywords.join(', ')})`);
     } else {
+      const problem = readFileLines === undefined ? null : lineProblem(readFileLines, line.file, line.line);
+      if (problem !== null) {
+        drop(problem);
+        continue;
+      }
       seen.add(key);
       const keyword = line.keyword ?? rule.keyword;
       const entry = effects.get(line.id);
@@ -550,11 +645,16 @@ export function renderReport(result, overlay = null) {
 // ---- CLI -----------------------------------------------------------------------------------
 
 function parseArgs(argv) {
-  const args = { references: [], notes: [] };
-  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'input', 'out-json', 'out-report', 'families', 'note']);
+  const args = { references: [], notes: [], worktree: false };
+  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'repo', 'input', 'out-json', 'out-report', 'families', 'note']);
   const seen = new Set();
-  for (let i = 0; i < argv.length; i += 2) {
+  for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i]?.replace(/^--/, '');
+    if (argv[i] === '--worktree') {
+      if (args.worktree) throw new Error('--worktree given twice');
+      args.worktree = true;
+      continue;
+    }
     if (!argv[i]?.startsWith('--') || !flags.has(key) || argv[i + 1] === undefined) {
       throw new Error(`bad argument ${JSON.stringify(argv[i])}; see the usage at the top of findings.mjs`);
     }
@@ -566,11 +666,13 @@ function parseArgs(argv) {
     if (key === 'references') args.references.push(argv[i + 1]);
     else if (key === 'note') args.notes.push(argv[i + 1]);
     else args[key] = argv[i + 1];
+    i += 1;
   }
   for (const key of ['framework', 'base', 'head', 'input', 'out-json', 'out-report', 'families']) {
     if (args[key] === undefined) throw new Error(`missing --${key}`);
   }
   if (args['kanon-yml-from'] !== undefined && args['kanon-yml'] === undefined) throw new Error('--kanon-yml-from needs --kanon-yml');
+  args.repo = args.repo ?? '.';
   if (args.references.length === 0) throw new Error('missing --references');
   if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php or nextjs');
   const known = FRAMEWORK_FAMILIES[args.framework];
@@ -650,11 +752,24 @@ function run(argv, options) {
         if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
       }
     }
-    const lines = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
+    const { lines, cleanFamilies } = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
     if (args.familyList.length === 0 && lines.length > 0) {
       throw new Error(`${args.input} has ${lines.length} finding line(s) while --families is none: no family was audited`);
     }
+    for (const family of cleanFamilies) {
+      if (!args.familyList.includes(family)) {
+        throw new Error(`${args.input} has a clean line for family "${family}", which is not in --families (${args.familyList.join(', ') || 'none'}): no such family was audited`);
+      }
+    }
+    for (const line of lines) {
+      const family = rules.get(line.id)?.family;
+      if (family !== undefined && cleanFamilies.includes(family)) {
+        throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
+      }
+    }
+    checkRepo({ repo: args.repo, head: args.head, worktree: args.worktree });
     result = buildFindings({
+      readFileLines: makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree }),
       framework: args.framework,
       rules,
       overlay,

@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
-import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, classifySignal, globToRegExp, inScope, matchesGlob, monthsBefore } from './hotspots.mjs';
+import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
@@ -936,7 +936,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const dir = fresh('run');
   writeFileSync(path.join(dir, 'auditor.jsonl'), [
     { id: 'TOOLING-001', file: 'package.json', line: 1, why: 'w', fix: 'f' },
-    { id: 'DESIGN-011', file: 'src/lib/api.ts', line: 3, why: 'nested if', fix: 'return early' },
+    { id: 'DESIGN-011', file: 'src/lib/api.ts', line: 1, why: 'nested if', fix: 'return early' },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   assert.ok(Object.hasOwn(coverage.families, 'core'), 'the core layer is routed on a Next.js repo');
   const notes = [
@@ -948,7 +948,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const args = [
     findingsScript, '--framework', 'nextjs', ...refs.flatMap((r) => ['--references', r]),
     '--families', Object.keys(coverage.families).join(','), ...notes.flatMap((n) => ['--note', n]),
-    '--base', coverage.head, '--head', coverage.head, '--input', path.join(dir, 'auditor.jsonl'),
+    '--base', coverage.head, '--head', coverage.head, '--repo', repo, '--input', path.join(dir, 'auditor.jsonl'),
     '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'),
   ];
   const result = spawnSync('node', args, { encoding: 'utf8' });
@@ -1003,12 +1003,12 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
 const pad2 = (n) => String(n).padStart(2, '0');
 const hotspotPaths = (coverage) => coverage.files.filter((f) => f.hotspot).map((f) => f.path);
 
-test('recency tie-break: flat counts rank module files above older template files', () => {
+test('recency tie-break: flat counts rank module files above older template files, one place per module first', () => {
   const dir = initRepo();
-  const templates = Array.from({ length: 12 }, (_, i) => (i === 0 ? 'Framework/Kernel.php' : i === 1 ? 'Framework/Bus/CommandBus.php' : `Framework/Support/Template${pad2(i)}.php`));
+  const templates = Array.from({ length: 12 }, (_, i) => (i === 0 ? 'src/Framework/Kernel.php' : i === 1 ? 'src/Framework/Bus/CommandBus.php' : `src/Framework/Support/Template${pad2(i)}.php`));
   commit(dir, Object.fromEntries(templates.map((f) => [f, php('class Template {}')])), '2025-01-01T12:00:00Z', 'framework');
   const modules = ['Orders', 'Sessions', 'Users'];
-  const moduleFiles = Array.from({ length: 12 }, (_, i) => `${modules[i % 3]}/Handler${pad2(i)}.php`);
+  const moduleFiles = Array.from({ length: 12 }, (_, i) => `src/${modules[i % 3]}/Handler${pad2(i)}.php`);
   moduleFiles.forEach((file, i) => commit(dir, { [file]: php('class Handler {}') }, `2025-02-${pad2(i + 1)}T12:00:00Z`, `module ${i}`));
 
   const first = plan(dir);
@@ -1016,8 +1016,9 @@ test('recency tie-break: flat counts rank module files above older template file
   assert.equal(coverage.in_scope_count, 24);
   for (const file of [...templates, ...moduleFiles]) assert.equal(entry(coverage, file).commits, 1, file);
   assert.equal(coverage.hotspot_count, 10);
-  assert.deepEqual(hotspotPaths(coverage), moduleFiles.slice(2).sort());
-  assert.deepEqual(templates.filter((file) => entry(coverage, file).hotspot), []);
+  // src/Framework/ is a module (#373): it gets its best tied file, the six places left go by recency.
+  assert.deepEqual(hotspotPaths(coverage), [...moduleFiles.slice(3), 'src/Framework/Bus/CommandBus.php'].sort());
+  assert.deepEqual(templates.filter((file) => entry(coverage, file).hotspot), ['src/Framework/Bus/CommandBus.php']);
 
   const again = plan(dir);
   assert.deepEqual(readFileSync(again.out), readFileSync(first.out));
@@ -1069,7 +1070,7 @@ test('recency tie-break: a file name that looks like a log header cannot forge a
   // The first one follows the header and the second does not, so a parser that trusts a fixed `\x01<digits>\x01` marker
   // reads at least one of them as a header and gives the old files a 2065 timestamp.
   const forged = ['\u00011999999999\u0001', '\u00012999999999\u0001'];
-  const oldFiles = Array.from({ length: 6 }, (_, i) => `app/Zeta/Old${i}.php`);
+  const oldFiles = Array.from({ length: 6 }, (_, i) => `app/Alpha/Old${i}.php`);
   const newFiles = Array.from({ length: 12 }, (_, i) => `app/Alpha/New${pad2(i)}.php`);
   commit(dir, { ...Object.fromEntries(forged.map((f) => [f, 'x\n'])), ...Object.fromEntries(oldFiles.map((f) => [f, php('class Old {}')])) }, '2025-01-01T12:00:00Z', 'old');
   newFiles.forEach((file, i) => commit(dir, { [file]: php('class New {}') }, `2025-02-${pad2(i + 1)}T12:00:00Z`, `new ${i}`));
@@ -1130,4 +1131,161 @@ test('recency tie-break: empty commits, out-of-scope-only commits and a leading-
   assert.equal(entry(coverage, lead).commits, 1);
   assert.deepEqual(hotspotPaths(coverage), [lead, ...fresh9].sort());
   assert.deepEqual(old.filter((f) => entry(coverage, f).hotspot), []);
+});
+
+// ---- module spread (#373) ----------------------------------------------------------------
+const commitEach = (dir, files, day0, month = '02') => files.forEach((file, i) => commit(dir, { [file]: php('class C {}') }, `2025-${month}-${pad2(day0 + i)}T12:00:00Z`, `commit ${file}`));
+
+test('module spread: flat counts give every module a hotspot', () => {
+  const dir = initRepo();
+  const core = Array.from({ length: 4 }, (_, i) => `app/Core/K${i}.php`);
+  const accounts = Array.from({ length: 3 }, (_, i) => `app/Accounts/A${i}.php`);
+  const bookings = Array.from({ length: 3 }, (_, i) => `app/Bookings/B${i}.php`);
+  const clients = Array.from({ length: 3 }, (_, i) => `app/Clients/C${i}.php`);
+  const reports = Array.from({ length: 12 }, (_, i) => `app/Reports/R${pad2(i)}.php`);
+  const body = (n) => php(`// ${n}`);
+  commit(dir, Object.fromEntries(accounts.map((f) => [f, body(1)])), '2025-01-01T12:00:00Z', 'accounts');
+  commit(dir, Object.fromEntries(bookings.map((f) => [f, body(1)])), '2025-01-02T12:00:00Z', 'bookings');
+  commit(dir, Object.fromEntries(clients.map((f) => [f, body(1)])), '2025-01-03T12:00:00Z', 'clients');
+  commit(dir, Object.fromEntries(core.map((f) => [f, body(1)])), '2025-01-04T12:00:00Z', 'core');
+  commit(dir, Object.fromEntries(core.map((f) => [f, body(2)])), '2025-01-05T12:00:00Z', 'core again');
+  commitEach(dir, reports, 1);
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 25);
+  for (const file of core) assert.equal(entry(coverage, file).commits, 2, file);
+  for (const file of [...accounts, ...bookings, ...clients, ...reports]) assert.equal(entry(coverage, file).commits, 1, file);
+  assert.equal(coverage.hotspot_count, 10);
+  const expected = [...core, 'app/Reports/R11.php', 'app/Reports/R10.php', 'app/Reports/R09.php', 'app/Accounts/A0.php', 'app/Bookings/B0.php', 'app/Clients/C0.php'];
+  assert.deepEqual(hotspotPaths(coverage), expected.sort());
+  for (const module of ['Core', 'Accounts', 'Bookings', 'Clients', 'Reports']) {
+    assert.ok(hotspotPaths(coverage).some((f) => f.startsWith(`app/${module}/`)), module);
+  }
+});
+
+test('module spread: more modules than places takes the best file of the modules whose best file ranks highest', () => {
+  const dir = initRepo();
+  const mains = Array.from({ length: 12 }, (_, m) => `app/Mod${pad2(m)}/Main.php`);
+  const extras = Array.from({ length: 4 }, (_, i) => `app/Mod11/Extra${i}.php`);
+  commitEach(dir, mains, 1);
+  commitEach(dir, extras, 13);
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 16);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), ['app/Mod11/Extra3.php', ...mains.slice(2, 11)].sort());
+});
+
+test('module spread: when the cut falls in a higher commit count the order is plain recency order', () => {
+  const dir = initRepo();
+  const top = ['app/Top/T0.php', 'app/Top/T1.php'];
+  const delta = Array.from({ length: 3 }, (_, i) => `app/Delta/D${i}.php`);
+  const cargo = Array.from({ length: 3 }, (_, i) => `app/Cargo/C${i}.php`);
+  const beta = Array.from({ length: 6 }, (_, i) => `app/Beta/B${i}.php`);
+  const low = Array.from({ length: 10 }, (_, i) => `app/Low/L${pad2(i)}.php`);
+  const mid = [...delta, ...cargo, ...beta];
+  commit(dir, Object.fromEntries([...top, ...mid, ...low].map((f) => [f, php('// 1')])), '2025-01-01T12:00:00Z', 'initial');
+  commit(dir, Object.fromEntries(top.map((f) => [f, php('// 2')])), '2025-01-02T12:00:00Z');
+  commit(dir, Object.fromEntries(top.map((f) => [f, php('// 3')])), '2025-01-03T12:00:00Z');
+  mid.forEach((file, i) => commit(dir, { [file]: php('// 2') }, `2025-02-${pad2(i + 1)}T12:00:00Z`));
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 24);
+  for (const file of top) assert.equal(entry(coverage, file).commits, 3, file);
+  for (const file of mid) assert.equal(entry(coverage, file).commits, 2, file);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), [...top, ...beta, 'app/Cargo/C1.php', 'app/Cargo/C2.php'].sort());
+  assert.deepEqual(delta.filter((file) => entry(coverage, file).hotspot), []);
+});
+
+test('module spread: a hotspot at a higher count counts as its module first read', () => {
+  const dir = initRepo();
+  const hot = Array.from({ length: 8 }, (_, i) => `app/Ledger/Hot${i}.php`);
+  const fresh4 = Array.from({ length: 4 }, (_, i) => `app/Ledger/New${i}.php`);
+  const mail = Array.from({ length: 3 }, (_, i) => `app/Mail/M${i}.php`);
+  const search = Array.from({ length: 3 }, (_, i) => `app/Search/S${i}.php`);
+  commit(dir, Object.fromEntries(hot.map((f) => [f, php('// 1')])), '2025-01-01T12:00:00Z', 'hot');
+  commit(dir, Object.fromEntries(hot.map((f) => [f, php('// 2')])), '2025-01-02T12:00:00Z', 'hot again');
+  commit(dir, Object.fromEntries(search.map((f) => [f, php('// 1')])), '2025-01-05T12:00:00Z', 'search');
+  commit(dir, Object.fromEntries(mail.map((f) => [f, php('// 1')])), '2025-01-10T12:00:00Z', 'mail');
+  commitEach(dir, fresh4, 1);
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 18);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), [...hot, 'app/Mail/M0.php', 'app/Search/S0.php'].sort());
+  assert.deepEqual(fresh4.filter((file) => entry(coverage, file).hotspot), []);
+});
+
+test('module spread: files outside a module keep the plain recency order', () => {
+  const dir = initRepo();
+  const skeleton = { 'config/app.php': php('return [];'), 'config/cache.php': php('return [];'), 'config/db.php': php('return [];'), 'database/migrations/m1.php': php('// m'), 'index.php': php('// i'), 'composer.json': '{}\n' };
+  commit(dir, skeleton, '2025-01-01T12:00:00Z', 'skeleton');
+  const appFiles = Array.from({ length: 18 }, (_, i) => `app/F${pad2(i)}.php`);
+  commitEach(dir, appFiles, 1);
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 24);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), appFiles.slice(8).sort());
+});
+
+test('module spread: skeleton files take no place when there are fewer modules than places', () => {
+  const dir = initRepo();
+  const skeleton = { 'config/app.php': php('return [];'), 'config/cache.php': php('return [];'), 'config/db.php': php('return [];'), 'database/migrations/m1.php': php('// m'), 'index.php': php('// i'), 'composer.json': '{}\n' };
+  commit(dir, skeleton, '2025-01-01T12:00:00Z', 'skeleton');
+  const beta = ['app/Beta/B0.php'];
+  const alpha = Array.from({ length: 10 }, (_, i) => `app/Alpha/A${i}.php`);
+  commitEach(dir, beta, 15, '01');
+  commitEach(dir, alpha, 1);
+
+  const { coverage } = plan(dir);
+  assert.equal(coverage.in_scope_count, 17);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), [...beta, ...alpha.slice(1)].sort());
+  assert.deepEqual(Object.keys(skeleton).filter((file) => entry(coverage, file).hotspot), []);
+});
+
+test('module spread: on Next.js only src/features folders are modules', () => {
+  const dir = initRepo();
+  const tsx = (n) => `export const v = ${n};\n`;
+  const orders = ['src/features/orders/page.tsx'];
+  const routes = ['app/a/page.tsx', 'app/b/page.tsx', 'app/c/page.tsx'];
+  const components = Array.from({ length: 3 }, (_, i) => `src/components/C${i}.tsx`);
+  const cart = Array.from({ length: 4 }, (_, i) => `src/features/cart/K${i}.tsx`);
+  commit(dir, { 'package.json': JSON.stringify({ dependencies: { next: '16' } }) }, '2025-01-01T12:00:00Z', 'package');
+  [...orders, ...routes, ...components, ...cart].forEach((file, i) => commit(dir, { [file]: tsx(i) }, `2025-01-${pad2(i + 2)}T12:00:00Z`, `commit ${file}`));
+
+  const { coverage } = plan(dir, [], { framework: 'nextjs', detect: realDetect, routes: realRoutes });
+  assert.equal(coverage.in_scope_count, 12);
+  for (const file of ['package.json', ...orders, ...routes, ...components, ...cart]) assert.equal(entry(coverage, file).commits, 1, file);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), [...cart, ...components, 'app/b/page.tsx', 'app/c/page.tsx', ...orders].sort());
+  assert.deepEqual(['package.json', 'app/a/page.tsx'].filter((file) => entry(coverage, file).hotspot), []);
+});
+
+test('module spread: moduleOf maps a file to its module, or null outside a source root', () => {
+  assert.equal(moduleOf('app/Orders/X.php', 'laravel'), 'app/Orders');
+  assert.equal(moduleOf('app/Orders/Http/X.php', 'laravel'), 'app/Orders');
+  assert.equal(moduleOf('src/Billing/Y.php', 'symfony'), 'src/Billing');
+  assert.equal(moduleOf('src/features/cart/z.tsx', 'nextjs'), 'src/features/cart');
+  assert.equal(moduleOf('src/features/cart/z.tsx', 'php'), 'src/features');
+  assert.equal(moduleOf('app/cart/page.tsx', 'nextjs'), null);
+  assert.equal(moduleOf('src/components/x.tsx', 'nextjs'), null);
+  assert.equal(moduleOf('src/lib/y.ts', 'nextjs'), null);
+  assert.equal(moduleOf('src/app/page.tsx', 'nextjs'), null);
+  assert.equal(moduleOf('config/packages/a.php', 'laravel'), null);
+  assert.equal(moduleOf('Orders/Handler.php', 'php'), null);
+  assert.equal(moduleOf('app/Kernel.php', 'laravel'), null);
+  assert.equal(moduleOf('composer.json', 'laravel'), null);
+  assert.equal(moduleOf('index.php', 'php'), null);
+});
+
+test('module spread: coverage.md states the module rule', () => {
+  const { out } = plan(fillerFixture());
+  const md = path.join(fresh('md'), 'coverage.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  const text = readFileSync(md, 'utf8');
+  assert.match(text, /ranked by commits in the window, then by the newest commit in the window, then by path\./);
+  assert.match(text, /When the cut falls inside the lowest commit count and those files do not all fit, each module \(a folder directly under `app\/` or `src\/`; on Next\.js only a folder under `src\/features\/`\) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order\./);
 });

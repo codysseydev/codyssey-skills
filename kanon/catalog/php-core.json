@@ -126,11 +126,15 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "SHOULD NOT",
-          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.",
+          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.",
           "detect": {
             "signals": [
               "a->b()->c()->d()"
             ]
+          },
+          "examples": {
+            "bad": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->customer()->account()->owner()->email(),\n            new ReminderMail($invoice->number()),\n        );\n    }\n}",
+            "good": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->billingEmail(),\n            new ReminderMail($invoice->number(), $invoice->dueAt()->getTimezone()->getName()),\n        );\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter"
@@ -215,7 +219,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.",
+          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.",
           "checks": [
             {
               "tool": "grep",
@@ -223,6 +227,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Payments;\n\nfinal readonly class ChargeCardCommandHandler\n{\n    public function __construct(private PaymentGateway $gateway) {}\n\n    public function __invoke(ChargeCardCommand $command): void\n    {\n        try {\n            $this->gateway->charge($command->cardToken, $command->amount);\n        } catch (GatewayTimeout $exception) {\n            throw new PaymentFailed($command->paymentId);\n        }\n    }\n}",
+            "good": "namespace Shared\\Bus;\n\nfinal readonly class CommandBus\n{\n    public function __construct(private MessageBus $bus) {}\n\n    public function dispatch(object $command): void\n    {\n        try {\n            $this->bus->dispatch($command);\n        } catch (HandlerFailed $failure) {\n            throw $failure->getPrevious() ?? $failure;\n        }\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
@@ -335,20 +343,25 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.",
+          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide. Read DTOs of another module's data, obtained through a read-only cross-module query or a consumer-owned contract, **MAY** feed a command handler's decision; the ban stays for read models of the handler's own module.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs.",
+              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs of their own module; read DTOs of another module's data, from a read-only cross-module query or a consumer-owned contract, are allowed.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Ordering\\PlaceOrder;\n\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private Orders $orders,\n        private OpenOrdersQuery $openOrders,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // OpenOrdersQuery reads this module's own order list read model.\n        $open = $this->openOrders->forCustomer($command->customerId);\n\n        if (count($open) >= 5) {\n            throw new TooManyOpenOrders($command->customerId);\n        }\n\n        $this->orders->add(Order::place($command->orderId, $command->customerId, $command->productId));\n    }\n}",
+            "good": "namespace Ordering\\PlaceOrder;\n\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private Orders $orders,\n        private StockLevels $stockLevels,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // StockLevels is a read-only query over the Inventory module's data; it returns StockLevel DTOs.\n        $stock = $this->stockLevels->forProduct($command->productId);\n\n        $this->orders->add(Order::place($command->orderId, $command->productId, $command->quantity, $stock));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
             "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
             "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop"
           ],
+          "lane_note": "Symfony counterpart: the read-only cross-module query is SYM-074's DBAL route, which SYM-104 names as an exception to materializing; the consumer-owned contract is SYM-102. Those rules are unchanged.",
           "status": "active"
         }
       ]
@@ -955,14 +968,18 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A service class **MUST** be stateless: no mutable state kept between calls.",
+          "rule": "A service class **MUST** be stateless: no mutable state kept between calls. A private property assigned at most once, from readonly constructor input only, whose value never depends on call order or request data, is not mutable state, so a lazily computed memo of such a value is allowed.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads service classes for properties that are assigned after construction.",
+              "coverage": "Reads service classes for properties that are assigned after construction, except a memo assigned once from readonly constructor input only.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Pricing;\n\nfinal class PriceCalculator\n{\n    private ?Currency $currency = null;\n\n    public function setCurrency(Currency $currency): void\n    {\n        $this->currency = $currency;\n    }\n\n    public function total(Order $order): Money\n    {\n        return $order->subtotal()->convertTo($this->currency);\n    }\n}",
+            "good": "namespace Billing\\Tax;\n\nfinal class TaxRateTable\n{\n    private ?array $byCountry = null;\n\n    public function __construct(private readonly array $rates) {}\n\n    public function forCountry(string $code): float\n    {\n        $this->byCountry ??= array_column($this->rates, 'rate', 'country');\n\n        return $this->byCountry[$code];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],

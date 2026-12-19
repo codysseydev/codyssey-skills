@@ -67,7 +67,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "Product modules **MUST NOT** depend on a `ContainerInterface` (`psr/container`) (a closed locator under SYM-005 excepted), and production classes **MUST** inject contracts (`LoggerInterface` (`psr/log`), `ClockInterface` (`psr/clock`), `Security` (`symfony/security-bundle` 6.2+) in controllers only) instead of globals; `Framework\\` is exempt.",
+          "rule": "Product modules **MUST NOT** depend on a `ContainerInterface` (`psr/container`) (a closed locator under SYM-005 excepted), and production classes **MUST** inject contracts (`LoggerInterface` (`psr/log`), `ClockInterface` (`psr/clock`), `Security` (`symfony/security-bundle` 6.2+) in controllers only) instead of globals. Production classes **MUST** read the current time only through an injected `ClockInterface`: `new DatePoint()` with no argument, `Clock::get()` (`symfony/clock`), `date()` with no timestamp argument, `time()`, `new \\DateTimeImmutable()` and `new \\DateTimeImmutable('now')` are banned in them. A relative-time string (`'now'`, `'+1 day'`, `'tomorrow'` and the like) passed to `DatePoint` or `\\DateTimeImmutable` counts as reading the current time and is banned in production classes. Tests **MAY** set the static clock (`Clock::set()`, `ClockSensitiveTrait`). `Framework\\` is exempt.",
           "applies_to": [
             "Product module classes"
           ],
@@ -77,7 +77,11 @@
           "detect": {
             "signals": [
               "ContainerInterface",
-              "Psr\\Container\\ContainerInterface"
+              "Psr\\Container\\ContainerInterface",
+              "new DatePoint(",
+              "Clock::get(",
+              "new DateTimeImmutable(",
+              "new \\DateTimeImmutable("
             ]
           },
           "checks": [
@@ -88,8 +92,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(LoggerInterface::class)->info('Issuing invoice');\n    }\n}",
-            "good": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private LoggerInterface $logger,\n        private ClockInterface $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->logger->info('Issuing invoice', ['at' => $this->clock->now()->format('c')]);\n    }\n}"
+            "bad": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(LoggerInterface::class)->info('Issuing invoice');\n    }\n}\n\nfinal readonly class ReceiptNumber\n{\n    public function next(): string\n    {\n        return 'R-'.date('Ymd').'-'.bin2hex(random_bytes(3));\n    }\n}\n\nnamespace Billing\\Trial;\n\nfinal readonly class TrialExpiry\n{\n    public function isOver(Trial $trial): bool\n    {\n        return $trial->endsAt() < new DatePoint();\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private LoggerInterface $logger,\n        private ClockInterface $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->logger->info('Issuing invoice', ['at' => $this->clock->now()->format('c')]);\n    }\n}\n\nfinal readonly class ReceiptNumber\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function next(): string\n    {\n        return 'R-'.$this->clock->now()->format('Ymd').'-'.bin2hex(random_bytes(3));\n    }\n}\n\nnamespace Billing\\Trial;\n\nfinal readonly class TrialExpiry\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function isOver(Trial $trial): bool\n    {\n        return $trial->endsAt() < $this->clock->now();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
@@ -485,7 +489,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Slice pieces **MUST** be co-located in that slice's folder, and code **MUST NOT** be scattered across type-named folders (`Controller/`, `Request/`, `Resource/`, `Enum/`, `Event/`, `Entity/`, `Repository/`, `Message/`, `Dto/`) inside a module.",
+          "rule": "Slice pieces **MUST** be co-located in that slice's folder, and code **MUST NOT** be scattered across type-named folders (`Controller/`, `Request/`, `Resource/`, `Enum/`, `Event/`, `Entity/`, `Repository/`, `Message/`, `Dto/`) inside a module; a project with no `modules.php` falls under SYM-100, not this rule.",
           "applies_to": [
             "Modules"
           ],
@@ -524,7 +528,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every command and query **MUST** have exactly one handler, bound to its bus explicitly with `#[AsMessageHandler(bus: 'command.bus')]` (`symfony/messenger` 5.4+) or `#[AsMessageHandler(bus: 'query.bus')]`; Messenger has no bus option enforcing one handler (`HandleTrait` checks it only for its own caller), so a check fails a message handled twice.",
+          "rule": "Every command and query **MUST** have exactly one handler, bound to its bus explicitly with `#[AsMessageHandler(bus: 'command.bus')]` (`symfony/messenger` 5.4+) or `#[AsMessageHandler(bus: 'query.bus')]`; Messenger has no bus option enforcing one handler (`HandleTrait` checks it only for its own caller), so a project **MUST** run a check (the PHPStan rule in the catalog, or an architecture test) that fails when one message class has two handlers.",
           "applies_to": [
             "Commands and queries"
           ],
@@ -623,7 +627,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Application-layer classes (handlers, listeners, console commands) **MUST** be orchestrators that resolve dependencies, delegate to an entity or domain-service method, and dispatch; they **MUST NOT** hold business logic, mutate entity state directly, create related rows inline, or call an external system directly; guard clauses and payload parsing **MAY** stay.",
+          "rule": "Application-layer classes (handlers, listeners, console commands) **MUST** be orchestrators that resolve dependencies, delegate to an entity or domain-service method, and dispatch; they **MUST NOT** hold business logic, mutate entity state directly, create related rows inline, or call an external system directly, where directly means without an injected port (calling an injected framework port such as `MailerInterface` or an HTTP client behind a gateway is not direct); guard clauses and payload parsing **MAY** stay; a mail call is SYM-020's, do not re-report it under this rule.",
           "applies_to": [
             "Message handlers",
             "Listeners",
@@ -879,10 +883,11 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Mail **MUST** be sent from a listener through `MailerInterface` (`symfony/mailer` 4.3+), with `SendEmailMessage` routed to the async transport, never inline from a handler.",
+          "rule": "Mail that follows a domain change **MUST** be sent from a listener through `MailerInterface` (`symfony/mailer` 4.3+), with `SendEmailMessage` routed to the async transport, never inline from a handler; a console command whose output is the mail **MAY** send it through `MailerInterface`, as long as `SendEmailMessage` is routed to the async transport; this rule owns a mail call, so SYM-014 and SYM-091 do not re-report it.",
           "applies_to": [
             "Listeners",
-            "Mail"
+            "Mail",
+            "Console commands"
           ],
           "detect": {
             "signals": [
@@ -893,13 +898,13 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Classes depending on `MailerInterface` must be listeners.",
+              "coverage": "Classes depending on `MailerInterface` must be listeners or `*ConsoleCommand` classes; handlers and controllers must not depend on it.",
               "status": "draft"
             }
           ],
           "examples": {
             "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send((new Email())->to($command->customerEmail)->subject('Invoice')->text('...'));\n    }\n}",
-            "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(InvoiceIssued $event): void\n    {\n        $this->mailer->send((new Email())->to($event->customerEmail)->subject('Invoice')->text('...'));\n    }\n}\n// messenger.yaml routing: 'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async"
+            "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(InvoiceIssued $event): void\n    {\n        $this->mailer->send((new Email())->to($event->customerEmail)->subject('Invoice')->text('...'));\n    }\n}\n\n#[AsCommand(name: 'app:stock-digest')]\nfinal readonly class StockDigestConsoleCommand\n{\n    public function __construct(private StockDigest $digest, private MailerInterface $mailer) {}\n\n    public function __invoke(#[Argument] string $recipient): int\n    {\n        // the mail is the command's output, not a side effect of a domain change\n        $this->mailer->send((new Email())->to($recipient)->subject('Stock digest')->text($this->digest->render()));\n\n        return Command::SUCCESS;\n    }\n}\n// messenger.yaml routing: 'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
@@ -4319,7 +4324,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Time-consuming or external work (HTTP calls, mail, heavy processing) **MUST** run in an asynchronous Messenger handler (`symfony/messenger` 4.1+) on a routed transport, never synchronously in a handler or controller.",
+          "rule": "Time-consuming or external work (HTTP calls, mail, heavy processing) **MUST** run in an asynchronous Messenger handler (`symfony/messenger` 4.1+) on a routed transport, never synchronously in a handler or controller; a mail call, including mail a console command sends as its own output, is SYM-020's, do not re-report it under this rule.",
           "applies_to": [
             "Messenger handlers",
             "controllers"
@@ -5150,48 +5155,6 @@
           "sources": [
             "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
             "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
-          ],
-          "provenance": [
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
-              "quote": "The main feature of Foundry 2.9 is the deprecation of the `Factories` and `ResetDatabase` traits",
-              "package": "zenstruck/foundry 2.9+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
-              "quote": "<bootstrap class=\"Zenstruck\\Foundry\\PHPUnit\\FoundryExtension\"/>",
-              "package": "zenstruck/foundry 2.9+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
-              "quote": "- replace all the `use ResetDatabase;` statements by a `#[\\Zenstruck\\Foundry\\Attribute\\ResetDatabase]` attribute",
-              "package": "zenstruck/foundry 2.9+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/UPGRADE-2.9.md",
-              "quote": "The PHPUnit extension mechanism was introduced in PHPUnit 10.",
-              "package": "phpunit/phpunit 10+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/docs/index.rst",
-              "quote": "``#[ResetDatabase]`` attribute was added in Foundry 2.9 and requires at least",
-              "package": "zenstruck/foundry 2.9+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Attribute/ResetDatabase.php",
-              "quote": "#[\\Attribute(\\Attribute::TARGET_CLASS)]",
-              "package": "zenstruck/foundry 2.9+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Test/ResetDatabase.php",
-              "quote": "Trait \"%s\" is deprecated and will be removed in Foundry 3.",
-              "package": "zenstruck/foundry 2.9+"
-            },
-            {
-              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/src/Test/Factories.php",
-              "quote": "Trait %s is deprecated and will be removed in Foundry 3.",
-              "package": "zenstruck/foundry 2.9+"
-            }
           ],
           "provenance": [
             {

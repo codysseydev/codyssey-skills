@@ -1,6 +1,6 @@
 # Auditor contract for a whole-codebase audit
 
-Give this to every auditor subagent verbatim, after the assigned-file list, `<repo>` (the repository top-level path), the head sha and the inlined reference file. When the framework has a framework-context block (see below), it goes before the rule file in the prompt. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
+Give this to every auditor subagent verbatim, in this prompt order: the assigned-file list, `<repo>` (the repository top-level path), the head sha, this contract, the framework-context block (when the framework has one, see below), then the rule file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
 
 ```
 You are auditing whole files at one git commit (HEAD) against ONE family of a fixed
@@ -43,7 +43,10 @@ Rules of engagement:
 - One line per occurrence. Do not consolidate repeats; the report does that.
 - Respect the reference file's own lane notes ("owned by X, do not re-audit"):
   a rule another family owns is not yours to flag.
-- If your assigned files are clean, return nothing at all.
+- If your assigned files are clean, return exactly one line,
+  {"clean": true, "family": "<family>"}, where <family> is your rule file's name
+  without .md (for example php-core), and nothing else. Never send that line
+  together with finding lines.
 ```
 
 ## Framework-context block
@@ -77,3 +80,4 @@ table, verbatim>
 - A justification counts only in a code comment at the line. A whole-repo audit has no PR description, for every framework.
 - One record per occurrence keeps per-module counts honest. The markdown report merges repeats of one ID with the same `why`, `fix` and `justification` into one line.
 - An ID that is in no reference, or in a family outside the framework's set, is dropped and listed in the report under Dropped.
+- A clean auditor sends the one clean line because the subagent hand-back rejects an empty message. The script skips it. A clean line for a family that also has a finding line, a malformed clean line, or a clean line for a family not in `--families` stops the run (exit 2).
