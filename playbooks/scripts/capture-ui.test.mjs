@@ -1851,3 +1851,73 @@ test('onSignIn with a list is true on any entry\'s sign-in path', () => {
   assert.equal(onSignIn(cfg, 'http://localhost:3000/cp/sign-in-help'), false);
   assert.equal(onSignIn({ sign_in: { path: '/sign-in' } }, 'http://localhost:3000/sign-in'), true);
 });
+
+// ---------- detect --base ----------
+
+test('detect parses --base and requires exactly one of --files and --base', () => {
+  assert.equal(parseArgs(['detect', '--base', 'origin/main']).base, 'origin/main');
+  assert.equal(parseArgs(['detect', '--base', 'abc1234^1']).base, 'abc1234^1');
+  assert.equal(parseArgs(['detect', '--base', SHA]).base, SHA);
+  assert.equal(parseArgs(['detect', '--files', '-']).base, undefined);
+  const usage = (argv, re) => assert.throws(() => parseArgs(argv), (e) => e instanceof UsageError && re.test(e.message));
+  usage(['detect'], /--files or --base/);
+  usage(['detect', '--glob', 'a/**'], /--files or --base/);
+  usage(['detect', '--files', '-', '--base', 'origin/main'], /not both/);
+  usage(['detect', '--base', '-x'], /--base/);
+  usage(['detect', '--base', 'a b'], /--base/);
+  usage(['detect', '--base', 'a\tb'], /--base/);
+  usage(['detect', '--base', 'a\nb'], /--base/);
+  usage(['detect', '--base'], /needs a value/);
+});
+
+// Runs detect through the CLI path with the real git boundary.
+const runDetect = async (dir, base) => JSON.parse(await main(['detect', '--project', dir, '--base', base], makeDeps()));
+
+// A real repository: main has lib/db.ts, a PR branch adds app/page.tsx. Returns helpers for the two merge styles.
+function prRepo({ mainMoves = false } = {}) {
+  const dir = makeTmp('capture-ui-detect-base-');
+  const env = {
+    GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.test',
+    GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false',
+  };
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (file, text, msg) => {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), text);
+    git('add', file);
+    git('commit', '-q', '-m', msg);
+  };
+  git('init', '-q', '-b', 'main');
+  commit('README.md', 'x\n', 'init');
+  git('checkout', '-q', '-b', 'pr');
+  commit('app/page.tsx', 'export default () => null;\n', 'add page');
+  git('checkout', '-q', 'main');
+  if (mainMoves) commit('lib/db.ts', 'export {};\n', 'main moves');
+  return { dir, git };
+}
+
+test('detect --base finds the UI files of a squash-merged PR that origin/main no longer shows', async () => {
+  const { dir, git } = prRepo();
+  git('merge', '--squash', 'pr');
+  git('commit', '-q', '-m', 'squash pr');
+  const squash = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/main', squash);
+  assert.deepEqual(await runDetect(dir, `${squash}^1`), { ui: true, matched: ['app/page.tsx'], routes: ['/'] });
+  assert.equal((await runDetect(dir, 'origin/main')).ui, false);
+});
+
+test('detect --base uses the merge-base for a merge commit, so main\'s own change is not a UI file', async () => {
+  const { dir, git } = prRepo({ mainMoves: true });
+  git('merge', '--no-ff', '-q', '-m', 'merge pr', 'pr');
+  const merge = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/remotes/origin/main', merge);
+  const out = await runDetect(dir, `${merge}^1`);
+  assert.deepEqual(out.matched, ['app/page.tsx']);
+  assert.equal(out.ui, true);
+  assert.equal((await runDetect(dir, 'origin/main')).ui, false);
+});
+
+test('detect --base fails with the git error for a ref that does not exist', async () => {
+  const { dir } = prRepo();
+  await assert.rejects(() => main(['detect', '--project', dir, '--base', 'no-such-ref'], makeDeps()), (e) => !(e instanceof UsageError));
+});
