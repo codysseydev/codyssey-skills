@@ -4,7 +4,7 @@ The rule files of `nextjs-kanon`, the id of every rule, and the format every rul
 
 ## Source
 
-The pack's rules are derived from the 278 rules of `codysseydev/codyssey-frontend` at commit `abdfd9f2` (seven files in `.ai/rules/`). Each pack rule has its own id and names the source rule it came from in a `From:` line. The source project keeps its own rules and ids.
+The pack's rules are derived from the 278 rules of a private Next.js project (seven rule files). Each pack rule has its own id and names the source rule it came from in a `From:` line. The source project keeps its own rules and ids.
 
 ## Layers
 
@@ -58,7 +58,7 @@ A rule cites another rule by its pack id, never by its source id.
   - Condition: <the stack setting the rule assumes> (only where the rule depends on one)
   - Why: <reason, with a neutral example>
   - Check: <the guard-test row or lint rule the pack ships, or the sheet's check idea> (only where one exists)
-  - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
+  - Source: <title> <public URL>
   - From: D12
   - Tags: <OpenNext or Workers> (overlay entries only)
 ```
@@ -74,7 +74,7 @@ A rule cites another rule by its pack id, never by its source id.
 
 Strip and generalize:
 
-- Drop every Observed, Not migrated, Audit and incident note.
+- Drop every Observed, Not migrated and Audit note, and every note about a past event in the source project.
 - Keep each Why, with a neutral example.
 - Keep a Source line only when it cites a public doc or a lesson, insight or quick tip URL on <https://codyssey.dev/>.
 - Rename the source project's names to the generic names below.
@@ -82,7 +82,7 @@ Strip and generalize:
 
 ## Source policy
 
-A source that is live on https://codyssey.dev/ when the rule is written cites its URL. Check the vault file's frontmatter and the site. A draft or a scheduled item that is not live yet cites `vault: Content/<path>.md`.
+A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A draft or a scheduled item that is not live yet is not cited.
 
 ## Names rules may cite
 

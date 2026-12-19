@@ -2361,7 +2361,11 @@
     {
       "id": "PHP-078",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        ".github/workflows/**",
+        "composer.json"
+      ]
     },
     {
       "id": "PLAUSIBLE-001",
@@ -2667,6 +2671,10 @@
       "id": "SYM-006",
       "family": "symfony",
       "keyword": "SHOULD",
+      "paths": [
+        ".github/workflows/**",
+        "composer.json"
+      ],
       "signals": [
         "lint:container"
       ]
@@ -2772,10 +2780,11 @@
       "id": "SYM-017",
       "family": "symfony",
       "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ],
       "signals": [
-        "__invoke(",
-        ": array",
-        ": void"
+        "#[AsMessageHandler"
       ]
     },
     {
@@ -2928,8 +2937,7 @@
       "family": "symfony",
       "keyword": "MUST",
       "signals": [
-        "#[Route(",
-        "name:"
+        "#[Route("
       ]
     },
     {
@@ -3544,7 +3552,24 @@
       ],
       "signals": [
         "namespace App\\Service",
-        "namespace App\\Repository"
+        "namespace App\\Repository",
+        "namespace App\\Controller",
+        "namespace App\\Entity",
+        "namespace App\\Command",
+        "namespace App\\EventSubscriber",
+        "namespace App\\Form",
+        "namespace App\\Security",
+        "namespace App\\Message",
+        "namespace App\\MessageHandler",
+        "namespace App\\Action",
+        "namespace App\\EventListener",
+        "namespace App\\Middleware",
+        "namespace App\\RemoteEvent",
+        "namespace App\\Webhook",
+        "namespace App\\Scheduler",
+        "namespace App\\Serializer",
+        "namespace App\\Twig",
+        "namespace App\\Validator"
       ]
     },
     {
@@ -3612,11 +3637,16 @@
       "id": "SYM-108",
       "family": "symfony",
       "keyword": "MUST",
+      "paths": [
+        "**/tests/**",
+        "**/Tests/**",
+        "**/*Test.php"
+      ],
       "signals": [
         "#[Test]",
         "KernelTestCase",
         "WebTestCase",
-        "it("
+        "extends TestCase"
       ]
     },
     {

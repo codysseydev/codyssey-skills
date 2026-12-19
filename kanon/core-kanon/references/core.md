@@ -47,7 +47,6 @@ The rules that hold in any language. Each is an entry of the catalog family name
   - Source: The Builder Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern
   - Source: The Factory Design Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern
   - Source: The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern
-  - Source: When Event Sourcing Is Worth It, and When It Isn't vault: Content/Insights/When Event Sourcing Is Worth It, and When It Isn't.md
   - From: P1
 - `DESIGN-011` **Guard clauses: return early, keep the happy path flat** Check the bad case first and return or throw; do not nest the work inside `if` / `else`. **SHOULD**.
   - A condition with a negation inside a negation is named, as in DESIGN-003: a pure function or named constants, not a nested `!`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove a repository's .factory/recipe.yml from a clean state.
 
-Usage: python3 prove-recipe.py REPO [--rev REV] [--out FILE] [--gates-out FILE] [--keep-going]
+Usage: python3 prove-recipe.py REPO [--rev REV] [--base REV] [--out FILE] [--gates-out FILE] [--keep-going]
                                [--timeout SECONDS] [--keep-copy] [--workdir DIR]
 
 Clones REPO (a local git repository, or a linked worktree of one) into a temp directory, so
@@ -26,9 +26,13 @@ Right after the clone, REPO's refs/remotes/origin/* are copied into it, so origi
 clone is REPO's origin/main (a check like `git diff origin/main` then works). When REV is already
 on origin/main (the proof after a merge), origin/main in the clone is moved back to REV's first
 parent, so a diff against it is the change REV brought and not an empty diff. The evidence then
-has base_moved_to, the sha it moved to.
+has base_moved_to, the sha it moved to. --base REV sets origin/main in the clone to REV instead, for
+a proof after a rebase merge, where the commit before the PR is more than one commit back.
 
 --rev REV       the commit to prove, resolved in REPO. evidence.head is the full sha it resolved to.
+--base REV      resolved in REPO to a full sha, which becomes origin/main in the clone (evidence.base_moved_to),
+                whether or not --rev is on origin/main. The first-parent rule is not used. Exit 2 when REV
+                does not resolve or is not in the clone.
 --workdir DIR   parent folder for the temp clone (created if missing). Use it when TMPDIR is
                 not writable. The environment is not changed.
 --gates-out FILE  write {"head_sha", "gates"} in the dashboard evidence shape: one row per setup
@@ -308,7 +312,7 @@ def move_base_to_first_parent(copy, head):
     return sha
 
 
-def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", workdir=None):
+def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", workdir=None, base=None):
     repo = os.path.abspath(repo)
     evidence = {"repo": repo, "rev": rev, "head": None, "clean": False,
                 "started": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -320,6 +324,14 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         evidence["error"] = f"{repo} is not a git repository with a commit {rev!r}: {why}"
         return evidence
     evidence["head"] = head.stdout.strip()
+    base_sha = None
+    if base is not None:
+        resolved = git("rev-parse", "--verify", "--quiet", base + "^{commit}", cwd=repo)
+        if resolved.returncode != 0:
+            why = resolved.stderr.strip() or f"{base!r} does not name a commit"
+            evidence["error"] = f"{repo} has no commit {base!r} for --base: {why}"
+            return evidence
+        base_sha = resolved.stdout.strip()
     parent = os.path.abspath(workdir) if workdir else os.environ.get("TMPDIR") or "/tmp"
     try:
         if workdir:
@@ -344,7 +356,14 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         if refs.returncode != 0:
             evidence["error"] = f"copying remote-tracking refs into the clone failed: {refs.stderr.strip()}"
             return evidence
-        moved = move_base_to_first_parent(copy, evidence["head"])
+        if base_sha:
+            if git("cat-file", "-e", base_sha + "^{commit}", cwd=copy).returncode != 0:
+                evidence["error"] = f"--base {base} ({base_sha}) is not present in the clone"
+                return evidence
+            git("update-ref", "refs/remotes/origin/main", base_sha, cwd=copy)
+            moved = base_sha
+        else:
+            moved = move_base_to_first_parent(copy, evidence["head"])
         if moved:
             evidence["base_moved_to"] = moved
         co = git("checkout", "--quiet", evidence["head"], cwd=copy)
@@ -421,6 +440,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("repo", help="path to a local git repository")
     ap.add_argument("--rev", default="HEAD", help="commit to prove, resolved in REPO (default HEAD)")
+    ap.add_argument("--base", help="set origin/main in the clone to this commit, resolved in REPO, instead of the "
+                    "first-parent rule; for a proof after a rebase merge")
     ap.add_argument("--out", help="write the JSON evidence to this file")
     ap.add_argument("--gates-out", help="write {head_sha, gates} in the dashboard shape to this file; "
                     "not written when the proof errors before any step")
@@ -438,7 +459,7 @@ def main(argv=None):
     _stop_count = 0
     previous = {n: signal.signal(n, _on_stop_signal) for n in STOP_SIGNALS}
     try:
-        evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy, args.rev, args.workdir)
+        evidence = prove(args.repo, args.keep_going, args.timeout, args.keep_copy, args.rev, args.workdir, args.base)
     finally:
         for n, handler in previous.items():
             signal.signal(n, handler)

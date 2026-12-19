@@ -31,7 +31,6 @@
           "from": "NX-15",
           "sources": [
             "Mutation Testing https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/mutation-testing",
-            "Your Tests Are Green and the Bug Shipped Anyway vault: Content/Insights/Your Tests Are Green and the Bug Shipped Anyway.md",
             "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now"
           ],
           "status": "active"

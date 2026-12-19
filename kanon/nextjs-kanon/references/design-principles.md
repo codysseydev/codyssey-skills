@@ -28,7 +28,7 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Why: a rule mixed into a component or a fetch can only be tested by rendering it or mocking the network, and a change to one job reaches code that does another. With one job per layer, the rules in `utils/` run in a plain Node test and a change to the API call stays in the service.
   - Source: Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models
   - Source: CQRS: Separate Models for Reads and Writes https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes
-  - Source: Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md
+  - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: P2
 - `DESIGN-003` **Pure functions hold the rules, and callers ask the function (Tell, Don't Ask)** A rule about a piece of data ("is this card scheduled", "which cover image wins", "is this date range valid") lives in one pure function next to the type it is about. Callers call it with the inputs it needs and do not re-derive the condition from raw fields. **SHOULD**.
   - In TypeScript the object of the lesson is a module of functions beside the type. Services and pure functions are not banned.
@@ -40,9 +40,6 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: Tell, Don't Ask https://codyssey.dev/quick-tips/tell-dont-ask
   - Source: Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models
   - Source: The Specification Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern
-  - Source: A Rich Model Beats an Anemic One vault: Content/Quick Tips/23 - A Rich Model Beats an Anemic One.md
-  - Source: The Specification Pattern for Reusable Query Rules vault: Content/Quick Tips/15 - The Specification Pattern for Reusable Query Rules.md
-  - Source: Your Service Classes Are Where Logic Goes to Die vault: Content/Insights/Your Service Classes Are Where Logic Goes to Die.md
   - From: P3 (core part)
 - `DESIGN-004` **Return a new value; do not mutate inputs** A function in `utils/` or `src/lib/`, and any code that holds data from a query, a store or props, returns a new value instead of mutating that data. It types array and object parameters `readonly T[]` or `Readonly<T>`, copies before it calls `sort`, `reverse`, `splice`, `push` or a `Date` setter (`toSorted()`, a spread, `new Date(date.getTime())`), and copies nested objects too, because `readonly` is shallow. This rule becomes MUST once a lint rule that catches in-place mutation is confirmed to exist and is turned on. **SHOULD**.
   - Why: a `sort` inside a helper reorders the array that the query cache and every other reader share, so a change made for one screen shows up on another. A `Date` setter changes the instance it is called on in the same way. `readonly` only blocks reassignment; it says nothing about the object a property points to.
@@ -54,7 +51,6 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Why: when each button checks `status === 'draft' || status === 'scheduled'` on its own, the rule about which move is legal is owned by nothing and is copied across components. One table reads top to bottom, and a new status fails to compile until its row exists.
   - Check: not shipped. An idea for review: a status type compared with `===` or `!==` in two or more components or hooks outside its own module, with no transition table for it, is a finding.
   - Source: The State Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern
-  - Source: Your Service Classes Are Where Logic Goes to Die vault: Content/Insights/Your Service Classes Are Where Logic Goes to Die.md
   - From: NX-12
 - `DESIGN-006` **Convert untyped API data to typed data once, at the boundary** The service layer is the boundary. Data leaves it typed, in the shape the UI wants, and nothing inside re-checks it. **SHOULD**.
   - The service call is typed (TYPES-003) and unwraps the API envelope there: callers receive the item or page, not `response.data.data`.
@@ -66,16 +62,12 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - Source: Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation
   - Source: The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern
-  - Source: Don't Return the Eloquent Model From a Handler vault: Content/Quick Tips/50 - Don't Return the Eloquent Model From a Handler.md
-  - Source: Turn Decoded JSON Into a DTO at the Edge vault: Content/Quick Tips/49 - Turn Decoded JSON Into a DTO at the Edge.md
-  - Source: Your Laravel Code Needs More Objects vault: Content/Insights/Your Laravel Code Needs More Objects.md
-  - Source: Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md
+  - Source: Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects
   - From: P4
 - `DESIGN-007` **Read at most two property levels into an API object** A component, hook or util reads at most two property levels into an object that came from the API: `order.customer.name` is fine, `order.customer.address.country.code` is not. A deeper value comes from a named field that a mapper or a query `select` produces (DESIGN-006), or from a selector function beside the type (`shippingCountryCode(order)`). Fluent builders, array method chains and config objects are exempt. **SHOULD**.
   - Why: each hop couples the caller to the shape of one more object on the path, so a change deep in the response breaks code that only wanted one value. Three hops or more is the smell the Law of Demeter names.
   - Check: review only. The review asks what sentence the chain is asking. A lint check comes only after its noise is measured on a real codebase.
   - Source: The Law of Demeter https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter
-  - Source: Stop Chaining Through Objects vault: Content/Quick Tips/18 - Stop Chaining Through Objects.md
   - From: NX-11
 - `DESIGN-008` **API types are data only (DTO)** A type in `types/*.types.ts` that describes an API response is a plain `type`: named, typed fields, no methods, no validation. A rule about it is a function (DESIGN-003), not a method. **SHOULD**.
   - A value object (a type that refuses invalid values and has no identity) is worth adding only where a concept has real rules: a format, a constraint, a calculation or a comparison rule. Branded id types are not proposed (see the list at the end of this file).
@@ -98,7 +90,7 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: A Facade Is Service Location Too https://codyssey.dev/quick-tips/a-facade-is-service-location-too
   - Source: Service Location Is a Hidden Dependency https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency
   - Source: The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern
-  - Source: Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md
+  - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: P7
 - `DESIGN-012` **Fail loudly, with a named error** An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed. **SHOULD**.
   - An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`.
@@ -106,12 +98,10 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - Source: Exception Handling as Design https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design
   - Source: Throw a Domain Exception, Not a Framework One https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one
-  - Source: Skip Bad Rows, Don't Fail the Import vault: Content/Quick Tips/58 - Skip Bad Rows, Don't Fail the Import.md
   - From: P9
 - `DESIGN-013` **A discriminated union for outcomes the user's input causes** DESIGN-012 keeps named errors for faults and not-found. An outcome the user's input causes, which the caller handles case by case (an invalid or expired coupon code), is returned as a discriminated union (`{ ok: true; value: T } | { ok: false; reason: 'invalid' | 'expired' }`) by a pure function, and the caller handles it with an exhaustive `switch` (TYPES-015). A `queryFn` or `mutationFn` never returns such a union: it throws, so the query's error state sees the failure (DATA-025). **SHOULD**.
   - Why: throwing for routine validation turns it into control flow and forces every caller into `try`/`catch`, while a union shows each case in the type. A union returned from a `queryFn` or `mutationFn` never reaches `isError`, so the error-state and retry rules (DATA-025, DATA-026) would not see it.
   - Source: The Result Pattern: An Alternative to Throwing Exceptions https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern
-  - Source: Result Objects When Failure Isn't Exceptional vault: Content/Quick Tips/10 - Result Objects When Failure Isn't Exceptional.md
   - From: NX-13
 - `DESIGN-014` **Compose, do not configure** A component varies by what it is given to render (children, slots, a smaller component), not by a growing list of boolean flags. More than three boolean props on one component is a sign to split it or pass children. **SHOULD**.
   - Passing one object through three components to reach one pair of buttons is the same smell: pass the buttons as `children` or a slot.

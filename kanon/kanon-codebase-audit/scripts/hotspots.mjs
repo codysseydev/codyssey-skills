@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const SKIP_SEGMENTS = ['vendor', 'node_modules', 'storage', 'public', 'var'];
-export const SCOPE_PREFIXES = ['config/', 'database/migrations/', 'bootstrap/', 'routes/'];
+export const SCOPE_PREFIXES = ['config/', 'database/migrations/', 'bootstrap/', 'routes/', '.github/workflows/'];
 export const SCOPE_FILES = ['composer.json'];
 // A Next.js app: ignored folders, the extensions and roots of its source, the root config files, and the lockfile that is never read.
 export const NEXTJS_SKIP_SEGMENTS = ['node_modules', '.next', '.open-next', '.wrangler'];

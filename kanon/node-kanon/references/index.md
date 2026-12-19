@@ -37,7 +37,7 @@ Order within a file is prose order. A rule cites another rule by its id. An id t
   - `NARCH-001` **<title>** <rule text> **MUST**.
     - Why: <reason, with a neutral example>
     - Check: <the lint rule, `tsc` option or guard-test row> (only where one exists)
-    - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
+    - Source: <title> <public URL>
     - From: <laravel-kanon id, for example ARCH-001> | new
 ```
 
@@ -50,7 +50,7 @@ Order within a file is prose order. A rule cites another rule by its id. An id t
 
 ## Source policy
 
-A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A public documentation page cites its URL. Check the vault file's frontmatter and the site. A draft or a scheduled item that is not live yet cites `vault: Content/<path>.md`.
+A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A public documentation page cites its URL. A draft or a scheduled item that is not live yet is not cited.
 
 No text is copied from `goldbergyoni/nodebestpractices` (CC-BY-SA-4.0) or from `Kadajett/agent-nestjs-skills` (no LICENSE). An idea taken from either is written in the rule's own words and named in the PR.
 

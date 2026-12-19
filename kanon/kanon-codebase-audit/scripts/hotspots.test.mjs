@@ -462,6 +462,74 @@ test('scope: PHP files and the Kanon-covered folders, minus vendor and friends',
   }
 });
 
+test('scope: .github/workflows files are in scope for the PHP frameworks, a vendored copy is not', () => {
+  for (const framework of ['laravel', 'symfony', 'php']) {
+    assert.ok(inScope('.github/workflows/ci.yml', framework), framework);
+    assert.ok(inScope('.github/workflows/nested/deploy.yaml', framework), framework);
+  }
+  assert.ok(!inScope('.github/workflows/ci.yml', 'nextjs'));
+  assert.ok(!inScope('vendor/x/.github/workflows/ci.yml', 'symfony'));
+  assert.ok(!inScope('.github/CODEOWNERS', 'symfony'));
+});
+
+// A made-up CI fixture: composer.json and the workflow run phpunit through `composer test`, never lint:container.
+function ciFixture(requires) {
+  const dir = initRepo();
+  commit(dir, {
+    'composer.json': `${JSON.stringify({ name: 'acme/shop', require: requires, scripts: { test: 'phpunit' } }, null, 2)}\n`,
+    '.github/workflows/ci.yml': 'name: ci\non: [push]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: composer install\n      - run: composer test\n',
+    'src/Kernel.php': php('class Kernel {}'),
+    'src/Catalog.php': php('class Catalog {}'),
+  }, '2025-05-01T12:00:00Z', 'initial');
+  commit(dir, {
+    'composer.json': `${JSON.stringify({ name: 'acme/shop', require: requires, scripts: { test: 'phpunit --colors' } }, null, 2)}\n`,
+    '.github/workflows/ci.yml': 'name: ci\non: [push, pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: composer install\n      - run: composer test\n',
+    'src/Catalog.php': php('class Catalog { }'),
+  }, '2025-06-01T12:00:00Z');
+  return dir;
+}
+
+const CI_FILES = ['composer.json', '.github/workflows/ci.yml'];
+
+test('ci routing: on Symfony composer.json and the workflow reach the SYM-006 and PHP-078 auditors', () => {
+  const { coverage } = plan(ciFixture({ 'symfony/framework-bundle': '^7.0' }), ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  for (const file of CI_FILES) {
+    const e = entry(coverage, file);
+    assert.equal(e.decision, 'deep', file);
+    const symfony = e.families.find((f) => f.family === 'symfony');
+    const core = e.families.find((f) => f.family === 'php-core');
+    assert.ok(symfony?.reasons.includes('detect paths SYM-006'), file);
+    assert.ok(core?.reasons.includes('detect paths PHP-078'), file);
+    assert.ok(coverage.families.symfony.includes(file), file);
+    assert.ok(coverage.families['php-core'].includes(file), file);
+  }
+});
+
+test('ci routing: on Laravel composer.json and the workflow reach the PHP-078 auditor and no Symfony auditor', () => {
+  const { coverage } = plan(ciFixture({ 'laravel/framework': '^11.0' }), ['--top-percent', '100'], { framework: 'laravel', detect: realDetect, routes: realRoutes });
+  for (const file of CI_FILES) {
+    const e = entry(coverage, file);
+    assert.equal(e.decision, 'deep', file);
+    assert.ok(e.families.find((f) => f.family === 'php-core')?.reasons.includes('detect paths PHP-078'), file);
+    assert.ok(!e.families.some((f) => f.family === 'symfony'), file);
+    assert.ok(coverage.families['php-core'].includes(file), file);
+  }
+  assert.ok(!('symfony' in coverage.families));
+});
+
+test('ci routing: a workflow file gets no SYM-034 hit, a #[Route] controller still does', () => {
+  const dir = ciFixture({ 'symfony/framework-bundle': '^7.0' });
+  commit(dir, {
+    'src/Orders/CreateOrderController.php': php("#[Route('/api/orders', name: 'orders.order.create', methods: ['POST'])]\nfinal readonly class CreateOrderController {}"),
+  }, '2025-06-15T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.ok(!('SYM-034' in entry(coverage, '.github/workflows/ci.yml').hits));
+  assert.ok(!('SYM-034' in entry(coverage, 'composer.json').hits));
+  const controller = entry(coverage, 'src/Orders/CreateOrderController.php');
+  assert.ok(controller.hits['SYM-034'] >= 1);
+  assert.ok(controller.families.find((f) => f.family === 'symfony')?.reasons.includes('detect signal SYM-034'));
+});
+
 // ---- bad input ---------------------------------------------------------------------------
 test('bad input exits 2 with a message naming it', () => {
   const out = path.join(fresh('bad'), 'o.json');
@@ -997,6 +1065,46 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
   assert.ok(out.coverage.fallback_families['php-core'].length > 0);
   assert.ok(out.coverage.fallback_families.core.includes('PHP-055'), 'the moved rules route by the core fallback');
   assert.ok(entry(out.coverage, 'app/Services/Billing.php').families.some((f) => f.family === 'core'));
+});
+
+test('symfony detect (#411): SYM-108 routes test files by path, SYM-100 by framework-type namespace, SYM-017 only handlers', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const dir = initRepo();
+  commit(dir, {
+    'composer.json': '{}\n',
+    'tests/Unit/InvoiceTotalTest.php': php('final class InvoiceTotalTest extends TestCase { public function testAddsTax(): void {} }'),
+    'src/Billing/Ledger.php': php("final class Ledger { public function close(): int { $this->connection->commit(); $parts = $line->split(','); return 1; } }"),
+    'src/Controller/HomeController.php': php('namespace App\\Controller;\n\nfinal class HomeController {}'),
+    'src/Billing/InvoiceTotals.php': php('final class InvoiceTotals { public function reset(): void {} public function lines(): array { return []; } }'),
+    'src/Billing/CreateInvoiceHandler.php': php('#[AsMessageHandler]\nfinal class CreateInvoiceHandler { public function __invoke(CreateInvoice $c): void {} }'),
+  }, '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const reasons = (file) => entry(coverage, file).families.find((f) => f.family === 'symfony')?.reasons ?? [];
+  const allReasons = (file) => entry(coverage, file).families.flatMap((f) => f.reasons);
+
+  assert.ok(reasons('tests/Unit/InvoiceTotalTest.php').includes('detect paths SYM-108'), JSON.stringify(entry(coverage, 'tests/Unit/InvoiceTotalTest.php')));
+
+  const ledger = entry(coverage, 'src/Billing/Ledger.php');
+  assert.equal(ledger.hits?.['SYM-108'], undefined);
+  assert.ok(!allReasons('src/Billing/Ledger.php').some((r) => r.includes('SYM-108')));
+
+  assert.ok(reasons('src/Controller/HomeController.php').includes('detect signal SYM-100'), JSON.stringify(entry(coverage, 'src/Controller/HomeController.php')));
+
+  const totals = entry(coverage, 'src/Billing/InvoiceTotals.php');
+  assert.equal(totals.hits?.['SYM-017'], undefined);
+  assert.ok(!allReasons('src/Billing/InvoiceTotals.php').some((r) => r.includes('SYM-017')));
+
+  const handler = reasons('src/Billing/CreateInvoiceHandler.php');
+  assert.ok(handler.includes('detect paths SYM-017'), JSON.stringify(handler));
+  assert.ok(handler.includes('detect signal SYM-017'), JSON.stringify(handler));
+
+  const rules = JSON.parse(readFileSync(realDetect, 'utf8')).rules;
+  for (const id of ['SYM-017', 'SYM-100', 'SYM-108']) {
+    const rule = rules.find((r) => r.id === id);
+    assert.ok(rule.signals.length > 0, id);
+    for (const signal of rule.signals) assert.ok(classifySignal(signal).needle !== undefined, `${id} ${signal}`);
+  }
+  assert.ok(!rules.find((r) => r.id === 'SYM-108').signals.includes('it('));
 });
 
 // ---- recency tie-break (#367) ------------------------------------------------------------
