@@ -507,7 +507,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   description between 120 and 155 characters. **SHOULD.**
   - Why: Next runs `generateMetadata` on the server before the page renders, so the helpers put
     titles and descriptions of the right length into the first HTML a crawler reads.
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
   - From: U15
 
 - **UI-058. A new page type adds a default description to `CONTENT_TYPE_DESCRIPTIONS`** beside
@@ -532,7 +531,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Check: a test that `robots.txt` built with the flag off is `User-agent: *` and
     `Disallow: /`; a test that the layout metadata `robots.index` follows the flag; no second
     environment check outside the env module.
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
   - From: NX-16
 
 - **UI-061. A page that sets its own `openGraph` restates `images`.** The builders do this, and a
@@ -597,7 +595,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Check: a test of the sitemap with one list mocked to reject, whose output still holds the
     other lists and the static URLs; no `Promise.all` over content fetches in the sitemap, the
     feed or `llms.txt`.
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
   - From: NX-17
 
 ## Structured data
@@ -611,8 +608,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: the HTML parser ends a script at the first `</script>` before any JavaScript escaping
     applies, so API text that holds it would break out of the script.
   - Source: Next.js, JSON-LD guide https://nextjs.org/docs/app/guides/json-ld
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
-  - Source: The Injection Bugs Your Blade Templates Are Hiding vault: Content/Insights/The Injection Bugs Your Blade Templates Are Hiding.md
   - From: U23
 
 - **UI-070. A detail page whose content comes from the API renders `JsonLd`** next to its

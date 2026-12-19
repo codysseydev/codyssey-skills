@@ -820,9 +820,6 @@
           "title": "Build metadata with the helpers in `src/lib/metadata.ts`.",
           "rule": "`generateContentMetadata` builds a detail page whose content comes from the API, `generateStaticPageMetadata` a static page, and `generateFallbackMetadata` the `catch` of a detail page. A detail page whose content is not published yet follows UI-066. The helpers keep the `<title>` at or under 60 characters with the ` | <Site name>` suffix, and the description between 120 and 155 characters. **SHOULD**.",
           "why": "Next runs `generateMetadata` on the server before the page renders, so the helpers put titles and descriptions of the right length into the first HTML a crawler reads.",
-          "sources": [
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md"
-          ],
           "from": "U15",
           "status": "active"
         },
@@ -862,9 +859,6 @@
               "coverage": "a test that `robots.txt` built with the flag off is `User-agent: *` and `Disallow: /`; a test that the layout metadata `robots.index` follows the flag; no second environment check outside the env module.",
               "status": "draft"
             }
-          ],
-          "sources": [
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md"
           ],
           "from": "NX-16",
           "status": "active"
@@ -961,9 +955,6 @@
               "status": "draft"
             }
           ],
-          "sources": [
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md"
-          ],
           "from": "NX-17",
           "status": "active"
         }
@@ -983,9 +974,7 @@
           "rule": "never a hand-written `<script type=\"application/ld+json\">`. `JsonLd` replaces `<` with its unicode escape so text from the API cannot close the script; that is enough, because `<` is the character that can close the element (Next's own escape helper also escapes `>`, `&`, U+2028 and U+2029). Any other inline `<script>` goes through `InlineHeadScript` with a module-level constant string; request or API data is never put into script code. **SHOULD**.",
           "why": "the HTML parser ends a script at the first `</script>` before any JavaScript escaping applies, so API text that holds it would break out of the script.",
           "sources": [
-            "Next.js, JSON-LD guide https://nextjs.org/docs/app/guides/json-ld",
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md",
-            "The Injection Bugs Your Blade Templates Are Hiding vault: Content/Insights/The Injection Bugs Your Blade Templates Are Hiding.md"
+            "Next.js, JSON-LD guide https://nextjs.org/docs/app/guides/json-ld"
           ],
           "from": "U23",
           "status": "active"

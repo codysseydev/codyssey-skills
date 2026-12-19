@@ -39,9 +39,6 @@
           "condition": "Cache Components is off. Next.js 16 removes the `dynamic` and `revalidate` exports when it is on (<https://nextjs.org/docs/app/api-reference/file-conventions/route-segment-config>).",
           "why": "a prerendered page is rendered once and served from the cache, while a page that renders per request pays a full render and an API call on every visit.",
           "from": "D1 (core part)",
-          "sources": [
-            "Why Not Inertia or Livewire vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/37 - Why Not Inertia or Livewire.md"
-          ],
           "status": "active"
         },
         {
@@ -53,9 +50,6 @@
           "rule": "Never catch a fetch failure and fall back to fetching on the client. Pages fetch through `loadOrNotFound(fetcher)` and check an archive page's range with `assertInRange(page, items)`, both in `src/lib/pageData.ts` (see STRUCT-029). **MUST**.",
           "why": "a degraded page would become the cached one, while a throw keeps the last good render.",
           "from": "D2",
-          "sources": [
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md"
-          ],
           "status": "active"
         },
         {
@@ -113,9 +107,6 @@
           "condition": "Cache Components is off. Next.js 16 removes the `dynamic` export when Cache Components is on.",
           "why": "every `force-dynamic` route renders on every request, so each one is a decision and not a default.",
           "from": "D7",
-          "sources": [
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md"
-          ],
           "status": "active"
         },
         {
@@ -160,9 +151,6 @@
           "rule": "Use `contentService` (`src/lib/content.server.ts`, wrapped in React `cache()`; one retry, only on a network failure or a 5xx, never after a timeout, a 4xx or an unreadable body; all attempts share one 10 s deadline) for content needed by both `generateMetadata` and the render. Use `serverFetchJson` (`src/lib/serverFetch.ts`, no retry, 10 s) for a single listing or document only the render reads. Both throw `UpstreamApiError` (`src/lib/upstreamApiError.ts`); read `error.status` or call `isNotFoundError`, never `error.message`. A 4xx is never retried. **SHOULD**.",
           "why": "React `cache()` lets `generateMetadata` and the page render share one request to the API.",
           "from": "D11",
-          "sources": [
-            "SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md"
-          ],
           "status": "active"
         }
       ]
@@ -181,9 +169,6 @@
           "rule": "`seedUpdatedAt('fresh')` (same for every visitor), `perViewerSeedUpdatedAt()` (signed-out answer, member fields differ), `seedablePage(page, 'fresh')` (archive page). A gate waiting on `isFetchedAfterMount` must also open for a signed-out visitor, for whom no fetch runs. **MUST**.",
           "why": "the seed's timestamp decides who refetches: a signed-in member gets one credentialed refetch on mount, and a signed-out visitor trusts the seed.",
           "from": "D12",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         },
         {
@@ -275,7 +260,7 @@
             }
           ],
           "sources": [
-            "Stop Writing Laravel APIs Like This vault: Content/Insights/Stop Writing Laravel APIs Like This.md",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this",
             "Allowlist Sort Columns With an Enum https://codyssey.dev/quick-tips/allowlist-sort-columns-with-an-enum"
           ],
           "status": "active"
@@ -349,9 +334,6 @@
           "rule": "TanStack Query for server state and caching; a small external store with selector subscriptions (XState Store is the named implementation) for complex UI state, feature-level state and async flows shared across components, including an optimistic update (DATA-032); local React state (`useState`, `useRef`) for simple UI state. No store for simple toggles or one-off local state. Server data is never copied into a store or `useState` as state the UI reads, beyond the in-flight optimistic value of one store action; a list page's store holds only UI state such as `visibleCount`. **SHOULD**.",
           "why": "a copy of server data in a store goes stale when the query refetches, so the page shows the previous data for a frame.",
           "from": "D19 (core part)",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         },
         {
@@ -363,9 +345,6 @@
           "rule": "(`use<Feature>`) that joins query data, store state, store actions (including async ones) and handlers, so the entry component has one source. **SHOULD**.",
           "why": "the query never knows about page state and the store never knows about retries, and the hook is the one place they meet.",
           "from": "D20",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         },
         {
@@ -378,7 +357,6 @@
           "why": "one options object passes to `useQuery` and to the imperative APIs, so the key and the fetcher cannot drift apart.",
           "from": "D21",
           "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md",
             "Query Options https://tanstack.com/query/latest/docs/framework/react/guides/query-options"
           ],
           "status": "active"
@@ -417,9 +395,6 @@
           "rule": "`QueryProvider` sets the default through `shouldRetryQuery` (`src/lib/queryRetry.ts`): no retry on a 4xx response (a 429 included, DATA-071), up to three retries otherwise, with exponential backoff. It finds the status on the error or on its `cause`, so a service that wraps the HTTP failure needs no retry rule of its own. A hook sets `retry` only for a reason written in a comment, and never decides by string-matching `error.message` for a status. Recognise a not-found with `isNotFoundError`; add a typed error where a new case is needed; where the API sends a stable error `code`, check the code, never the sentence. Mutation hooks decide their own retry through `shouldRetryMutation` (DATA-027). **SHOULD**.",
           "why": "a query is never retried after a 4xx, because the same request would get the same answer.",
           "from": "D24",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         },
         {
@@ -439,7 +414,6 @@
             }
           ],
           "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md",
             "The Decorator Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern"
           ],
           "status": "active"
@@ -452,9 +426,6 @@
           "rule": "**Every store exports a typed actions object**, with event names from an enum in `types/*.enums.ts`. Components, hooks and services call the actions; only the store file sends events to the store (`store.send(...)` in XState Store). An event that sets one field takes the field name and a value of that field's type, never `field: keyof State; value: string`. **MUST**. An event is named in the past tense for what happened, not for the field it writes (**SHOULD**).",
           "why": "the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker.",
           "from": "D25",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         },
         {
@@ -474,8 +445,7 @@
             }
           ],
           "sources": [
-            "Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "Name Your Events in the Past Tense vault: Content/Quick Tips/20 - Name Your Events in the Past Tense.md"
+            "Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
           ],
           "status": "active"
         },
@@ -510,9 +480,6 @@
           "rule": "An optimistic update cancels in-flight queries for the key and snapshots the old value, restores the snapshot on error, and invalidates the key when settled. The sequence lives in `runOptimisticUpdate` (`src/lib/optimisticUpdate.ts`), which both owners call. Either a store action or a `useMutation` hook may own a server-state change; on the `useMutation` path a `useFeatureMutation` wrapper (`src/lib/useFeatureMutation.ts`) owns the toast. A call that cannot be repeated (a single-use verification link, an order, a sent message) is not started from an effect keyed on state alone: start it from a click, or guard it so a remount or a Strict Mode re-run cannot send it twice (a ref set before the call, or a mutation key). **SHOULD**.",
           "why": "one owner runs the whole cancel, snapshot, restore and invalidate sequence, so a failed save always rolls back.",
           "from": "D69 (core part)",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         },
         {
@@ -524,9 +491,6 @@
           "rule": "A query hook sets `staleTime` and `gcTime` from named constants in `src/constants/queryTimings.ts` (`STALE_SHORT`, `STALE_MEMBER`, `STALE_MEDIUM`, `STALE_HOURLY`, `STALE_STATIC`, `GC_SHORT`, `GC_MEDIUM`, `GC_DAY`, `GC_STATIC`), and only when the value differs from the `QueryProvider` default (60 s stale, 5 min gc). It does not repeat `retryDelay`, `refetchOnMount: true`, `refetchOnReconnect: true` or `refetchOnWindowFocus: true` (the defaults), and it sets no option that cannot take effect (for example `placeholderData: (previousData) => previousData` on a query whose key never changes). `staleTime: 0` stays a literal where a poll or `fetchQuery` must skip the cache. **SHOULD**.",
           "why": "a named timing says what kind of data it is for, and a repeated default hides which hooks differ from it.",
           "from": "D74",
-          "sources": [
-            "XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md"
-          ],
           "status": "active"
         }
       ]
@@ -560,9 +524,7 @@
           "from": "D44",
           "sources": [
             "Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
-            "Put the Date Rule in a DateRange vault: Content/Quick Tips/51 - Put the Date Rule in a DateRange.md",
-            "One Form Request per Write Action https://codyssey.dev/quick-tips/one-form-request-per-write-action",
-            "Require Every Field the Controller Reads vault: Content/Quick Tips/48 - Require Every Field the Controller Reads.md"
+            "One Form Request per Write Action https://codyssey.dev/quick-tips/one-form-request-per-write-action"
           ],
           "status": "active"
         },
@@ -584,8 +546,7 @@
           ],
           "sources": [
             "Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
-            "Value Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
-            "Keep the Form Request Rule When the Value Object Checks It Too vault: Content/Quick Tips/52 - Keep the Form Request Rule When the Value Object Checks It Too.md"
+            "Value Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
           ],
           "status": "active"
         },
@@ -705,9 +666,6 @@
               "status": "draft"
             }
           ],
-          "sources": [
-            "Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md"
-          ],
           "status": "active"
         },
         {
@@ -722,7 +680,7 @@
           "sources": [
             "Don't Read Auth::user() Inside a Use Case https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case",
             "The Command Pattern: Commands and Command Handlers https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
-            "Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md"
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -877,9 +835,6 @@
           "rule": "`AuthProvider` exposes one signal (`isSessionVerified`), false until `checkAuth` settles, and the query adds it to its own preconditions (a verified email, a role). `isAuthenticated` stays for header rendering and hydration. Only a 401 or 403 from the session check ends the client session; a 5xx or a network failure keeps the member signed in and retries. **SHOULD**.",
           "why": "the stored auth flag is only a hint and the session check is the authority, and a 5xx or a network failure says nothing about the session.",
           "from": "D52",
-          "sources": [
-            "Authentication Across the Boundary vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/40 - Authentication Across the Boundary.md"
-          ],
           "status": "active"
         },
         {

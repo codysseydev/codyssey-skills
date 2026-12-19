@@ -21,7 +21,6 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **PLAUSIBLE-001. Analytics events go through one typed helper.** Send events only through `trackEvent` in `src/lib/plausible.ts`. Event names live in one enum, `AnalyticsEvent`, that keeps every existing string unchanged. Props are typed per event. A new name is `<Object> <Action>` in Title Case, such as `Button Click`, and a failure appends `Failed`, such as `Checkout Failed`. Props carry no free text of any kind: no search query, no error message, no URL query string, no email, name or token. A `url` prop that names an external link is content and is allowed. Errors go to error reporting, not to analytics, and the error page keeps the error's digest on screen (DATA-052). **SHOULD.**
   - Why: Plausible matches a goal to the exact event name, so renaming an event, such as `Button Click` to `Button Clicked`, starts a new goal and the old one stops counting.
-  - Source: Put an Interface in Front of Every Third-Party API vault: Content/Quick Tips/55 - Put an Interface in Front of Every Third-Party API.md
   - From: D50
 
 ## Clauses

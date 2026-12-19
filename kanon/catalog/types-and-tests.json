@@ -79,9 +79,6 @@
           "rule": "Response and request shapes are declared in the feature's `types/*.types.ts` and imported; do not re-declare the shape inline in a component or hook. **SHOULD**.",
           "why": "the frontend already restates each backend response in TypeScript and nothing checks that the two agree; a second inline copy can drift from both.",
           "from": "T4",
-          "sources": [
-            "The Honest Cost of Two Repos vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/42 - The Honest Cost of Two Repos.md"
-          ],
           "status": "active"
         },
         {
@@ -143,7 +140,6 @@
           "from": "T24",
           "sources": [
             "Test Doubles - Mocks, Stubs, Fakes and Spies https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
-            "The Honest Cost of Two Repos vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/42 - The Honest Cost of Two Repos.md",
             "Don't Spread validated() Into create() https://codyssey.dev/quick-tips/dont-spread-validated-into-create"
           ],
           "status": "active"
@@ -283,9 +279,6 @@
           "rule": "Pure logic means services, stores, utils and schemas that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. **SHOULD**.",
           "why": "logic that takes plain values needs no DOM, so running its test under `node` proves it has no hidden browser dependency.",
           "from": "T10",
-          "sources": [
-            "Test Business Rules Without Booting Laravel vault: Content/Quick Tips/57 - Test Business Rules Without Booting Laravel.md"
-          ],
           "status": "active"
         },
         {
@@ -321,9 +314,6 @@
             "bad": "import { expect, test } from 'vite-plus/test';\nimport { applyDiscount } from './discount';\n\ntest('applies the discount', () => {\n  expect(applyDiscount(100, 0.1)).toBeDefined();\n});\n\ntest('a zero rate is accepted', () => {\n  applyDiscount(100, 0);\n});\n",
             "good": "import { expect, test } from 'vite-plus/test';\nimport { applyDiscount } from './discount';\n\ntest('applies a 10% discount once', () => {\n  expect(applyDiscount(100, 0.1)).toBe(90);\n});\n\ntest('a zero rate leaves the total unchanged', () => {\n  expect(applyDiscount(100, 0)).toBe(100);\n});\n"
           },
-          "sources": [
-            "Your Tests Are Green and the Bug Shipped Anyway vault: Content/Insights/Your Tests Are Green and the Bug Shipped Anyway.md"
-          ],
           "status": "active"
         },
         {
@@ -393,8 +383,7 @@
           "why": "logic in a plain function is tested by calling it with values, with nothing to render or stub, so the test breaks only when the rule changes.",
           "from": "T16",
           "sources": [
-            "Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
-            "Test Business Rules Without Booting Laravel vault: Content/Quick Tips/57 - Test Business Rules Without Booting Laravel.md"
+            "Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models"
           ],
           "status": "active"
         },
@@ -461,7 +450,6 @@
           "why": "a test that switches a global on leaves it on for every test that runs after it, so results depend on run order.",
           "from": "T29",
           "sources": [
-            "Avoid the Singleton vault: Content/Quick Tips/11 - Avoid the Singleton.md",
             "The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
             "clearMocks (Vitest config) https://vitest.dev/config/clearmocks"
           ],
@@ -537,7 +525,6 @@
           "why": "a test written with the change pins its behaviour, so a later refactor that breaks it fails at once; when the tests do not exist, they come first.",
           "from": "T18",
           "sources": [
-            "Refactoring Is Not Rewriting vault: Content/Insights/Refactoring Is Not Rewriting.md",
             "Refactoring as a Discipline https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-as-a-discipline"
           ],
           "status": "active"
