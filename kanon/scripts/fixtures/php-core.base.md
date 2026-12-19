@@ -45,7 +45,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 - Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry
   timings) **SHOULD** be named constants, not bare literals.
-- A service class **MUST** be stateless: no mutable state kept between calls.
+- A service class **MUST** be stateless: no mutable state kept between calls. A private property assigned at most once, from readonly constructor input only, whose value never depends on call order or request data, is not mutable state, so a lazily computed memo of such a value is allowed.
 - A Null Object **MUST NOT** stand in where absence is a real problem (payments, authorization).
 - A template **MUST NOT** restate a business rule; it **MUST** ask the domain
   object (`$reservation->canBeCancelled($now)`) or show a value the handler or

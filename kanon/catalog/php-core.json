@@ -955,14 +955,18 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A service class **MUST** be stateless: no mutable state kept between calls.",
+          "rule": "A service class **MUST** be stateless: no mutable state kept between calls. A private property assigned at most once, from readonly constructor input only, whose value never depends on call order or request data, is not mutable state, so a lazily computed memo of such a value is allowed.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads service classes for properties that are assigned after construction.",
+              "coverage": "Reads service classes for properties that are assigned after construction, except a memo assigned once from readonly constructor input only.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Pricing;\n\nfinal class PriceCalculator\n{\n    private ?Currency $currency = null;\n\n    public function setCurrency(Currency $currency): void\n    {\n        $this->currency = $currency;\n    }\n\n    public function total(Order $order): Money\n    {\n        return $order->subtotal()->convertTo($this->currency);\n    }\n}",
+            "good": "namespace Billing\\Tax;\n\nfinal class TaxRateTable\n{\n    private ?array $byCountry = null;\n\n    public function __construct(private readonly array $rates) {}\n\n    public function forCountry(string $code): float\n    {\n        $this->byCountry ??= array_column($this->rates, 'rate', 'country');\n\n        return $this->byCountry[$code];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
