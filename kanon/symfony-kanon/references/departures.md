@@ -2,7 +2,7 @@
 
 # Deliberate departures from the Symfony Best Practices
 
-The Symfony Framework Best Practices ([symfony.com/doc/8.1/best_practices.html](https://symfony.com/doc/8.1/best_practices.html)) call their advice a starting point that a project may ignore (lines 7-10). The Symfony Kanon departs from four of them on purpose. Each row names the rules, the Best Practices heading they depart from with its line in [`best_practices.rst`](https://github.com/symfony/symfony-docs/blob/4b90b4721ec6b777c9b888f42197115ce4072077/best_practices.rst) (symfony-docs branch `8.1`, commit `4b90b47`), and the reason. The rules themselves are in `symfony.md`; where this file and `symfony.md` differ, `symfony.md` wins.
+The Symfony Framework Best Practices ([symfony.com/doc/8.1/best_practices.html](https://symfony.com/doc/8.1/best_practices.html)) call their advice a starting point that a project may ignore (lines 7-10). The Symfony Kanon departs from five of them on purpose, in the four rows below. Each row names the rules, the Best Practices heading they depart from with its line in [`best_practices.rst`](https://github.com/symfony/symfony-docs/blob/4b90b4721ec6b777c9b888f42197115ce4072077/best_practices.rst) (symfony-docs branch `8.1`, commit `4b90b47`), and the reason. The rules themselves are in `symfony.md`; where this file and `symfony.md` differ, `symfony.md` wins.
 
 When you write code under one of these rules and the user or the project points at the Best Practices, keep the rule and give the reason from this table.
 
