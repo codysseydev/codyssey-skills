@@ -211,7 +211,8 @@
           "keyword": "MUST",
           "rule": "Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015), and a value the owning module never changes is stored at write time with no listener (ISO-016).",
           "sources": [
-            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace"
           ],
           "status": "active"
         },

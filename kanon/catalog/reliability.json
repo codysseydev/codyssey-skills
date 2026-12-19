@@ -23,7 +23,8 @@
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships",
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
-            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service"
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform"
           ],
           "status": "active"
         }
