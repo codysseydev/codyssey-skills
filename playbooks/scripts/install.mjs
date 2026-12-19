@@ -10,7 +10,7 @@
 // the working tree, so a stale or dirty checkout does not matter. A file is written only when its
 // bytes or its executable bit differ, so a second run with nothing new moves no mtime. The install
 // deletes nothing except the named list of moved files (MOVED_FILES), and only a regular file that
-// sits in real folders inside the skills dir. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
+// sits in real folders inside the skills dir, plus a full install's own ~/.agents/playbooks/.install-refused. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
 // The Kanon audit skills also get their own `<skills>/kanon-pr-audit/.installed-sha` and
 // `<skills>/kanon-codebase-audit/.installed-sha` (the sha the Kanon skills are at), written before install.mjs.
 //
@@ -34,7 +34,7 @@
 //
 // A refusal writes nothing else, but it records itself in ~/.agents/playbooks/.install-refused, one JSON
 // object: `wanted` (the sha the install would have installed, found without fetching, or null when the
-// ref does not resolve), `ref`, `fetched` (true when this run fetched before resolving the ref) and
+// ref does not resolve), `source` (the absolute --source path), `ref`, `fetched` (true when this run fetched before resolving the ref) and
 // `locks`. The Kanon audit skills read it to warn that they run on an older copy. The next full install
 // deletes it. It is not written through a symlinked ~/.agents/playbooks (exit 1).
 //
@@ -216,10 +216,10 @@ function removeMoved({ skillsDir }) {
 }
 
 // Records a refusal in <agentsDir>/playbooks/.install-refused and returns its path.
-function writeRefusal(d, { wanted, ref, fetched, locks }) {
+function writeRefusal(d, { wanted, source, ref, fetched, locks }) {
   const dir = join(d.agentsDir, 'playbooks');
   if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to write through it`);
-  const bytes = Buffer.from(`${JSON.stringify({ wanted, ref, fetched, locks })}\n`);
+  const bytes = Buffer.from(`${JSON.stringify({ wanted, source, ref, fetched, locks })}\n`);
   syncFile(refusedFile(d), bytes, false);
   return refusedFile(d);
 }
@@ -242,7 +242,7 @@ export function install(d, { source, ref, kanonOnly = false }) {
     if (kanonOnly) return undefined;
     const locks = liveLocks(d);
     if (!locks.length) return undefined;
-    return { status: 'refused', locks, refusalFile: writeRefusal(d, { wanted: wanted(), ref: ref ?? DEFAULT_REF, fetched, locks }) };
+    return { status: 'refused', locks, refusalFile: writeRefusal(d, { wanted: wanted(), source, ref: ref ?? DEFAULT_REF, fetched, locks }) };
   };
   // The first check runs before any fetch, so `wanted` is what the checkout already has for the ref, or null.
   const first = refusal(() => {

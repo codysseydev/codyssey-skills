@@ -14,7 +14,7 @@ This lane watches codysseydev/codyssey-skills, codysseydev/codyssey-cli and cody
 
 1. Install. Through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run this and return its JSON output, its stderr and its exit code:
    if [ -e ~/.factory/armed ]; then node ~/.agents/playbooks/scripts/install.mjs --source ~/Code/GitHub/Codyssey/codyssey-skills; else echo not_armed; fi
-   Never end the run on this step. Exit 0: go on. Exit 3: a live claim lock (any lane) made the install refuse and it wrote nothing; go on with the installed copy. Any other exit: go on with the installed copy, which may be partly updated. In both non-zero cases put the exit code and the first stderr line in the final message.
+   Never end the run on this step. Exit 0: go on. Exit 3: a live claim lock (any lane) made the install refuse and it wrote only `~/.agents/playbooks/.install-refused` (the Kanon audits read it to warn they run on an older copy); go on with the installed copy. Any other exit: go on with the installed copy, which may be partly updated. In both non-zero cases put the exit code and the first stderr line in the final message.
    The install result, which every final message below carries, is the number of `changed` files and any `skipped` folder from the install JSON, `not_armed`, `refused` (exit 3) or `failed` (any other non-zero exit).
 
 2. Claim. Through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run these two commands and return RUN_ID, the script's JSON output verbatim, and its exit code:

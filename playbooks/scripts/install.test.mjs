@@ -324,7 +324,7 @@ test('a live lock refuses with exit 3, names the folder and writes only .install
   assert.deepEqual(out, { status: 'refused', locks: [dir], refusalFile: join(f.agentsDir, REFUSED) });
   assert.ok(stderr.includes(dir), stderr);
   assert.ok(read(f.agentsDir, REFUSED).endsWith('}\n'));
-  assert.deepEqual(refusedJson(f), { wanted: git(f.source, 'rev-parse', 'HEAD'), ref: 'HEAD', fetched: false, locks: [dir] });
+  assert.deepEqual(refusedJson(f), { wanted: git(f.source, 'rev-parse', 'HEAD'), source: f.source, ref: 'HEAD', fetched: false, locks: [dir] });
   nothingWritten(f, [REFUSED]);
 });
 
@@ -335,7 +335,7 @@ test('a refusal without --ref records origin/main as the checkout has it, withou
   git(f.seed, 'push', '-q', 'origin', 'main');
   const { code } = f.run('--source', f.source);
   assert.equal(code, 3);
-  assert.deepEqual(refusedJson(f), { wanted: f.sha1, ref: 'origin/main', fetched: false, locks: [dir] });
+  assert.deepEqual(refusedJson(f), { wanted: f.sha1, source: f.source, ref: 'origin/main', fetched: false, locks: [dir] });
 });
 
 test('a refusal whose ref does not resolve still refuses and records wanted: null', () => {
@@ -343,7 +343,7 @@ test('a refusal whose ref does not resolve still refuses and records wanted: nul
   const dir = writeLock(f.home, 'o-r-1', Date.now());
   const { code } = f.run('--source', f.source, '--ref', 'no-such-ref');
   assert.equal(code, 3);
-  assert.deepEqual(refusedJson(f), { wanted: null, ref: 'no-such-ref', fetched: false, locks: [dir] });
+  assert.deepEqual(refusedJson(f), { wanted: null, source: f.source, ref: 'no-such-ref', fetched: false, locks: [dir] });
 });
 
 test('a refusal creates a missing playbooks folder', () => {
@@ -612,7 +612,7 @@ test('a lock that appears during the fetch refuses and writes only .install-refu
   const result = install(d, { source: f.source });
   assert.equal(result.status, 'refused');
   assert.deepEqual(result.locks, [join(f.home, 'locks', 'o-r-1')]);
-  assert.deepEqual(refusedJson(f), { wanted: git(f.source, 'rev-parse', 'origin/main'), ref: 'origin/main', fetched: true, locks: result.locks });
+  assert.deepEqual(refusedJson(f), { wanted: git(f.source, 'rev-parse', 'origin/main'), source: f.source, ref: 'origin/main', fetched: true, locks: result.locks });
   nothingWritten(f, [REFUSED]);
 });
 
