@@ -31,7 +31,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 - A method **SHOULD NOT** both change state and return data for display. A command **MAY** return the id it created or the outcome or decision of the change (see the handler Result DTO rule in `orchestration-di.md` and the command/query slices in `architecture.md`).
 - A handler **MUST NOT** call another handler; use cases chain through an event.
-- A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.
+- A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide. Read DTOs of another module's data, obtained through a read-only cross-module query or a consumer-owned contract, **MAY** feed a command handler's decision; the ban stays for read models of the handler's own module.
 
 ## Naming
 
