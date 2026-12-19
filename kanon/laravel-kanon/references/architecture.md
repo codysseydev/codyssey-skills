@@ -15,7 +15,7 @@ Lane boundaries: this family audits the slice as a unit (completeness, co-locati
 
 ## Vertical slices
 
-- `ARCH-005` Every capability **MUST** ship as a vertical slice: one action folder holding all of its pieces.
+- `ARCH-005` Every capability **MUST** ship as a vertical slice: one action folder holding all of its pieces. A slice's test files sit inside that folder itself, not in a module-level `Tests/` folder.
   - Write slice: `{Action}Command`, `{Action}CommandHandler`, `{Action}Controller`, `{Action}Request`, `{Action}Resource` (when a body is returned), a named route, tests, and a past-tense domain event when state changes.
   - Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`, `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria listing **MAY** omit the query object.
 - `ARCH-016` A write slice **MUST NOT** drop its command or handler because the work looks like infrastructure (a session, a cache); the infrastructure goes behind a contract the handler calls. Every action folder holding a `*Controller` therefore holds a `*Command` and a `*CommandHandler`, or a `*QueryHandler`.

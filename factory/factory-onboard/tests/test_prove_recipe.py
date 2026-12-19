@@ -1,4 +1,5 @@
-import importlib.util, json, os, subprocess, sys, tempfile, unittest
+import importlib.util, json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "prove-recipe.py")
@@ -22,8 +23,21 @@ teardown:
 """
 
 
+def make_tmp():
+    d = tempfile.mkdtemp(prefix="prove-recipe-test-")
+    unittest.addModuleCleanup(shutil.rmtree, d, True)
+    return d
+
+
+def remove_file(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def make_repo(recipe, untracked=True):
-    d = tempfile.mkdtemp()
+    d = make_tmp()
     run = lambda *a: subprocess.run(a, cwd=d, check=True, capture_output=True)
     run("git", "init", "-q", "-b", "main")
     run("git", "config", "user.email", "t@example.com")
@@ -72,6 +86,7 @@ class ParserTest(unittest.TestCase):
 class ProveTest(unittest.TestCase):
     def run_script(self, repo, *extra):
         out = os.path.join(repo, "..", os.path.basename(repo) + ".json")
+        self.addCleanup(remove_file, out)
         p = subprocess.run([sys.executable, SCRIPT, repo, "--out", out, *extra], capture_output=True, text=True)
         with open(out) as f:
             return p.returncode, json.load(f)
@@ -132,7 +147,7 @@ def commit_recipe(repo, recipe, msg):
 
 class ProveOptionsTest(unittest.TestCase):
     def run_script(self, repo, *extra, env=None):
-        out = os.path.join(tempfile.mkdtemp(), "ev.json")
+        out = os.path.join(make_tmp(), "ev.json")
         e = dict(os.environ, **(env or {}))
         p = subprocess.run([sys.executable, SCRIPT, repo, "--out", out, *extra], capture_output=True,
                            text=True, env=e)
@@ -140,7 +155,7 @@ class ProveOptionsTest(unittest.TestCase):
             return p.returncode, json.load(f), p
 
     def gates(self, repo, *extra):
-        gf = os.path.join(tempfile.mkdtemp(), "gates.json")
+        gf = os.path.join(make_tmp(), "gates.json")
         code, ev, _ = self.run_script(repo, "--gates-out", gf, *extra)
         rows = None
         if os.path.exists(gf):
@@ -150,7 +165,7 @@ class ProveOptionsTest(unittest.TestCase):
 
     def test_linked_worktree(self):
         repo = make_repo(GOOD)
-        wt = os.path.join(tempfile.mkdtemp(), "wt")
+        wt = os.path.join(make_tmp(), "wt")
         subprocess.run(["git", "worktree", "add", "-q", "-b", "feat", wt], cwd=repo, check=True,
                        capture_output=True)
         sha = commit_recipe(wt, GOOD + "# changed\n", "on feat")
@@ -236,18 +251,18 @@ class ProveOptionsTest(unittest.TestCase):
 
     def test_bad_tmpdir_env_does_not_crash_and_workdir_is_used(self):
         repo = make_repo(GOOD)
-        bad = os.path.join(tempfile.mkdtemp(), "missing")
+        bad = os.path.join(make_tmp(), "missing")
         code, ev, p = self.run_script(repo, env={"TMPDIR": bad})
         self.assertNotIn("Traceback", p.stderr)
         self.assertIn(code, (0, 2))
-        ok = os.path.join(tempfile.mkdtemp(), "nested", "work")
+        ok = os.path.join(make_tmp(), "nested", "work")
         code, ev, _ = self.run_script(repo, "--workdir", ok, env={"TMPDIR": bad})
         self.assertEqual(code, 0, ev)
         self.assertEqual(ev["workdir"], ok)
         self.assertEqual(os.listdir(ok), [])
 
     def test_workdir_is_not_creatable(self):
-        blocker = os.path.join(tempfile.mkdtemp(), "file")
+        blocker = os.path.join(make_tmp(), "file")
         open(blocker, "w").close()
         code, ev, p = self.run_script(make_repo(GOOD), "--workdir", os.path.join(blocker, "sub"))
         self.assertEqual(code, 2)
@@ -304,6 +319,201 @@ class ProveOptionsTest(unittest.TestCase):
         code, ev, g = self.gates(make_repo(GOOD), "--rev", "nope")
         self.assertEqual(code, 2)
         self.assertIsNone(g)
+
+
+def command_of(pid):
+    """The command line of a process, or "" when there is none."""
+    p = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    return p.stdout.strip()
+
+
+def is_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def wait_for(path, seconds=30):
+    """Wait for a marker file to hold a line. Waits on the file, not on the clock."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            with open(path) as f:
+                text = f.read()
+            if text.endswith("\n"):
+                return text.strip()
+        except FileNotFoundError:
+            pass
+        time.sleep(0.05)
+    raise AssertionError(f"{path} was not written within {seconds}s")
+
+
+class StepProcessTest(unittest.TestCase):
+    """Tests that start a recipe step which leaves a background `sleep` behind.
+
+    The step writes the pid of its `sleep` to a marker file. Every pid is killed in a cleanup, also
+    when an assertion fails, and only when its command line still names the sleep we started.
+    """
+
+    def start_script(self, sleep_seconds, ignore_term=False):
+        d = make_tmp()
+        script = os.path.join(d, "step.sh")
+        marker = os.path.join(d, "pid")
+        with open(script, "w") as f:
+            f.write(("trap '' TERM\n" if ignore_term else "") + f"sleep {sleep_seconds} &\necho $! > \"$1\"\nwait\n")
+        self.addCleanup(self.kill_sleeper, marker, f"sleep {sleep_seconds}")
+        return d, f"sh {script} {marker}", marker
+
+    def kill_sleeper(self, marker, command):
+        try:
+            with open(marker) as f:
+                pid = int(f.read().strip())
+        except (FileNotFoundError, ValueError):
+            return
+        if command in command_of(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def recipe(self, run):
+        return f"version: 1\nchecks:\n  - name: step\n    run: {run}\n"
+
+
+class TimeoutGroupTest(StepProcessTest):
+    def test_timeout_group_kills_the_steps_background_child(self):
+        _, run, marker = self.start_script(4711)
+        repo = make_repo(self.recipe(run))
+        out = os.path.join(make_tmp(), "ev.json")
+        p = subprocess.run([sys.executable, SCRIPT, repo, "--out", out, "--timeout", "3"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1, p.stderr)
+        pid = int(wait_for(marker))
+        self.assertFalse(is_alive(pid), f"the step's child {pid} ({command_of(pid)!r}) outlived the timed-out step")
+
+    def test_timeout_group_escalates_to_sigkill_when_the_step_ignores_sigterm(self):
+        _, run, marker = self.start_script(4712, ignore_term=True)
+        repo = make_repo(self.recipe(run))
+        with mock.patch.object(pr, "TERM_GRACE_S", 0.3):
+            r = pr.run_step("checks", {"name": "step", "run": run}, repo, 3)
+        self.assertEqual(r["exit_code"], 124)
+        self.assertIn("timed out", r["output_tail"])
+        pid = int(wait_for(marker))
+        self.assertFalse(is_alive(pid), f"the step's child {pid} ({command_of(pid)!r}) ignored SIGTERM and was left running")
+
+
+class SignalTest(StepProcessTest):
+    SLEEPS = {signal.SIGTERM: 4713, signal.SIGINT: 4714, signal.SIGHUP: 4718}
+
+    def stop_script_with(self, signum):
+        _, run, marker = self.start_script(self.SLEEPS[signum])
+        repo = make_repo(self.recipe(run))
+        work = make_tmp()
+        outs = [os.path.join(make_tmp(), "ev.json"), os.path.join(make_tmp(), "gates.json")]
+        proc = subprocess.Popen([sys.executable, SCRIPT, repo, "--workdir", work, "--out", outs[0],
+                                 "--gates-out", outs[1]], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.addCleanup(proc.communicate)
+        pid = int(wait_for(marker))
+        self.assertEqual(len(os.listdir(work)), 1, "the clone folder should exist while the step runs")
+        proc.send_signal(signum)
+        code = self.wait_exit(proc)
+        for path in outs:
+            self.assertFalse(os.path.exists(path), f"{os.path.basename(path)} was written after {signum.name}")
+        return code, work, pid
+
+    def test_signal_sigterm_removes_the_clone_and_stops_the_step(self):
+        code, work, pid = self.stop_script_with(signal.SIGTERM)
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind after SIGTERM")
+        self.assertFalse(is_alive(pid), f"the step's child {pid} was left running after SIGTERM")
+        self.assertEqual(code, 128 + signal.SIGTERM)
+
+    def test_signal_sigint_removes_the_clone_and_stops_the_step(self):
+        code, work, pid = self.stop_script_with(signal.SIGINT)
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind after SIGINT")
+        self.assertFalse(is_alive(pid), f"the step's child {pid} was left running after SIGINT")
+        self.assertEqual(code, 128 + signal.SIGINT)
+
+    def start_marker_script(self, text):
+        """A step that writes one line to a marker file and exits."""
+        d = make_tmp()
+        script = os.path.join(d, "marker.sh")
+        marker = os.path.join(d, "marker")
+        with open(script, "w") as f:
+            f.write(f"echo {text} > {marker}\n")
+        return f"sh {script}", marker
+
+    def start_prove(self, recipe):
+        repo = make_repo(recipe)
+        work = make_tmp()
+        proc = subprocess.Popen([sys.executable, SCRIPT, repo, "--workdir", work], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.addCleanup(proc.communicate)
+        return proc, work
+
+    def wait_exit(self, proc):
+        try:
+            return proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            self.fail("prove-recipe.py did not exit after the signal")
+
+    def test_signal_teardown_still_runs_and_later_checks_do_not(self):
+        _, run, marker = self.start_script(4715)
+        later, later_marker = self.start_marker_script("later check ran")
+        down, down_marker = self.start_marker_script("teardown ran")
+        recipe = ("version: 1\nchecks:\n  - name: step\n    run: " + run + "\n  - name: later\n    run: " + later
+                  + "\nteardown:\n  - name: down\n    run: " + down + "\n")
+        proc, work = self.start_prove(recipe)
+        pid = int(wait_for(marker))
+        proc.send_signal(signal.SIGTERM)
+        code = self.wait_exit(proc)
+        self.assertTrue(os.path.exists(down_marker), "teardown did not run after SIGTERM")
+        self.assertFalse(os.path.exists(later_marker), "a check after the interrupted one ran")
+        self.assertFalse(is_alive(pid))
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assertEqual(code, 128 + signal.SIGTERM)
+
+    def test_signal_second_signal_stops_a_slow_teardown_and_still_removes_the_clone(self):
+        _, run, marker = self.start_script(4716)
+        _, down_run, down_marker = self.start_script(4717)
+        recipe = ("version: 1\nchecks:\n  - name: step\n    run: " + run
+                  + "\nteardown:\n  - name: down\n    run: " + down_run + "\n")
+        proc, work = self.start_prove(recipe)
+        wait_for(marker)
+        proc.send_signal(signal.SIGTERM)
+        down_pid = int(wait_for(down_marker))
+        self.assertTrue(is_alive(down_pid), "the slow teardown should still be running after the first signal")
+        proc.send_signal(signal.SIGINT)
+        code = self.wait_exit(proc)
+        self.assertFalse(is_alive(down_pid), f"the teardown child {down_pid} was left running after the second signal")
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assertEqual(code, 128 + signal.SIGTERM, "the exit code names the first signal")
+
+    def test_signal_sighup_removes_the_clone_and_stops_the_step(self):
+        code, work, pid = self.stop_script_with(signal.SIGHUP)
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind after SIGHUP")
+        self.assertFalse(is_alive(pid), f"the step's child {pid} was left running after SIGHUP")
+        self.assertEqual(code, 128 + signal.SIGHUP)
+
+    def test_signal_during_setup_skips_the_rest_and_still_runs_teardown(self):
+        _, run, marker = self.start_script(4719)
+        check, check_marker = self.start_marker_script("check ran")
+        down, down_marker = self.start_marker_script("teardown ran")
+        recipe = ("version: 1\nsetup:\n  - name: up\n    run: " + run + "\nchecks:\n  - name: later\n    run: "
+                  + check + "\nteardown:\n  - name: down\n    run: " + down + "\n")
+        proc, work = self.start_prove(recipe)
+        pid = int(wait_for(marker))
+        proc.send_signal(signal.SIGTERM)
+        code = self.wait_exit(proc)
+        self.assertFalse(os.path.exists(check_marker), "a check ran after the signal hit setup")
+        self.assertTrue(os.path.exists(down_marker), "teardown did not run after SIGTERM during setup")
+        self.assertFalse(is_alive(pid), f"the setup child {pid} was left running")
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assertEqual(code, 128 + signal.SIGTERM)
 
 
 if __name__ == "__main__":

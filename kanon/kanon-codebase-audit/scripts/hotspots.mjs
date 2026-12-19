@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Kanon codebase audit planner: picks the churn hotspots at HEAD, routes files to families, writes coverage.json and coverage.md.
 //
-//   node hotspots.mjs plan --repo <dir> --framework laravel|symfony --detect <detect.json> --routes <family-routes.json>
+//   node hotspots.mjs plan --repo <dir> --framework laravel|symfony|php|nextjs --detect <detect.json> --routes <family-routes.json>
 //     [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +15,12 @@ import { pathToFileURL } from 'node:url';
 export const SKIP_SEGMENTS = ['vendor', 'node_modules', 'storage', 'public', 'var'];
 export const SCOPE_PREFIXES = ['config/', 'database/migrations/', 'bootstrap/', 'routes/'];
 export const SCOPE_FILES = ['composer.json'];
+// A Next.js app: ignored folders, the extensions and roots of its source, the root config files, and the lockfile that is never read.
+export const NEXTJS_SKIP_SEGMENTS = ['node_modules', '.next', '.open-next', '.wrangler'];
+export const NEXTJS_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.css'];
+export const NEXTJS_ROOTS = ['src/', 'app/'];
+export const NEXTJS_ROOT_CONFIG = [/^[^/]+\.config\.[^/]+$/, /^tsconfig[^/]*\.json$/, /^package\.json$/, /^wrangler\.jsonc$/];
+export const NEXTJS_EXCLUDED_FILES = ['pnpm-lock.yaml'];
 export const DEFAULT_TOP_PERCENT = 20;
 export const MIN_HOTSPOTS = 10;
 export const WINDOW_MONTHS = 12;
@@ -23,7 +30,17 @@ class InputError extends Error {}
 let FRAMEWORK_FAMILIES = null;
 
 // ---- scope -----------------------------------------------------------------------------
-export function inScope(file) {
+// For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
+// Under src/ and app/ a file needs one of the source extensions; a file elsewhere is in scope when it is a root
+// config file or a rule file's `paths:` names it.
+export function inScope(file, framework = 'php', pathMatchers = []) {
+  if (framework === 'nextjs') {
+    const segments = file.split('/');
+    if (segments.some((segment) => NEXTJS_SKIP_SEGMENTS.includes(segment))) return false;
+    if (NEXTJS_EXCLUDED_FILES.includes(segments.at(-1))) return false;
+    if (NEXTJS_ROOTS.some((root) => file.startsWith(root))) return NEXTJS_EXTENSIONS.some((ext) => file.endsWith(ext));
+    return NEXTJS_ROOT_CONFIG.some((re) => re.test(file)) || pathMatchers.some((re) => re.test(file));
+  }
   if (file.split('/').some((segment) => SKIP_SEGMENTS.includes(segment))) return false;
   return file.endsWith('.php') || SCOPE_FILES.includes(file) || SCOPE_PREFIXES.some((p) => file.startsWith(p));
 }
@@ -109,7 +126,7 @@ function listTree(repo) {
     const tab = entry.indexOf('\t');
     const [mode, , sha] = entry.slice(0, tab).split(' ');
     const file = entry.slice(tab + 1);
-    if ((mode === '100644' || mode === '100755') && inScope(file)) files.push({ path: file, sha });
+    if (mode === '100644' || mode === '100755') files.push({ path: file, sha });
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
@@ -153,13 +170,32 @@ export function monthsBefore(isoDate, months) {
   return target.toISOString().slice(0, 10);
 }
 
+// Counts the in-window commits that touched each file at HEAD and keeps the newest committer time (seconds) of those commits.
+// A file name can hold any byte but NUL, so a fixed header marker could be forged by a name. The header carries a random
+// nonce that the repo cannot know. Under -z --name-only a record is `\x01<nonce><ct>\x01`, NUL, a newline, then the names
+// each ended by NUL, so the first name of a record has one leading newline and only that one is stripped. An empty committer time counts as 0.
 function churn(repo, since, present) {
   const counts = new Map();
-  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', '--format=', 'HEAD']);
-  for (const file of log.toString('utf8').split('\0')) {
-    if (present.has(file)) counts.set(file, (counts.get(file) ?? 0) + 1);
+  const newest = new Map();
+  const nonce = randomBytes(16).toString('hex');
+  const header = new RegExp(`^\\x01${nonce}(\\d*)\\x01$`);
+  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', `--format=%x01${nonce}%ct%x01`, 'HEAD']);
+  let time = 0;
+  let firstName = false;
+  for (const token of log.toString('utf8').split('\0')) {
+    const match = header.exec(token);
+    if (match !== null) {
+      time = Number(match[1]);
+      firstName = true;
+      continue;
+    }
+    const file = firstName ? token.replace(/^\n/, '') : token;
+    firstName = false;
+    if (!present.has(file)) continue;
+    counts.set(file, (counts.get(file) ?? 0) + 1);
+    newest.set(file, Math.max(newest.get(file) ?? 0, time));
   }
-  return counts;
+  return { counts, newest };
 }
 
 // ---- args ------------------------------------------------------------------------------
@@ -187,7 +223,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new InputError(`missing --${key}`);
   }
   if (command === 'plan') {
-    if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel or symfony');
+    if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel, symfony, php or nextjs');
     if (args.since !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.since)) throw new InputError('--since must be a date like 2025-06-30');
     if (args['top-percent'] !== undefined) {
       const n = Number(args['top-percent']);
@@ -215,8 +251,7 @@ function readJson(file, what) {
 }
 
 // ---- plan ------------------------------------------------------------------------------
-function compileRules(detect, framework) {
-  const inFramework = new Set(FRAMEWORK_FAMILIES[framework]);
+function compileRules(detect, inFramework) {
   if (!Array.isArray(detect?.rules)) throw new InputError('the detect file has no "rules" array');
   const unmatchable = { signals: [], paths: [] };
   const rules = [];
@@ -251,17 +286,92 @@ function compileRules(detect, framework) {
   return { rules, unmatchable, noDetect, dead: dead.sort() };
 }
 
-function compileFallbacks(routes, framework, noDetect) {
+function routesTable(routes, framework) {
   const table = routes?.[framework];
   if (typeof table !== 'object' || table === null) throw new InputError(`the routes file has no "${framework}" table`);
+  return table;
+}
+
+function compileFallbacks(routes, framework, noDetect, families) {
+  const table = routesTable(routes, framework);
   const fallbacks = new Map();
   for (const family of FRAMEWORK_FAMILIES[framework]) {
-    if (noDetect.has(family) && Array.isArray(table[family])) fallbacks.set(family, table[family].map(globToRegExp));
+    if (families.has(family) && noDetect.has(family) && Array.isArray(table[family])) fallbacks.set(family, table[family].map(globToRegExp));
   }
   return fallbacks;
 }
 
-function routeFile(file, text, rules, fallbacks) {
+// ---- Next.js: detection, stack facts, scope globs ---------------------------------------
+// The core rule files always apply; an add-on or the overlay only when its detection matches the repo at HEAD.
+// This table is the one in kanon-pr-audit/references/fan-out.md ("Rule files"); a test keeps the two equal.
+export const NEXTJS_CORE_FAMILIES = ['structure', 'data-and-rendering', 'types-and-tests', 'ui-a11y-seo', 'design-principles', 'access-and-security', 'tooling'];
+export const NEXTJS_DETECTIONS = [
+  { family: 'untrusted-content', kind: 'add-on', deps: ['react-markdown', 'rehype-sanitize', 'dompurify', 'isomorphic-dompurify', 'sanitize-html'] },
+  { family: 'syntax-highlighting', kind: 'add-on', deps: ['react-syntax-highlighter'] },
+  { family: 'sentry', kind: 'add-on', deps: ['@sentry/nextjs'] },
+  { family: 'turnstile', kind: 'add-on', grep: 'challenges\\.cloudflare\\.com/turnstile' },
+  { family: 'radix', kind: 'add-on', deps: ['@radix-ui/*'] },
+  { family: 'heroicons', kind: 'add-on', deps: ['@heroicons/react'] },
+  { family: 'plausible', kind: 'add-on', grep: 'plausible\\.io/js' },
+  { family: 'axios', kind: 'add-on', deps: ['axios'] },
+  { family: 'cmdk', kind: 'add-on', deps: ['cmdk'] },
+  { family: 'mutation-testing', kind: 'add-on', deps: ['@stryker-mutator/core'] },
+  { family: 'cloudflare', kind: 'overlay', deps: ['@opennextjs/cloudflare'], file: 'wrangler.jsonc' },
+];
+const NEXTJS_DEP_SECTIONS = ['dependencies', 'devDependencies', 'optionalDependencies'];
+const NEXTJS_CONFIG = /^next\.config\.[^/]+$/;
+const underSource = (file) => NEXTJS_ROOTS.some((root) => file.startsWith(root)) && !file.split('/').some((segment) => NEXTJS_SKIP_SEGMENTS.includes(segment));
+
+// The anchored matchers of every Next.js rule file's `paths:`, as the PR audit's git pathspecs read them.
+function nextjsPathMatchers(routes) {
+  const table = routesTable(routes, 'nextjs');
+  return Object.values(table).flatMap((globs) => (Array.isArray(globs) ? globs.map(globToRegExp) : []));
+}
+
+// The blobs the Next.js detection reads: package.json, next.config.* and the files under src/ and app/.
+function nextjsInputs(all) {
+  return all.filter((f) => f.path === 'package.json' || NEXTJS_CONFIG.test(f.path) || underSource(f.path));
+}
+
+export function detectNextjs(all, blobs) {
+  const text = (file) => blobs.get(file.sha).toString('utf8');
+  const manifest = all.find((f) => f.path === 'package.json');
+  if (manifest === undefined) throw new InputError('not a Next.js app: the repo has no package.json at its top level at HEAD. A Next.js audit needs a root package.json with `next` as a dependency; nothing was audited.');
+  let pkg;
+  try {
+    pkg = JSON.parse(text(manifest));
+  } catch (error) {
+    throw new InputError(`the root package.json is not valid JSON: ${error.message}`);
+  }
+  const deps = new Set(NEXTJS_DEP_SECTIONS.flatMap((section) => Object.keys(pkg?.[section] ?? {})));
+  if (!deps.has('next')) throw new InputError('not a Next.js app: the root package.json has no `next` in dependencies, devDependencies or optionalDependencies (peerDependencies alone does not count). A Next.js audit needs it; nothing was audited.');
+
+  const sources = all.filter((f) => underSource(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1));
+  const detections = NEXTJS_DETECTIONS.map(({ family, kind, deps: names = [], grep, file }) => {
+    let found = names.map((name) => (name.endsWith('/*') ? [...deps].find((d) => d.startsWith(name.slice(0, -1))) : deps.has(name) ? name : undefined)).find((d) => d !== undefined) ?? null;
+    if (found === null && grep !== undefined) {
+      const re = new RegExp(grep);
+      found = sources.find((f) => re.test(text(f)))?.path ?? null;
+    }
+    if (found === null && file !== undefined && all.some((f) => f.path === file)) found = file;
+    if (found !== null) return { family, kind, applied: true, found };
+    const wants = [...names.map((n) => `dependency ${n}`), ...(grep === undefined ? [] : [`script ${grep.replaceAll('\\', '')} in src/ or app/`]), ...(file === undefined ? [] : [file])];
+    return { family, kind, applied: false, missing: wants.join(' or ') };
+  });
+
+  const config = all.filter((f) => NEXTJS_CONFIG.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))[0];
+  const source = config === undefined ? '' : text(config);
+  const stack = {
+    config: config?.path ?? null,
+    cache_components: /\bcacheComponents\s*:\s*true\b/.test(source),
+    react_compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(source),
+  };
+  // `core` is the language-agnostic layer (core-kanon): it applies to every repo, with the seven core files.
+  const families = new Set(['core', ...NEXTJS_CORE_FAMILIES, ...detections.filter((d) => d.applied).map((d) => d.family)]);
+  return { stack, detections, families };
+}
+
+function routeFile(file, text, rules, fallbacks, anchored = false) {
   const reasons = new Map();
   const hits = {};
   const add = (family, reason) => {
@@ -278,7 +388,7 @@ function routeFile(file, text, rules, fallbacks) {
     if (count > 0) hits[rule.id] = count;
   }
   for (const [family, globs] of fallbacks) {
-    if (globs.some((re) => matchesGlob(re, file))) add(family, 'family fallback');
+    if (globs.some((re) => (anchored ? re.test(file) : matchesGlob(re, file)))) add(family, 'family fallback');
   }
   const families = [...reasons.keys()].sort().map((family) => ({ family, reasons: reasons.get(family).sort() }));
   return { families, hits: Object.fromEntries(Object.keys(hits).sort().map((id) => [id, hits[id]])) };
@@ -292,12 +402,53 @@ function decide(isHotspot, families, hits) {
   return { decision: 'none', reason: 'not a hotspot and no rule detect matched' };
 }
 
+// The module of a file, or null when it is in none. On Next.js a module is a folder under src/features
+// (src/features/<x>); route folders under app/ and the other src/ folders (app, components, lib) are not modules,
+// so their files win a place only by rank. Elsewhere a module is a folder directly under a source root: app/<X> or
+// src/<X>. Skeleton folders (config, database, routes), root files and files directly in app/ or src/ are in no module.
+export function moduleOf(file, framework = 'php') {
+  const parts = file.split('/');
+  if (framework === 'nextjs') return parts[0] === 'src' && parts[1] === 'features' && parts.length > 3 ? `src/features/${parts[2]}` : null;
+  if ((parts[0] === 'app' || parts[0] === 'src') && parts.length > 2) return `${parts[0]}/${parts[1]}`;
+  return null;
+}
+
+// `ranked` is every file with a commit, best first. The cut keeps the top `cut`, except inside the lowest commit
+// count when those files do not all fit: there each module without a hotspot at a higher count first gets its best
+// file of that count, and the places left go in rank order. A file in no module only wins a place by rank.
+export function pickHotspots(ranked, counts, cut, framework) {
+  if (ranked.length <= cut) return ranked;
+  const minCount = counts.get(ranked.at(-1));
+  const above = ranked.filter((f) => counts.get(f) > minCount);
+  if (above.length >= cut) return ranked.slice(0, cut);
+  const tier = ranked.slice(above.length);
+  const places = cut - above.length;
+  const covered = new Set(above.map((f) => moduleOf(f, framework)));
+  const firsts = [];
+  for (const f of tier) {
+    const module = moduleOf(f, framework);
+    if (module === null || covered.has(module)) continue;
+    covered.add(module);
+    firsts.push(f);
+  }
+  const chosen = new Set(firsts.slice(0, places));
+  for (const f of tier) {
+    if (chosen.size >= places) break;
+    chosen.add(f);
+  }
+  return [...above, ...tier.filter((f) => chosen.has(f))];
+}
+
 export function plan(args) {
   const repo = path.resolve(args.repo);
   const detect = readJson(args.detect, 'detect file');
   const routes = readJson(args.routes, 'routes file');
-  const { rules, unmatchable, noDetect, dead } = compileRules(detect, args.framework);
-  const fallbacks = compileFallbacks(routes, args.framework, noDetect);
+  const nextjs = args.framework === 'nextjs';
+  const compile = (families) => {
+    const compiled = compileRules(detect, families);
+    return { ...compiled, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families) };
+  };
+  let compiled = nextjs ? null : compile(new Set(FRAMEWORK_FAMILIES[args.framework]));
 
   checkRepo(repo);
   const head = gitText(repo, ['rev-parse', 'HEAD']);
@@ -307,22 +458,26 @@ export function plan(args) {
   const shallow = gitText(repo, ['rev-parse', '--is-shallow-repository']) === 'true';
   const fullHistory = !shallow && Math.min(...roots) >= Date.parse(`${since}T00:00:00Z`) / 1000;
 
-  const tree = listTree(repo);
-  const counts = churn(repo, since, new Set(tree.map((f) => f.path)));
+  const all = listTree(repo);
+  const matchers = nextjs ? nextjsPathMatchers(routes) : [];
+  const tree = all.filter((f) => inScope(f.path, args.framework, matchers));
+  const blobs = readBlobs(repo, [...new Set([...tree, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
+  const detected = nextjs ? detectNextjs(all, blobs) : null;
+  if (nextjs) compiled = compile(detected.families);
+  const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
+  const { counts, newest } = churn(repo, since, new Set(tree.map((f) => f.path)));
   const cut = Math.min(tree.length, Math.max(MIN_HOTSPOTS, Math.ceil((args.topPercent / 100) * tree.length)));
   const ranked = tree
     .map((f) => f.path)
     .filter((f) => (counts.get(f) ?? 0) >= 1)
-    .sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : a > b ? 1 : 0))
-    .slice(0, cut);
-  const hotspots = new Set(ranked);
+    .sort((a, b) => counts.get(b) - counts.get(a) || newest.get(b) - newest.get(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const hotspots = new Set(pickHotspots(ranked, counts, cut, args.framework));
 
-  const blobs = readBlobs(repo, [...new Set(tree.map((f) => f.sha))]);
   const dirty = tree.some((f) => differsFromHead(repo, f.path, blobs.get(f.sha)));
   const files = [];
   const deep = {};
   for (const { path: file, sha } of tree) {
-    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks);
+    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks, nextjs);
     const isHotspot = hotspots.has(file);
     const verdict = decide(isHotspot, families, hits);
     files.push({ path: file, commits: counts.get(file) ?? 0, hotspot: isHotspot, ...verdict, families, hits });
@@ -340,6 +495,7 @@ export function plan(args) {
     in_scope_count: tree.length,
     shallow,
     dirty,
+    ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections } } : {}),
     unmatchable,
     dead_detect: dead,
     fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
@@ -372,19 +528,41 @@ export function nameSpan(name) {
   return `\`${escaped}\``;
 }
 
+// The Next.js header facts, worded as the `--note` lines the orchestrator passes to findings.mjs.
+function renderNextjs({ stack, detections }) {
+  const applied = detections.filter((d) => d.applied);
+  const addOns = applied.filter((d) => d.kind === 'add-on').map((d) => `${d.family} (${nameSpan(d.found)})`);
+  const overlay = applied.find((d) => d.kind === 'overlay');
+  const missing = detections.filter((d) => !d.applied).map((d) => `${d.family} (${d.missing})`);
+  const on = (value) => (value ? 'on' : 'off');
+  return [
+    `- Stack: Cache Components ${on(stack.cache_components)}, React Compiler ${on(stack.react_compiler)}${stack.config === null ? ' (no next.config.* at the top level)' : ` (from ${nameSpan(stack.config)})`}`,
+    `- Add-ons: ${addOns.length === 0 ? 'none' : addOns.join(', ')}. Overlay: ${overlay === undefined ? 'none' : `Cloudflare (${nameSpan(overlay.found)})`}`,
+    `- Checked, not applied: ${missing.length === 0 ? 'none' : missing.join(', ')}`,
+  ];
+}
+
 export function renderCoverage(coverage) {
   const out = ['## Coverage', ''];
   const { window: win, files } = coverage;
   out.push(`Churn window: commits since ${win.since}. Cut: top ${coverage.top_percent}% of ${coverage.in_scope_count} in-scope files at ${coverage.head.slice(0, 12)}, at least ${MIN_HOTSPOTS} files, ${coverage.hotspot_count} hotspots.`);
+  out.push('', 'Hotspots are ranked by commits in the window, then by the newest commit in the window, then by path.');
+  out.push('', 'When the cut falls inside the lowest commit count and those files do not all fit, each module (a folder directly under `app/` or `src/`; on Next.js only a folder under `src/features/`) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order.');
   out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
   if (coverage.dirty) out.push('', 'An in-scope file differs from HEAD (edited, missing, replaced by a symlink, or not a regular file). Only content at HEAD was read; the working-tree versions were excluded.');
 
+  if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
+
   const fallbackFamilies = Object.entries(coverage.fallback_families ?? {});
   const dead = coverage.dead_detect ?? [];
   if (fallbackFamilies.length > 0 || dead.length > 0) out.push('', '### Family fallback', '');
   for (const [family, ids] of fallbackFamilies) {
+    if (coverage.framework === 'nextjs') {
+      out.push(`- ${family} routes files matching its fallback patterns by fallback because ${plural(ids.length, 'rule')} have no detect.`);
+      continue;
+    }
     out.push(
       family === 'php-core'
         ? `- php-core routes every PHP hotspot by fallback because ${ids.join(', ')} have no detect.`

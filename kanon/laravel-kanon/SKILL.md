@@ -56,7 +56,7 @@ Rules use RFC-2119 keywords, and they mean it:
 ## How to apply while writing
 
 1. Identify what you are about to create or edit, and read the matching files in
-   this skill's `references/` folder (next to this SKILL.md) BEFORE writing. Read `architecture.md` for any new feature regardless, and `php-core.md` for every production class regardless.
+   this skill's `references/` folder (next to this SKILL.md) BEFORE writing. Read `architecture.md` for any new feature regardless. Read `php-core.md` for every production class regardless; it and `reliability.md` live in the sibling `php-kanon` skill's `references/` folder.
 2. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
 3. When you finish, list by ID (for example `ORCH-008`) any canon rules you could not satisfy and why.
 
@@ -65,11 +65,11 @@ Each rule in the reference files starts with its ID, a stable code such as `ORCH
 | You are writing | Read |
 |---|---|
 | A new feature, module, or slice | `references/architecture.md` plus the rows below that apply |
-| Any production PHP class (applies to every change) | `references/php-core.md` |
+| Any production PHP class (applies to every change) | `php-core.md`, from the `php-kanon` skill's `references/` |
 | Controllers, handlers, jobs, listeners, console commands, services | `references/orchestration-di.md` |
 | Models, observers, accessors, casts, value objects, enums, DTOs, events, exceptions, naming decisions | `references/models-domain.md` |
 | Queries, reports, list endpoints, eager loading | `references/performance.md` |
-| Batch imports, bulk jobs | `references/reliability.md` |
+| Batch imports, bulk jobs | `reliability.md`, from the `php-kanon` skill's `references/` |
 | Anything touching two modules or two application surfaces | `references/isolation.md` |
 | Routes, middleware, form requests, API resources, webhooks | `references/http-api.md` |
 | Auth checks, ownership, permissions, guards | `references/authorization.md` |
@@ -81,8 +81,8 @@ Each rule in the reference files starts with its ID, a stable code such as `ORCH
 ## Companions
 
 - `kanon-pr-audit` audits a branch, PR, or diff against these same references.
-- `symfony-kanon` is the Symfony overlay. It reads `php-core.md` and
-  `reliability.md` from this skill's `references/` folder.
+- `symfony-kanon` is the Symfony overlay. Both overlays read
+  `php-core.md` and `reliability.md` from `php-kanon`'s `references/` folder.
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security. For performance, the canon owns the written
   query-shape rules in `references/performance.md`; profiling and hunting slow

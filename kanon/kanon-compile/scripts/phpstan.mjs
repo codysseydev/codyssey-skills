@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  COMPILE_DIR, STACKS, becauseText, buildExample, checkToolEntries, crashText, hasClass, isPlainObject, isStringList,
+  COMPILE_DIR, becauseText, buildExample, checkToolEntries, crashText, hasClass, inStack, isPlainObject, isStringList,
   phpParses, tokenProblems, tokensIn,
 } from './shared.mjs';
 
@@ -496,7 +496,7 @@ export function compileStan(catalog, stanSpec, params, stack) {
   for (const id of [...catalog.byTool.PHPStan.keys()].sort()) {
     const { entry, check } = catalog.byTool.PHPStan.get(id);
     const entrySpec = stanSpec.entries[id];
-    if (!STACKS[stack].includes(entry.scope)) continue;
+    if (!inStack(stack, entry)) continue;
     if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec) continue;
     if (entrySpec.identifiers) {
       compiled.add(id);

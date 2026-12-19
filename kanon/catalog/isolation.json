@@ -15,10 +15,12 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts.",
+          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Two exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, and a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature.",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
-            "pure infrastructure in the shared `Shared\\` namespace"
+            "pure infrastructure in the shared `Shared\\` namespace",
+            "a listener and the provider that registers it: another module's published event class",
+            "a provider module: the consumer-owned interface it implements and the types in its signature"
           ],
           "checks": [
             {
@@ -208,6 +210,9 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015), and a value the owning module never changes is stored at write time with no listener (ISO-016).",
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+          ],
           "status": "active"
         },
         {

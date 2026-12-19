@@ -1,19 +1,26 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, install, makeDeps } from './install.mjs';
+import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, MOVED_FILES, install, makeDeps, parseArgs } from './install.mjs';
+
+// Everything the tests create lives under this one folder, which is deleted at the end. Leaked
+// per-test folders had piled up in $TMPDIR and slowed mkdtemp and git there.
+const TMP = mkdtempSync(join(tmpdir(), 'install-test-'));
+after(() => rmSync(TMP, { recursive: true, force: true }));
 
 // The real ~/.claude/scheduled-tasks holds the live Desktop task prompts. Every run below gets its
 // own FACTORY_TASKS_DIR; this default only catches a run that forgets it.
-process.env.FACTORY_TASKS_DIR = mkdtempSync(join(tmpdir(), 'install-tasks-'));
+process.env.FACTORY_TASKS_DIR = join(TMP, 'tasks');
+mkdirSync(process.env.FACTORY_TASKS_DIR);
 // Same for the user-scope agents folder (~/.claude/agents).
-process.env.FACTORY_CLAUDE_AGENTS_DIR = mkdtempSync(join(tmpdir(), 'install-claude-agents-'));
+process.env.FACTORY_CLAUDE_AGENTS_DIR = join(TMP, 'claude-agents');
+mkdirSync(process.env.FACTORY_CLAUDE_AGENTS_DIR);
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.mjs');
 const REPO = join(dirname(SCRIPT), '..', '..');
@@ -55,10 +62,13 @@ const baseFiles = (v) => [
   ...KANON_SKILLS.map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/standards-discovery/scripts/check-policy.py', `check-policy ${v}\n`],
   ['kanon/catalog/families.json', `families ${v}\n`],
-  ['kanon/laravel-kanon/references/php-core.md', `php-core ${v}\n`],
+  ['kanon/php-kanon/references/php-core.md', `php-core ${v}\n`],
+  ['kanon/core-kanon/references/core.md', `core ${v}\n`],
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
-  ...['kanon-codebase-audit', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
+  ...['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
+  ['kanon/kanon-drift/scripts/drift.mjs', `drift ${v}\n`],
+  ['kanon/kanon-explain/scripts/explain.mjs', `explain ${v}\n`],
   ['kanon/not-listed/SKILL.md', 'not listed\n'],
   ['factory/event-model/scripts/check.py', `check ${v}\n`],
   ['factory/not-listed/SKILL.md', 'not listed\n'],
@@ -71,16 +81,20 @@ const baseFiles = (v) => [
 // A bare repo, a seed clone to push from, and a clone as the install's --source. Targets and
 // FACTORY_HOME are temp dirs, so nothing here touches the real home.
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'install-'));
+  const root = mkdtempSync(join(TMP, 'f-'));
   const bare = join(root, 'origin.git');
   const seed = join(root, 'seed');
   const source = join(root, 'source');
   git(root, 'init', '-q', '--bare', '-b', 'main', bare);
-  git(root, 'clone', '-q', bare, seed);
+  // A push otherwise starts a detached `git maintenance run --auto` in origin.git. Its repack deletes loose
+  // objects while the next local clone hard-links them (#254, #322).
+  git(bare, 'config', 'receive.autogc', 'false');
+  // No background `git maintenance` in the clones: it could write into the fixture while `after` deletes it.
+  git(root, 'clone', '-q', '-c', 'maintenance.auto=false', bare, seed);
   git(seed, 'checkout', '-q', '-b', 'main');
   const sha1 = commit(seed, baseFiles('v1'), 'v1');
   git(seed, 'push', '-q', 'origin', 'main');
-  git(root, 'clone', '-q', bare, source);
+  git(root, 'clone', '-q', '-c', 'maintenance.auto=false', bare, source);
   const agentsDir = join(root, 'agents');
   const skillsDir = join(root, 'skills');
   const tasksDir = join(root, 'tasks');
@@ -132,8 +146,9 @@ function rawLock(home, name, content, mtimeMs) {
   return dir;
 }
 
-const nothingWritten = (f) => {
-  assert.deepEqual(listFiles(f.agentsDir), []);
+// `agents` is what the agents dir may hold: a refused install leaves only its refusal file.
+const nothingWritten = (f, agents = []) => {
+  assert.deepEqual(listFiles(f.agentsDir), agents);
   assert.deepEqual(listFiles(f.skillsDir), []);
   assert.deepEqual(listFiles(f.tasksDir), []);
   assert.deepEqual(listFiles(f.claudeAgentsDir), []);
@@ -152,8 +167,9 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
   for (const name of [...FACTORY_SKILLS, ...KANON_SKILLS]) assert.equal(read(f.skillsDir, name, 'SKILL.md'), `${name} v1\n`);
   assert.equal(read(f.skillsDir, 'standards-discovery/scripts/check-policy.py'), 'check-policy v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/catalog/families.json'), 'families v1\n');
-  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'), 'php-core v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'), 'php-core v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'), 'symfony v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'), 'core v1\n');
   assert.equal(read(f.skillsDir, 'event-model/scripts/check.py'), 'check v1\n');
   assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), `${f.sha1}\n`);
   assert.ok(statSync(join(f.agentsDir, 'playbooks/scripts/run.sh')).mode & 0o100, 'executable bit kept');
@@ -168,14 +184,14 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
 });
 
 test('a Kanon skill reference file installs to its skill folder and to the standards-discovery snapshot', () => {
-  assert.deepEqual([...KANON_SKILLS].sort(), ['kanon-codebase-audit', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'standards-discovery', 'symfony-kanon']);
+  assert.deepEqual([...KANON_SKILLS].sort(), ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-explain', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'node-kanon', 'php-kanon', 'standards-discovery', 'symfony-kanon', 'typescript-kanon']);
   const f = fixture();
   assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
   const readOrNull = (...p) => (existsSync(join(...p)) ? read(...p) : null);
   assert.deepEqual(
     [
-      readOrNull(f.skillsDir, 'laravel-kanon/references/php-core.md'),
-      readOrNull(f.skillsDir, 'standards-discovery/kanon/laravel-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'php-kanon/references/php-core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'),
     ],
     ['php-core v1\n', 'php-core v1\n'],
   );
@@ -186,10 +202,23 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
     ],
     ['symfony v1\n', 'symfony v1\n'],
   );
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'core-kanon/SKILL.md'),
+      readOrNull(f.skillsDir, 'core-kanon/references/core.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'),
+    ],
+    ['core-kanon v1\n', 'core v1\n', 'core v1\n'],
+  );
+  assert.equal(readOrNull(f.skillsDir, 'php-kanon/SKILL.md'), 'php-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon-audit/SKILL.md'), 'nextjs-kanon-audit v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-drift/SKILL.md'), 'kanon-drift v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-drift/scripts/drift.mjs'), 'drift v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-explain/SKILL.md'), 'kanon-explain v1\n');
+  assert.equal(readOrNull(f.skillsDir, 'kanon-explain/scripts/explain.mjs'), 'explain v1\n');
 });
 
 test('a dirty working tree in the source is not installed', () => {
@@ -284,14 +313,121 @@ test('a file the repo lacks survives, and no temp file is left behind', () => {
   assert.deepEqual([...listFiles(f.agentsDir), ...listFiles(f.skillsDir)].filter((p) => p.endsWith('.tmp')), []);
 });
 
-test('a live lock refuses with exit 3, names the folder and writes nothing', () => {
+const REFUSED = 'playbooks/.install-refused';
+const refusedJson = (f) => JSON.parse(read(f.agentsDir, REFUSED));
+
+test('a live lock refuses with exit 3, names the folder and writes only .install-refused', () => {
   const f = fixture();
   const dir = writeLock(f.home, 'o-r-1', Date.now() - 1 * H);
   const { code, out, stderr } = f.run('--source', f.source, '--ref', 'HEAD');
   assert.equal(code, 3);
-  assert.deepEqual(out, { status: 'refused', locks: [dir] });
+  assert.deepEqual(out, { status: 'refused', locks: [dir], refusalFile: join(f.agentsDir, REFUSED) });
   assert.ok(stderr.includes(dir), stderr);
-  nothingWritten(f);
+  assert.ok(read(f.agentsDir, REFUSED).endsWith('}\n'));
+  assert.deepEqual(refusedJson(f), { wanted: git(f.source, 'rev-parse', 'HEAD'), source: f.source, ref: 'HEAD', fetched: false, locks: [dir] });
+  nothingWritten(f, [REFUSED]);
+});
+
+test('a refusal without --ref records origin/main as the checkout has it, without fetching', () => {
+  const f = fixture();
+  const dir = writeLock(f.home, 'o-r-1', Date.now());
+  commit(f.seed, [['playbooks/factory.md', 'playbook v2\n']], 'v2');
+  git(f.seed, 'push', '-q', 'origin', 'main');
+  const { code } = f.run('--source', f.source);
+  assert.equal(code, 3);
+  assert.deepEqual(refusedJson(f), { wanted: f.sha1, source: f.source, ref: 'origin/main', fetched: false, locks: [dir] });
+});
+
+test('a refusal whose ref does not resolve still refuses and records wanted: null', () => {
+  const f = fixture();
+  const dir = writeLock(f.home, 'o-r-1', Date.now());
+  const { code } = f.run('--source', f.source, '--ref', 'no-such-ref');
+  assert.equal(code, 3);
+  assert.deepEqual(refusedJson(f), { wanted: null, source: f.source, ref: 'no-such-ref', fetched: false, locks: [dir] });
+});
+
+test('a refusal creates a missing playbooks folder', () => {
+  const f = fixture();
+  assert.ok(!existsSync(join(f.agentsDir, 'playbooks')));
+  writeLock(f.home, 'o-r-1', Date.now());
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 3);
+  assert.ok(existsSync(join(f.agentsDir, REFUSED)));
+});
+
+test('the next successful install deletes .install-refused and lists it under removed', () => {
+  const f = fixture();
+  const lock = writeLock(f.home, 'o-r-1', Date.now());
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 3);
+  rmSync(lock, { recursive: true });
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.ok(!existsSync(join(f.agentsDir, REFUSED)));
+  assert.deepEqual(out.removed, [join(f.agentsDir, REFUSED)]);
+  assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), `${f.sha1}\n`);
+});
+
+test('.install-refused is not written through a symlinked playbooks folder', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  mkdirSync(elsewhere);
+  symlinkSync(elsewhere, join(f.agentsDir, 'playbooks'));
+  writeLock(f.home, 'o-r-1', Date.now());
+  const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 1);
+  assert.match(stderr, /symlink/);
+  assert.deepEqual(listFiles(elsewhere), []);
+});
+
+test('a full install writes the sha into the two Kanon audit skill folders', () => {
+  const f = fixture();
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  for (const name of ['kanon-pr-audit', 'kanon-codebase-audit']) assert.equal(read(f.skillsDir, name, '.installed-sha'), `${f.sha1}\n`);
+});
+
+test('--kanon-only installs the Kanon skills past a running lock and leaves everything else alone', () => {
+  const f = fixture();
+  const lock = writeLock(f.home, 'o-r-1', Date.now());
+  put(f.agentsDir, 'playbooks/.installed-sha', 'old-sha\n');
+  put(f.agentsDir, REFUSED, '{"wanted":"x"}\n');
+  const sha2 = commit(f.seed, [['playbooks/factory.md', 'playbook v2\n'], ['kanon/php-kanon/SKILL.md', 'php-kanon v2\n'], ['kanon/catalog/families.json', 'families v2\n'], ['factory/bootstrap/SKILL.md', 'bootstrap v2\n']], 'v2');
+  git(f.seed, 'push', '-q', 'origin', 'main');
+  seedLaravelRefs(f);
+  const { code, out } = f.run('--source', f.source, '--kanon-only');
+  assert.equal(code, 0);
+  assert.equal(out.status, 'installed');
+  assert.equal(out.kanonOnly, true);
+  assert.equal(out.sha, sha2);
+  assert.deepEqual(out.skipped, []);
+  assert.ok(existsSync(lock));
+  assert.equal(read(f.skillsDir, 'php-kanon/SKILL.md'), 'php-kanon v2\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/catalog/families.json'), 'families v2\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/scripts/check-policy.py'), 'check-policy v1\n');
+  for (const name of ['kanon-pr-audit', 'kanon-codebase-audit']) assert.equal(read(f.skillsDir, name, '.installed-sha'), `${sha2}\n`);
+  assert.ok(!existsSync(join(f.skillsDir, 'laravel-kanon/references/php-core.md')), 'moved file still removed');
+  assert.deepEqual(readdirSync(f.skillsDir).sort(), [...KANON_SKILLS].sort());
+  assert.ok(out.changed.every((p) => p.startsWith(f.skillsDir)), 'only skills-dir files');
+  assert.deepEqual(listFiles(f.agentsDir), ['playbooks/.install-refused', 'playbooks/.installed-sha']);
+  assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), 'old-sha\n');
+  assert.equal(read(f.agentsDir, REFUSED), '{"wanted":"x"}\n');
+  assert.deepEqual(listFiles(f.tasksDir), []);
+  assert.ok(!existsSync(join(f.home, 'session')));
+  assert.ok(!existsSync(f.claudeAgentsDir));
+});
+
+test('--kanon-only with --ref does not fetch', () => {
+  const f = fixture();
+  commit(f.seed, [['kanon/php-kanon/SKILL.md', 'php-kanon v2\n']], 'v2');
+  git(f.seed, 'push', '-q', 'origin', 'main');
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD', '--kanon-only');
+  assert.equal(code, 0);
+  assert.equal(out.sha, f.sha1);
+  assert.equal(read(f.skillsDir, 'php-kanon/SKILL.md'), 'php-kanon v1\n');
+});
+
+test('parseArgs accepts --kanon-only and does not swallow the next flag', () => {
+  assert.deepEqual(parseArgs(['--kanon-only', '--source', '/x', '--ref', 'HEAD']), { kanonOnly: true, source: resolve('/x'), ref: 'HEAD' });
+  assert.deepEqual(parseArgs(['--source', '/x', '--kanon-only']), { source: resolve('/x'), kanonOnly: true });
+  assert.throws(() => parseArgs(['--source', '/x', '--kanon-only', 'value']), /unknown flag: value/);
 });
 
 test('a live lock refuses before it fetches', () => {
@@ -349,7 +485,7 @@ test('a young lock folder with no claim.json refuses', () => {
   const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
   assert.equal(code, 3);
   assert.deepEqual(out.locks, [dir]);
-  nothingWritten(f);
+  nothingWritten(f, [REFUSED]);
 });
 
 test('one live lock among stale ones refuses and names only the live one', () => {
@@ -466,7 +602,7 @@ test('a folder below a target root that is a symlink out exits 1 and writes noth
   assert.deepEqual(listFiles(f.skillsDir), []);
 });
 
-test('a lock that appears during the fetch refuses and writes nothing', () => {
+test('a lock that appears during the fetch refuses and writes only .install-refused, with fetched: true', () => {
   const f = fixture();
   const d = depsWith(f, (args, real) => {
     const out = real(args);
@@ -476,7 +612,8 @@ test('a lock that appears during the fetch refuses and writes nothing', () => {
   const result = install(d, { source: f.source });
   assert.equal(result.status, 'refused');
   assert.deepEqual(result.locks, [join(f.home, 'locks', 'o-r-1')]);
-  nothingWritten(f);
+  assert.deepEqual(refusedJson(f), { wanted: git(f.source, 'rev-parse', 'origin/main'), source: f.source, ref: 'origin/main', fetched: true, locks: result.locks });
+  nothingWritten(f, [REFUSED]);
 });
 
 const prompt = (f, name) => join(f.tasksDir, name, 'SKILL.md');
@@ -697,4 +834,53 @@ test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {
   assert.match(front[1], /^tools: Bash$/m);
   assert.match(front[1], /^omitClaudeMd: true$/m);
   assert.doesNotMatch(front[1], /^(hooks|permissionMode|mcpServers):/m);
+});
+
+const MOVED = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
+const seedLaravelRefs = (f) => {
+  for (const name of ['php-core.md', 'reliability.md', 'testing.md']) put(f.skillsDir, `laravel-kanon/references/${name}`, `old ${name}\n`);
+};
+
+test('MOVED_FILES names exactly the two files that moved to php-kanon', () => {
+  assert.deepEqual([...MOVED_FILES].sort(), MOVED);
+});
+
+test('the install deletes the two moved files from laravel-kanon, keeps the rest, and a second run removes nothing', () => {
+  const f = fixture();
+  seedLaravelRefs(f);
+  const first = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(first.code, 0);
+  assert.deepEqual([...first.out.removed].sort(), MOVED.map((p) => join(f.skillsDir, p)));
+  for (const p of MOVED) assert.ok(!existsSync(join(f.skillsDir, p)), `${p} removed`);
+  assert.equal(read(f.skillsDir, 'laravel-kanon/references/testing.md'), 'old testing.md\n');
+  assert.equal(read(f.skillsDir, 'php-kanon/references/php-core.md'), 'php-core v1\n');
+  const second = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(second.code, 0);
+  assert.deepEqual(second.out.removed, []);
+  assert.deepEqual(second.out.changed, []);
+});
+
+test('a symlinked laravel-kanon folder is refused and the link target keeps its files', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  put(elsewhere, 'references/php-core.md', 'precious\n');
+  symlinkSync(elsewhere, join(f.skillsDir, 'laravel-kanon'));
+  const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 1);
+  assert.match(stderr, /symlink/);
+  assert.equal(read(elsewhere, 'references/php-core.md'), 'precious\n');
+});
+
+test('a symlinked laravel-kanon/references folder is not deleted through', () => {
+  const f = fixture();
+  const elsewhere = join(f.root, 'elsewhere');
+  put(elsewhere, 'php-core.md', 'precious\n');
+  put(elsewhere, 'reliability.md', 'precious\n');
+  mkdirSync(join(f.skillsDir, 'laravel-kanon'));
+  symlinkSync(elsewhere, join(f.skillsDir, 'laravel-kanon/references'));
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual(out.removed, []);
+  assert.equal(read(elsewhere, 'php-core.md'), 'precious\n');
+  assert.equal(read(elsewhere, 'reliability.md'), 'precious\n');
 });

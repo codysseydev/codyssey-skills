@@ -27,7 +27,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -50,7 +52,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code",
+            "Claude Code Review With a Rulebook and a Separate Auditor https://codyssey.dev/insights/give-claude-code-a-rulebook-and-a-separate-auditor"
           ],
           "status": "active"
         },
@@ -70,7 +74,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -110,7 +115,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },
@@ -124,6 +130,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
           ],
+          "duplicate_of": "MD-030",
           "status": "active"
         },
         {
@@ -154,11 +161,11 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Production classes **MUST NOT** use facades or global helpers. Inject contracts:",
+          "rule": "Production classes **MUST NOT** use facades or global helpers. Pure static helper classes (`Str`, `Arr`) are not facades and stay allowed. Inject contracts:",
           "items": [
             "`config()` -> `Illuminate\\Contracts\\Config\\Repository`",
             "`event()` -> `Illuminate\\Contracts\\Events\\Dispatcher`",
-            "`now()` -> `CarbonImmutable::now()` (explicit import)",
+            "`now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\\Clock\\ClockInterface`",
             "`Log::` -> `Psr\\Log\\LoggerInterface`",
             "`DB::` -> `Illuminate\\Database\\ConnectionInterface`",
             "`Auth::` -> `Illuminate\\Contracts\\Auth\\Factory` (controllers, middleware, and the adapter behind a module-owned session contract; handlers never read the authenticated user, see \"Controllers and handlers\")",
@@ -182,7 +189,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-null-object-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -196,7 +204,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -215,7 +225,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -362,7 +373,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/action-domain-responder",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-resource-controllers-that-never-get-split"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-resource-controllers-that-never-get-split",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -384,7 +397,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Handlers **MUST** return typed Result DTOs, never associative arrays. A handler with nothing to return **MAY** return `void`.",
+          "rule": "Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent models. A handler with nothing to return **MAY** return `void`. A list of same-shaped report rows **MAY** stay a list of arrays.",
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -393,7 +406,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills"
           ],
           "status": "active"
         },
@@ -402,7 +416,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A handler **MUST** receive the acting user as a parameter on its command; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).",
+          "rule": "A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).",
           "why": "Queued jobs and console commands have no logged-in user",
           "sources": [
             "https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case",
@@ -413,7 +427,9 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-auth-user-inside-the-use-case"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-auth-user-inside-the-use-case",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -436,7 +452,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-controllers-calling-other-controllers"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-controllers-calling-other-controllers",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -468,7 +486,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "duplicate_of": "MD-029",
           "status": "active"
@@ -544,7 +563,9 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/layers-before-architectures",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -565,7 +586,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-controllers-and-the-second-caller"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-controllers-and-the-second-caller",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills"
           ],
           "status": "active"
         },
@@ -583,7 +605,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
           ],
           "status": "active"
         }
@@ -608,7 +631,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -632,7 +656,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event.",
+          "rule": "Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event. A queued mailable **MUST** carry ids or a small DTO, never an Eloquent model, like a queued job.",
           "sources": [
             "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -643,7 +667,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -681,7 +707,10 @@
           "rule": "Time-consuming or external work (HTTP calls, emails, heavy processing) **MUST** run in a `ShouldQueue` job, never synchronously in a handler or controller.",
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
           ],
           "status": "active"
         },
@@ -690,7 +719,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default.",
+          "rule": "Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default. A job that runs on the default queue still names it, through a `DEFAULT` case (`QueueName::DEFAULT->value`).",
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
           ],
@@ -703,7 +732,13 @@
           "keyword": "MUST",
           "rule": "Jobs that talk to external systems **MUST** declare explicit `$tries` and `$backoff`.",
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform"
           ],
           "status": "active"
         },
@@ -718,7 +753,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -756,7 +792,10 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform"
           ],
           "status": "active"
         }

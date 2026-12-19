@@ -16,6 +16,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(SKILL))
 FIXTURES = os.path.join(HERE, "fixtures")
 CLIENT = os.path.join(FIXTURES, "client")
 EXPECTED = os.path.join(FIXTURES, "expected")
+NEXTJS_CLIENT = os.path.join(FIXTURES, "nextjs-client")
+EXPECTED_NEXTJS = os.path.join(FIXTURES, "expected-nextjs")
 RECORDS = os.path.join(FIXTURES, "records")
 RECORDS_DISCOVERY = os.path.join(FIXTURES, "records-discovery")
 MODEL = "claude-opus-5-5"
@@ -71,7 +73,7 @@ def run_script(name, *args, cwd=None):
 def skill_copy_in(folder):
     """Copy the Kanon and this skill into folder/kanon, as a client repo that vendors them would hold. Returns the copied skill folder."""
     kanon = os.path.join(folder, "kanon")
-    for rel in ("catalog", "laravel-kanon/references", "symfony-kanon/references"):
+    for rel in ("catalog", "laravel-kanon/references", "symfony-kanon/references", "php-kanon/references", "nextjs-kanon/references"):
         shutil.copytree(os.path.join(REPO_ROOT, "kanon", rel), os.path.join(kanon, rel))
     skill = os.path.join(kanon, "standards-discovery")
     shutil.copytree(SKILL, skill, ignore=shutil.ignore_patterns("tests", "__pycache__"))
@@ -132,11 +134,31 @@ def build_client(dest):
     return {"read_at": shas[2], "commit_2": shas[1][:10]}
 
 
-def make_work(client, dest, record, repo):
+def build_nextjs_client(dest, files=None):
+    """The Next.js fixture repo in dest: one commit, AGENTS.fixture.md as AGENTS.md. Returns {"read_at"}.
+
+    files maps a repo-relative path to its content, or to None to leave it out. It is applied before the commit.
+    """
+    shutil.copytree(NEXTJS_CLIENT, dest)
+    os.rename(os.path.join(dest, "AGENTS.fixture.md"), os.path.join(dest, "AGENTS.md"))
+    for rel, content in (files or {}).items():
+        if content is None:
+            os.remove(os.path.join(dest, rel))
+        else:
+            put(dest, rel, content)
+    git(dest, "init", "-q", "-b", "main")
+    git(dest, "config", "user.name", "t")
+    git(dest, "config", "user.email", "t@example.com")
+    git(dest, "add", "--all")
+    git(dest, "commit", "-q", "-m", "chore: project setup")
+    return {"read_at": git(dest, "rev-parse", "HEAD")}
+
+
+def make_work(client, dest, record, repo, expected=EXPECTED):
     """A work folder for the fixture client: the expected files with their placeholders filled,
     and policy.json written by the real policy check."""
-    shutil.copytree(EXPECTED, dest)
-    text = read(dest, "standards-report.md").replace("READ_AT", client["read_at"]).replace("COMMIT_2", client["commit_2"])
+    shutil.copytree(expected, dest)
+    text = read(dest, "standards-report.md").replace("READ_AT", client["read_at"]).replace("COMMIT_2", client.get("commit_2", ""))
     put(dest, "standards-report.md", text)
     code, out, err = run_script("check-policy.py", "--record", record, "--repo", repo, "--model", MODEL)
     assert code == 0, (out, err)
@@ -157,6 +179,14 @@ class TempDirs(unittest.TestCase):
         repo = os.path.join(self.tmp(), "client")
         info = build_client(repo)
         return repo, info
+
+    def nextjs_client(self, files=None):
+        repo = os.path.join(self.tmp(), "nextjs-client")
+        return repo, build_nextjs_client(repo, files)
+
+    def nextjs_work_for(self, repo, info, record=None):
+        record = record or os.path.join(RECORDS, "allowing.md")
+        return make_work(info, os.path.join(self.tmp(), "work"), record, repo, EXPECTED_NEXTJS)
 
     def work_for(self, repo, info, record=None):
         record = record or os.path.join(RECORDS, "allowing.md")

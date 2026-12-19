@@ -3,7 +3,7 @@
   "title": "Models, Enums, DTOs, Events & Exceptions",
   "intro": [
     "Applies to: Eloquent models (with their observers, accessors and casts), enums, domain events, value objects/DTOs, specifications, read models, exceptions.",
-    "Lane boundaries: exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below."
+    "Lane boundaries: exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here; ORCH-006 in `orchestration-di.md` repeats the lookup rule and is marked `duplicate_of` MD-030. Query-shape performance rules (filtering in the database, `$with`, column selection, report queries) are owned by `performance.md`, which builds on the eager-loading rule below."
   ],
   "sections": [
     {
@@ -88,6 +88,7 @@
             "https://codyssey.dev/courses/laravel-best-practices/laravel-accessors-that-run-queries",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
+          "duplicate_of": "PERS-011",
           "status": "active"
         },
         {
@@ -171,7 +172,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },
@@ -217,7 +220,32 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-observers-saving-the-same-reservation-four-times"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-observers-saving-the-same-reservation-four-times",
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -253,7 +281,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "status": "active"
         },
@@ -284,7 +313,9 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-observers-saving-the-same-reservation-four-times",
-            "https://codyssey.dev/quick-tips/dont-save-the-row-from-its-own-observer"
+            "https://codyssey.dev/quick-tips/dont-save-the-row-from-its-own-observer",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
           ],
           "status": "active"
         },
@@ -293,7 +324,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row.",
+          "rule": "Accessors and casts **MUST NOT** run queries; derived values **MUST** be computed from data already loaded. Why: strict mode does not catch it, and a list then runs one query per row. An accessor **MUST NOT** read a column that only some queries load (a `withSum()` or `withCount()` alias); expose that value through a named model method, so strict mode guards the missing attribute and the call site shows the precondition.",
           "why": "strict mode does not catch it, and a list then runs one query per row",
           "applies_to": [
             "accessors",
@@ -308,7 +339,9 @@
           ],
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-accessors-that-run-queries",
-            "https://codyssey.dev/quick-tips/never-run-a-query-inside-an-accessor"
+            "https://codyssey.dev/quick-tips/never-run-a-query-inside-an-accessor",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
           ],
           "status": "active"
         },
@@ -377,7 +410,9 @@
           "sources": [
             "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "status": "active"
         },
@@ -414,7 +449,10 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         }
@@ -610,7 +648,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id.",
+          "rule": "Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id. An event another module listens to **MUST** carry only ids, scalars and PHP's own types; it **MUST NOT** carry a value object or any other class of the module that dispatches it.",
           "applies_to": [
             "events"
           ],
@@ -631,7 +669,10 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/choosing-a-style-per-module",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -661,6 +702,24 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "MD-042",
+          "family": "models-domain",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A handler **MUST** dispatch domain events after its transaction has committed, never from inside the transaction closure.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep `->dispatch(` or `event(` inside a `transaction(` closure, and review events dispatched before the handler leaves the transaction.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
           ],
           "status": "active"
         }
@@ -694,6 +753,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
           ],
           "lane_note": "File-shape rules (`strict_types`, `final readonly`, promotion) are owned by `orchestration-di.md`; cross-reference it, do not re-audit them here.",
+          "duplicate_of": "ORCH-012",
           "status": "active"
         },
         {
@@ -715,7 +775,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -761,7 +823,30 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Supporters-Only Library https://codyssey.dev/projects/build-a-supporters-only-library",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -779,7 +864,9 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
           ],
           "status": "active"
         },
@@ -824,7 +911,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         }
@@ -867,7 +955,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
           ],
           "status": "active"
         },
@@ -876,7 +965,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Custom exceptions are reserved for genuine domain errors needing a specific status or message.",
+          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. Custom exceptions are reserved for genuine domain errors needing a specific status or message.",
           "detect": {
             "signals": [
               "findOrFail()",
@@ -888,7 +977,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
-          "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
+          "lane_note": "Exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here. ORCH-006 in `orchestration-di.md` states the same lookup rule and is marked `duplicate_of` this entry.",
           "status": "active"
         },
         {
@@ -900,7 +989,8 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "Claude Code Skills That Replace php artisan make https://codyssey.dev/insights/replace-php-artisan-make-with-your-own-claude-code-skills"
           ],
           "status": "active"
         },
@@ -909,13 +999,14 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`).",
+          "rule": "Handlers and models **MUST NOT** throw framework or generic exceptions (`NotFoundHttpException`, `RuntimeException`) for business rules; they **MUST** throw a named domain exception. Plain id lookups are the carve-out: `findOrFail()` and its `ModelNotFoundException` stay allowed (see the not-found rule above and the Tell, Don't Ask lookup rule in `orchestration-di.md`). A value object constructor **MAY** throw `InvalidArgumentException` for invalid input (a malformed email, a negative amount); a broken business rule still throws a named domain exception.",
           "applies_to": [
             "handlers",
             "models"
           ],
           "allowed_in": [
-            "plain id lookups: `findOrFail()` and its `ModelNotFoundException`"
+            "plain id lookups: `findOrFail()` and its `ModelNotFoundException`",
+            "value object constructors: `InvalidArgumentException` for invalid input"
           ],
           "detect": {
             "signals": [
@@ -947,7 +1038,7 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things"
           ],
-          "lane_note": "exception types and the not-found carve-out are owned here; `orchestration-di.md` owns the lookup-method rule (`findByXOrFail()` / `findOrFail()`), so do not re-audit it here.",
+          "lane_note": "Exception types, the not-found carve-out and the lookup-method rule (`findByXOrFail()` / `findOrFail()`) are owned here (MD-030); ORCH-006 in `orchestration-di.md` is marked `duplicate_of` MD-030.",
           "status": "active"
         },
         {
@@ -968,7 +1059,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         }

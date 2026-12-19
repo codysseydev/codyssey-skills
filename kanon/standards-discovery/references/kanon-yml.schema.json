@@ -10,6 +10,10 @@
       "description": "canon-first applies the Kanon as written. project-first treats the project's own conventions as the standard. standards-discovery writes only project-first.",
       "enum": ["canon-first", "project-first"]
     },
+    "ai_policy": {
+      "description": "required marks a client repo: the factory's AI policy check (check-policy.py) needs an AI policy record before it reads the code. It does not change which rule wins; mode does that. The only allowed value is required, and the key is optional.",
+      "enum": ["required"]
+    },
     "overlay": {
       "description": "One entry per Kanon rule the project adopts, changes or switches off. A bare overlay: key is null to YAML readers, so the list has at least one item.",
       "type": "array",

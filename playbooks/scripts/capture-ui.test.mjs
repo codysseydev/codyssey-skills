@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,17 @@ import {
   RefusalError, UsageError, cmdCapture, cmdCompose, cmdDetect, cmdMarkdown, deriveRoute, detect, evidenceDir, fileSlug, globToRegex,
   isLocalHost, main, parseArgs, parseConfig, parseEnvFile, readManifest, slugify, upsertEntries, withManifest,
 } from './capture-ui.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const T0 = Date.parse('2026-01-01T12:00:00Z');
 const SHA = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0';
@@ -157,7 +168,7 @@ const CONFIG = {
 };
 
 function deps({ pw, env = {}, loadError, config = CONFIG, isPrivate = true, privateError } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'capture-ui-home-'));
+  const home = makeTmp('capture-ui-home-');
   return {
     home,
     d: {
@@ -268,7 +279,7 @@ test('slugify', () => {
 });
 
 test('evidenceDir honours FACTORY_HOME', () => {
-  const home = mkdtempSync(join(tmpdir(), 'capture-ui-home-'));
+  const home = makeTmp('capture-ui-home-');
   assert.equal(evidenceDir({ FACTORY_HOME: home }, 'Codyssey/app', 12, 2), join(home, 'evidence', 'Codyssey-app-12-a2'));
 });
 
@@ -370,7 +381,7 @@ test('mockup phase defaults the caption', async () => {
 });
 
 test('sign-in reads credentials from .env, stores state with mode 0600 and reuses it', async () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=me@example.com\nFACTORY_TEST_PASSWORD=hunter2\n');
   const pw = fakePlaywright();
   const { d, home } = deps({ pw });
@@ -581,7 +592,7 @@ test('a route with an unfilled segment is not exercised, other routes still run'
 });
 
 test('stale auth: a signed-in shot on /sign-in deletes the state, signs in again and retries once', async () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=me@example.com\nFACTORY_TEST_PASSWORD=hunter2\n');
   const pw = fakePlaywright({ signInLandings: 1 });
   const { d, home } = deps({ pw });
@@ -593,7 +604,7 @@ test('stale auth: a signed-in shot on /sign-in deletes the state, signs in again
 });
 
 test('stale auth: still on /sign-in after the retry records sign-in failed', async () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=me@example.com\nFACTORY_TEST_PASSWORD=hunter2\n');
   const { d } = deps({ pw: fakePlaywright({ signInLandings: 2 }) });
   const r = await cmdCapture(d, { ...capArgs(['--sign-in']), project });
@@ -729,7 +740,7 @@ test('attach list equals the image refs in the body', () => {
 });
 
 test('a password in a thrown sign-in error never reaches stdout or the manifest', async () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=me@example.com\nFACTORY_TEST_PASSWORD=s3cret-pw\n');
   const pw = fakePlaywright({ fillError: (value) => `cannot fill ${value}` });
   const { d, home } = deps({ pw });
@@ -740,7 +751,7 @@ test('a password in a thrown sign-in error never reaches stdout or the manifest'
 });
 
 test('newContext throwing inside sign-in or capture is recorded, not thrown', async () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=a@b.c\nFACTORY_TEST_PASSWORD=pw\n');
   const a = deps({ pw: fakePlaywright({ contextError: 'ctx boom' }) });
   const r1 = await cmdCapture(a.d, { ...capArgs(['--sign-in']), project });
@@ -762,7 +773,7 @@ test('a failing ensureAuth is cached: later shots are not-exercised without visi
   const pw = fakePlaywright({ signInLandings: 99 });
   const { d, home } = deps({ pw });
   seedState(home, '{}');
-  const r = await cmdCapture(d, { ...capArgs(['--sign-in', '--route', '/b', '--route', '/c']), project: mkdtempSync(join(tmpdir(), 'capture-ui-proj-')) });
+  const r = await cmdCapture(d, { ...capArgs(['--sign-in', '--route', '/b', '--route', '/c']), project: makeTmp('capture-ui-proj-') });
   assert.deepEqual(r.shots.map((s2) => s2.reason), ['sign-in failed', 'sign-in failed', 'sign-in failed']);
   assert.equal(pw.log.gotos.some((u) => u.endsWith('/c')), false);
 });
@@ -827,20 +838,20 @@ test('markdown pr ignores a compare image whose sha differs from the after entry
 });
 
 test('manifest: a corrupt file is an error, writes are atomic and locked', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'capture-ui-m-'));
+  const dir = makeTmp('capture-ui-m-');
   writeFileSync(join(dir, 'manifest.json'), '{nope');
   assert.throws(() => readManifest(dir), /corrupt/);
   assert.throws(() => withManifest(dir, (m) => m), /corrupt/);
   assert.equal(existsSync(join(dir, 'manifest.lock')), false);
 
-  const ok = mkdtempSync(join(tmpdir(), 'capture-ui-m-'));
+  const ok = makeTmp('capture-ui-m-');
   withManifest(ok, () => [entry()]);
   assert.equal(readManifest(ok).length, 1);
   assert.deepEqual(readdirSync(ok).sort(), ['manifest.json']);
 });
 
 test('manifest lock: a fresh lock blocks, a stale lock is taken over', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'capture-ui-m-'));
+  const dir = makeTmp('capture-ui-m-');
   const lock = join(dir, 'manifest.lock');
   writeFileSync(lock, '');
   assert.throws(() => withManifest(dir, (m) => m, { waitMs: 60, staleMs: 60_000 }), /locked/);
@@ -909,7 +920,7 @@ test('no config: no masks, no consent click, --sign-in is not exercised, a missi
 });
 
 test('stale-auth detection uses the configured sign-in path', async () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=a@b.c\nFACTORY_TEST_PASSWORD=pw\n');
   const pw = fakePlaywright({ signInLandings: 1, signInPath: '/login' });
   const cfg = { ...CONFIG, sign_in: { ...CONFIG.sign_in, path: '/login' } };
@@ -992,7 +1003,7 @@ test('markdown pr table shows the Flaky count', () => {
 });
 
 const signInProject = () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=me@example.com\nFACTORY_TEST_PASSWORD=hunter2\nSECRET_TOKEN=abc\n');
   return project;
 };
@@ -1294,7 +1305,7 @@ test('flaky: a normalised key in one load only is flaky, in both loads it fails'
 });
 
 test('manifest lock: the lock holds a token and is removed only by its owner', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'capture-ui-m-'));
+  const dir = makeTmp('capture-ui-m-');
   const lock = join(dir, 'manifest.lock');
   withManifest(dir, (m) => {
     assert.match(readFileSync(lock, 'utf8'), /^\d+\.[0-9a-f]{16}$/);
@@ -1309,7 +1320,7 @@ test('manifest lock: the lock holds a token and is removed only by its owner', (
 });
 
 test('manifest lock: stale takeover renames the old lock and leaves no .stale files behind', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'capture-ui-m-'));
+  const dir = makeTmp('capture-ui-m-');
   const lock = join(dir, 'manifest.lock');
   writeFileSync(lock, '');
   const old = new Date(Date.now() - 120_000);
@@ -1319,7 +1330,7 @@ test('manifest lock: stale takeover renames the old lock and leaves no .stale fi
 });
 
 test('manifest lock: a lock whose owner pid is dead is stale at once, a live owner blocks', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'capture-ui-m-'));
+  const dir = makeTmp('capture-ui-m-');
   const lock = join(dir, 'manifest.lock');
   const dead = spawnSync(process.execPath, ['-e', '']).pid;
   writeFileSync(lock, `${dead}.abcd`);
@@ -1352,7 +1363,7 @@ test('capture and compose record manifest locked instead of throwing', async () 
 });
 
 function gitRepo({ withConfig = true, originRef = 'refs/remotes/origin/main', head } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'capture-ui-git-'));
+  const dir = makeTmp('capture-ui-git-');
   const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t.t', ...a], { stdio: 'pipe' });
   git('init', '-q', '-b', 'main');
   mkdirSync(join(dir, '.factory'));
@@ -1369,7 +1380,7 @@ test('config read: origin/main holds the file, a missing path means no config, o
   assert.equal(real.readConfigText(gitRepo(), undefined), '{"phone":true}');
   assert.equal(real.readConfigText(gitRepo({ withConfig: false }), undefined), undefined);
   assert.throws(() => real.readConfigText(gitRepo({ originRef: null }), undefined), ConfigUnreadableError);
-  assert.throws(() => real.readConfigText(mkdtempSync(join(tmpdir(), 'capture-ui-nogit-')), undefined), ConfigUnreadableError);
+  assert.throws(() => real.readConfigText(makeTmp('capture-ui-nogit-'), undefined), ConfigUnreadableError);
 });
 
 test('config read: origin/HEAD is resolved first, like gitInfo', () => {
@@ -1433,7 +1444,7 @@ test('parseEnvFile strips inline comments and matching outer quotes only', () =>
 });
 
 test('credentials: .env.local wins over .env, process env wins over both, other names are refused', () => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), 'FACTORY_TEST_EMAIL=env@x.y\nFACTORY_TEST_PASSWORD=envpw\n');
   writeFileSync(join(project, '.env.local'), 'FACTORY_TEST_PASSWORD=localpw\n');
   const names = { email: 'FACTORY_TEST_EMAIL', password: 'FACTORY_TEST_PASSWORD' };
@@ -1559,10 +1570,10 @@ test('capture --playwright-from loads Playwright from that folder, config still 
 });
 
 test('makeDeps().loadPlaywright resolves playwright from the folder it is given', async () => {
-  const withPw = mkdtempSync(join(tmpdir(), 'capture-ui-pwdir-'));
+  const withPw = makeTmp('capture-ui-pwdir-');
   mkdirSync(join(withPw, 'node_modules', 'playwright'), { recursive: true });
   writeFileSync(join(withPw, 'node_modules', 'playwright', 'index.js'), 'module.exports = { marker: 168 };\n');
-  const without = mkdtempSync(join(tmpdir(), 'capture-ui-nopw-'));
+  const without = makeTmp('capture-ui-nopw-');
   const d = makeDeps({});
   assert.equal((await d.loadPlaywright(withPw)).marker, 168);
   await assert.rejects(() => d.loadPlaywright(without));
@@ -1617,7 +1628,7 @@ const CP_ENTRY = listEntry({
 });
 const LIST_CONFIG = { base_url: 'http://localhost:3000', sign_in: [listEntry(), JSON.parse(JSON.stringify(CP_ENTRY))] };
 const listProject = (names = ['A', 'B']) => {
-  const project = mkdtempSync(join(tmpdir(), 'capture-ui-proj-'));
+  const project = makeTmp('capture-ui-proj-');
   writeFileSync(join(project, '.env'), names.map((n) => `FACTORY_TEST_${n}_EMAIL=${n.toLowerCase()}@x.y\nFACTORY_TEST_${n}_PASSWORD=${n.toLowerCase()}-secret\n`).join(''));
   return project;
 };
