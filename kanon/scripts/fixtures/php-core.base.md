@@ -14,7 +14,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 ## Control flow
 
 - Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs.
-- Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.
+- Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.
 - Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.
 - `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
 - A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.

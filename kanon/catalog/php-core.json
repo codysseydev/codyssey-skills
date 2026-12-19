@@ -126,11 +126,15 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "SHOULD NOT",
-          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.",
+          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.",
           "detect": {
             "signals": [
               "a->b()->c()->d()"
             ]
+          },
+          "examples": {
+            "bad": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->customer()->account()->owner()->email(),\n            new ReminderMail($invoice->number()),\n        );\n    }\n}",
+            "good": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->billingEmail(),\n            new ReminderMail($invoice->number(), $invoice->dueAt()->getTimezone()->getName()),\n        );\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter"
