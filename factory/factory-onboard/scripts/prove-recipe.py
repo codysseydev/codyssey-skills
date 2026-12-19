@@ -22,6 +22,13 @@ removing the clone. The exit code names the first signal. SIGKILL of the script 
 handled: it leaves the running step and the clone behind, and because steps run in their own
 session they no longer die with the script.
 
+A step that exits 0 may leave a child running in its group (a server started in setup is used by
+later checks), so a group is not stopped when its step ends. After teardown, and before the clone is
+removed, every setup, check and teardown group still alive is stopped: SIGTERM, then SIGKILL after
+TERM_GRACE_S. This also happens with --keep-copy. It is cleanup only and does not change the result
+or the exit code. stopped_after_teardown in the evidence lists those steps as "<phase>:<name>", and
+is absent when no group was stopped. A child that calls setsid itself leaves the group and is not stopped.
+
 Right after the clone, REPO's refs/remotes/origin/* are copied into it, so origin/main in the
 clone is REPO's origin/main (a check like `git diff origin/main` then works). When REV is already
 on origin/main (the proof after a merge), origin/main in the clone is moved back to REV's first
@@ -204,7 +211,28 @@ def _wait_group_gone(pgid, until):
         time.sleep(0.02)
 
 
-def _run_group(args, shell, cwd, timeout, stop_at=1):
+def _stop_groups(groups):
+    """Stop the still-live process groups in one batch and return their labels, in order.
+
+    groups is a list of (label, pgid). All live groups get SIGTERM, then the survivors get SIGKILL
+    after TERM_GRACE_S, then the call waits up to KILL_WAIT_S, so N groups do not cost N graces.
+    """
+    live = [(label, pgid) for label, pgid in groups if _group_alive(pgid)]
+    for _, pgid in live:
+        _signal_group(pgid, signal.SIGTERM)
+    until = time.monotonic() + TERM_GRACE_S
+    for _, pgid in live:
+        _wait_group_gone(pgid, until)
+    survivors = [pgid for _, pgid in live if _group_alive(pgid)]
+    for pgid in survivors:
+        _signal_group(pgid, signal.SIGKILL)
+    until = time.monotonic() + KILL_WAIT_S
+    for pgid in survivors:
+        _wait_group_gone(pgid, until)
+    return [label for label, _ in live]
+
+
+def _run_group(args, shell, cwd, timeout, stop_at=1, pgids=None):
     """Run args in its own session and return (CompletedProcess, timed_out).
 
     The child is its own process group leader. When timeout seconds pass, or the stop_at-th SIGTERM,
@@ -212,6 +240,7 @@ def _run_group(args, shell, cwd, timeout, stop_at=1):
     TERM_GRACE_S. The call returns only when no process of the group is left. A timed-out child has
     exit code 124 and a child stopped because of a script signal has 128 plus that signal's number.
     A child that dies from a signal on its own keeps the negative returncode Popen reports.
+    When pgids is a list, the group's id is appended to it if the group is still alive on return.
     """
     if _stop_count >= stop_at:
         return subprocess.CompletedProcess(args, 128 + _stop_signal, "", ""), False
@@ -260,12 +289,17 @@ def _run_group(args, shell, cwd, timeout, stop_at=1):
         code = 128 + _stop_signal
     else:
         code = proc.returncode
+    if pgids is not None and _group_alive(pgid):
+        pgids.append(pgid)
     return subprocess.CompletedProcess(args, code, out or "", err or ""), timed_out
 
 
-def run_step(kind, step, cwd, timeout):
+def run_step(kind, step, cwd, timeout, groups=None):
     start = time.monotonic()
-    p, timed_out = _run_group(step["run"], True, cwd, timeout, stop_at=2 if kind == "teardown" else 1)
+    pgids = []
+    p, timed_out = _run_group(step["run"], True, cwd, timeout, stop_at=2 if kind == "teardown" else 1, pgids=pgids)
+    if groups is not None:
+        groups.extend((f"{kind}:{step['name']}", pgid) for pgid in pgids)
     code, out = p.returncode, (p.stdout or "") + (p.stderr or "")
     if timed_out:
         out += f"\n[timed out after {timeout}s]"
@@ -346,6 +380,7 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         return evidence
     evidence["workdir"] = parent
     copy = os.path.join(tmp, "clean")
+    groups = []  # (phase:name, pgid) of every recipe step whose group was still alive when it returned
     try:
         clone = git("clone", "--quiet", "--no-hardlinks", repo, copy)
         if clone.returncode != 0:
@@ -394,7 +429,7 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         for step in recipe["setup"]:
             if _stop_count >= 1:
                 break
-            r = run_step("setup", step, copy, timeout)
+            r = run_step("setup", step, copy, timeout, groups)
             evidence["steps"].append(r)
             if not r["passed"]:
                 ok = False
@@ -403,7 +438,7 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
             for step in recipe["checks"]:
                 if _stop_count >= 1:
                     break
-                r = run_step("checks", step, copy, timeout)
+                r = run_step("checks", step, copy, timeout, groups)
                 evidence["steps"].append(r)
                 if not r["passed"]:
                     ok = False
@@ -412,7 +447,7 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         for step in recipe["teardown"]:
             if _stop_count >= 2:
                 break
-            r = run_step("teardown", step, copy, timeout)
+            r = run_step("teardown", step, copy, timeout, groups)
             evidence["steps"].append(r)
             if not r["passed"]:
                 ok = False
@@ -422,6 +457,9 @@ def prove(repo, keep_going=False, timeout=1800, keep_copy=False, rev="HEAD", wor
         evidence["_gates"] = build_gates(recipe, evidence["steps"])
         return evidence
     finally:
+        stopped = _stop_groups(groups)
+        if stopped:
+            evidence["stopped_after_teardown"] = stopped
         if keep_copy:
             evidence["kept_copy"] = copy
         else:

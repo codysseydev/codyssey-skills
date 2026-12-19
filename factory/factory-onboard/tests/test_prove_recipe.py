@@ -98,6 +98,7 @@ class ProveTest(unittest.TestCase):
         self.assertTrue(ev["passed"] and ev["clean"])
         self.assertEqual([s["phase"] for s in ev["steps"]], ["setup", "checks", "checks", "teardown"])
         self.assertEqual(len(ev["head"]), 40)
+        self.assertNotIn("stopped_after_teardown", ev)
 
     def test_untracked_file_not_in_copy(self):
         recipe = "version: 1\nchecks:\n  - name: no-untracked\n    run: test ! -e untracked.txt\n"
@@ -617,6 +618,51 @@ class SignalTest(StepProcessTest):
         self.assertFalse(is_alive(pid), f"the setup child {pid} was left running")
         self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
         self.assertEqual(code, 128 + signal.SIGTERM)
+
+
+class DetachedChildTest(StepProcessTest):
+    def prove_with_detached_child(self, sleep, *extra):
+        """Prove a recipe whose setup starts `sleep N` detached and exits 0. Returns (code, ev, pid, work)."""
+        d = make_tmp()
+        script = os.path.join(d, "up.sh")
+        marker = os.path.join(d, "pid")
+        with open(script, "w") as f:
+            f.write(f"{sleep} >/dev/null 2>&1 &\necho $! > \"{marker}\"\n")
+        self.addCleanup(self.kill_sleeper, marker, sleep)
+        recipe = ("version: 1\nsetup:\n  - name: up\n    run: sh " + script + "\nchecks:\n  - name: alive\n"
+                  "    run: kill -0 \"$(cat " + marker + ")\"\nteardown: []\n")
+        repo = make_repo(recipe)
+        work = make_tmp()
+        out = os.path.join(make_tmp(), "ev.json")
+        p = subprocess.run([sys.executable, SCRIPT, repo, "--workdir", work, "--out", out, *extra],
+                           capture_output=True, text=True, timeout=120)
+        with open(out) as f:
+            ev = json.load(f)
+        return p, ev, int(wait_for(marker)), work
+
+    def assert_gone(self, pid, sleep):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and is_alive(pid) and sleep in command_of(pid):
+            time.sleep(0.1)
+        self.assertFalse(is_alive(pid) and sleep in command_of(pid),
+                         f"the setup child {pid} ({command_of(pid)!r}) outlived the proof")
+
+    def test_detached_child_of_a_passing_step_is_stopped_after_teardown(self):
+        p, ev, pid, work = self.prove_with_detached_child("sleep 4999")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        steps = {s["name"]: s for s in ev["steps"]}
+        self.assertEqual(steps["up"]["exit_code"], 0, "the setup step should end by itself, not by timeout")
+        self.assertTrue(steps["up"]["passed"])
+        self.assertTrue(steps["alive"]["passed"], "the setup child should still run while the checks run")
+        self.assertEqual(ev["stopped_after_teardown"], ["setup:up"])
+        self.assertEqual(os.listdir(work), [], "the prove-recipe-* clone was left behind")
+        self.assert_gone(pid, "sleep 4999")
+
+    def test_detached_child_is_stopped_with_keep_copy(self):
+        p, ev, pid, work = self.prove_with_detached_child("sleep 4998", "--keep-copy")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue(ev["kept_copy"])
+        self.assert_gone(pid, "sleep 4998")
 
 
 if __name__ == "__main__":
