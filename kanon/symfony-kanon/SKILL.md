@@ -60,6 +60,7 @@ Each rule in the reference files starts with its ID, a stable code such as `SYM-
 | Large reads and batch queries | this skill's `references/symfony.md`, section Performance |
 | Module boundaries | this skill's `references/symfony.md`, section Module isolation |
 | Tests | this skill's `references/symfony.md`, section Testing |
+| Code where the Symfony Best Practices say otherwise (controller base class, entity value resolvers, firewalls, directory structure) | this skill's `references/departures.md` |
 
 The Laravel-specific reference files in `laravel-kanon` (Eloquent, Filament, Form
 Requests, and so on) do not apply to a Symfony app.
