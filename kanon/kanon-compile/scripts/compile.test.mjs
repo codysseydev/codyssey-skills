@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems } from '../../scripts/catalog.mjs';
+import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { STACKS, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
 import {
@@ -441,7 +442,7 @@ test('--write: prove sets statuses to the proof, prints the reasons, and a plain
 const ANY_FINAL = { that: [{ HaveNameMatching: ['*'] }], should: [{ IsFinal: [] }] };
 const verified = [{ tool: 'PHPArkitect', coverage: 'c', status: 'verified' }];
 
-test('stack filter: laravel and symfony take their scopes, and a missing or unknown stack is a usage error', (t) => {
+test('stack filter: laravel, symfony and php take their scopes, and a missing or unknown stack is a usage error', (t) => {
   const scopes = { 'X-001': 'laravel', 'X-002': 'symfony', 'X-003': 'php-core', 'X-004': 'language-agnostic', 'X-005': 'filament' };
   const entries = Object.entries(scopes).map(([id, scope]) => entry(id, 'PHPArkitect', { scope, checks: verified }));
   const spec = { entries: Object.fromEntries(Object.keys(scopes).map((id) => [id, { rules: [{ ...ANY_FINAL, that: [{ HaveNameMatching: [`*${id}`] }] }] }])) };
@@ -456,11 +457,12 @@ test('stack filter: laravel and symfony take their scopes, and a missing or unkn
   };
   assert.deepEqual(ids('laravel'), ['X-001', 'X-003', 'X-004', 'X-005']);
   assert.deepEqual(ids('symfony'), ['X-002', 'X-003', 'X-004']);
+  assert.deepEqual(ids('php'), ['X-003', 'X-004']);
 
   for (const args of [[], ['--stack', 'rails'], ['--stack', 'toString']]) {
     const run = cli('phparkitect', ...args, '--params', params, '--out', out, '--root', root);
     assert.equal(run.code, 2);
-    assert.match(run.err, /--stack laravel\|symfony/);
+    assert.match(run.err, /--stack laravel\|symfony\|php /);
   }
 });
 
@@ -469,7 +471,7 @@ test('stack filter: an entry of a Next.js family is in the nextjs stack only, an
   for (const scope of ['php-core', 'laravel', 'symfony', 'filament']) assert.deepEqual(stacksOf({ family: 'tooling', scope }), [], scope);
   assert.deepEqual(stacksOf({ family: 'php-core', scope: 'nextjs' }), []);
   assert.deepEqual(stacksOf({ family: 'architecture', scope: 'language-agnostic' }), ['laravel']);
-  assert.deepEqual(stacksOf({ family: 'php-core', scope: 'language-agnostic' }), ['laravel', 'symfony']);
+  assert.deepEqual(stacksOf({ family: 'php-core', scope: 'language-agnostic' }), ['laravel', 'symfony', 'php']);
   assert.deepEqual(stacksOf({ family: 'symfony', scope: 'symfony' }), ['symfony']);
   assert.deepEqual(stacksOf({ family: 'symfony', scope: 'laravel' }), []);
 
@@ -486,7 +488,7 @@ test('stack filter: an entry of a Next.js family is in the nextjs stack only, an
   const root = makeRoot(t, entries, { entries: { 'T-001': rule('T-001'), 'P-001': rule('P-001') } });
   const params = path.join(root, 'params.json');
   writeFileSync(params, '{}');
-  for (const stack of ['laravel', 'symfony']) {
+  for (const stack of ['laravel', 'symfony', 'php']) {
     const out = path.join(root, `${stack}.php`);
     assert.equal(cli('phparkitect', '--stack', stack, '--params', params, '--out', out, '--root', root).code, 0);
     const text = readFileSync(out, 'utf8');
@@ -1292,7 +1294,7 @@ test('no Pest: no rendered neon or YAML holds pest, arch( or expect(, in any cas
 
   const real = loadCatalog(repoRoot);
   const realSpecs = loadSpecs(repoRoot);
-  for (const stack of ['laravel', 'symfony']) {
+  for (const stack of ['laravel', 'symfony', 'php']) {
     assert.doesNotMatch(compileStan(real, realSpecs.phpstan, {}, stack).neon, forbidden, stack);
   }
 });
@@ -1404,9 +1406,46 @@ test('Next.js stack: its families are the ones the catalog points at a nextjs-ka
   const nextjs = families.filter((f) => f.reference.startsWith('kanon/nextjs-kanon/')).map((f) => f.family).sort();
   assert.deepEqual([...STACKS.nextjs.families].sort(), nextjs);
   assert.deepEqual(STACKS.nextjs.scopes, ['nextjs', 'language-agnostic']);
-  for (const stack of ['laravel', 'symfony']) {
+  for (const stack of ['laravel', 'symfony', 'php']) {
     assert.equal(STACKS[stack].families.some((f) => nextjs.includes(f)), false, stack);
   }
+});
+
+test('PHP stack: its families are FRAMEWORK_FAMILIES.php of kanon-pr-audit, without core', () => {
+  assert.deepEqual([...STACKS.php.families].sort(), FRAMEWORK_FAMILIES.php.filter((f) => f !== 'core').sort());
+  assert.deepEqual(STACKS.php.scopes, ['php-core', 'language-agnostic']);
+});
+
+test('php stack: phparkitect and phpstan take php-core and reliability entries of the real catalog and nothing of laravel, filament or symfony', (t) => {
+  const catalog = loadCatalog(repoRoot);
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-php-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const params = path.join(dir, 'params.json');
+  writeFileSync(params, '{}');
+  for (const [command, file] of [['phparkitect', 'rules.php'], ['phpstan', 'phpstan.neon']]) {
+    const out = path.join(dir, file);
+    const run = cli(command, '--stack', 'php', '--params', params, '--out', out, '--root', repoRoot);
+    assert.equal(run.code, 0, `${command}: ${run.out}${run.err}`);
+    const ids = new Set([...readFileSync(out, 'utf8').matchAll(/\b([A-Z]+-\d{3})\b/g)].map((m) => m[1]));
+    for (const id of ids) {
+      const found = catalog.all.find((o) => o.id === id);
+      if (!found) continue;
+      assert.ok(['php-core', 'language-agnostic'].includes(found.entry.scope), `${command} ${id}: scope ${found.entry.scope}`);
+      assert.ok(['php-core', 'reliability'].includes(found.entry.family), `${command} ${id}: family ${found.entry.family}`);
+    }
+  }
+});
+
+test('php stack: deptrac compiles nothing, writes no file and exits 1, as no php-core or reliability entry has a Deptrac check', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-php-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const params = path.join(dir, 'params.json');
+  const out = path.join(dir, 'deptrac.yaml');
+  writeFileSync(params, '{}');
+  const run = cli('deptrac', '--stack', 'php', '--params', params, '--out', out, '--root', repoRoot);
+  assert.equal(run.code, 1);
+  assert.match(run.out + run.err, /nothing compiled: no verified Deptrac check applies to the php stack/);
+  assert.equal(existsSync(out), false);
 });
 
 test('Oxlint spec check: a key per check, a rule or a draft reason, valid severities, one setting per rule name', () => {

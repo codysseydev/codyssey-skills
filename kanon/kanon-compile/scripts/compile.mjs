@@ -3,9 +3,9 @@
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
@@ -739,9 +739,9 @@ function oxlintCommand(root, options) {
 const USAGE = [
   'usage: compile.mjs check [--root <dir>]',
   '       compile.mjs prove [--write | --only <ID,ID>] [--root <dir>]',
-  '       compile.mjs phparkitect --stack laravel|symfony --params <json> --out <php> [--root <dir>]',
-  '       compile.mjs phpstan --stack laravel|symfony --params <json> --out <neon> [--root <dir>]',
-  '       compile.mjs deptrac --stack laravel|symfony --params <json> --out <yaml> [--root <dir>]',
+  '       compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--root <dir>]',
+  '       compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--root <dir>]',
+  '       compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]',
   '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
 ].join('\n');
 
@@ -757,8 +757,8 @@ function parseArgs(argv) {
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
-  // The PHP tools take a laravel or symfony stack and the params of the spec files; Oxlint takes the nextjs stack and none.
-  const stacks = command === 'oxlint' ? ['nextjs'] : ['laravel', 'symfony'];
+  // The PHP tools take a laravel, symfony or php stack and the params of the spec files; Oxlint takes the nextjs stack and none.
+  const stacks = command === 'oxlint' ? ['nextjs'] : ['laravel', 'symfony', 'php'];
   if (compiling.includes(command) && (!options.out || !stacks.includes(options.stack) || (command !== 'oxlint' && !options.params))) return {};
   options.root = path.resolve(options.root);
   if (options.only !== undefined) options.only = new Set(options.only.split(',').filter(Boolean));

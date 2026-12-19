@@ -68,6 +68,10 @@ class RealCatalog(TempDirs):
         self.check_framework("symfony")
         self.assertEqual({rule[0] for rule in self.digest("symfony")}, {"symfony", "php-core", "reliability"})
 
+    def test_php_lists_php_core_and_reliability_only(self):
+        self.check_framework("php")
+        self.assertEqual({rule[0] for rule in self.digest("php")}, {"php-core", "reliability"})
+
     def test_a_nextjs_family_row_changes_no_framework_family_set(self):
         overlay = load_script("check-overlay.py")
         kanon = overlay.load_kanon(REPO_ROOT)

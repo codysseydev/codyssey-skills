@@ -29,10 +29,13 @@ SCHEMA_PATH = os.path.join(SKILL, "references", "kanon-yml.schema.json")
 FAMILIES = os.path.join("kanon", "catalog", "families.json")
 EFFECTS = ("adopt", "change", "off", "project-only")
 SOURCES = ("written down", "configured", "pattern in code")
-FRAMEWORKS = ("laravel", "symfony", "nextjs")
+FRAMEWORKS = ("laravel", "symfony", "php", "nextjs")
 SYMFONY_FAMILIES = ("symfony", "php-core", "reliability")
-# Mirrors FRAMEWORK_FAMILIES.laravel in kanon/kanon-pr-audit/scripts/findings.mjs. A family not listed here or in
-# SYMFONY_FAMILIES (a Next.js family, for one) belongs to neither framework.
+# Mirrors FRAMEWORK_FAMILIES.php in kanon/kanon-pr-audit/scripts/findings.mjs, minus 'core' (a view row). The php-kanon
+# family domain-correctness is left out: all its entries are candidates, and Laravel and Symfony skip it too.
+PHP_FAMILIES = ("php-core", "reliability")
+# Mirrors FRAMEWORK_FAMILIES.laravel in kanon/kanon-pr-audit/scripts/findings.mjs. A family not listed here, in
+# SYMFONY_FAMILIES or in PHP_FAMILIES (a Next.js family, for one) belongs to no PHP framework.
 LARAVEL_FAMILIES = (
     "architecture", "authorization", "filament", "http-api", "integrations", "isolation",
     "models-domain", "orchestration-di", "performance", "persistence", "php-core", "reliability", "testing",
@@ -358,7 +361,7 @@ def framework_families(kanon, framework, applicable=None):
     if framework == "nextjs":
         conditional = NEXTJS_CONDITIONAL if applicable is None else NEXTJS_CONDITIONAL & set(applicable)
         return names & (set(NEXTJS_CORE) | conditional)
-    return names & set(SYMFONY_FAMILIES if framework == "symfony" else LARAVEL_FAMILIES)
+    return names & set({"symfony": SYMFONY_FAMILIES, "php": PHP_FAMILIES}.get(framework, LARAVEL_FAMILIES))
 
 
 def silent_set(kanon, framework, touched, applicable=None):
@@ -459,7 +462,7 @@ def parse_report(text):
     if report["read_at"] is None:
         add("Read at", "the report needs a `Read at: <commit sha>` line")
     if report["framework"] not in FRAMEWORKS:
-        add("Framework", f"the report needs `Framework: laravel`, `Framework: symfony` or `Framework: nextjs` (got {report['framework']})")
+        add("Framework", f"the report needs `Framework: laravel`, `Framework: symfony`, `Framework: php` or `Framework: nextjs` (got {report['framework']})")
 
     headings = {line.strip(): number for number, line in enumerate(lines) if line.startswith("## ")}
     heading_lines = [number for number, line in enumerate(lines) if line.startswith("## ")]
