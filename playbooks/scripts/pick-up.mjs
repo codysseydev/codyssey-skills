@@ -7,6 +7,7 @@
 //     (--issue <n> with one --repo is the hand-started form used by the /factory-run skill; it behaves like --only)
 //   node pick-up.mjs release --repo <owner/name> --issue <n> --run-id <id>
 //   node pick-up.mjs busy    --repo <owner/name> [--repo ...]
+//   node pick-up.mjs sweep   [--repo <owner/name> ...] [--dry-run]
 //   node pick-up.mjs family  --repo <owner/name> --issue <n>
 //   node pick-up.mjs builds-on --repo <owner/name> --issue <n>
 //   node pick-up.mjs lint    --repo <owner/name> [--repo ...]
@@ -14,6 +15,11 @@
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
 // (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
 // it), then issue number, then --repo order.
+//
+// sweep runs the stale sweep (the one claim runs) with no `armed` check and no claim: {status: 'swept',
+// dry_run, repos, stale[, warnings]}. Without --repo it uses every lane repo (lanes.mjs plus
+// projects-lane.json). busy and list also print `stale` (always present): the stale locks of their
+// repos, read-only. Only claim and sweep clear them.
 //
 // claim returns the issue's `attempt`: 1 plus the number of times factory-failed was added to it.
 //
@@ -51,7 +57,7 @@
 // `parent-mismatch` (a listed child's Parent: line names another issue or none) and `unreadable`
 // (a parent or listed child that could not be read). Closed relatives are read like open ones.
 //
-// claim, release, busy and the stale sweep also POST run events (claimed, released, expired, paused)
+// claim, release, busy and the stale sweep (claim, sweep) also POST run events (claimed, released, expired, paused)
 // to the dashboard's /api/runs. FACTORY_DASHBOARD_URL overrides https://factory.codyssey.dev;
 // FACTORY_INGEST_TOKEN overrides the Keychain item `codyssey-factory-ingest`. A dashboard failure
 // never changes the command result: it shows up as the `dashboard` field and one stderr line. busy
@@ -862,6 +868,36 @@ function evaluateRows(d, rows) {
   }));
 }
 
+// The stale locks of the given repos, read-only: [{lock, repo, issue, run_id, claimed_at, age_minutes,
+// paused_until?}] for a readable claim, [{lock, repo, issue, run_id: null, claimed_at: null, reason,
+// changed_at, age_minutes}] for an unreadable lock. Only locks/ is read; nothing is moved or sent.
+function staleLocks(d, repos) {
+  const out = [];
+  for (const f of lockFolders(d, repos)) {
+    const lock = inspectLock(f.path);
+    if (lock.kind === 'gone') continue;
+    const { state, stop } = classifyLock(d, lock);
+    if (state !== 'stale') continue;
+    const base = { lock: f.name, repo: f.repo, issue: f.issue };
+    if (lock.kind === 'readable') {
+      const { claim } = lock;
+      out.push({
+        ...base, run_id: claim.run_id, claimed_at: claim.claimed_at,
+        age_minutes: Math.floor((d.now() - Date.parse(claim.claimed_at)) / 60000),
+        ...(stop ? { paused_until: new Date(stop.resetsAtMs).toISOString() } : {}),
+      });
+    } else {
+      out.push({
+        ...base, run_id: null, claimed_at: null, reason: lock.reason,
+        changed_at: new Date(lock.mtimeMs).toISOString(),
+        age_minutes: Math.floor((d.now() - lock.mtimeMs) / 60000),
+      });
+    }
+  }
+  return out;
+}
+
+// candidates and skipped are the issues; stale is the read-only list of the repos' stale locks.
 export function cmdList(d, { repos }) {
   const evaluated = withPriority(evaluateRows(d, gatherIssues(d, repos)));
   return {
@@ -881,6 +917,7 @@ export function cmdList(d, { repos }) {
     skipped: evaluated
       .filter((e) => !e.result.eligible)
       .map((e) => ({ repo: e.repo, issue: e.issue.number, reason: e.result.reason })),
+    stale: staleLocks(d, repos),
   };
 }
 
@@ -960,6 +997,21 @@ async function handleStale(d, repos, dryRun) {
     }
   }
   return stale;
+}
+
+// Runs the stale sweep on its own: no `armed` check, no claim. Without repos it uses every lane repo
+// (static lanes plus projects-lane.json). lanes.mjs imports this file, so it loads lazily.
+export async function cmdSweep(d, { repos = [], dryRun = false } = {}) {
+  let used = repos;
+  let warnings = [];
+  if (!used.length) {
+    const { buildLanes, readProjectsConfig } = await import('./lanes.mjs');
+    const config = readProjectsConfig(d.stateDir);
+    warnings = config.warnings;
+    used = [...new Set(buildLanes({ codyssey: '', projects: config.repos }).flatMap((l) => l.repos.map((r) => r.repo)))];
+  }
+  const stale = await handleStale(d, used, dryRun);
+  return { status: 'swept', dry_run: dryRun, repos: used, stale, ...(warnings.length ? { warnings } : {}) };
 }
 
 // Lock folders of the given repos as [{name, repo, issue, path}], sorted by folder name.
@@ -1289,6 +1341,7 @@ export async function cmdRelease(d, { repo, issue, runId }) {
 // and claims another issue, and the lock still blocks its own issue until the stale sweep.
 // Every call also posts a `paused` event for each paused lock of the repos, not only the first; the
 // dashboard ignores a repeat. A dashboard failure does not change the result.
+// The result also carries `stale` (always present): the repos' stale locks, read-only (see staleLocks).
 export async function cmdBusy(d, { repos }) {
   let busy;
   const paused = [];
@@ -1312,7 +1365,8 @@ export async function cmdBusy(d, { repos }) {
       run_id: runId, repo: f.repo, issue_number: f.issue, event: 'paused', paused_until: pausedUntil, occurred_at: iso(d),
     });
   }
-  return busy ?? { busy: false };
+  const stale = staleLocks(d, repos);
+  return busy ? { ...busy, stale } : { busy: false, stale };
 }
 
 // `family` prints one issue's parent (its `Parent:` line) and children (its `Children:` line, in
@@ -1415,8 +1469,8 @@ const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release', 'busy', 'family', 'builds-on', 'lint'].includes(cmd)) {
-    throw new UsageError('command must be list, claim, release, busy, family, builds-on or lint');
+  if (!['list', 'claim', 'release', 'busy', 'sweep', 'family', 'builds-on', 'lint'].includes(cmd)) {
+    throw new UsageError('command must be list, claim, release, busy, sweep, family, builds-on or lint');
   }
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
@@ -1441,7 +1495,10 @@ export function parseArgs(argv) {
     } else if (f === '--dry-run') o.dryRun = true;
     else throw new UsageError(`unknown flag: ${f}`);
   }
-  if (!o.repos.length) throw new UsageError('at least one --repo is required');
+  if (cmd === 'sweep' && (o.only || o.runId || o.issue !== undefined)) {
+    throw new UsageError('sweep takes only --repo and --dry-run');
+  }
+  if (cmd !== 'sweep' && !o.repos.length) throw new UsageError('at least one --repo is required');
   if (cmd === 'family' || cmd === 'builds-on') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError(`${cmd} takes exactly one --repo`);
@@ -1450,7 +1507,7 @@ export function parseArgs(argv) {
   if (cmd === 'lint' && (o.only || o.dryRun || o.runId || o.issue !== undefined)) {
     throw new UsageError('lint takes only --repo');
   }
-  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'family' && cmd !== 'builds-on' && cmd !== 'lint' && !o.runId) throw new UsageError('--run-id is required');
+  if (cmd !== 'list' && cmd !== 'busy' && cmd !== 'sweep' && cmd !== 'family' && cmd !== 'builds-on' && cmd !== 'lint' && !o.runId) throw new UsageError('--run-id is required');
   if (cmd === 'release') {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError('release takes exactly one --repo');
@@ -1480,6 +1537,7 @@ export async function main(argv, d = makeDeps()) {
   if (o.cmd === 'family') return cmdFamily(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'builds-on') return cmdBuildsOn(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'lint') return cmdLint(d, o);
+  if (o.cmd === 'sweep') return await cmdSweep(d, o);
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
 }

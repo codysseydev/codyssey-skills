@@ -193,7 +193,7 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - Per-project specifics (gates, review, scaffolding, local setup, cleanup) do not live
   here. Each repo keeps them at `.factory/playbook.md`, and `factory.md` reads that file at
   pick-up.
-- `scripts/pick-up.mjs`: `claim`, `release`, `list` and `busy` for the Desktop scheduled task. A
+- `scripts/pick-up.mjs`: `claim`, `release`, `list`, `busy` and `sweep` for the Desktop scheduled task. `sweep` runs the stale-lock sweep without the arm file; `busy` and `list` report stale locks under a read-only `stale` array. A
   claim creates a lock dir in `~/.factory/locks/`, creates any missing factory labels in the
   repo, and labels the issue `factory-running`.
   `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
@@ -241,12 +241,13 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 
 ## scheduled-tasks/
 
-The prompts of the four Claude Desktop scheduled tasks that run the factory pick-up, one per
+The prompts of the five Claude Desktop scheduled tasks of the factory. Four run the pick-up, one per
 repo group: `factory-pickup/SKILL.md` (backend), `factory-pickup-frontend/SKILL.md` (frontend),
 `factory-pickup-tools/SKILL.md` (the tool repos) and `factory-pickup-projects/SKILL.md` (products
 outside Codyssey). Each prompt's `--repo` flags name the repos its lane watches, except the projects
-lane, which reads its repos from `~/.factory/projects-lane.json` on the machine. The install script
-writes them into the Desktop task folders.
+lane, which reads its repos from `~/.factory/projects-lane.json` on the machine. The fifth,
+`factory-sweep/SKILL.md`, runs `pick-up.mjs sweep` hourly so stale locks are swept also when the
+factory is disarmed; it claims nothing. The install script writes them into the Desktop task folders.
 
 ## Install
 
