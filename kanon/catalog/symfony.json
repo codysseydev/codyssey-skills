@@ -1873,7 +1873,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "HTTP input **MUST** be a `*Request` DTO bound with `#[MapRequestPayload]` (`symfony/http-kernel` 6.4+) or `#[MapQueryString]` and validated with `#[Assert\\...]` (`symfony/validator` 5.2+) constraints, never an inline `$validator->validate()` call; `#[MapQueryString]` **MUST** set `validationFailedStatusCode: 422` because it defaults to 404, and authorization **MUST NOT** live in the DTO.",
+          "rule": "HTTP input **MUST** be a `*Request` DTO bound with `#[MapRequestPayload]` (`symfony/http-kernel` 6.4+) or `#[MapQueryString]` and validated with `#[Assert\\...]` (`symfony/validator` 5.2+) constraints, never an inline `$validator->validate()` call; `#[MapQueryString]` **MUST** set `validationFailedStatusCode: 422` because it defaults to 404, and authorization **MUST NOT** live in the DTO. A non-nullable typed field whose denormalization format alone decides validity, such as a `\\DateTimeImmutable` bound with `DateTimeNormalizer::FORMAT_KEY` (`symfony/serializer`), needs no `#[Assert\\...]` constraint: a missing or malformed value already fails denormalization with the 422 before validation runs, and SYM-115 asks for its test instead. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "signals": [
               "#[MapRequestPayload]",
@@ -1889,8 +1889,8 @@
             }
           ],
           "examples": {
-            "bad": "public function __invoke(Request $request): JsonResponse\n{\n    $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n        'customerId' => new Assert\\NotBlank(),\n        'quantity' => new Assert\\Positive(),\n    ]));\n}",
-            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\npublic function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse {}\n// a GET controller reading the query string:\npublic function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse {}"
+            "bad": "public function __invoke(Request $request): JsonResponse\n{\n    $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n        'customerId' => new Assert\\NotBlank(),\n        'quantity' => new Assert\\Positive(),\n    ]));\n}\n\n// a typed, format-bound field: #[Assert\\NotNull] never runs, because a missing or malformed date fails denormalization first\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(\n        #[Assert\\NotNull]\n        public \\DateTimeImmutable $deliveryDate,\n    ) {}\n}\n// the controller binds it with #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]",
+            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\npublic function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse {}\n// a GET controller reading the query string:\npublic function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse {}\n\n// a typed, format-bound field needs no #[Assert]: a missing or malformed date is already a 422\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Serializer\\Normalizer\\DateTimeNormalizer;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(public \\DateTimeImmutable $deliveryDate) {}\n}\n\nfinal readonly class ScheduleDeliveryController\n{\n    public function __invoke(\n        #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]\n        ScheduleDeliveryRequest $request,\n    ): Response {\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n// config/packages/security.php: json_login reads and checks the login body before any controller, so it has no *Request DTO\nnamespace Symfony\\Component\\DependencyInjection\\Loader\\Configurator;\n\nreturn static function (ContainerConfigurator $container): void {\n    $container->extension('security', [\n        'firewalls' => [\n            'login' => [\n                'pattern' => '^/api/login$',\n                'stateless' => true,\n                'json_login' => ['check_path' => 'identity.access_tokens.issue'],\n                'login_throttling' => null,\n            ],\n        ],\n    ]);\n};"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
@@ -1960,7 +1960,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions.",
+          "rule": "Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "paths": [
               "**/*Request.php"
@@ -2000,7 +2000,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422.",
+          "rule": "Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "signals": [
               "ALLOW_EXTRA_ATTRIBUTES",
@@ -5355,7 +5355,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every `#[Assert\\...]` (`symfony/validator` 5.2+) constraint on a `*Request` **MUST** have a `WebTestCase` (`symfony/framework-bundle`) test that triggers it and asserts the 422.",
+          "rule": "Every `#[Assert\\...]` (`symfony/validator` 5.2+) constraint on a `*Request` **MUST** have a `WebTestCase` (`symfony/framework-bundle`) test that triggers it and asserts the 422; a non-nullable typed field that SYM-039 leaves without a constraint because its denormalization format decides validity **MUST** have a `WebTestCase` test that sends a malformed value for that field and asserts the 422.",
           "applies_to": [
             "*Request classes mapped with #[MapRequestPayload]"
           ],
