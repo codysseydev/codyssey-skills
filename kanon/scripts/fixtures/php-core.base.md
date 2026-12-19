@@ -19,7 +19,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 - `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
 - A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.
 - Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.
-- An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.
+- An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.
 - A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.
 
 ## Immutability

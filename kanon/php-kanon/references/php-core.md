@@ -19,7 +19,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 - `PHP-006` Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.
 - `PHP-053` Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.
 - `PHP-054` `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
-- `PHP-057` An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.
+- `PHP-057` An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.
 - `PHP-060` A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.
 
 ## Immutability
