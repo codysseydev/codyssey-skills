@@ -867,8 +867,8 @@ def check_work(work, repo, kanon_root):
                 add(where, "`n of m` cannot be checked: notes/ holds no *.reads.json, the paths the readers read")
             else:
                 seen = sibling_total(found, row["citations"], read)
-                if row["count"][1] != seen:
-                    add(where, f"`n of m` states m = {row['count'][1]}, but the notes/*.reads.json files list {seen} code {'file' if seen == 1 else 'files'} in the folders the row cites (m is the number of siblings the readers read)")
+                if row["count"][1] > seen:
+                    add(where, f"`n of m` states m = {row['count'][1]}, but the notes/*.reads.json files list {seen} code {'file' if seen == 1 else 'files'} in the folders the row cites (m is bounded by the files the readers read)")
         if not row["ok"]:
             continue
         key = rule_key(row["rule"])

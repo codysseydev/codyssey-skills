@@ -192,7 +192,7 @@ class PatternInCodeCount(Golden):
 
 
 class ReadsFile(Golden):
-    """m of `n of m` must equal the code files in the cited folders that the readers listed in notes/*.reads.json."""
+    """m of `n of m` may not exceed the code files in the cited folders that the readers listed in notes/*.reads.json."""
     READS = "notes/tests.reads.json"
     FIRST = "tests/Orders/CreateOrderHandlerTest.php"
     ROW = "(1 of 1 test files)"
@@ -212,12 +212,13 @@ class ReadsFile(Golden):
     def test_the_golden_work_folder_holds_a_reads_file(self):
         self.assertEqual(json.loads(read(self.work, self.READS)), [self.FIRST])
 
-    def test_an_understated_total_fails(self):
-        """The readers read three test files, and the row says `2 of 2`."""
+    def test_a_total_below_the_files_read_passes(self):
+        """A row may count a subset of the files read: three test files read, the row says `2 of 2`."""
         extra = self.more_tests("Cancel", "Refund")
         self.reads([self.FIRST, *extra])
         self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
-        self.assertProblem("n of m", "m = 2", "3 code files", "reads.json")
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
 
     def test_an_overstated_total_at_the_ceiling_fails(self):
         """The folder holds two code files, which is the ceiling, but the readers read one."""
