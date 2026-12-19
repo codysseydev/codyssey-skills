@@ -20,11 +20,12 @@
 // Lock states (classifyLock): `running` (a live run), `paused` (the run stopped at the Claude usage
 // limit and the reset is not reached), `resumable` (stopped at the limit, now >= reset + 1 minute),
 // `stale`. A stopped run is found by reading session transcripts (usage-limit.mjs). A lock that
-// stopped at the limit is stale only 4 hours after its reset; any other lock is stale 4 hours after
-// claimed_at. `busy` prints {busy: true, lock, claimed_at, state, paused_until?} for the first lock of
-// the given repos that is running or paused, else {busy: false}. busy also sends a `paused` event
-// (with paused_until, the limit reset) to the dashboard for every paused lock of its repos, on every
-// call. claim adopts one resumable lock of its --repo repos (or of --only) instead of claiming a new
+// stopped at the limit is stale only 4 hours after its reset; any other lock is stale once
+// claimed_at is more than 4 hours from now, in either direction. `busy` prints {busy: true, lock,
+// claimed_at, state, paused_until?} for the first lock of the given repos that is running or
+// paused, else {busy: false}. busy also sends a `paused` event (with paused_until, the limit reset)
+// to the dashboard for every paused lock of its repos, on every call. claim adopts one resumable
+// lock of its --repo repos (or of --only) instead of claiming a new
 // issue: same issue, action and attempt, new run id, `resumed: true`, and a `released` event for the
 // old run and a `claimed` one for the new (it carries `resumed_from`, the old run id).
 // Before it adopts, claim reads the issue. A resumable lock whose issue is gone, lost the factory
@@ -252,11 +253,12 @@ export function matchLockName(name, repos) {
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-// Strictly older than 4 hours. Exactly 4 hours is not stale.
+// More than 4 hours from now, in either direction. Exactly 4 hours either way is not stale. A
+// time in the future comes from a clock stepped back or a skewed file system.
 export function isStale(claimedAt, nowMs) {
   const t = Date.parse(claimedAt);
   if (Number.isNaN(t)) return false;
-  return nowMs - t > STALE_MS;
+  return Math.abs(nowMs - t) > STALE_MS;
 }
 
 export function labelNames(issue) {
@@ -688,17 +690,19 @@ export function inspectLock(dir) {
   return { kind: 'readable', claim };
 }
 
-// Stale = a readable claim older than 4 hours, or an unreadable lock folder untouched for 4 hours.
+// Stale = a readable claim more than 4 hours from now in either direction, or an unreadable lock
+// folder whose mtime is more than 4 hours from now in either direction.
 export function lockIsStale(lock, nowMs) {
   if (lock.kind === 'readable') return isStale(lock.claim.claimed_at, nowMs);
-  if (lock.kind === 'unreadable') return nowMs - lock.mtimeMs > STALE_MS;
+  if (lock.kind === 'unreadable') return Math.abs(nowMs - lock.mtimeMs) > STALE_MS;
   return false;
 }
 
 // Classifies a lock from inspectLock (not `gone`) -> {state, stop?}. `stop` is the usage limit stop
 // read from the run's transcript ({transcript, resetsAtMs, rateLimitType, lastStage}) and is set for
 // paused, resumable and limit-stale locks. A lock whose transcript is missing or does not end at the
-// limit follows lockIsStale: running until 4 hours after claimed_at (or its folder mtime).
+// limit follows lockIsStale: running until claimed_at (or its folder mtime) is more than 4 hours
+// from now in either direction.
 // d.claudeProjects is the transcript folder; without it no transcript is read.
 export function classifyLock(d, lock, nowMs = d.now()) {
   if (lock.kind === 'readable') {
@@ -898,7 +902,7 @@ async function handleStale(d, repos, dryRun) {
     // A folder in locks/ is stale by its claim or mtime; one left in expired/ by its take time.
     const retake = takenAtMs !== undefined;
     const { state, stop } = classifyLock(d, lock);
-    if (retake ? d.now() - takenAtMs <= STALE_MS : state !== 'stale') continue;
+    if (retake ? Math.abs(d.now() - takenAtMs) <= STALE_MS : state !== 'stale') continue;
     let entry;
     let body;
     if (lock.kind === 'readable' && stop) {
