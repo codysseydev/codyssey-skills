@@ -1246,13 +1246,34 @@ test('module spread: skeleton files take no place when there are fewer modules t
   assert.deepEqual(Object.keys(skeleton).filter((file) => entry(coverage, file).hotspot), []);
 });
 
+test('module spread: on Next.js only src/features folders are modules', () => {
+  const dir = initRepo();
+  const tsx = (n) => `export const v = ${n};\n`;
+  const orders = ['src/features/orders/page.tsx'];
+  const routes = ['app/a/page.tsx', 'app/b/page.tsx', 'app/c/page.tsx'];
+  const components = Array.from({ length: 3 }, (_, i) => `src/components/C${i}.tsx`);
+  const cart = Array.from({ length: 4 }, (_, i) => `src/features/cart/K${i}.tsx`);
+  commit(dir, { 'package.json': JSON.stringify({ dependencies: { next: '16' } }) }, '2025-01-01T12:00:00Z', 'package');
+  [...orders, ...routes, ...components, ...cart].forEach((file, i) => commit(dir, { [file]: tsx(i) }, `2025-01-${pad2(i + 2)}T12:00:00Z`, `commit ${file}`));
+
+  const { coverage } = plan(dir, [], { framework: 'nextjs', detect: realDetect, routes: realRoutes });
+  assert.equal(coverage.in_scope_count, 12);
+  for (const file of ['package.json', ...orders, ...routes, ...components, ...cart]) assert.equal(entry(coverage, file).commits, 1, file);
+  assert.equal(coverage.hotspot_count, 10);
+  assert.deepEqual(hotspotPaths(coverage), [...cart, ...components, 'app/b/page.tsx', 'app/c/page.tsx', ...orders].sort());
+  assert.deepEqual(['package.json', 'app/a/page.tsx'].filter((file) => entry(coverage, file).hotspot), []);
+});
+
 test('module spread: moduleOf maps a file to its module, or null outside a source root', () => {
   assert.equal(moduleOf('app/Orders/X.php', 'laravel'), 'app/Orders');
   assert.equal(moduleOf('app/Orders/Http/X.php', 'laravel'), 'app/Orders');
   assert.equal(moduleOf('src/Billing/Y.php', 'symfony'), 'src/Billing');
   assert.equal(moduleOf('src/features/cart/z.tsx', 'nextjs'), 'src/features/cart');
   assert.equal(moduleOf('src/features/cart/z.tsx', 'php'), 'src/features');
-  assert.equal(moduleOf('app/cart/page.tsx', 'nextjs'), 'app/cart');
+  assert.equal(moduleOf('app/cart/page.tsx', 'nextjs'), null);
+  assert.equal(moduleOf('src/components/x.tsx', 'nextjs'), null);
+  assert.equal(moduleOf('src/lib/y.ts', 'nextjs'), null);
+  assert.equal(moduleOf('src/app/page.tsx', 'nextjs'), null);
   assert.equal(moduleOf('config/packages/a.php', 'laravel'), null);
   assert.equal(moduleOf('Orders/Handler.php', 'php'), null);
   assert.equal(moduleOf('app/Kernel.php', 'laravel'), null);
@@ -1266,5 +1287,5 @@ test('module spread: coverage.md states the module rule', () => {
   assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
   const text = readFileSync(md, 'utf8');
   assert.match(text, /ranked by commits in the window, then by the newest commit in the window, then by path\./);
-  assert.match(text, /When the cut falls inside the lowest commit count and those files do not all fit, each module \(a folder directly under `app\/` or `src\/`, or under `src\/features\/` on Next\.js\) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order\./);
+  assert.match(text, /When the cut falls inside the lowest commit count and those files do not all fit, each module \(a folder directly under `app\/` or `src\/`; on Next\.js only a folder under `src\/features\/`\) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order\./);
 });
