@@ -31,7 +31,7 @@ import {
   setCheckStatus,
   writeStatuses,
 } from './compile.mjs';
-import { classRegex, compileDeptrac, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac } from './deptrac.mjs';
+import { classRegex, compileDeptrac, deptracBin, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac, runDeptrac } from './deptrac.mjs';
 import { batchByDeclaredClass, compileStan, declaredNames, expandStanEntry, judgeStan, parseStan, probeFiles, probesFor, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -951,6 +951,145 @@ test('yaml render: two per-module entries with different allow lists keep their 
   assert.doesNotMatch(layer('SYM-101_Orders'), /must_not/);
   assert.match(yaml, /'ISO-001_Billing':\n(?:\s+- '[^']+'\n)*?\s+- 'ISO-001_Orders \(allowed\)'/);
   assert.match(yaml, /'SYM-101_Orders':\n(?:\s+- '[^']+'\n)*?\s+- 'SYM-101_Billing \(allowed\)'/);
+});
+
+const TESTS_SPEC = { per: 'modules', shared: ['Framework'], allow: '{cross_module_allowed}', tests_allow: '{cross_module_test_allowed}' };
+const TESTS_PARAMS = {
+  modules: ['Billing', 'Orders'],
+  cross_module_allowed: ['Orders\\PlaceOrder\\OrderPlaced', 'Billing\\IssueInvoice\\OrderTotals'],
+  cross_module_test_allowed: ['Orders\\Order\\Order'],
+};
+
+test('tests_allow: absent, the layers and rules are the ones a per spec always gave', () => {
+  const { tests_allow: _drop, ...without } = TESTS_SPEC;
+  const model = expandLayers(without, TESTS_PARAMS);
+  assert.deepEqual(model.layers.map((l) => l.name), ['Billing', 'Billing (allowed)', 'Orders', 'Orders (allowed)', 'Framework']);
+  assert.deepEqual(model.rules, {
+    Billing: ['Framework', 'Billing (allowed)', 'Orders (allowed)'],
+    'Billing (allowed)': ['Billing', 'Framework', 'Orders (allowed)'],
+    Orders: ['Framework', 'Billing (allowed)', 'Orders (allowed)'],
+    'Orders (allowed)': ['Orders', 'Framework', 'Billing (allowed)'],
+    Framework: ['Billing', 'Billing (allowed)', 'Orders', 'Orders (allowed)'],
+  });
+  assert.equal(renderDeptrac([{ ids: ['X'], ...model }]).includes('tests'), false);
+});
+
+test('tests_allow: present, each module gets tests, factories and test allowed layers with their own rules', () => {
+  const model = expandLayers(TESTS_SPEC, TESTS_PARAMS);
+  const layer = (name) => model.layers.find((l) => l.name === name);
+  assert.deepEqual(model.layers.map((l) => l.name), [
+    'Billing', 'Billing (allowed)', 'Billing tests', 'Billing factories',
+    'Orders', 'Orders (allowed)', 'Orders (test allowed)', 'Orders tests', 'Orders factories',
+    'Framework',
+  ]);
+  assert.deepEqual(layer('Orders').exclude, [
+    '^Orders\\\\PlaceOrder\\\\OrderPlaced$', '^Orders\\\\Order\\\\Order$', '^Orders\\\\(.+\\\\)?Tests\\\\.*$',
+  ]);
+  assert.deepEqual(layer('Billing').exclude, ['^Billing\\\\IssueInvoice\\\\OrderTotals$', '^Billing\\\\(.+\\\\)?Tests\\\\.*$']);
+  assert.deepEqual(layer('Orders (test allowed)'), { name: 'Orders (test allowed)', include: ['^Orders\\\\Order\\\\Order$'], exclude: [] });
+  assert.deepEqual(layer('Orders tests'), { name: 'Orders tests', include: ['^Orders\\\\(.+\\\\)?Tests\\\\.*$'], exclude: ['^Orders\\\\(.+\\\\)?Tests\\\\(.+\\\\)?[^\\\\]*Factory$'] });
+  assert.deepEqual(layer('Orders factories'), { name: 'Orders factories', include: ['^Orders\\\\(.+\\\\)?Tests\\\\(.+\\\\)?[^\\\\]*Factory$'], exclude: [] });
+  assert.equal(model.layers.some((l) => l.name === 'Billing (test allowed)'), false);
+  const rules = model.rules;
+  assert.deepEqual(rules.Orders, ['Framework', 'Billing (allowed)', 'Orders (allowed)', 'Orders (test allowed)']);
+  assert.deepEqual(rules.Billing, ['Framework', 'Billing (allowed)', 'Orders (allowed)']);
+  assert.deepEqual(rules['Orders (test allowed)'], ['Orders', 'Framework', 'Billing (allowed)', 'Orders (allowed)']);
+  assert.deepEqual(rules['Orders (allowed)'], ['Orders', 'Framework', 'Billing (allowed)', 'Orders (test allowed)']);
+  assert.deepEqual(rules['Billing (allowed)'], ['Billing', 'Framework', 'Orders (allowed)']);
+  for (const m of ['Billing', 'Orders']) {
+    const testing = ['Framework', 'Billing (allowed)', 'Orders (allowed)', 'Billing factories', 'Orders factories', 'Orders (test allowed)', m];
+    assert.deepEqual([...rules[`${m} tests`]].sort(), testing.sort());
+    assert.deepEqual([...rules[`${m} factories`]].sort(), testing.sort());
+    assert.equal(rules[`${m} tests`].includes(`${m} factories`), true);
+    assert.equal(rules[`${m} factories`].includes(`${m} tests`), false);
+  }
+  for (const [name, allowed] of Object.entries(rules)) {
+    if (/ (tests|factories)$/.test(name) || name === 'Framework') continue;
+    assert.equal(allowed.some((other) => / (tests|factories)$/.test(other)), false, `${name} depends on a test layer`);
+    assert.equal(allowed.includes('Orders (test allowed)') && !['Orders', 'Orders (allowed)', 'Orders (test allowed)'].includes(name), false, `${name} may depend on Orders (test allowed)`);
+  }
+  assert.deepEqual(rules.Framework.sort(), model.layers.map((l) => l.name).filter((n) => n !== 'Framework').sort());
+});
+
+test('tests_allow: a missing parameter is reported', () => {
+  assert.deepEqual(expandLayers(TESTS_SPEC, { modules: ['Billing'], cross_module_allowed: [] }).missing, ['cross_module_test_allowed']);
+});
+
+const DEPTRAC_MISSING = existsSync(deptracBin()) ? false : 'Deptrac is not installed (run composer install --working-dir=kanon/kanon-compile), so the real-run proofs are skipped';
+
+const BASE_SOURCES = {
+  'Orders/Order/Order.php': 'namespace Orders\\Order;\n\nfinal class Order\n{\n}',
+  'Orders/Order/Tests/OrderFactory.php': 'namespace Orders\\Order\\Tests;\n\nuse Orders\\Order\\Order;\n\nfinal class OrderFactory\n{\n    public static function new(): self { return new self(); }\n\n    public function create(): Order { return new Order(); }\n}',
+  'Orders/Order/Tests/OrderTestHelper.php': 'namespace Orders\\Order\\Tests;\n\nfinal class OrderTestHelper\n{\n}',
+  'Orders/PlaceOrder/PlaceOrderCommandHandler.php': 'namespace Orders\\PlaceOrder;\n\nfinal class PlaceOrderCommandHandler\n{\n}',
+  'Orders/PlaceOrder/OrderPlaced.php': 'namespace Orders\\PlaceOrder;\n\nfinal class OrderPlaced\n{\n}',
+};
+
+// The violations Deptrac reports for BASE_SOURCES plus one extra file, keyed by path inside src/.
+function deptracViolations(spec, extra, { id } = {}) {
+  const model = expandLayers(spec, TESTS_PARAMS, id);
+  const yaml = renderDeptrac([{ ids: ['SYM-101'], ...model }], { paths: ['./src'] });
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-test-layers-'));
+  try {
+    for (const [name, body] of Object.entries({ ...BASE_SOURCES, ...extra })) {
+      mkdirSync(path.join(dir, 'src', path.dirname(name)), { recursive: true });
+      writeFileSync(path.join(dir, 'src', name), `<?php\n\n${body}\n`);
+    }
+    writeFileSync(path.join(dir, 'deptrac.yaml'), yaml);
+    const report = parseDeptrac(runDeptrac(path.join(dir, 'deptrac.yaml')));
+    assert.equal(report.crashed, undefined, report.crashed);
+    assert.equal(report.parsed, true);
+    return Object.fromEntries(Object.entries(report.files).map(([file, count]) => [path.relative(path.join(realpathSync(dir), 'src'), file), count]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const billing = (file, body) => ({ [`Billing/IssueInvoice/${file}`]: `namespace Billing\\IssueInvoice${file.startsWith('Tests/') ? '\\Tests' : ''};\n\n${body}` });
+
+test('tests_allow, real Deptrac: a Billing test may import Orders\\Order\\Tests\\OrderFactory and the listed Orders\\Order\\Order', { skip: DEPTRAC_MISSING }, () => {
+  const files = deptracViolations(TESTS_SPEC, billing('Tests/IssueInvoiceTest.php', 'use Orders\\Order\\Order;\nuse Orders\\Order\\Tests\\OrderFactory;\n\nfinal class IssueInvoiceTest\n{\n    public function testIt(): void { $order = OrderFactory::new()->create(); \\assert($order instanceof Order); }\n}'));
+  assert.equal(files['Billing/IssueInvoice/Tests/IssueInvoiceTest.php'] ?? 0, 0);
+  assert.deepEqual(Object.values(files).filter((n) => n > 0), []);
+});
+
+test('tests_allow, real Deptrac: a Billing test importing another module\'s handler, or a non-factory class under its Tests namespace, is flagged', { skip: DEPTRAC_MISSING }, () => {
+  const handler = deptracViolations(TESTS_SPEC, billing('Tests/HandlerTest.php', 'use Orders\\PlaceOrder\\PlaceOrderCommandHandler;\n\nfinal class HandlerTest\n{\n    public function testIt(): void { new PlaceOrderCommandHandler(); }\n}'));
+  assert.ok(handler['Billing/IssueInvoice/Tests/HandlerTest.php'] > 0);
+  const helper = deptracViolations(TESTS_SPEC, billing('Tests/HelperTest.php', 'use Orders\\Order\\Tests\\OrderTestHelper;\n\nfinal class HelperTest\n{\n    public function testIt(): void { new OrderTestHelper(); }\n}'));
+  assert.ok(helper['Billing/IssueInvoice/Tests/HelperTest.php'] > 0);
+});
+
+test('tests_allow, real Deptrac: a production Billing class importing the factory, or the listed entity, is flagged', { skip: DEPTRAC_MISSING }, () => {
+  const factory = deptracViolations(TESTS_SPEC, billing('IssueInvoiceHandler.php', 'use Orders\\Order\\Tests\\OrderFactory;\n\nfinal class IssueInvoiceHandler\n{\n    public function __invoke(): void { OrderFactory::new(); }\n}'));
+  assert.ok(factory['Billing/IssueInvoice/IssueInvoiceHandler.php'] > 0);
+  const entity = deptracViolations(TESTS_SPEC, billing('IssueInvoiceHandler.php', 'use Orders\\Order\\Order;\n\nfinal class IssueInvoiceHandler\n{\n    public function __invoke(Order $order): void { }\n}'));
+  assert.ok(entity['Billing/IssueInvoice/IssueInvoiceHandler.php'] > 0);
+});
+
+test('tests_allow, real Deptrac: the listed entity may use its own module\'s published event and handler', { skip: DEPTRAC_MISSING }, () => {
+  const files = deptracViolations(TESTS_SPEC, {
+    'Orders/Order/Order.php': 'namespace Orders\\Order;\n\nuse Orders\\PlaceOrder\\OrderPlaced;\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler;\n\nfinal class Order\n{\n    public function placed(): OrderPlaced { new PlaceOrderCommandHandler(); return new OrderPlaced(); }\n}',
+  });
+  assert.deepEqual(Object.values(files).filter((n) => n > 0), []);
+});
+
+test('tests_allow, real Deptrac: a published event may import its own module\'s listed entity', { skip: DEPTRAC_MISSING }, () => {
+  const files = deptracViolations(TESTS_SPEC, {
+    'Orders/PlaceOrder/OrderPlaced.php': 'namespace Orders\\PlaceOrder;\n\nuse Orders\\Order\\Order;\n\nfinal class OrderPlaced\n{\n    public function order(): Order { return new Order(); }\n}',
+  });
+  assert.deepEqual(Object.values(files).filter((n) => n > 0), []);
+});
+
+test('tests_allow, real Deptrac: the base Orders classes, the published event and the factory itself stay clean', { skip: DEPTRAC_MISSING }, () => {
+  const files = deptracViolations(TESTS_SPEC, billing('IssueInvoiceHandler.php', 'use Orders\\PlaceOrder\\OrderPlaced;\n\nfinal class IssueInvoiceHandler\n{\n    public function __invoke(OrderPlaced $e): void { }\n}'));
+  assert.deepEqual(Object.values(files).filter((n) => n > 0), []);
+});
+
+test('tests_allow, real Deptrac: without tests_allow the same test is flagged (the key is what opens the door)', { skip: DEPTRAC_MISSING }, () => {
+  const { tests_allow: _drop, ...without } = TESTS_SPEC;
+  const files = deptracViolations(without, billing('Tests/IssueInvoiceTest.php', 'use Orders\\Order\\Tests\\OrderFactory;\n\nfinal class IssueInvoiceTest\n{\n    public function testIt(): void { OrderFactory::new(); }\n}'));
+  assert.ok(files['Billing/IssueInvoice/Tests/IssueInvoiceTest.php'] > 0);
 });
 
 test('yaml render: a layer defined twice is refused', () => {
