@@ -208,7 +208,7 @@ test('facts: a squash merge has one parent and the verified head tree', () => {
   const mergeSha = squash(w, head);
   const out = facts(w, head, fakeGh({ mergeSha, head }).gh);
   assert.deepEqual(out, {
-    merged: true, merge_sha: mergeSha, head_sha: head, head_matches_verified: true, merged_at: '2026-01-01T10:00:00Z',
+    merged: true, merge_sha: mergeSha, base_sha: w.c1, head_sha: head, head_matches_verified: true, merged_at: '2026-01-01T10:00:00Z',
     base: 'main', title: 'Add b', parents: 1, merge_method: 'squash', tree_equals_head: true, deploy: null,
   });
   // a 7 character prefix of the verified sha works the same
@@ -225,6 +225,9 @@ test('facts: a merge commit made after main moved has two parents and a differen
   assert.equal(out.tree_equals_head, false);
   assert.equal(out.head_matches_verified, true);
   assert.equal(out.merge_sha, mergeSha);
+  // the first parent is the "main moves" commit, not the PR head
+  assert.equal(out.base_sha, git(w.seed, 'rev-parse', `${mergeSha}^1`));
+  assert.notEqual(out.base_sha, head);
 });
 
 test('facts: a late push after verification is caught, so the gates are not skipped', () => {
@@ -262,7 +265,9 @@ test('facts: merge_method is rebase for one parent, several PR commits and no (#
   const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
   assert.equal(facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh).merge_method, 'rebase');
   // one commit in the PR cannot be told from a squash
-  assert.equal(facts(w, head, fakeGh({ mergeSha, head, commits: 1 }).gh).merge_method, 'squash');
+  const asSquash = facts(w, head, fakeGh({ mergeSha, head, commits: 1 }).gh);
+  assert.equal(asSquash.merge_method, 'squash');
+  assert.equal(asSquash.base_sha, git(w.seed, 'rev-parse', `${mergeSha}^1`));
   // a squash subject ends with (#1), so several PR commits are still a squash
   const w2 = world();
   const head2 = prBranch(w2);
@@ -277,8 +282,89 @@ test('facts: a PR that is not merged reports merged false and touches nothing', 
   const out = facts(w, head, gh, 'Workers Builds: x');
   assert.equal(out.merged, false);
   assert.equal(out.merge_sha, null);
+  assert.equal(out.base_sha, null);
   assert.equal(out.tree_equals_head, null);
   assert.equal(calls.length, 1);
+});
+
+test('facts: base_sha is main before the merge, so a diff against it shows the PR change', () => {
+  const w = world();
+  const head = prBranch(w);
+  const mergeSha = squash(w, head);
+  const out = facts(w, head, fakeGh({ mergeSha, head }).gh);
+  assert.equal(out.base_sha, w.c1);
+  const names = (...args) => git(w.checkout, 'diff', '--name-only', ...args);
+  assert.equal(names(out.base_sha, mergeSha), 'b.txt');
+  // after the merge origin/main is the merge itself, so a diff against it is empty
+  assert.equal(names('origin/main', mergeSha), '');
+});
+
+test('facts: a rebase merge of a 3-commit PR reports main before the rebase as base_sha', () => {
+  const w = world();
+  git(w.seed, 'checkout', '-q', '-b', 'pr', w.c1);
+  const prCommits = ['p1', 'p2', 'p3'].map((f) => {
+    write(w.seed, `${f}.txt`, `${f}\n`);
+    return commitAll(w.seed, `add ${f}`);
+  });
+  const head = prCommits[2];
+  git(w.seed, 'push', '-q', 'origin', `${head}:refs/pull/1/head`);
+  git(w.seed, 'checkout', '-q', 'main');
+  write(w.seed, 'c.txt', 'c\n');
+  const before = commitAll(w.seed, 'main moves');
+  // rebase merge: the PR commits are replayed onto main, one parent each, subjects kept
+  for (const c of prCommits) git(w.seed, 'cherry-pick', c);
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, before);
+  assert.equal(git(w.checkout, 'diff', '--name-only', out.base_sha, mergeSha), 'p1.txt\np2.txt\np3.txt');
+});
+
+test('facts: a rebase base_sha is null when the history is shorter than the PR commit count', () => {
+  const w = world();
+  const head = prBranch(w);
+  git(w.seed, 'merge', '-q', '--ff-only', 'pr');
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
+  // history is c1 and the PR commit: two commits, so ~5 does not resolve
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 5 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, null);
+});
+
+test('facts: a rebase base_sha is null when a merge commit sits in the walked range', () => {
+  const w = world();
+  const head = prBranch(w);
+  git(w.seed, 'checkout', '-q', '-b', 'side', w.c1);
+  write(w.seed, 's.txt', 's\n');
+  commitAll(w.seed, 'side');
+  git(w.seed, 'checkout', '-q', 'main');
+  write(w.seed, 'm.txt', 'm\n');
+  commitAll(w.seed, 'main work');
+  git(w.seed, 'merge', '-q', '--no-ff', '-m', 'join side', 'side');
+  write(w.seed, 't.txt', 't\n');
+  const mergeSha = commitAll(w.seed, 'tip');
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  assert.equal(git(w.seed, 'rev-list', '--parents', '-n', '1', mergeSha).split(' ').length, 2);
+  // ~2 resolves ("main work"), but the range contains the two-parent "join side"
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 2 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, null);
+});
+
+test('facts: a rebase base_sha is null for a PR of 250 or more commits, the most GitHub lists', () => {
+  const w = world();
+  const head = prBranch(w);
+  git(w.seed, 'merge', '-q', '--ff-only', 'pr');
+  for (let i = 0; i < 251; i++) git(w.seed, 'commit', '-q', '--allow-empty', '-m', `c${i}`);
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
+  // ~250 resolves here, so only the 250 cap can make this null: the PR count may be truncated
+  assert.ok(git(w.seed, 'rev-parse', '--verify', `${mergeSha}~250`));
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 250 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, null);
 });
 
 test('facts: deploy check states success, failure, not_exercised, pending and none', () => {
