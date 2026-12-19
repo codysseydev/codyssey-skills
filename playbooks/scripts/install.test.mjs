@@ -618,6 +618,7 @@ test('a lock that appears during the fetch refuses and writes only .install-refu
 
 const prompt = (f, name) => join(f.tasksDir, name, 'SKILL.md');
 const repoPrompt = (name) => readFileSync(join(REPO, 'scheduled-tasks', name, 'SKILL.md'));
+const LANE_TASKS = FACTORY_TASKS.filter((name) => name !== 'factory-sweep');
 
 test('installs each task prompt byte for byte into its existing task folder', () => {
   const f = fixture();
@@ -677,7 +678,7 @@ test('each repo prompt has the frontmatter Desktop reads and no home path', () =
 });
 
 test('each repo prompt runs the install before it claims', () => {
-  for (const name of FACTORY_TASKS) {
+  for (const name of LANE_TASKS) {
     const text = repoPrompt(name).toString('utf8');
     const installAt = text.indexOf('scripts/install.mjs');
     const claimAt = text.indexOf('scripts/pick-up.mjs claim');
@@ -687,7 +688,7 @@ test('each repo prompt runs the install before it claims', () => {
 });
 
 test('each repo prompt runs the policy check before it reads the project file', () => {
-  for (const name of FACTORY_TASKS) {
+  for (const name of LANE_TASKS) {
     const text = repoPrompt(name).toString('utf8');
     const checkAt = text.indexOf('check-policy');
     const readAt = text.indexOf('show origin/main:.factory/playbook.md');
@@ -702,6 +703,29 @@ test('the projects lane is installed, reads its repos from the local config and 
   assert.ok(text.includes('~/.factory/projects-lane.json'));
   assert.ok(text.includes('--repo <owner/name>'));
   assert.ok(!/--repo [^<\s]/.test(text), 'a fixed --repo flag');
+});
+
+test('the sweep task is listed, installs into an existing folder and is skipped when its folder is missing', () => {
+  assert.ok(FACTORY_TASKS.includes('factory-sweep'));
+  const f = fixture();
+  commit(f.seed, [['scheduled-tasks/factory-sweep/SKILL.md', repoPrompt('factory-sweep')]], 'real sweep prompt');
+  git(f.seed, 'push', '-q', 'origin', 'main');
+  const first = f.run('--source', f.source);
+  assert.equal(first.code, 0);
+  assert.ok(readFileSync(prompt(f, 'factory-sweep')).equals(repoPrompt('factory-sweep')));
+  rmSync(join(f.tasksDir, 'factory-sweep'), { recursive: true });
+  const second = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(second.code, 0);
+  assert.ok(second.out.skipped.includes(join(f.tasksDir, 'factory-sweep')));
+  assert.ok(!existsSync(join(f.tasksDir, 'factory-sweep')));
+});
+
+test('the sweep prompt runs pick-up sweep, claims nothing and installs nothing', () => {
+  const text = repoPrompt('factory-sweep').toString('utf8');
+  assert.ok(text.includes('scripts/pick-up.mjs sweep'));
+  assert.ok(!text.includes('pick-up.mjs claim'));
+  assert.ok(!text.includes('install.mjs'));
+  assert.ok(!text.includes('armed ]'), 'the sweep must not depend on the arm file');
 });
 
 test('each lane prompt names the other three lanes', () => {
