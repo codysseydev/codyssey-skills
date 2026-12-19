@@ -5,6 +5,7 @@
 // doctrine/collections 2.6.x, doctrine/doctrine-bundle 3.5.x. Members no proof reads are left out.
 //
 // Doctrine\ORM EntityManagerInterface, EntityManager   SYM-027 (flush, wrapInTransaction, beginTransaction, commit).
+// Doctrine\DBAL Connection   SYM-027 (beginTransaction, commit).
 // Doctrine\ORM\EntityRepository, Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository   SYM-059 (find), SYM-096 (findAll).
 // Doctrine\ORM\Mapping OneToMany, ManyToOne, OneToOne, ManyToMany   SYM-098 (fetch: 'EAGER').
 // Doctrine\Persistence ObjectManager, ObjectRepository and Doctrine\Common\Collections\Selectable are the real parents.
@@ -182,6 +183,15 @@ namespace Doctrine\Bundle\DoctrineBundle\Repository {
      * @template-extends EntityRepository<T>
      */
     class ServiceEntityRepository extends EntityRepository implements ServiceEntityRepositoryInterface {}
+}
+
+namespace Doctrine\DBAL {
+    class Connection
+    {
+        public function beginTransaction(): void {}
+
+        public function commit(): void {}
+    }
 }
 
 namespace Doctrine\ORM\Mapping {

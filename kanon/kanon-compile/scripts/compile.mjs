@@ -17,7 +17,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  NOT_GENERATED, PER_TOKENS, STACKS, becauseText, buildExample, embeddedTokens, inStack, readJson, stacksOf, substitute, tokensIn,
+  NOT_GENERATED, PER_TOKENS, STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, readJson, stacksOf, substitute,
+  timedOutText, tokensIn, toolOutput,
 } from './shared.mjs';
 
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
@@ -337,6 +338,7 @@ const MISSING_PHP = /env: php: No such file or directory|php: command not found|
 function crashLine({ stdout, stderr }) {
   const text = `${stderr}\n${stdout}`;
   if (MISSING_PHP.test(text)) return 'php is missing or not on PATH (PHPArkitect needs PHP 8.5 or newer)';
+  if (text.includes('ETIMEDOUT')) return timedOutText('PHPArkitect');
   if (/ENOENT/.test(text)) {
     return 'vendor/bin/phparkitect is missing: run "composer install --working-dir=kanon/kanon-compile"';
   }
@@ -444,13 +446,13 @@ export function writeStatuses(root, catalog, changes) {
 
 const phparkitectBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phparkitect');
 
-export function runPhparkitect(config) {
-  const run = spawnSync(
+export function runPhparkitect(config, spawn = spawnSync) {
+  const run = spawn(
     phparkitectBin(),
     ['check', `--config=${config}`, '-f', 'json', `--target-php-version=${TARGET_PHP}`],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', timeout: TOOL_TIMEOUT_MS },
   );
-  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+  return toolOutput(run);
 }
 
 function runExample(configText, fragment, imports, run) {
@@ -745,10 +747,13 @@ const USAGE = [
   '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
 ].join('\n');
 
+// A Map, so an inherited property such as `constructor` is not a command.
+const COMMAND_FLAGS = new Map([['check', []], ['prove', ['--write']], ['phparkitect', []], ['phpstan', []], ['deptrac', []], ['oxlint', []]]);
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const compiling = ['phparkitect', 'phpstan', 'deptrac', 'oxlint'];
-  const flags = { check: [], prove: ['--write'], phparkitect: [], phpstan: [], deptrac: [], oxlint: [] }[command];
+  const flags = COMMAND_FLAGS.get(command);
   const valued = compiling.includes(command) ? ['--root', '--params', '--out', '--stack'] : command === 'prove' ? ['--root', '--only'] : ['--root'];
   if (!flags) return {};
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };

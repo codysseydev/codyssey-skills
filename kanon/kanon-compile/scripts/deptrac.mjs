@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  COMPILE_DIR, buildExample, checkToolEntries, crashText, inStack, isPlainObject, isStringList, phpParses, substitute,
-  tokenProblems, tokensIn,
+  COMPILE_DIR, TOOL_TIMEOUT_MS, buildExample, checkToolEntries, crashText, inStack, isPlainObject, isStringList, phpParses, substitute,
+  tokenProblems, tokensIn, toolOutput,
 } from './shared.mjs';
 
 export const deptracBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'deptrac');
@@ -236,13 +236,13 @@ export function renderDeptrac(groups, { paths } = {}) {
 
 // ---- running and judging -----------------------------------------------------------------
 
-export function runDeptrac(config) {
-  const run = spawnSync(
+export function runDeptrac(config, spawn = spawnSync) {
+  const run = spawn(
     deptracBin(),
     ['analyse', `--config-file=${config}`, '--formatter=json', '--no-progress', '--no-cache'],
-    { encoding: 'utf8', cwd: path.dirname(config), timeout: 120_000 },
+    { encoding: 'utf8', cwd: path.dirname(config), timeout: TOOL_TIMEOUT_MS },
   );
-  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+  return toolOutput(run);
 }
 
 // A Deptrac JSON report: totals, and the violations per file.

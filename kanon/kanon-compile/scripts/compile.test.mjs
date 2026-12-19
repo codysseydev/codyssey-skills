@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems } from '../../scripts/catalog.mjs';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
-import { STACKS, stacksOf } from './shared.mjs';
+import { STACKS, TOOL_TIMEOUT_MS, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
 import {
   EXPRESSIONS,
@@ -29,11 +29,12 @@ import {
   renderFragment,
   renderProofConfig,
   renderRule,
+  runPhparkitect,
   setCheckStatus,
   writeStatuses,
 } from './compile.mjs';
 import { classRegex, compileDeptrac, deptracBin, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac, runDeptrac } from './deptrac.mjs';
-import { batchByDeclaredClass, compileStan, declaredNames, expandStanEntry, judgeStan, parseStan, probeFiles, probesFor, proveStanEntry, resultFor, stanTag, unitsOf } from './phpstan.mjs';
+import { batchByDeclaredClass, compileStan, declaredNames, emittedItem, expandStanEntry, judgeStan, parseStan, phpstanBin, probeFiles, probesFor, proveStanEntry, renderStanProofConfig, resultFor, runPhpstan, stanTag, unitsOf } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -1265,6 +1266,7 @@ test('missing params: phpstan and deptrac skip an item whose parameter is absent
   const none = cli('deptrac', '--stack', 'laravel', '--params', params, '--out', yaml, '--root', root);
   assert.equal(none.code, 1);
   assert.match(none.out, /D-001: skipped, no value for parameter "modules"/);
+  assert.match(none.out, /nothing compiled: .* not written/);
   assert.equal(existsSync(yaml), false);
 
   writeFileSync(params, JSON.stringify({ modules: ['Billing'], entity_namespaces: ['E'], other: ['O'] }));
@@ -1381,6 +1383,406 @@ test('probes: one per name in the first context and one per later context, none 
   const result = proveStanEntry(entry, {}, only, run);
   assert.equal(result.proven, false);
   assert.match(result.reason, /The probe of item 1 name putenv\(\) reports nothing/);
+});
+
+// ---- #323: one tool timeout, probe check, real spaze, ported cases --------------------------------
+
+const PHP_MISSING = spawnSync('php', ['-v']).error ? 'php is not installed' : false;
+const PHPSTAN_MISSING = existsSync(phpstanBin()) ? false : 'PHPStan is not installed (run composer install --working-dir=kanon/kanon-compile), so the real-run proofs are skipped';
+
+// What spawnSync returns for a tool killed at its timeout, and for one whose binary is missing.
+const timedOut = () => ({ status: null, stdout: '', stderr: '', error: Object.assign(new Error('spawnSync tool ETIMEDOUT'), { code: 'ETIMEDOUT' }) });
+const enoent = () => ({ stdout: '', stderr: 'spawnSync /x/vendor/bin/tool ENOENT' });
+const plainArkitect = () => ({ stdout: JSON.stringify({ totalViolations: 0, details: {} }), stderr: '' });
+
+test('timeout: PHPStan, Deptrac and PHPArkitect spawn with the same limit', () => {
+  assert.equal(TOOL_TIMEOUT_MS, 300_000);
+  const seen = {};
+  const spy = (tool) => (command, args, options) => {
+    seen[tool] = options.timeout;
+    return { status: 0, stdout: '', stderr: '' };
+  };
+  runPhpstan('/x/phpstan.neon', [], spy('PHPStan'));
+  runDeptrac('/x/deptrac.yaml', spy('Deptrac'));
+  runPhparkitect('/x/config.php', spy('PHPArkitect'));
+  assert.deepEqual(seen, { PHPStan: TOOL_TIMEOUT_MS, Deptrac: TOOL_TIMEOUT_MS, PHPArkitect: TOOL_TIMEOUT_MS });
+});
+
+test('timeout: a tool that runs past the limit is a crash that names it', (t) => {
+  assert.equal(parseStan(runPhpstan('/x/phpstan.neon', [], timedOut)).crashed, 'PHPStan timed out after 300 s');
+  assert.equal(parseDeptrac(runDeptrac('/x/deptrac.yaml', timedOut)).crashed, 'Deptrac timed out after 300 s');
+  assert.equal(parseRun(runPhparkitect('/x/config.php', timedOut)).crashed, 'PHPArkitect timed out after 300 s');
+
+  const examples = { bad: 'namespace A; class Bad { function f() { getenv("X"); } }', good: 'namespace A; class Good {}' };
+  const entries = [
+    entry('S-001', 'PHPStan', { examples }),
+    entry('D-001', 'Deptrac', { examples: { bad: 'namespace Billing; use Orders\\O; class Bad {}', good: 'namespace Billing; class Good {}' } }),
+  ];
+  const shared = { params: { modules: 'Modules.' }, entries: {} };
+  const specs = {
+    phpstan: { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } } } },
+    deptrac: { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['Billing', 'Orders'] } } } },
+  };
+  const root = makeRoot(t, entries, shared, specs);
+  // A tool that answers like the real one for these examples, and one that times out.
+  const stanOk = (config, files) => ({ stdout: stanReport(Object.fromEntries(files.map((f) => [f, readFileSync(f, 'utf8').includes('getenv') ? ['kanon.S001.1'] : []]))), stderr: '' });
+  const depOk = (config) => {
+    const own = path.join(path.dirname(config), 'src', 'Example.php');
+    const bad = existsSync(own) && readFileSync(own, 'utf8').includes('Orders');
+    return { stdout: deptracReport({ violations: bad ? 1 : 0, allowed: bad ? 0 : 1 }), stderr: '' };
+  };
+  const stanSlow = (config, files) => runPhpstan(config, files, timedOut);
+  const depSlow = (config) => runDeptrac(config, timedOut);
+  const stan = prove(root, {}, plainArkitect, { phpstan: stanSlow, deptrac: depOk });
+  assert.equal(stan.code, 1);
+  assert.match(stan.lines.join('\n'), /PHPStan timed out after 300 s/);
+  const dep = prove(root, {}, plainArkitect, { phpstan: stanOk, deptrac: depSlow });
+  assert.equal(dep.code, 1);
+  assert.match(dep.lines.join('\n'), /Deptrac timed out after 300 s/);
+  const arkitectRoot = makeRoot(t, [entry('X-001', 'PHPArkitect', { examples: { bad: 'class BadOne {}', good: 'final class GoodOne {}' } })], { entries: { 'X-001': { rules: [ANY_FINAL] } } });
+  const arkitect = prove(arkitectRoot, {}, (config) => runPhparkitect(config, timedOut));
+  assert.equal(arkitect.code, 1);
+  assert.match(arkitect.lines.join('\n'), /PHPArkitect timed out after 300 s/);
+});
+
+test('the command is looked up on its own properties: constructor, toString, hasOwnProperty, __proto__ and valueOf print the usage and exit 2', () => {
+  for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
+    for (const args of [[name], [name, '--root', '.']]) {
+      const run = cli(...args);
+      assert.equal(run.code, 2, args.join(' '));
+      assert.match(run.err, /^usage: compile\.mjs check/, args.join(' '));
+      assert.equal(run.out, '', args.join(' '));
+    }
+  }
+});
+
+test('spec check: a probe holding a {param} token, or text that is not PHP arguments, is a problem naming the ID and item; a valid probe passes', { skip: PHP_MISSING }, (t) => {
+  const entries = [entry('S-001', 'PHPStan', { scope: 'symfony', checks: withTool('PHPStan') })];
+  const shared = { params: { modules: 'Modules.' }, entries: {} };
+  const problemsOf = (probe) => {
+    const phpstan = { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: ['a()', 'b()'], probe }] } } } };
+    const specs = { shared, phpstan, deptrac: { entries: {} } };
+    return checkAll(specs, loadCatalog(makeRoot(t, entries, shared, { phpstan, deptrac: specs.deptrac })));
+  };
+  assert.deepEqual(problemsOf(["fetch: 'EAGER'", 'status: 403']), []);
+  const token = problemsOf(['{modules}']);
+  assert.ok(token.some((p) => p.startsWith('S-001: ') && /disallowedFunctionCalls item 1/.test(p) && /"probe"/.test(p) && /\{modules\}/.test(p)), token.join(' | '));
+  const broken = problemsOf(['fetch: ']);
+  assert.ok(broken.some((p) => p.startsWith('S-001: ') && /disallowedFunctionCalls item 1/.test(p) && /"probe" is not valid PHP argument text/.test(p)), broken.join(' | '));
+  const run = cli('check', '--root', makeRoot(t, entries, shared, { phpstan: { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: 'a()', probe: ['fetch: '] }] } } } }, deptrac: { entries: {} } }));
+  assert.equal(run.code, 1);
+  assert.match(run.out, /^S-001: .*not valid PHP argument text/m);
+});
+
+// ---- real PHPStan with spaze/phpstan-disallowed-calls ----------------------------------------
+
+const STUB_FILES = readdirSync(path.join(here, '..', 'stubs')).filter((f) => f.endsWith('.php')).sort().map((f) => path.join(here, '..', 'stubs', f));
+
+// Real PHPStan over `files` ({ name: code }) with the items ([{ section, item }]) tagged kanon.T001.<n> in order:
+// the identifiers per file name. `id` tags the items; a crash fails the test.
+function realStan(items, files, { id = 'T-001', stubs = STUB_FILES } = {}) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-real-'));
+  try {
+    const sections = items.map(({ section, item }, i) => ({ section, ids: [id], item: emittedItem({ item }, stanTag(id, i + 1), 'm') }));
+    writeFileSync(path.join(dir, 'phpstan.neon'), renderStanProofConfig({ sections, level: 0, tmpDir: path.join(dir, 'tmp'), stubs }));
+    mkdirSync(path.join(dir, 'src'));
+    const written = Object.entries(files).map(([name, code]) => {
+      writeFileSync(path.join(dir, 'src', name), `<?php\n${code}\n`);
+      return path.join(dir, 'src', name);
+    });
+    const parsed = parseStan(runPhpstan(path.join(dir, 'phpstan.neon'), written));
+    assert.equal(parsed.crashed, undefined, parsed.crashed);
+    return Object.fromEntries(Object.keys(files).map((name, i) => [name, resultFor(parsed, written[i]).identifiers]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The items of a real catalog entry's PHPStan spec, with its proof_params.
+function realItems(id) {
+  const entrySpec = loadSpecs(repoRoot).phpstan.entries[id];
+  return expandStanEntry(entrySpec, entrySpec.proof_params ?? {}).items;
+}
+
+test('real spaze: with two items that match the same call, only the last is reported', { skip: PHPSTAN_MISSING }, () => {
+  const items = [
+    { section: 'disallowedFunctionCalls', item: { function: 'getenv()' } },
+    { section: 'disallowedFunctionCalls', item: { function: ['getenv()', 'putenv()'] } },
+  ];
+  const seen = realStan(items, { 'A.php': 'final class A { function f(): void { getenv("X"); putenv("Y=1"); } }' });
+  assert.deepEqual([...new Set(seen['A.php'])].sort(), ['kanon.T001.2']);
+
+  // The proof reports it: item 1 cannot trip on a bad example the later item also matches.
+  const entry = { id: 'T-001', entry: { rule: 'r.', examples: { bad: 'final class Bad { function f(): void { getenv("X"); } }', good: 'final class Good {}' } } };
+  const result = proveStanEntry(entry, {}, { disallowed: { disallowedFunctionCalls: items.map((i) => i.item) } });
+  assert.equal(result.proven, false);
+  assert.match(result.reason, /^Item 1 of 2 reports nothing on the bad example/);
+});
+
+test('real spaze: class.notFound noise next to a kanon tag counts only the tag', { skip: PHPSTAN_MISSING }, () => {
+  const code = 'final class Bad { function f(): void { getenv("X"); new \\Missing\\Thing(); } }';
+  const seen = realStan([{ section: 'disallowedFunctionCalls', item: { function: 'getenv()' } }], { 'A.php': code });
+  assert.ok(seen['A.php'].includes('class.notFound'), seen['A.php'].join(', '));
+  assert.ok(seen['A.php'].includes('kanon.T001.1'), seen['A.php'].join(', '));
+  const entry = { id: 'T-001', entry: { rule: 'r.', examples: { bad: code, good: 'final class Good { function f(): void { new \\Missing\\Thing(); } }' } } };
+  assert.deepEqual(proveStanEntry(entry, {}, { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } }), { proven: true });
+});
+
+test('real spaze: a list of positional parameter conditions needs every listed argument present, a named one is found by name', { skip: PHPSTAN_MISSING }, () => {
+  const item = {
+    attribute: 'Doctrine\\ORM\\Mapping\\ManyToMany',
+    allowExceptParamsAnywhere: [3, 4, 5].map((position) => ({ position, name: 'fetch', value: 'EAGER' })),
+  };
+  const use = (args) => `use Doctrine\\ORM\\Mapping as ORM;\nfinal class A { #[ORM\\ManyToMany(${args})] private $a; }`;
+  const seen = realStan([{ section: 'disallowedAttributes', item }], {
+    'Five.php': use("'X', null, null, [], 'EAGER'"),
+    'Four.php': use("'X', null, null, 'EAGER'"),
+    'Named.php': use("'X', fetch: 'EAGER'"),
+    'Lazy.php': use("'X', null, null, [], 'LAZY'"),
+  });
+  assert.deepEqual(seen, { 'Five.php': ['kanon.T001.1'], 'Four.php': [], 'Named.php': ['kanon.T001.1'], 'Lazy.php': [] });
+});
+
+test('SYM-098, real PHPStan: a named fetch on each association attribute and a positional one on OneToMany are flagged, LAZY never', { skip: PHPSTAN_MISSING }, () => {
+  const use = (attribute, args) => `use Doctrine\\ORM\\Mapping as ORM;\nfinal class A { #[ORM\\${attribute}(${args})] private $a; }`;
+  const seen = realStan(realItems('SYM-098'), {
+    'Named1.php': use('OneToMany', "targetEntity: 'X', fetch: 'EAGER'"),
+    'Named2.php': use('ManyToOne', "targetEntity: 'X', fetch: 'EAGER'"),
+    'Named3.php': use('OneToOne', "targetEntity: 'X', fetch: 'EAGER'"),
+    'Named4.php': use('ManyToMany', "targetEntity: 'X', fetch: 'EAGER'"),
+    'Positional.php': use('OneToMany', "'X', 'y', [], 'EAGER'"),
+    'Lazy.php': use('OneToMany', "targetEntity: 'X', fetch: 'LAZY'"),
+  }, { id: 'SYM-098' });
+  for (const name of ['Named1.php', 'Named2.php', 'Named3.php', 'Named4.php', 'Positional.php']) assert.deepEqual(seen[name], ['kanon.SYM098.1'], name);
+  assert.deepEqual(seen['Lazy.php'], []);
+});
+
+test('SYM-027, real PHPStan: the DBAL Connection beginTransaction and commit are flagged in a handler and a controller, and not in a plain class', { skip: PHPSTAN_MISSING }, () => {
+  const call = (namespace, name) => `namespace ${namespace};\n\nfinal class ${name}\n{\n    public function run(\\Doctrine\\DBAL\\Connection $connection): void\n    {\n        $connection->beginTransaction();\n        $connection->commit();\n    }\n}`;
+  const seen = realStan(realItems('SYM-027'), {
+    'Handler.php': call('Billing\\IssueInvoice', 'IssueInvoiceHandler'),
+    'Controller.php': call('Billing\\Http', 'InvoiceController'),
+    'Plain.php': call('Billing\\Reporting', 'DailyReport'),
+  }, { id: 'SYM-027' });
+  assert.deepEqual([...new Set(seen['Handler.php'])], ['kanon.SYM027.1']);
+  assert.equal(seen['Handler.php'].length, 2);
+  assert.deepEqual([...new Set(seen['Controller.php'])], ['kanon.SYM027.1']);
+  assert.deepEqual(seen['Plain.php'], []);
+});
+
+// ---- ported from the unmerged implementation of #48, written for main's design ---------------------
+
+const expandProbes = (spec, params = {}) => probesFor(expandStanEntry(spec, params).items);
+
+test('name probes: one probe per name of a multi-name item in every section, a single-name item needs none', () => {
+  const probes = expandProbes({
+    disallowed: {
+      disallowedFunctionCalls: [{ function: ['a()', 'b()'] }, { function: 'single()' }],
+      disallowedMethodCalls: [{ method: ['A\\Em::flush()', 'A\\Em::commit()'] }, { method: ['A\\Em::__construct()', 'A\\Fm::__construct()'], probe: ['status: 403'] }],
+      disallowedStaticCalls: [{ method: ['A\\S::x()', 'A\\S::y()'] }],
+      disallowedClasses: [{ class: ['C\\One', 'C\\Two'] }],
+      disallowedSuperglobals: [{ superglobal: ['$_ENV', '$_SERVER'] }],
+      disallowedConstants: [{ constant: ['K1', 'K2'] }],
+      disallowedAttributes: [{ attribute: ['At\\One', 'At\\Two'], probe: ['x: 1'] }, { attribute: 'At\\Single', probe: ['x: 1'] }],
+    },
+  });
+  assert.deepEqual(probes.map((p) => [p.n, p.label]), [
+    [1, 'item 1 name a()'], [1, 'item 1 name b()'],
+    [3, 'item 3 name A\\Em::flush()'], [3, 'item 3 name A\\Em::commit()'],
+    [4, 'item 4 name A\\Em::__construct()'], [4, 'item 4 name A\\Fm::__construct()'],
+    [5, 'item 5 name A\\S::x()'], [5, 'item 5 name A\\S::y()'],
+    [6, 'item 6 name C\\One'], [6, 'item 6 name C\\Two'],
+    [7, 'item 7 name $_ENV'], [7, 'item 7 name $_SERVER'],
+    [8, 'item 8 name K1'], [8, 'item 8 name K2'],
+    [9, 'item 9 name At\\One'], [9, 'item 9 name At\\Two'],
+  ]);
+  const files = Object.fromEntries(probeFiles(probes, new Map()));
+  const body = (n) => /final class Probe\d+ \{ (.*) \}\n\}/s.exec(files[`Probe${n}.php`])?.[1];
+  assert.equal(body(1), 'public function run(): void { \\a(); }');
+  assert.equal(body(3), 'public function run(\\A\\Em $subject): void { $subject->flush(); }');
+  assert.equal(body(5), 'public function run(): void { new \\A\\Em(status: 403); }');
+  assert.equal(body(7), 'public function run(): void { \\A\\S::x(); }');
+  assert.equal(body(9), 'public function run(): void { new \\C\\One(); }');
+  assert.equal(body(11), 'public function run(): void { $value = $_ENV; }');
+  assert.equal(body(13), 'public function run(): void { $value = \\K1; }');
+  assert.match(files['Probe15.php'], /#\[\\At\\One\(x: 1\)\]\nfinal class Probe15/);
+  assert.match(files['Probe16.php'], /#\[\\At\\Two\(x: 1\)\]\nfinal class Probe16/);
+  assert.equal(Object.keys(files).length, 16);
+});
+
+test('name probes: a wildcard name becomes a name the pattern matches', () => {
+  const probes = expandProbes({
+    disallowed: {
+      disallowedFunctionCalls: [{ function: ['plain()', 'Acme\\*()'] }],
+      disallowedMethodCalls: [{ method: ['A\\Em::*()', 'A\\*::flush()'] }],
+      disallowedClasses: [{ class: ['C\\Two*', 'One'] }],
+    },
+  });
+  const files = Object.fromEntries(probeFiles(probes, new Map()));
+  assert.match(files['Probe2.php'], /\\Acme\\KanonProbe\(\);/);
+  assert.match(files['Probe3.php'], /run\(\\A\\Em \$subject\): void \{ \$subject->KanonProbe\(\); \}/);
+  assert.match(files['Probe4.php'], /run\(\\A\\KanonProbe \$subject\): void \{ \$subject->flush\(\); \}/);
+  assert.match(files['Probe5.php'], /new \\C\\TwoKanonProbe\(\);/);
+});
+
+test('name probes: the probe class matches the item\'s disallowInInstanceOf contexts, a {param} resolved from proof_params, and extends or implements by what a stub declares', () => {
+  const spec = {
+    disallowed: {
+      disallowedMethodCalls: [{
+        method: ['A\\Em::flush()', 'A\\Em::commit()'],
+        disallowInInstanceOf: ['*Handler', 'Billing\\*', '{subject_classes}', '*\\Subscription'],
+      }],
+    },
+  };
+  const { items } = expandStanEntry(spec, { subject_classes: ['Billing\\Domain\\Order', 'Stubbed\\Contract'] });
+  const probes = probesFor(items);
+  assert.deepEqual(probes.map((p) => p.label), [
+    'item 1 name A\\Em::flush() context *Handler',
+    'item 1 name A\\Em::commit() context *Handler',
+    'item 1 name A\\Em::flush() context Billing\\*',
+    'item 1 name A\\Em::flush() context Billing\\Domain\\Order',
+    'item 1 name A\\Em::flush() context Stubbed\\Contract',
+    'item 1 name A\\Em::flush() context *\\Subscription',
+  ]);
+  const files = Object.fromEntries(probeFiles(probes, new Map([['Billing\\Domain\\Order', 'class'], ['Stubbed\\Contract', 'interface']])));
+  assert.match(files['Shell1.php'], /namespace \{\nclass KanonProbeHandler \{\}/);
+  assert.match(files['Shell2.php'], /namespace Billing \{\nclass KanonProbe \{\}/);
+  assert.match(files['Shell3.php'], /namespace KanonProbe \{\nclass Subscription \{\}/);
+  assert.equal(Object.keys(files).filter((f) => f.startsWith('Shell')).length, 3);
+  assert.match(files['Probe1.php'], /extends \\KanonProbeHandler \{/);
+  assert.match(files['Probe2.php'], /extends \\KanonProbeHandler \{/);
+  assert.match(files['Probe3.php'], /extends \\Billing\\KanonProbe \{/);
+  assert.match(files['Probe4.php'], /extends \\Billing\\Domain\\Order \{/);
+  assert.match(files['Probe5.php'], /implements \\Stubbed\\Contract \{/);
+  assert.match(files['Probe6.php'], /extends \\KanonProbe\\Subscription \{/);
+});
+
+test('name probes: a single-name item with several contexts is probed in each context with its one name', () => {
+  const probes = expandProbes({
+    disallowed: {
+      disallowedFunctionCalls: [
+        { function: 'getenv()', disallowInInstanceOf: ['*Handler', 'Billing\\Invoice', '*Controller'] },
+        { function: 'putenv()', disallowInInstanceOf: ['*Handler'] },
+      ],
+    },
+  });
+  assert.deepEqual(probes.map((p) => p.label), [
+    'item 1 name getenv() context *Handler',
+    'item 1 name getenv() context Billing\\Invoice',
+    'item 1 name getenv() context *Controller',
+  ]);
+});
+
+test('name probes: an option or section the check has no probe for is a draft reason, not a crash', () => {
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); $this->x; } }', good: 'class Good {}' } } };
+  const run = (config, files) => ({
+    stdout: stanReport(Object.fromEntries(files.map((f) => {
+      const text = readFileSync(f, 'utf8');
+      return [f, [...(/getenv/.test(text) ? ['kanon.X001.1'] : []), ...(/\$this->x/.test(text) ? ['kanon.X001.2'] : [])]];
+    }))),
+    stderr: '',
+  });
+  const unsupported = { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }], disallowedProperties: [{ property: ['A::$x', 'A::$y'] }] } };
+  assert.deepEqual(proveStanEntry(entry, {}, unsupported, run), {
+    proven: false,
+    reason: 'The check has no probe for item 2 name A::$x; The check has no probe for item 2 name A::$y.',
+  });
+});
+
+test('name probes: the item\'s probe is the argument list of every use, constructor and attribute forms included, and never reaches the neon', (t) => {
+  const spec = {
+    disallowed: {
+      disallowedFunctionCalls: [{ function: ['a()', 'b()'], probe: ["fetch: 'EAGER'", 'status: 403'] }],
+      disallowedMethodCalls: [{ method: ['A\\Em::__construct()', 'A\\Fm::__construct()'], probe: ['status: 403'] }],
+      disallowedStaticCalls: [{ method: ['A\\S::x()', 'A\\S::y()'], probe: ['status: 403'] }],
+      disallowedAttributes: [{ attribute: ['At\\One', 'At\\Two'], probe: ['status: 403'] }],
+    },
+  };
+  const files = Object.fromEntries(probeFiles(probesFor(expandStanEntry(spec, {}).items), new Map()));
+  assert.match(files['Probe1.php'], /\\a\(fetch: 'EAGER', status: 403\);/);
+  assert.match(files['Probe3.php'], /new \\A\\Em\(status: 403\);/);
+  assert.match(files['Probe5.php'], /\\A\\S::x\(status: 403\);/);
+  assert.match(files['Probe7.php'], /#\[\\At\\One\(status: 403\)\]/);
+
+  const entries = [entry('X-001', 'PHPStan', { scope: 'symfony', checks: withTool('PHPStan') })];
+  const root = makeRoot(t, entries, { params: {}, entries: {} }, { phpstan: { entries: { 'X-001': spec } }, deptrac: { entries: {} } });
+  const { neon } = compileStan(loadCatalog(root), loadSpecs(root).phpstan, {}, 'symfony');
+  assert.match(neon, /function:\n\s+- 'a\(\)'\n\s+- 'b\(\)'\n\s+message:/);
+  assert.doesNotMatch(neon, /probe|status: 403|EAGER/);
+});
+
+test('name probes: a later context whose probe does not trip keeps the check draft, and the reason names the item, name and context', () => {
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const spec = { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()', disallowInInstanceOf: ['*Handler', 'Billing\\Invoice'] }] } };
+  const run = (config, written) => ({
+    stdout: stanReport(Object.fromEntries(written.map((f) => {
+      const text = readFileSync(f, 'utf8');
+      return [f, /getenv/.test(text) && !/extends \\Billing\\Invoice/.test(text) ? ['kanon.X001.1'] : []];
+    }))),
+    stderr: '',
+  });
+  assert.deepEqual(proveStanEntry(entry, {}, spec, run), {
+    proven: false,
+    reason: 'The probe of item 1 name getenv() context Billing\\Invoice reports nothing.',
+  });
+});
+
+test('PHPStan proof: the reason names each silent item, in the plural for several', () => {
+  const entry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { a(); } }', good: 'class Good {}' } } };
+  const run = (config, written) => ({
+    stdout: stanReport(Object.fromEntries(written.map((f) => [f, /\ba\(\)/.test(readFileSync(f, 'utf8')) ? ['kanon.X001.1'] : []]))),
+    stderr: '',
+  });
+  const three = { disallowed: { disallowedFunctionCalls: [{ function: 'a()' }, { function: 'b()' }, { function: 'c()' }] } };
+  assert.deepEqual(proveStanEntry(entry, {}, three, run), { proven: false, reason: 'Items 2 and 3 of 3 report nothing on the bad example.' });
+  const two = { disallowed: { disallowedFunctionCalls: [{ function: 'a()' }, { function: 'b()' }] } };
+  assert.deepEqual(proveStanEntry(entry, {}, two, run), { proven: false, reason: 'Item 2 of 2 reports nothing on the bad example.' });
+});
+
+test('Deptrac cross-check: a violation on another entry\'s good example is a conflict named by its ID', () => {
+  const entry = { id: 'D-001', entry: { rule: 'r.', examples: { bad: 'namespace A; use B\\X; class Bad {}', good: 'namespace A; class Good {}' } } };
+  const entrySpec = { layers: { from: ['A'], to: ['B'] }, proof_params: {} };
+  const run = (config) => {
+    const src = path.join(path.dirname(config), 'src');
+    const own = path.join(src, 'Example.php');
+    if (existsSync(own)) return { stdout: deptracReport(readFileSync(own, 'utf8').includes('use B') ? { violations: 1 } : { allowed: 1 }), stderr: '' };
+    const files = Object.fromEntries(['D-002', 'D-003'].map((id) => [path.join(src, id, 'Example.php'), { violations: id === 'D-002' ? 1 : 0, messages: [] }]));
+    return { stdout: deptracReport({ violations: 1, allowed: 1, files }), stderr: '' };
+  };
+  const others = ['D-002', 'D-003'].map((id) => ({ id, good: 'namespace A; class Fine {}', imports: {} }));
+  assert.deepEqual(proveDeptracEntry(entry, {}, entrySpec, run, others), {
+    proven: false,
+    conflicts: ['D-002'],
+    reason: 'The layers trip on the good example of D-002.',
+  });
+});
+
+test('proof crash: a PHPStan or Deptrac that cannot run (ENOENT) is a crash, not a draft', () => {
+  const stanEntry = { id: 'X-001', entry: { rule: 'r.', examples: { bad: 'class Bad { function f() { getenv("A"); } }', good: 'class Good {}' } } };
+  const stan = proveStanEntry(stanEntry, {}, { disallowed: { disallowedFunctionCalls: [{ function: 'getenv()' }] } }, enoent);
+  assert.equal(stan.proven, false);
+  assert.equal(stan.crashed, true);
+  assert.match(stan.reason, /^PHPStan could not run the check: vendor\/bin\/phpstan is missing/);
+  const deptracEntry = { id: 'D-001', entry: { rule: 'r.', examples: { bad: 'namespace A; class Bad {}', good: 'namespace A; class Good {}' } } };
+  const deptrac = proveDeptracEntry(deptracEntry, {}, { layers: { from: ['A'], to: ['B'] }, proof_params: {} }, enoent);
+  assert.equal(deptrac.proven, false);
+  assert.equal(deptrac.crashed, true);
+  assert.match(deptrac.reason, /^Deptrac could not run the layers: vendor\/bin\/deptrac is missing/);
+});
+
+test('deptrac: a stack with no Deptrac entry writes no file, says why and exits 1', (t) => {
+  const entries = [entry('D-001', 'Deptrac', { checks: withTool('Deptrac') })];
+  const shared = { params: { modules: 'M.' }, entries: {} };
+  const specs = { deptrac: { entries: { 'D-001': { layers: { per: 'modules' }, proof_params: { modules: ['A'] } } } }, phpstan: { entries: {} } };
+  const root = makeRoot(t, entries, shared, specs);
+  const params = path.join(root, 'params.json');
+  const yaml = path.join(root, 'deptrac.yaml');
+  writeFileSync(params, JSON.stringify({ modules: ['Billing'] }));
+  const run = cli('deptrac', '--stack', 'symfony', '--params', params, '--out', yaml, '--root', root);
+  assert.equal(run.code, 1);
+  assert.match(run.out, /nothing compiled: no verified Deptrac check applies to the symfony stack with these params, .*deptrac\.yaml not written/);
+  assert.equal(existsSync(yaml), false);
+  assert.equal(cli('deptrac', '--stack', 'laravel', '--params', params, '--out', yaml, '--root', root).code, 0);
 });
 
 // ---- Oxlint ------------------------------------------------------------------------------

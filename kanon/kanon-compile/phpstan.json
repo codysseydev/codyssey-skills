@@ -539,7 +539,9 @@
               "Doctrine\\Persistence\\ObjectManager::flush()",
               "Doctrine\\ORM\\EntityManagerInterface::wrapInTransaction()",
               "Doctrine\\ORM\\EntityManagerInterface::beginTransaction()",
-              "Doctrine\\ORM\\EntityManagerInterface::commit()"
+              "Doctrine\\ORM\\EntityManagerInterface::commit()",
+              "Doctrine\\DBAL\\Connection::beginTransaction()",
+              "Doctrine\\DBAL\\Connection::commit()"
             ],
             "disallowInInstanceOf": [
               "*Handler",

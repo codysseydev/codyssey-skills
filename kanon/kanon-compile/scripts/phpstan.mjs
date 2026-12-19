@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  COMPILE_DIR, becauseText, buildExample, checkToolEntries, crashText, hasClass, inStack, isPlainObject, isStringList,
-  phpParses, tokenProblems, tokensIn,
+  COMPILE_DIR, TOOL_TIMEOUT_MS, becauseText, buildExample, checkToolEntries, crashText, hasClass, inStack, isPlainObject, isStringList,
+  phpParses, tokenProblems, tokensIn, toolOutput,
 } from './shared.mjs';
 
 export const phpstanBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phpstan');
@@ -46,6 +46,11 @@ function checkItem(id, label, section, item, declared, used) {
     if (item[forbidden] !== undefined) problems.push(`${id}: ${label} must not set "${forbidden}", the emitter does`);
   }
   if (item.probe !== undefined && !isStringList(item.probe)) problems.push(`${id}: ${label} "probe" must be a list of PHP argument texts`);
+  else if (item.probe !== undefined) {
+    // A probe is written as it is, so a {param} token would reach PHP. The arguments must also parse as a call.
+    for (const token of tokensIn(item.probe)) problems.push(`${id}: ${label} "probe" must not hold {${token}}, a probe is written as it is`);
+    if (!phpParses(`<?php\nkanon_probe(${item.probe.join(', ')});\n`)) problems.push(`${id}: ${label} "probe" is not valid PHP argument text: ${item.probe.join(', ')}`);
+  }
   const { probe, ...emitted } = item;
   problems.push(...tokenProblems(`${id}: ${label}`, emitted, declared, used));
   return problems;
@@ -197,13 +202,13 @@ const safeStubFiles = () => {
   }
 };
 
-export function runPhpstan(config, files) {
-  const run = spawnSync(
+export function runPhpstan(config, files, spawn = spawnSync) {
+  const run = spawn(
     phpstanBin(),
     ['analyse', `--configuration=${config}`, '--error-format=json', '--no-progress', '--no-interaction', '--memory-limit=1G', ...files],
-    { encoding: 'utf8', cwd: path.dirname(config), timeout: 300_000 },
+    { encoding: 'utf8', cwd: path.dirname(config), timeout: TOOL_TIMEOUT_MS },
   );
-  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+  return toolOutput(run);
 }
 
 // A PHPStan JSON report: the identifiers of each file's errors. Only identifiers matter, the rest is framework noise.
