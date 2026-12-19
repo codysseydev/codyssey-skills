@@ -19,5 +19,6 @@
     { "serverName": "cloudflare-docs" },
     { "serverName": "plausible" }
   ],
+  "permissions": { "deny": ["AskUserQuestion"] },
   "autoMemoryEnabled": false
 }

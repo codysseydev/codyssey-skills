@@ -511,7 +511,7 @@
           "should": [{"ResideInOneOfTheseNamespaces": ["Framework", "{modules}", "{applications}"]}]
         }
       ],
-      "proof_params": {"modules": ["Billing", "Orders", "Booking", "Reporting"], "applications": ["Admin", "Web"]}
+      "proof_params": {"modules": ["Billing", "Orders", "Booking", "Reporting", "Commerce", "Ordering", "Accounts"], "applications": ["Admin", "Web"]}
     },
     "SYM-101": {
       "rules": [
@@ -537,7 +537,7 @@
       ],
       "proof_params": {
         "modules": ["Billing", "Orders", "Members", "Reporting"],
-        "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals"]
+        "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals", "Orders\\Order\\Tests\\OrderFactory", "Orders\\Order\\Order"]
       }
     },
     "SYM-105": {

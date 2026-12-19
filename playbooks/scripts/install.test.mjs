@@ -771,6 +771,8 @@ test('installs the session profile into FACTORY_HOME/session/.claude, creating t
     assert.ok(out.changed.includes(dest), path);
   }
   assert.deepEqual(out.skipped, []);
+  const installed = JSON.parse(readFileSync(join(f.sessionDir, 'settings.json'), 'utf8'));
+  assert.ok(installed.permissions.deny.includes('AskUserQuestion'));
 });
 
 test('a rerun leaves the installed profile and its mtime alone', () => {
@@ -849,7 +851,7 @@ test('a user-scope agents folder that is a symlink exits 1 and the link target i
   assert.deepEqual(listFiles(elsewhere), []);
 });
 
-test('the repo profile keeps pstack, allows report-stage and sentry, and sets only enabledPlugins, allowedMcpServers and autoMemoryEnabled', () => {
+test('the repo profile keeps pstack, allows report-stage and sentry, denies AskUserQuestion, and sets only enabledPlugins, allowedMcpServers, permissions and autoMemoryEnabled', () => {
   const settings = JSON.parse(repoProfile('factory/session/settings.json'));
   const off = Object.entries(settings.enabledPlugins).filter(([, on]) => on !== false);
   assert.deepEqual(off, [], 'enabledPlugins only turns plugins off');
@@ -857,9 +859,11 @@ test('the repo profile keeps pstack, allows report-stage and sentry, and sets on
   const servers = settings.allowedMcpServers.map((s) => s.serverName);
   assert.ok(servers.includes('report-stage'));
   assert.ok(servers.includes('sentry'));
-  const allowed = new Set(['enabledPlugins', 'allowedMcpServers', 'autoMemoryEnabled']);
+  const allowed = new Set(['enabledPlugins', 'allowedMcpServers', 'permissions', 'autoMemoryEnabled']);
   for (const key of Object.keys(settings)) assert.ok(allowed.has(key), `unexpected key: ${key}`);
   assert.notEqual(settings.enabledPlugins['security-guidance@claude-plugins-official'], false, 'security-guidance stays enabled');
+  assert.deepEqual(Object.keys(settings.permissions), ['deny'], 'no allow rules, hooks or env beside deny');
+  assert.deepEqual(settings.permissions.deny, ['AskUserQuestion']);
 });
 
 test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {

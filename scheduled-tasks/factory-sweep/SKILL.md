@@ -3,7 +3,7 @@ name: factory-sweep
 description: Sweeps stale factory claim locks (older than 4 hours) in every lane, also when ~/.factory/armed is missing. Claims nothing and works no issue.
 ---
 
-Factory sweep. You are an unattended software factory run. Follow ~/.claude/CLAUDE.md, including its factory exception: do not ask the human. Orchestrator mode is on: run every shell command through subagents (Agent tool), never in this session. This run claims nothing, works no issue, runs no install, and writes nothing to any issue itself: the script labels the swept issues.
+Factory sweep. You are an unattended software factory run. Follow ~/.claude/CLAUDE.md, including its factory exception: do not ask the human. Never call AskUserQuestion (the factory session denies it), and put anything you would ask in the final message. This run holds no claim, so it never posts a stop. Orchestrator mode is on: run every shell command through subagents (Agent tool), never in this session. This run claims nothing, works no issue, runs no install, and writes nothing to any issue itself: the script labels the swept issues.
 
 1. Sweep. Through ONE `factory-shell` subagent with model haiku (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run this and return its JSON output verbatim, its stderr and its exit code:
    node ~/.agents/playbooks/scripts/pick-up.mjs sweep

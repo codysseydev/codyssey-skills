@@ -229,7 +229,7 @@
           ],
           "examples": {
             "bad": "namespace Billing\\Payments;\n\nfinal readonly class ChargeCardCommandHandler\n{\n    public function __construct(private PaymentGateway $gateway) {}\n\n    public function __invoke(ChargeCardCommand $command): void\n    {\n        try {\n            $this->gateway->charge($command->cardToken, $command->amount);\n        } catch (GatewayTimeout $exception) {\n            throw new PaymentFailed($command->paymentId);\n        }\n    }\n}",
-            "good": "namespace Shared\\Bus;\n\nfinal readonly class CommandBus\n{\n    public function __construct(private MessageBus $bus) {}\n\n    public function dispatch(object $command): void\n    {\n        try {\n            $this->bus->dispatch($command);\n        } catch (HandlerFailed $failure) {\n            throw $failure->getPrevious() ?? $failure;\n        }\n    }\n}"
+            "good": "namespace Framework\\Bus;\n\nfinal readonly class CommandBus\n{\n    public function __construct(private MessageBus $bus) {}\n\n    public function dispatch(object $command): void\n    {\n        try {\n            $this->bus->dispatch($command);\n        } catch (HandlerFailed $failure) {\n            throw $failure->getPrevious() ?? $failure;\n        }\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
@@ -978,7 +978,7 @@
           ],
           "examples": {
             "bad": "namespace Billing\\Pricing;\n\nfinal class PriceCalculator\n{\n    private ?Currency $currency = null;\n\n    public function setCurrency(Currency $currency): void\n    {\n        $this->currency = $currency;\n    }\n\n    public function total(Order $order): Money\n    {\n        return $order->subtotal()->convertTo($this->currency);\n    }\n}",
-            "good": "namespace Billing\\Tax;\n\nfinal class TaxRateTable\n{\n    private ?array $byCountry = null;\n\n    public function __construct(private readonly array $rates) {}\n\n    public function forCountry(string $code): float\n    {\n        $this->byCountry ??= array_column($this->rates, 'rate', 'country');\n\n        return $this->byCountry[$code];\n    }\n}"
+            "good": "namespace Billing\\Tax;\n\nfinal class TaxRateTable\n{\n    /** @var array<string, float>|null */\n    private ?array $byCountry = null;\n\n    /** @param list<array{country: string, rate: float}> $rates */\n    public function __construct(private readonly array $rates) {}\n\n    public function forCountry(string $code): float\n    {\n        $this->byCountry ??= array_column($this->rates, 'rate', 'country');\n\n        return $this->byCountry[$code];\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
