@@ -517,6 +517,19 @@ test('ci routing: on Laravel composer.json and the workflow reach the PHP-078 au
   assert.ok(!('symfony' in coverage.families));
 });
 
+test('ci routing: a workflow file gets no SYM-034 hit, a #[Route] controller still does', () => {
+  const dir = ciFixture({ 'symfony/framework-bundle': '^7.0' });
+  commit(dir, {
+    'src/Orders/CreateOrderController.php': php("#[Route('/api/orders', name: 'orders.order.create', methods: ['POST'])]\nfinal readonly class CreateOrderController {}"),
+  }, '2025-06-15T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.ok(!('SYM-034' in entry(coverage, '.github/workflows/ci.yml').hits));
+  assert.ok(!('SYM-034' in entry(coverage, 'composer.json').hits));
+  const controller = entry(coverage, 'src/Orders/CreateOrderController.php');
+  assert.ok(controller.hits['SYM-034'] >= 1);
+  assert.ok(controller.families.find((f) => f.family === 'symfony')?.reasons.includes('detect signal SYM-034'));
+});
+
 // ---- bad input ---------------------------------------------------------------------------
 test('bad input exits 2 with a message naming it', () => {
   const out = path.join(fresh('bad'), 'o.json');
