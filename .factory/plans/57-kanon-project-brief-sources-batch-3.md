@@ -129,6 +129,303 @@ A brief idea that matches DC-001 to DC-072 is merged: the brief goes into that e
 
 Estimate basis, from batches 1 and 2: a DC candidate costs about 21.5 changed lines in the JSON, and a link or merge source about 1.3 lines. Batch 2 (15 briefs) produced 29 candidates and 406 link and merge pairs. For 12 briefs, three of them beginner, expect 15 to 30 new candidates (320 to 650 lines) and 250 to 400 link and merge pairs (325 to 520 lines), plus the plan file (about 190 lines) and, per new section, about 10 lines. No test or fixture line changes unless a section is added. The decisions commit is about 4 lines per candidate that is reworded and none for a keep or reject beyond removing the entry.
 
+## Mapping result
+
+Counts at the final head of the #57 branch.
+
+- Sources: 355 appended on 85 existing entries (292 strong, 63 weak).
+- Candidates: 25 new, DC-073 to DC-097 (23 SHOULD, 2 MUST: DC-078 and DC-087).
+- Unlinked pairs: 42 (sample-break 12, strict drop 10, first-pass drop 9, #356 decision 17 7, departure 3, draft contradicted by a brief 1).
+- No-yield ideas: 119 (project-specific business rule 47, UI or product requirement 27, tool choice or scope limit 21, process advice 15, other 8, already covered 1).
+- Follow-ups: 88 rows (new out-of-topic item 15, new departure 1, #368 wording line 35, repeat on #368 1, repeat on #355 19, repeat on #379 11, repeat on #354 5, repeat on #377 1). None is posted by the PR.
+
+#### Unlinked pairs, by brief
+
+##### Affiliate platform (4)
+
+| Entry | Class | Reason |
+|---|---|---|
+| AFF-D6 | first-pass drop | Owner dropped the draft: it describes one client's pre-funded pool and the existing atomic-claim link already covers the correctness part. |
+| DC-019 | strict drop | Lock window is not a hold on limited capacity or credit; brief only touches the same clock topic. |
+| DC-032 | sample-break | The brief acknowledges a refund whose order is not yet known, yet rejects one whose line does not exist inside an order it already holds; DC-032 wants an unmatched message acknowledged and recorded for an operator, not refused. Same shape as the courier receipt naming no message. |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: An order id is scoped to its shop, so two shops may reuse one id and a refund naming a foreign order is ignored |
+
+##### Referral program (4)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-022 | sample-break | Rule requires refusing a reused key with different content; the brief instead treats a repeat with other lines as an ordinary repeat and ignores it. |
+| DC-027 | sample-break | The brief breaks ties between same-instant events by storage (arrival) order; DC-027 says same-time events are ordered by one stated rule, not arrival order. Same shape as the receipt-order sample break already listed under DC-027. |
+| DC-032 | sample-break | The brief acknowledges a refund whose order is not yet known, yet rejects one whose line does not exist inside an order it already holds; DC-032 wants an unmatched message acknowledged and recorded for an operator, not refused. Same shape as the courier receipt naming no message. |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: Generated codes in a large batch never collide |
+
+##### Commission tracker (1)
+
+| Entry | Class | Reason |
+|---|---|---|
+| PHP-010 | strict drop | Brief supplies its own word list; the learner is not asked to keep a project glossary. |
+
+##### Translation marketplace (5)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-042 | sample-break | Evidence package is made immutable, but the erasure checkpoint orders evidence copies redacted in place after the dispute ends and records rewritten across the system. |
+| DC-062 | strict drop | Brief enforces a conservation identity on the statement and split sums, not zero-sum booking per event with an account per kind of money. |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: Two registrations of one address at the same moment create one account. |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: A translator may bid once per job, and a duplicated submission keeps only one bid. |
+| TRN-D2 | draft contradicted by a brief | The marketplace refuses a stop that was acted after approval even when it arrives inside the wait, which is the opposite of the trimmed draft; the Escrow desk is the only source. One wording line recorded. |
+
+##### Escrow desk (1)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-036 | sample-break | The brief ignores a sent price where DC-036 wants it refused; the server-side pricing point itself is taught. |
+
+##### Quote tool (1)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-019 | strict drop | Capacity is counted from job states; no hold with its own end instant. Owner answer also splits the pair (DC-018 linked, DC-019 dropped). |
+
+##### Telemetry platform (5)
+
+| Entry | Class | Reason |
+|---|---|---|
+| CCH-D6 | first-pass drop | Owner moved the gap-is-unknown idea to #379 OT-35 as an extra source instead of a candidate; the fridge log takes the opposite gap rule. |
+| CCH-D9 | first-pass drop | Owner dropped the draft as a style heuristic about how to round an average; only the cold-chain theme states it. |
+| DC-023 | sample-break | Not linked: DC-023 says settle an unknown outcome by asking or repeating the same request, never a new one; the brief accepts duplicates over loss on purpose. |
+| DC-067 | strict drop | A superseded statement lists kinds of changed input, but no per-record before and after list for a person to act on. |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: Registering an id that exists is refused with the first record untouched. |
+
+##### Cold room monitor (9)
+
+| Entry | Class | Reason |
+|---|---|---|
+| CCH-D6 | first-pass drop | Owner moved the gap-is-unknown idea to #379 OT-35 as an extra source instead of a candidate; the fridge log takes the opposite gap rule. |
+| CCH-D9 | first-pass drop | Owner dropped the draft as a style heuristic about how to round an average; only the cold-chain theme states it. |
+| DC-009 | strict drop | The brief converts instants to local dates only; it never turns a local wall time into an instant. |
+| DC-032 | sample-break | Not linked: DC-032 says record such a message for an operator and acknowledge it, not refuse it. |
+| DC-042 | sample-break | Assignment history may be changed in place by back-dating start or end with no earlier version kept, which breaks no-in-place-edit for a history record. |
+| DC-054 | sample-break | Refuses a receipt that names an unknown page, the opposite of holding an early message until its record exists. |
+| DC-068 | strict drop | Lot records use placements for temperature history; tracing a lot to the people who received it is never taught. |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: A second registration of an existing serial is refused with no duplicate. |
+| REL-001 | first-pass drop | Owner answer: a live device upload is not a batch import, so REL-001 does not reach it; no departure logged. |
+
+##### Fridge log (2)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-027 | first-pass drop | Owner answer: the fridge log refuses a future time rather than capping it, so a link would mislead; the strict re-check also drops it because the brief refuses late and out-of-order readings. |
+| DC-029 | first-pass drop | Owner answer: the fridge log stores only the measured time, so a link would mislead a reader of DC-029. |
+
+##### Remittance wallet (4)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-007 | sample-break | Brief cuts the sending-limit month on the UTC calendar month and the statement range by UTC date, which is what the rule forbids |
+| DC-019 | sample-break | Held-for-review and confirmed-hit money stays set aside beyond its 15 minutes until a person decides, with no end instant and only an overdue flag, which breaks the rule's system-release clause |
+| PHP-059 | #356 decision 17 | Owner decision 17 of #356: a lock or a conditional update fixes the same failure, so the unique-index entry is not linked. Idea: Parallel sign-ups with one email yield one customer. |
+| REL-001 | departure | Whole-file refusal against REL-001's continue-with-the-rest import. |
+
+##### Tuition wallet (4)
+
+| Entry | Class | Reason |
+|---|---|---|
+| AUTH-008 | first-pass drop | Owner answer: the tuition brief wants distinguishable refusal reasons for a foreign quote or payee; it is linked to AUTH-002 only (weak) and no departure is logged. |
+| DC-019 | strict drop | Quote expiry is a price window, not a hold on capacity or credit (a quote is issued even for an empty wallet); money set aside by a confirm has no end instant here |
+| MD-007 | departure | Same shape as the Food platform case settled in #376 decision 30 (#204 item 13): two records, one transaction, against MD-007's one aggregate per transaction. |
+| REL-001 | departure | REL-001 says one bad row should not discard the good ones; a statement file is whole or nothing. |
+
+##### Cash tracker (2)
+
+| Entry | Class | Reason |
+|---|---|---|
+| DC-013 | strict drop | Overspend refusal is taught, but the brief explicitly leaves two simultaneous spenders out of scope for the next project; no atomic claim is taught |
+| MD-041 | strict drop | Lines are kept per currency and unknown codes refused, but the brief never says a stored amount must travel with its currency code or forbids a bare number; topic only |
+
+#### Full list of no-yield ideas (119)
+
+##### Affiliate platform (20)
+
+| Idea | Reason |
+|---|---|
+| Four worked scenarios decide who absorbs a late refund, with money already paid never clawed back from the payee | project-specific business rule |
+| Suspension of a payee halts new earnings only; a separate hold mechanism is what freezes existing money | project-specific business rule |
+| One command starts the product; README takes a reviewer from clone to a paid commission in 20 minutes and lists each test command | process advice |
+| A program needs a name and a valid landing URL, several programs per merchant | UI or product requirement |
+| New rate for a category needs at least 7 days of notice, first rate any time after publishing, range 1 to 12 percent | project-specific business rule |
+| Approval records the disclosure acknowledgement and the affiliate's own customer keys, visible to that merchant and an operator | UI or product requirement |
+| Links of a suspended affiliate or closed program are shown dead on purpose | UI or product requirement |
+| Affiliate records bank details, country, tax status; threshold may be raised, never lowered below 2,000 cents; no tax is computed | project-specific business rule |
+| Every visitor, including on dead or unknown links, is forwarded to the shop; clicks on dead links never earn | UI or product requirement |
+| Crawler clicks are not counted; operator lists discarded clicks by reason with counts | UI or product requirement |
+| Most recent eligible click takes the credit; when the guard is on, clicks under 5 s before the order are skipped | project-specific business rule |
+| Coupon-code leakage is documented as a known gap that is left unsolved | tool choice or scope limit |
+| A refund against an order with no credited affiliate, or against a zero commission, is accepted without error and has no effect | project-specific business rule |
+| A refund reported after payment, or dated on or past the lock, becomes the merchant's loss; the affiliate is never debited | project-specific business rule |
+| Hold when an order carries a customer key registered as the affiliate's own, or after more than 20 clicks in a minute from one visitor | project-specific business rule |
+| Payouts twice monthly above a 2,000 cent minimum, summed across merchants | project-specific business rule |
+| A payout rejected afterwards by the bank puts the money back in the balance, payable on the following payout day | project-specific business rule |
+| Dashboards flag a silent merchant, one passing no visitor token, one reporting every order 3 days late | UI or product requirement |
+| Operator timeline for one order from first click to payout in order, naming any part that could not be loaded | UI or product requirement |
+| Committed results file per seed with pass and fail per condition | process advice |
+
+##### Referral program (10)
+
+| Idea | Reason |
+|---|---|
+| Allocation of loss for a refund that occurred inside the commission's pending period but reached the shop after it, versus one that occurred after | project-specific business rule |
+| Messages signed, retries re-signed one second later with the same body bytes (worked example) | process advice |
+| Time-setting and time-moving commands refuse to run under the production configuration | other |
+| Terms need 168 hours of notice and an effective date later than the newest version; only the first version may start at once | project-specific business rule |
+| Staff-side operations authenticated by one shared staff secret | tool choice or scope limit |
+| Application validation (email format, channel URL scheme, two-letter country, duplicate email) | UI or product requirement |
+| An erased creator is not paid and the payout run skips her | project-specific business rule |
+| Results committed to the repository | process advice |
+| A refund once payment has gone out falls on the shop, and settled payouts are never reversed | project-specific business rule |
+| Windows and the 35-day lock are counted as multiples of 24 hours, not calendar days | other |
+
+##### Commission tracker (2)
+
+| Idea | Reason |
+|---|---|
+| Friend needs a non-empty name and code; order total above zero; delivery date not before order date; unknown code refuses the order | UI or product requirement |
+| One user, no sign-in, run only on the owner's computer | tool choice or scope limit |
+
+##### Translation marketplace (15)
+
+| Idea | Reason |
+|---|---|
+| The person's acted time decides between competing actions, so an earlier action entered later still wins and a later-acted dispute is refused even inside the wait. | other |
+| An unverified account cannot post, propose, accept or pay. | UI or product requirement |
+| The translator sees her onboarding state and the outstanding items, and hiring does not wait for verification. | UI or product requirement |
+| Only staff can suspend or reinstate, and the account records who, when and why. | UI or product requirement |
+| Language codes come from a fixed list and a job needs a whole word count and a future deadline. | UI or product requirement |
+| Search lists only open jobs and live profiles and shows what was just posted. | UI or product requirement |
+| Losing bids are marked as unsuccessful and both sides can view the new contract. | UI or product requirement |
+| File size limit, review window restarts on revision, cancellation only before delivery. | project-specific business rule |
+| Inbox, push and digest follow the recipient's chosen channels, and messages carrying contact details are flagged. | project-specific business rule |
+| Thread display follows send order. | UI or product requirement |
+| The hold clock stops while frozen, and a waiting payout restarts its wait on reinstatement. | project-specific business rule |
+| Each side's review stays private until both exist or the deadline passes, then they go public together. | project-specific business rule |
+| Support gets a single time-ordered view of a contract, and a section whose service is down shows as unavailable while other sections still load. | UI or product requirement |
+| Real escrow licensing, a stand-in processor, a single currency and no fraud scoring are all excluded. | tool choice or scope limit |
+| A written walkthrough of a milestone's life and the plain-language timer rules, with the client's volume figures. | process advice |
+
+##### Escrow desk (5)
+
+| Idea | Reason |
+|---|---|
+| A declined card shows its reason, leaves the milestone waiting and allows another try. | UI or product requirement |
+| Provider messages are unsigned in the stand-in and the desk is assumed to sit on a closed network. | tool choice or scope limit |
+| The caller names the acting user in each call, with no sign-in, since the desk must stay off the public internet. | tool choice or scope limit |
+| Chargebacks, bank failures after acceptance, currency conversion, tax, mediation steps and web front end are left out. | tool choice or scope limit |
+| A translator may register without a payout destination but a proposal from one is rejected. | project-specific business rule |
+
+##### Quote tool (8)
+
+| Idea | Reason |
+|---|---|
+| A request that fails validation stores nothing, so the job count is unchanged afterwards. | already covered |
+| Working days only, weekend deadlines share the preceding Friday's room, counting starts tomorrow, overdue accepted jobs are left out of the check. | project-specific business rule |
+| A refusal names the failing deadline, the load against capacity there and the earliest deadline that would fit. | UI or product requirement |
+| A job's detail view lists its past states with timestamps. | UI or product requirement |
+| The pricing formula itself (per-word rate with a floor). | project-specific business rule |
+| Reading a job with an unknown identifier gives a clear refusal. | UI or product requirement |
+| No login and the tool must not be exposed to the internet, because it has a single user. | tool choice or scope limit |
+| Concurrent edits of one job and duplicate or late requests are out of scope for one user on one tool. | tool choice or scope limit |
+
+##### Telemetry platform (12)
+
+| Idea | Reason |
+|---|---|
+| A trip's record starts when the trailer is loaded, so a night at the depot belongs to it. | project-specific business rule |
+| The simulator keeps failed uploads and retries them rather than dropping them. | tool choice or scope limit |
+| A logger has exactly three probes in fixed slots and positions. | project-specific business rule |
+| A probe without any record counts as calibrated. | project-specific business rule |
+| A trip needs vehicle, shipper, receiver, driver, range and probe layout, with refusals for bad limits. | project-specific business rule |
+| The receiver's own core reading is kept apart from logger data and never enters summaries. | project-specific business rule |
+| Work after a late batch scales with what changed, not with the day. | other |
+| Two consecutive bad readings open an excursion, a five-minute hold closes it, and a lone reading or a probe outside the layout opens nothing. | project-specific business rule |
+| An excursion discovered once over earns the quality manager a medium alert, chosen by its status at the newest reading. | project-specific business rule |
+| Every view shows an as-of time within six minutes of the newest reading. | UI or product requirement |
+| A rejection is tied to its trip and carries no money. | project-specific business rule |
+| Hardware, door sensors, GPS, billing, container orchestration and regulation claims are left out. | tool choice or scope limit |
+
+##### Cold room monitor (8)
+
+| Idea | Reason |
+|---|---|
+| A fresh clone must run with one command in ten minutes and the README lists the test commands. | process advice |
+| The document must state its own release rule for a lot because the client gave none, and list what the data cannot answer. | process advice |
+| One shared admin secret gates all manager actions, so the product must not face the internet. | tool choice or scope limit |
+| A view lists silent periods with noticed, ended and reason, and a restart keeps one period. | UI or product requirement |
+| One batch of 100 readings may touch at most 8 buckets. | other |
+| Two consecutive bad readings open an excursion, five minutes back in range close it, and the end is the last bad reading. | project-specific business rule |
+| An excursion first seen after it ended or a silent logger yields a low alert for the manager only; a merge closes the absorbed alert. | project-specific business rule |
+| Shared admin secret, no staff login, simulated hardware and SMS, no regulation claim. | tool choice or scope limit |
+
+##### Fridge log (11)
+
+| Idea | Reason |
+|---|---|
+| A refused input gives a readable reason and leaves the stored list untouched. | other |
+| Registration rejects a lower limit above the upper limit, a negative allowance and non-numeric values. | project-specific business rule |
+| Both range ends are inclusive; a freezer has an upper limit only. | project-specific business rule |
+| Many warm readings in a row make one excursion, and its length is minutes of clock time, not a reading count. | project-specific business rule |
+| Each stretch between two readings takes the earlier reading's status, so a long silence after a warm value is billed as warm time. | project-specific business rule |
+| An excursion crossing midnight appears on one sheet only, that of its first day. | project-specific business rule |
+| Readings stamped at or before the last accepted one for a unit are turned away, on purpose, with late and repeated readings left to the monitor project. | tool choice or scope limit |
+| The chosen interface (page, API or command line) is justified in a sentence or two. | tool choice or scope limit |
+| Each unit displays one of four states. | UI or product requirement |
+| No alerts, logins, signing, sensors, silence detection or charts, and the program stays off the internet. | tool choice or scope limit |
+| The README gets a reviewer to the day sheets within ten minutes and data survives a restart. | process advice |
+
+##### Remittance wallet (14)
+
+| Idea | Reason |
+|---|---|
+| A glossary and the ledger postings of a sample transfer, plus the night of the double payment replayed minute by minute. | process advice |
+| A dozen or more rules, each checkable by looking at the product and none using vague words like 'usually'. | process advice |
+| A documented command advances the product's clock by hours, days or years. | other |
+| The fee is shown beside the converted amount and not folded into it. | UI or product requirement |
+| A catalogue of each possible bank reply or failure, with the sender's view and the books' view, and one fixed layout for the statement file. | process advice |
+| Per-transfer maximum, tier limits and which transfers count towards the month. | project-specific business rule |
+| The sender recovers source plus fee at the original rate, the fee returns on every failure, and the company position carries the difference. | project-specific business rule |
+| A sent payout can be asked back; the books change only if the bank takes it back, and a refused recall changes nothing. | project-specific business rule |
+| The client's thresholds for amount, frequency, structuring and sanctions, with edge cases and a name-similarity rule with near-miss pairs. | project-specific business rule |
+| A transfer on hold is not a failure, the sender is not informed which rule fired, and a confirmed hit triggers no message to the sender. | project-specific business rule |
+| A freeze refuses new transfers, pauses confirmed ones, stops queued payouts, resumes each once on lift, and tells the sender without a reason. | project-specific business rule |
+| Working days run Monday to Friday except bank-declared closures, and breaks fall due after one working day. | project-specific business rule |
+| A daily per-currency position with a cover alert when below a day of payouts. | project-specific business rule |
+| Card funding, real bank formats, apps, cash pickup, document review, filings, tax, hedging and cloud deployment. | tool choice or scope limit |
+
+##### Tuition wallet (8)
+
+| Idea | Reason |
+|---|---|
+| The learner writes ten or more must-hold rules, each with the failure it guards against, plus six flows. | process advice |
+| Rate movement is the agency's loss, the fee is refunded whole, and a payout still unanswered returns nothing. | project-specific business rule |
+| The policy is decided before building and every table cell has a test that asserts it. | process advice |
+| Closing needs a zero balance and no unfinished transfer, and a closed customer can add no payee and confirm nothing. | project-specific business rule |
+| The control that advances the clock for the whole product. | other |
+| The provider's message signatures are not checked in this brief. | tool choice or scope limit |
+| A 12,000.00 EUR payment cap, a flat 300-cent fee, a one-minute quote and a seven-year record rule. | project-specific business rule |
+| Tiers, sanctions, payout recall, route pausing, apps, tax and cloud deployment are left out. | tool choice or scope limit |
+
+##### Cash tracker (6)
+
+| Idea | Reason |
+|---|---|
+| The example month is replayed through the tracker and compared line by line against the hand count, and a mismatch is investigated and not silenced. | process advice |
+| A short document states the owner's currencies, rate meaning, zone and rounding before anything is built. | process advice |
+| Entries persist across closing and reopening the program. | UI or product requirement |
+| History rows display the counterpart currency, the typed rate and the other leg; a monthly view sums inflow and outflow per currency. | UI or product requirement |
+| One user, no login, no live rates, no fees, no payouts, no yen, no charts or tax; not for the internet. | tool choice or scope limit |
+| Two people spending the same pile together is left for the next brief up. | tool choice or scope limit |
+
+The plan was carried out with the deviations listed in the PR body.
+
 ## Out of scope
 
 - Any brief after number 42.
