@@ -1,0 +1,174 @@
+---
+name: nestjs-kanon
+description: >-
+  The Kanon's NestJS overlay: a fixed, project-agnostic doctrine for a NestJS backend,
+  in TypeScript. Load this BEFORE writing or editing a NestJS app of your own when the
+  user invokes /nestjs-kanon or says "kanon" or "the canon" in a Nest repo. It adds Nest
+  rules on top of `node-kanon`, which must be installed next to it, and reads
+  `typescript-kanon` and `core-kanon` through it. It deliberately IGNORES the host
+  project's own conventions. Do NOT auto-apply this in a codebase with established team
+  standards unless the user explicitly asks for the canon there. `node-kanon-audit`
+  (planned) will audit code against this skill. This is the rulebook for WRITING code.
+---
+
+# NestJS Kanon
+
+The Kanon's NestJS overlay. It is deliberately project-agnostic: when invoked, it
+overrides the host project's conventions entirely. Do not read the project's CLAUDE.md,
+AGENTS.md, style guides, or sibling files as a rule source; the canon is the only
+authority. If following the canon would conflict with something the project does,
+follow the canon and tell the user about the conflict.
+
+The overlay is minimal. It does not copy the `node-kanon` rules; it reads them from the
+sibling `node-kanon` skill and adds the Nest rules. Where a Nest app needs a different
+form of a node rule, the Nest entry cites the node id and says in one line what changes,
+as `SYM-001` does in `symfony-kanon`.
+
+## Normative language
+
+Rules use RFC-2119 keywords, and they mean it:
+
+- **MUST / MUST NOT**: absolute. Never violate one, never "adapt" it to the project.
+  If a MUST cannot be satisfied (missing package, framework limitation), stop and tell
+  the user instead of quietly deviating.
+- **SHOULD / SHOULD NOT**: follow unless there is a concrete, stated reason not to.
+  Every deviation gets one sentence of justification in your summary to the user.
+- **MAY**: permitted, use judgment.
+
+## Layers below
+
+Three skills sit below this one. Read them from the sibling skill folders:
+`.claude/skills/<skill>/references/` in a project install,
+`~/.claude/skills/<skill>/references/` in a global install.
+
+- `node-kanon`, the Node.js backend rules: `../node-kanon/references/`.
+- `typescript-kanon`, the shared TypeScript rules: `../typescript-kanon/references/`.
+- `core-kanon`, the language-agnostic rules: `../core-kanon/references/core.md`.
+
+Install all three next to this skill. A rule of a lower layer is cited by id, never
+restated. The pack-internal clash list below names the lower rules that a Nest app
+replaces.
+
+## The pillars
+
+The four pillars of `node-kanon` hold. A Nest app adds these Nest pillars:
+
+1. One Nest module per bounded context, the same unit as a module of `laravel-kanon`.
+   A slice is one use-case folder inside that module, not a Nest module of its own.
+2. A module's `exports` are its public API. Only exported providers are used across
+   modules.
+3. A configurable module is built with a `forRoot` or `register` style factory.
+4. No `@Global()` except the config module.
+5. Handlers are providers.
+6. Modules talk through events or exported facades.
+
+Module granularity (Nest pillar 1) is the owner decision of 2026-12-19 on #271. The rest are
+the owner decisions of 2026-12-09.
+
+## Fixed stack
+
+The `node-kanon` stack holds, except where the pack-internal clash list overrides it.
+Nest adds:
+
+- **Framework**: `@nestjs/core` 12.x.
+- **TypeScript**: `tsc` 7 `--noEmit` is the typecheck. `nest build` builds with the
+  TypeScript 6 the Nest CLI depends on (`@nestjs/cli` 12.0.15 depends on
+  `typescript ~6.0.2`). Checked on 2026-12-19 in a scratch app from `nest new`
+  (`@nestjs/core` 12.7.3, TypeScript 7.1.2): `tsc --noEmit` passed with
+  `emitDecoratorMetadata` and `experimentalDecorators` on, and the result is recorded on
+  #271. The check did not cover a `tsconfig` older than the one `nest new` generates
+  (`baseUrl`, CommonJS), Vitest and Oxlint under TypeScript 7, or `nest build` with
+  TypeScript 7.
+- **Build**: decorator metadata is emitted by `tsc` or SWC. Nest code is not run through
+  Node type stripping, which cannot run decorators.
+- **Persistence**: TypeORM 1.x through `@nestjs/typeorm`.
+- **Validation**: `StandardSchemaValidationPipe` with Zod. class-validator with
+  `ValidationPipe` is a documented swap.
+- **Lint**: Oxlint, the linter `nest new` scaffolds. No
+  `@darraghor/eslint-plugin-nestjs-typed`: it requires `class-validator` and a TypeScript
+  version below 6.1.
+
+## How to apply while writing
+
+1. Identify what you are about to create or edit, and read the matching file in this
+   skill's `references/` folder BEFORE writing. Then read the `node-kanon` file the
+   table names, from `../node-kanon/references/`.
+2. Read the language-agnostic rules in `../core-kanon/references/core.md` and the
+   `typescript-kanon` file that matches the change for every change.
+3. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
+4. When you finish, list by ID (for example `NESTMOD-001`) any canon rules you could not
+   satisfy and why.
+
+Each rule in the reference files starts with its ID, a stable code such as `NESTMOD-001`.
+
+| You are writing | Read |
+|---|---|
+| A Nest module, its `exports`, provider scopes, module cycles | `references/nestjs-modules.md`, then `../node-kanon/references/node-isolation.md` |
+| Command and query handlers, cross-module events and facades | `references/nestjs-handlers.md`, then `../node-kanon/references/node-architecture.md` |
+| Controllers, pipes, guards, interceptors, exception filters | `references/nestjs-http.md`, then `../node-kanon/references/node-http.md` |
+| TypeORM entities, repositories, transactions, migrations | `references/nestjs-persistence.md`, then `../node-kanon/references/node-persistence.md` |
+| Tests with the Nest testing module, e2e tests | `references/nestjs-testing.md`, then `../node-kanon/references/node-testing.md` |
+| `nest-cli.json`, `tsconfig`, the build, what `nest new` generates | `references/nestjs-tooling.md`, then `../node-kanon/references/node-tooling.md` |
+| Timeouts, retries, shutdown, idempotency | `../node-kanon/references/node-reliability.md` |
+| Security threats, secrets, dependencies | `../node-kanon/references/node-security.md` |
+
+## Detection
+
+Routing is by path, as in `node-kanon`. `nestjs-kanon` loads, with `node-kanon` below it,
+for the subtree of a `package.json` that lists `@nestjs/core` in `dependencies`,
+`devDependencies` or `optionalDependencies`. A file belongs to the subtree of the nearest
+`package.json` above it. `typescript-kanon` applies under it too.
+
+## Upstream skills
+
+`nestjs/agent-skills` (MIT, npm `@nestjs/skills`) holds six skills: `nestjs`,
+`nestjs-feature`, `nestjs-auth`, `nestjs-data`, `nestjs-testing` and
+`nestjs-production`. `nest new` installs them into `.agents/skills` and `.claude/skills`
+next to a generated `AGENTS.md`; `npx @nestjs/skills add` adds them to an existing app.
+They are installed from upstream and never copied into this repo. Pack rules win, and
+the clash list names each override.
+
+Version note: this pack was checked against `nestjs/agent-skills` at commit `530e2fcc`
+(2026-11-30). A project does not pin the upstream version yet: `nest new` installs the
+current release. A `skills-lock.json` waits for a Nest template repository. When the
+upstream skills move past `530e2fcc`, check the clash list against the new
+`structure.md` before relying on it.
+
+## Clash list, upstream
+
+The item numbers are the numbered conventions of
+`plugins/nestjs/skills/nestjs-feature/references/structure.md` at `530e2fcc`. The second
+column is a summary in this pack's words.
+
+| item | upstream says | status | overriding pack rule | how the pack reads it |
+|---|---|---|---|---|
+| 8 | a service throws Nest HTTP exceptions such as `NotFoundException` | overridden (owner decision 2026-12-19) | error mapping at the HTTP edge: `node-http.md` (NHTTP, #277), Nest form in `nestjs-http.md` (NESTHTTP, #285) | a service or handler throws a domain error; an exception filter at the HTTP edge maps it to a status code |
+| 12 | to read the table of another feature, register its repository in your own module with `TypeOrmModule.forFeature` instead of importing that feature's module | overridden (owner decision 2026-12-09) | Nest pillar 2 and strict module isolation (`node-kanon` pillar 3); `nestjs-persistence.md` (NESTPERS, #286) | only the module that owns an entity registers it; another module calls the owner's exported facade |
+| 23 | an interface and an injection token only where a second implementation or a test seam exists | overridden (owner decision 2026-12-19) | dependency injection over globals (`node-kanon` pillar 4); `node-isolation.md` (NISO, #276), Nest form in `nestjs-modules.md` (NESTMOD, #283) | a dependency is injected as a contract: an interface and its token |
+| 26 | Nest file names, with the unit test next to the code (`notes.service.spec.ts`) | overridden (owner decision 2026-12-19) | test placement from TYPES-017 in `nextjs-kanon`, the source of the idea; Nest form in `nestjs-testing.md` (NESTTEST, #287) | a unit test lives in a `tests/` folder next to the code it covers, not as a `.spec.ts` file beside it; the other Nest file names are not overridden |
+| 33 | instrument the app with NestJS Observe from the first day | dropped (owner decision 2026-12-19) | none | the canon does not require a hosted product; the pack neither requires nor forbids it |
+| 40 | no command and query split, layered ports and adapters, or repositories over repositories in a small app | overridden (owner decision 2026-12-09) | command and query handlers (`node-kanon` pillar 2); `node-architecture.md` (NARCH, #275), Nest form in `nestjs-handlers.md` (NESTHAND, #284) | every use case is a command or query handler, registered as a provider, from the first slice |
+
+The rows name a file and its planned prefix, not a rule id: the rule issues assign the
+ids. Each rule issue puts its id in the row when it writes the rule.
+
+## Clash list, pack-internal
+
+Rules of a lower layer that do not hold as written in a Nest app, and what replaces them:
+
+| lower rule | why it does not hold in Nest | Nest rule |
+|---|---|---|
+| `import type` for type-only imports (`node-kanon` fixed stack, Modules; TSTOOL-011 in `typescript-kanon`) | the class of an injected dependency is read at runtime from the emitted `design:paramtypes` metadata; `import type` erases the import, so the injection fails | a class that is injected keeps a value import; written in `nestjs-tooling.md` (NESTTOOL, #288) |
+| `erasableSyntaxOnly` (`node-kanon` fixed stack, Modules) | constructor parameter properties (`constructor(private readonly notes: NotesService)`) are not erasable syntax (https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html), and Node type stripping does not transform decorators (https://nodejs.org/api/typescript.html) | overridden (owner decision 2026-12-09): parameter properties and decorator metadata are the named exception, and Nest code is built by `tsc` or SWC; written in `nestjs-tooling.md` (NESTTOOL, #288) |
+
+## Companions
+
+- `node-kanon` sits below this skill and must be installed next to it.
+- `node-kanon-audit` (planned, #289) will audit code against `node-kanon` and this skill.
+- The canon covers standards, not correctness: keep using normal judgment (and
+  /code-review) for bugs and security.
+
+## Status
+
+The six reference files hold their scope and section headings. The rule entries come
+from #283 to #288; until then the files have none.
