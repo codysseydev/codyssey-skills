@@ -5,8 +5,10 @@
 //   node post-merge.mjs facts  --repo <owner/name> --pr <n> --checkout <path> --verified-sha <sha> [--deploy-check '<name>']
 //   node post-merge.mjs revert --repo <owner/name> --pr <n> --checkout <path> --merge-sha <sha> --base <ref>
 //
-// facts prints one JSON object: {merged, merge_sha, head_sha, head_matches_verified, merged_at, base,
+// facts prints one JSON object: {merged, merge_sha, base_sha, head_sha, head_matches_verified, merged_at, base,
 // title, parents, merge_method, tree_equals_head, deploy}. head_sha is the PR head at merge time.
+// base_sha is the merge commit's first parent, main before the merge, for a squash or a merge commit;
+// null when not merged or for a rebase merge.
 // --verified-sha is the head the factory run verified (at least 7 hex characters), and
 // tree_equals_head is true only when the merge commit's tree equals that commit's tree.
 // merge_method is merge (two parents), squash, or rebase (one parent, more than one PR commit, and a
@@ -148,6 +150,7 @@ export function cmdFacts({ repo, pr, checkout, verifiedSha, deployCheck }, { gh,
   const base = {
     merged: Boolean(p.merged),
     merge_sha: p.merge_commit_sha ?? null,
+    base_sha: null,
     head_sha: p.head?.sha ?? null,
     head_matches_verified: null,
     merged_at: p.merged_at ?? null,
@@ -172,11 +175,18 @@ export function cmdFacts({ repo, pr, checkout, verifiedSha, deployCheck }, { gh,
   const parents = countParents(git(['-C', checkout, 'rev-list', '--parents', '-n', '1', base.merge_sha]));
   const mergeTree = treeOf(base.merge_sha);
   const verifiedTree = treeOf(verifiedSha);
+  const merge_method = mergeMethod({ gh, git, repo, pr, checkout, mergeSha: base.merge_sha, parents });
+  let base_sha = null;
+  if (merge_method === 'squash' || merge_method === 'merge') {
+    const r = tryGit(git, ['-C', checkout, 'rev-parse', '--verify', '-q', `${base.merge_sha}^1`]);
+    base_sha = r.ok ? r.out.trim() : null;
+  }
   const result = {
     ...base,
+    base_sha,
     head_matches_verified: shaMatches(base.head_sha, verifiedSha),
     parents,
-    merge_method: mergeMethod({ gh, git, repo, pr, checkout, mergeSha: base.merge_sha, parents }),
+    merge_method,
     // A verified sha that cannot be resolved never counts as equal, so the gates run.
     tree_equals_head: mergeTree !== null && verifiedTree !== null && mergeTree === verifiedTree,
   };
