@@ -10,7 +10,7 @@
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
 // `prove` needs PHP 8.5+ and `composer install --working-dir=kanon/kanon-compile`, and the network: it installs a
-// pinned oxlint into a scratch folder with `npm install --prefix`.
+// pinned oxlint, and the extra packages the entries being proved need, into a scratch folder with `npm install --prefix`.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ import {
 } from './shared.mjs';
 
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
-import { checkOxlintSpec, compileOxlint, installOxlint, OXLINT_VERSION, proveOxlintEntry } from './oxlint.mjs';
+import { checkOxlintSpec, compileOxlint, installOxlint, OXLINT_VERSION, oxlintExtras, proveOxlintEntry } from './oxlint.mjs';
 import { checkStanSpec, compileStan, phpstanBin, proveStanEntry, runPhpstan } from './phpstan.mjs';
 
 export { OXLINT_VERSION, STACKS, becauseText, buildExample };
@@ -527,11 +527,12 @@ const MISSING_BIN = {
   Deptrac: () => 'vendor/bin/deptrac is missing: run "composer install --working-dir=kanon/kanon-compile" (needs PHP 8.5+ and Composer)',
 };
 
-// The pinned oxlint, installed on first use into a scratch folder that `dispose` removes.
+// The pinned oxlint and the extra packages the entries being proved need, installed on first use into a scratch
+// folder that `dispose` removes.
 function lazyOxlint() {
   let state;
   return {
-    get: () => (state ??= installOxlint()),
+    get: (extras) => (state ??= installOxlint(extras)),
     dispose: () => state?.dispose?.(),
   };
 }
@@ -544,6 +545,8 @@ const oxlintOthers = ({ id }, catalog) => catalog.all
 // One tool's proof: its spec, how to tell an entry has something to prove, and how to prove it.
 function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
   const shared = specs.shared;
+  const oxlintIds = [...catalog.byTool.Oxlint.keys()].filter((id) => !only || only.has(id));
+  const installed = () => oxlint.get(oxlintExtras(specs.oxlint, oxlintIds));
   return [
     {
       tool: 'PHPArkitect',
@@ -572,10 +575,13 @@ function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
       spec: specs.oxlint,
       provable: (entrySpec) => Boolean(entrySpec.rules),
       others: (item) => oxlintOthers(item, catalog),
-      prove: (item, entrySpec, others) => proveOxlintEntry(item, entrySpec, runners.oxlint ?? oxlint.get().run, others),
+      prove: (item, entrySpec, others) => (runners.oxlint
+        ? proveOxlintEntry(item, entrySpec, runners.oxlint, others)
+        : proveOxlintEntry(item, entrySpec, installed().run, others, { dir: installed().dir })),
       binMissing: () => runners.oxlint === undefined
-        && [...catalog.byTool.Oxlint.keys()].some((id) => (!only || only.has(id)) && specs.oxlint.entries[id]?.rules)
-        && oxlint.get().error !== undefined,
+        && oxlintIds.some((id) => specs.oxlint.entries[id]?.rules)
+        && installed().error !== undefined,
+      installError: () => installed().error,
     },
   ];
 }
@@ -598,7 +604,7 @@ function proveWith(root, { write, only }, run, runners, oxlint) {
   if (problems.length > 0) return { lines: problems, code: 1 };
   if (only && write) return { lines: ['--only cannot be combined with --write'], code: 2 };
   const plans = toolPlans(specs, run, runners, { oxlint, catalog, only }).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
-  const missing = plans.filter((plan) => plan.binMissing()).map((plan) => (plan.tool === 'Oxlint' ? oxlint.get().error : MISSING_BIN[plan.tool]()));
+  const missing = plans.filter((plan) => plan.binMissing()).map((plan) => (plan.tool === 'Oxlint' ? plan.installError() : MISSING_BIN[plan.tool]()));
   if (missing.length > 0) return { lines: missing, code: 1 };
   const rows = plans.map((plan) => ({
     plan,

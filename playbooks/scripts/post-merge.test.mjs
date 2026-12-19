@@ -1,12 +1,23 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   checkRunState, deployFromCheckRuns, countParents, redact, shaMatches, validRepo, parseArgs, UsageError, cmdFacts, cmdRevert, makeDeps, main,
 } from './post-merge.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 // Commits made by the helpers and by the script under test need an identity and no signing.
 Object.assign(process.env, {
@@ -26,7 +37,7 @@ const commitAll = (dir, msg) => {
 // A bare origin, a seed clone that makes the history, and a separate checkout that has fetched
 // nothing yet. `seed` is on main with one commit; the PR branch is not created yet.
 function world() {
-  const root = mkdtempSync(join(tmpdir(), 'post-merge-'));
+  const root = makeTmp('post-merge-');
   const origin = join(root, 'origin.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
   const seed = join(root, 'seed');

@@ -314,9 +314,13 @@
             {
               "tool": "Oxlint",
               "coverage": "the sheet's idea: `vitest/expect-expect`, plus `vitest/no-restricted-matchers` for `toBeDefined`, `toBeTruthy` and `toBeFalsy`. Oxlint 1.94 lists both rules under those names.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "import { expect, test } from 'vite-plus/test';\nimport { applyDiscount } from './discount';\n\ntest('applies the discount', () => {\n  expect(applyDiscount(100, 0.1)).toBeDefined();\n});\n\ntest('a zero rate is accepted', () => {\n  applyDiscount(100, 0);\n});\n",
+            "good": "import { expect, test } from 'vite-plus/test';\nimport { applyDiscount } from './discount';\n\ntest('applies a 10% discount once', () => {\n  expect(applyDiscount(100, 0.1)).toBe(90);\n});\n\ntest('a zero rate leaves the total unchanged', () => {\n  expect(applyDiscount(100, 0)).toBe(100);\n});\n"
+          },
           "sources": [
             "Your Tests Are Green and the Bug Shipped Anyway vault: Content/Insights/Your Tests Are Green and the Bug Shipped Anyway.md"
           ],
@@ -335,9 +339,13 @@
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `typescript/unbound-method`, type-aware, a rule Oxlint 1.94 lists under that name; and `vite-plus/prefer-vite-plus-imports`, which loads through `jsPlugins: ['vite-plus/oxlint-plugin']`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "import { expect, test, vi } from 'vitest';\n\nclass Mailer {\n  send(to: string): boolean {\n    return to.length > 0;\n  }\n}\n\nconst mailer = new Mailer();\n\ntest('sends the receipt', () => {\n  const send = vi.mocked(mailer.send);\n  send.mockReturnValue(true);\n  expect(mailer.send('a@example.com')).toBe(true);\n});\n",
+            "good": "import { expect, test, vi } from 'vite-plus/test';\n\nconst { send } = vi.hoisted(() => ({ send: vi.fn() }));\n\nvi.mock('./mailer', () => ({ Mailer: class { send = send; } }));\n\ntest('sends the receipt', () => {\n  send.mockReturnValue(true);\n  expect(send('a@example.com')).toBe(true);\n});\n"
+          },
           "status": "active"
         },
         {

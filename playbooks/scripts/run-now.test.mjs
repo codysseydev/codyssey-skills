@@ -1,6 +1,6 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lockName, UsageError, classifyLock, inspectLock } from './pick-up.mjs';
@@ -10,6 +10,17 @@ import {
   AGENT_LABEL, agentPlan, buildPlist, checkOwner, claudeArgs, dropComment, fillTemplate, installAgent, latestRunNowEvent,
   makeRunNowGh, ensureLaneLabels, parseArgs, runWrapper, summarizeInstall, tick, uninstallAgent,
 } from './run-now.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const T0 = Date.parse('2026-01-01T12:00:00Z');
 const H = 3600 * 1000;
@@ -39,7 +50,7 @@ const limitTranscript = (dir, runId, claimedAt, resetsAtMs) => {
 };
 
 function fake({ issues = {}, timelines = {}, ownerId = OWNER, projects, install = { exit: 0, stdout: '{"status":"installed","changed":["a","b"],"skipped":[]}', stderr: '' }, spawnThrows = false } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'runnow-home-'));
+  const home = makeTmp('runnow-home-');
   const stateDir = join(home, '.factory');
   mkdirSync(stateDir, { recursive: true });
   const codyssey = join(home, 'Code', 'GitHub', 'Codyssey');
@@ -670,7 +681,7 @@ test('the dispatcher pins the session: claim.json holds session_id and cwd, the 
 });
 
 test('findLimitStop reads the pinned transcript even though its first record is after the claim, and only that one', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pin-'));
+  const dir = makeTmp('pin-');
   const cwd = '/work/my.repo';
   const claimedAtMs = T0;
   pinnedTranscript(dir, cwd, 'sid-1', T0 + 9000, T0 + 2 * H);

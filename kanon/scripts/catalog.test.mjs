@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { render, renderView } = await import('./catalog.mjs');
+const { duplicateKeys, render, renderView } = await import('./catalog.mjs');
 const repoRoot = path.resolve(here, '..', '..');
 const script = path.join(here, 'catalog.mjs');
 const fixtures = path.join(here, 'fixtures');
@@ -164,6 +164,27 @@ test('entry with no keyword fails and names the file, the entry and its ID', (t)
   assert.ok(r.lines[0].includes(`sections[${s}].entries[${e}]`), r.out);
   assert.ok(r.lines[0].includes('(ORCH-005)'), r.out);
   assert.ok(r.lines[0].includes('"keyword"'), r.out);
+});
+
+test('a key repeated in one object fails check and names the file, the key and the line', (t) => {
+  const root = makeRoot(t);
+  const lines = read(root, ORCH_JSON).split('\n');
+  const at = lines.findIndex((l) => l.trim() === '"status": "active"');
+  lines.splice(at + 1, 0, lines[at]); // the repeat is line at + 2 (1-based)
+  lines[at] += ','; // the original was the last property of its entry, so the copy keeps the JSON valid
+  writeFileSync(path.join(root, ORCH_JSON), lines.join('\n'));
+  const r = run(root, 'check');
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.lines.length, 1, r.out);
+  assert.ok(r.lines[0].includes(ORCH_JSON), r.out);
+  assert.ok(r.lines[0].includes(`line ${at + 2}: duplicate key "status"`), r.out);
+});
+
+test('duplicateKeys finds a repeat in one object and not the same key elsewhere', () => {
+  assert.deepEqual(duplicateKeys('{"a":1,"a":2}'), [{ key: 'a', line: 1 }]);
+  assert.deepEqual(duplicateKeys('{"a":{"a":1},"b":[{"a":1},{"a":2}],"c":["a","a"]}'), []);
+  assert.deepEqual(duplicateKeys('{"s":"{\\"a\\":1,\\"a\\":2} \\\\","a":1}'), []);
+  assert.deepEqual(duplicateKeys('{\n"a":1,\n"b":2,\n"a":3\n}'), [{ key: 'a', line: 4 }]);
 });
 
 test('two entries sharing an ID in one file fail and name both entries', (t) => {
@@ -721,7 +742,7 @@ test('words and code spans of every converted family match its base fixture (cri
   assert.ok(convertedRows(root).some((row) => row.family === 'orchestration-di'));
   assert.deepEqual(baseFixtureProblems(root, fixtures, repoRoot), []);
   const base = readFileSync(path.join(fixtures, 'orchestration-di.base.md'), 'utf8');
-  assert.equal(spans(base).length, 87);
+  assert.equal(spans(base).length, 93);
 });
 
 test('a converted family with no base fixture is reported by name', (t) => {
@@ -828,7 +849,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 33);
+  assert.equal(families.length, 34);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -1097,6 +1118,46 @@ test('duplicate_of naming an entry in another family file passes', (t) => {
   writeJson(root, ORCH_JSON, cat);
   const r = run(root, 'check');
   assert.equal(r.status, 0, r.out);
+});
+
+const PROV = {
+  url: 'https://symfony.com/doc/current/rate_limiter.html',
+  quote: 'Symfony uses the token bucket algorithm',
+  package: 'symfony/rate-limiter 8.1+',
+};
+
+test('an entry with a valid provenance item passes check', (t) => {
+  const root = makeRoot(t);
+  const cat = readJson(root, ORCH_JSON);
+  find(cat, 'ORCH-005').entry.provenance = [PROV];
+  writeJson(root, ORCH_JSON, cat);
+  const r = run(root, 'check');
+  assert.equal(r.status, 0, r.out);
+});
+
+test('a provenance item missing package, or with an extra key, fails and names the entry', (t) => {
+  for (const bad of [{ url: PROV.url, quote: PROV.quote }, { ...PROV, note: 'x' }, { ...PROV, url: 'not a url' }]) {
+    const root = makeRoot(t);
+    const cat = readJson(root, ORCH_JSON);
+    const { s, e, entry } = find(cat, 'ORCH-005');
+    entry.provenance = [bad];
+    writeJson(root, ORCH_JSON, cat);
+    const r = run(root, 'check');
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.lines[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
+    assert.ok(r.lines[0].includes('provenance'), r.out);
+  }
+});
+
+test('a provenance item is not rendered into the reference, even with render_notes on', () => {
+  const cat = readJson(repoRoot, 'kanon/catalog/tooling.json');
+  assert.equal(cat.render_notes, true);
+  const before = render(cat).text;
+  const entry = cat.sections.flatMap((sec) => sec.entries).find((x) => x.id);
+  entry.provenance = [PROV];
+  const after = render(cat).text;
+  assert.equal(after, before);
+  assert.ok(!after.includes(PROV.quote));
 });
 
 test('audit fixture: the expected IDs are active rules and the diff holds the violation', () => {

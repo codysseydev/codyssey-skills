@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "bootstrap.py")
@@ -43,7 +43,8 @@ def fake(tmp, name, body):
 
 class BootstrapTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = tempfile.mkdtemp(prefix="bootstrap-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.brain_tpl = fake(self.tmp, "brain", FAKE_BRAIN)
         self.pack = fake(self.tmp, "pack", FAKE_PACK)
         self.root = os.path.join(self.tmp, "root")

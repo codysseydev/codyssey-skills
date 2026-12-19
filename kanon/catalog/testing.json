@@ -111,7 +111,10 @@
             ]
           },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -158,6 +161,41 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "TEST-018",
+          "family": "testing",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A test that asserts on a time-dependent value **MUST** freeze or fake the clock first (`freezeTime()` or `travelTo()`), never compare against a fresh `now()`.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep tests using `now()` or `Carbon::now()` in assertions without `freezeTime`, `travelTo` or `travel` in the same test.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Supporters-Only Library https://codyssey.dev/projects/build-a-supporters-only-library",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         },
@@ -295,7 +333,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every business-rule exception **MUST** have a test triggering it and asserting the HTTP status and message.",
+          "rule": "Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself.",
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
@@ -324,7 +362,8 @@
           "keyword": "MUST",
           "rule": "State transitions **MUST** be tested from every relevant source state, not just the happy one.",
           "sources": [
-            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
+            "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },

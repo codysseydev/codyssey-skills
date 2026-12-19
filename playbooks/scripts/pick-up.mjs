@@ -60,6 +60,12 @@
 // needs-pr-read is a skip label, except on a CLOSED issue that a merged PR closed: the owner merged
 // the PR, so the issue falls through to the archive logic (the archive run removes the label).
 //
+// A CLOSED plan-approved issue gets `archive` only when a PR that closed it merged. A closed issue
+// with no closing PR, or none merged (the owner closed it at a stop), is not eligible
+// (`closed with no merged closing PR`); a failed closing-PR read is not eligible either
+// (`closing PRs unreadable`, the next tick reads again). A closed parent (a `Children:` line) is
+// exempt: no PR closes a parent, so it keeps the Children: rule below.
+//
 // Child issues: an issue body may carry `Parent: owner/name#n` (a child) and `Children: #a, #b` (a
 // parent whose plan was split). An unparseable or multi-ref `Parent:` line makes an issue not
 // eligible, open or closed. A plan-approved issue with a `Children:` line is never implemented: while
@@ -328,12 +334,16 @@ export function byPickUpOrder(a, b) {
 // hasLock: boolean. depState: (ref) => 'OPEN' | 'CLOSED' | 'MERGED' | 'CLOSED_UNMERGED' | undefined.
 // buildsOn: (ref) => buildsOnVerdict result; it is called only for an open plan or implement issue with
 // a `Builds on:` line. An eligible result carries `builds_on` (see the header) for that path.
-// closedByMergedPr (optional): (issue) => boolean, true when a PR that closed the issue merged. It is
-// asked only for a CLOSED issue with `needs-pr-read`; true lifts that one skip label, so the issue
-// reaches the closed-issue logic below (archive or the Children: rule). The caller makes it true only
-// when no open old-flow archive PR (head branch factory/<n>-archive) exists for the issue. Absent or
-// false keeps the skip.
-export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closedByMergedPr }) {
+// closingPrMerged (optional): (issue) => true | false | undefined. true when a PR that closed the
+// issue merged, false when none did (no closing PR, or all closed unmerged), undefined when the read
+// failed. Asked only for a CLOSED plan-approved issue without a `Children:` line; absent reads as
+// undefined. true gives `archive`, false `closed with no merged closing PR`, undefined `closing PRs
+// unreadable`.
+// closedByMergedPr (optional): (issue) => boolean, true when a PR that closed the issue merged AND no
+// open old-flow archive PR (head branch factory/<n>-archive) exists. It is asked only for a CLOSED
+// issue with `needs-pr-read`; true lifts that one skip label, so the issue reaches the closed-issue
+// logic below. Absent or false keeps the skip.
+export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closingPrMerged, closedByMergedPr }) {
   const labels = labelNames(issue);
   if (!labels.includes('factory')) return { eligible: false, reason: 'missing label factory' };
   const assoc = issue.authorAssociation;
@@ -353,7 +363,11 @@ export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closed
   const closed = String(issue.state).toUpperCase() === 'CLOSED';
   if (closed) {
     if (!approved) return { eligible: false, reason: 'closed' };
-    return children.present ? childrenVerdict(children, depState) : { eligible: true, action: 'archive' };
+    if (children.present) return childrenVerdict(children, depState);
+    const merged = closingPrMerged?.(issue);
+    if (merged === true) return { eligible: true, action: 'archive' };
+    if (merged === false) return { eligible: false, reason: 'closed with no merged closing PR' };
+    return { eligible: false, reason: 'closing PRs unreadable' };
   }
   // An open issue that the post-merge check reopened for an owner answer. The dashboard removed
   // `needs-decision` (a skip label) once the owner answered, so the archive run reads the answer.
@@ -796,29 +810,49 @@ function evaluateRows(d, rows) {
     if (!buildsCache.has(key)) buildsCache.set(key, readBuildsOn(d, ref));
     return buildsCache.get(key);
   };
-  // True when a closing PR of the issue merged and no old-flow archive PR (factory/<n>-archive) is open.
-  // The archive lookup runs only after a merged closing PR. Any failure reads as false (the issue stays skipped).
+  // Whether a PR that closed the issue merged: true, false (none closed it, or none merged), or
+  // undefined (the closing-PR read failed, or no PR merged and one PR's state was unreadable).
+  // Cached per issue; only asked for a closed issue.
   const closingCache = new Map();
-  const closedByMergedPr = (issue, repo) => {
+  const closingPrMerged = (issue, repo) => {
     const key = `${repo}#${issue.number}`;
     if (!closingCache.has(key)) {
       let merged;
       try {
-        merged = d.gh.closingPrs(repo, issue.number).some((pr) => depState(pr) === 'MERGED')
-          && d.gh.openArchivePrs(repo, issue.number).length === 0;
+        const states = d.gh.closingPrs(repo, issue.number).map((pr) => depState(pr));
+        merged = states.includes('MERGED') ? true : states.includes(undefined) ? undefined : false;
       } catch {
-        merged = false;
+        merged = undefined;
       }
       closingCache.set(key, merged);
     }
     return closingCache.get(key);
   };
+  // Whether an old-flow archive PR (factory/<n>-archive) is open. A failed read reads as true, so the
+  // `needs-pr-read` skip stays. Cached per issue; asked only after a merged closing PR.
+  const archivePrCache = new Map();
+  const archivePrOpen = (issue, repo) => {
+    const key = `${repo}#${issue.number}`;
+    if (!archivePrCache.has(key)) {
+      let open;
+      try {
+        open = d.gh.openArchivePrs(repo, issue.number).length > 0;
+      } catch {
+        open = true;
+      }
+      archivePrCache.set(key, open);
+    }
+    return archivePrCache.get(key);
+  };
+  // Lifts the `needs-pr-read` skip: a closing PR merged and no old-flow archive PR is open.
+  const closedByMergedPr = (issue, repo) => closingPrMerged(issue, repo) === true && !archivePrOpen(issue, repo);
   return rows.map((r) => ({
     ...r,
     result: evaluateIssue(r.issue, r.repo, {
       hasLock: existsSync(lockPath(d, r.repo, r.issue.number)),
       depState,
       buildsOn,
+      closingPrMerged: (issue) => closingPrMerged(issue, r.repo),
       closedByMergedPr: (issue) => closedByMergedPr(issue, r.repo),
     }),
   }));

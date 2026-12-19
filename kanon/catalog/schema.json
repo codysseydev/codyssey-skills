@@ -34,6 +34,16 @@
         "note": { "$ref": "#/$defs/line" }
       }
     },
+    "provenance_item": {
+      "type": "object",
+      "required": ["url", "quote", "package"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "pattern": "^https://\\S+$" },
+        "quote": { "type": "string", "pattern": "\\S" },
+        "package": { "type": "string", "pattern": "\\S" }
+      }
+    },
     "entry": {
       "type": "object",
       "required": ["id", "family", "scope", "keyword", "rule", "status"],
@@ -86,6 +96,7 @@
           }
         },
         "sources": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },
+        "provenance": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/provenance_item" } },
         "lane_note": { "type": "string", "pattern": "\\S" },
         "duplicate_of": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
         "status": { "enum": ["active", "candidate", "deprecated"] }

@@ -311,9 +311,48 @@ function locate(catalog, errorPath) {
   return { where: pathText(errorPath), rest: [] };
 }
 
+// Keys that repeat a key already seen in the same object, found in the raw text of valid JSON.
+// A JSON.parse reviver cannot see them: the parser has already dropped all but the last copy.
+export function duplicateKeys(text) {
+  const stack = []; // one Set of keys per open object, null per open array
+  const found = [];
+  let line = 1;
+  let afterOpenOrComma = false; // true where an object key may start
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\n') line++;
+    else if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      const keys = stack[stack.length - 1];
+      if (keys && afterOpenOrComma) {
+        const key = JSON.parse(text.slice(i, j + 1));
+        if (keys.has(key)) found.push({ key, line });
+        keys.add(key);
+      }
+      i = j;
+      afterOpenOrComma = false;
+    } else if (c === '{' || c === '[') {
+      stack.push(c === '{' ? new Set() : null);
+      afterOpenOrComma = c === '{';
+    } else if (c === '}' || c === ']') {
+      stack.pop();
+      afterOpenOrComma = false;
+    } else if (c === ',') afterOpenOrComma = stack[stack.length - 1] instanceof Set;
+  }
+  return found;
+}
+
 function readJson(file, problems, label) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    const text = readFileSync(file, 'utf8');
+    const value = JSON.parse(text);
+    for (const { key, line } of duplicateKeys(text)) {
+      problems.push(
+        `${label}: line ${line}: duplicate key "${key}" in one object; JSON.parse keeps only the last, and a tool that rewrites the file drops the other`
+      );
+    }
+    return value;
   } catch (error) {
     problems.push(`${label}: cannot read as JSON: ${error.message}`);
     return undefined;

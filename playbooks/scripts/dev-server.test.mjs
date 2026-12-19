@@ -1,15 +1,15 @@
-import test, { mock } from 'node:test';
+import test, { after, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { syncBuiltinESMExports } from 'node:module';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { lockName } from './pick-up.mjs';
 import {
-  LockTimeoutError, RefusedError, UsageError, cmdLock, cmdRelease, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
+  LOOKUP_TIMEOUT_MS, LockTimeoutError, RefusedError, UsageError, cmdLock, cmdRelease, descendsFrom, isLauncher, isNeverKill, cmdReap, cmdStart, cmdStop, isInside, isLiveClaim, isNodeFamily, killTree,
   lockMatchesWorktree, main, makeSys, parseArgs, parseLsofCwd, parseLsofPids, parsePs, takeOverStale, TAKEOVER_MUTEX_MS, TAKEOVER_POLL_MS,
 } from './dev-server.mjs';
 
@@ -61,7 +61,15 @@ function fakeWorld({ table = REAL_TREE, listening = { 3000: [102] }, cwds = { 10
   return w;
 }
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'dev-server-test-'));
+// Every folder tmp() makes goes in madeFolders. The last `after` of the file removes them (see after(cleanup)
+// below), also when a test fails. A scenario that starts a server also tracks its root with trackRoot(), so
+// cleanup() reads the pids from the root before the folder is removed.
+const madeFolders = [];
+const tmp = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dev-server-test-'));
+  madeFolders.push(dir);
+  return dir;
+};
 const opts = (over = {}) => ({
   port: 3000, timeoutS: 5, graceMs: 1000, worktrees: WT_ROOT, locks: '/nonexistent', ports: '/nonexistent', command: ['pnpm', 'dev'], ...over,
 });
@@ -216,6 +224,52 @@ test('start kills what it spawned and fails when the port never listens', async 
   assert.ok(w.kills.some(([p]) => p === 800));
   assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
   rmSync(evidence, { recursive: true });
+});
+
+test('#309: start kills the spawned process group and rethrows when a lookup times out after the spawn', async () => {
+  for (const stubbornGroup of [false, true]) {
+    const w = fakeWorld({ listening: {} });
+    const timeout = new RefusedError('lookup-timeout', { command: 'lsof -nP', timeout_s: 60 });
+    let group = true;
+    w.sys.spawnDetached = (command) => {
+      w.table.push({ pid: 800, ppid: 1, command: command.join(' ') });
+      return { pid: 800, error: undefined };
+    };
+    // The group is a negative pid: the fake keeps it alive after SIGTERM when stubborn.
+    w.sys.kill = (pid, signal) => {
+      w.kills.push([pid, signal]);
+      if (pid === -800 && (signal === 'SIGKILL' || !stubbornGroup)) group = false;
+    };
+    w.sys.alive = (pid) => (pid === -800 ? group : true);
+    // Lookups before the spawn (stop, takeover) succeed; the first one after it times out.
+    let spawnedYet = false;
+    const spawn = w.sys.spawnDetached;
+    w.sys.spawnDetached = (...args) => { spawnedYet = true; return spawn(...args); };
+    w.sys.listeners = () => { if (spawnedYet) throw timeout; return []; };
+    const evidence = tmp();
+    await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' })), (e) => e === timeout);
+    assert.deepEqual(w.kills, stubbornGroup ? [[-800, 'SIGTERM'], [-800, 'SIGKILL']] : [[-800, 'SIGTERM']]);
+    assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+    rmSync(evidence, { recursive: true });
+  }
+});
+
+test('#309: a failing group kill does not replace the lookup-timeout error, and an unknown pid skips the kill', async () => {
+  const timeout = new RefusedError('lookup-timeout', {});
+  for (const pid of [800, undefined]) {
+    const w = fakeWorld({ listening: {} });
+    w.sys.spawnDetached = () => ({ pid, error: undefined });
+    w.sys.kill = (p, signal) => { w.kills.push([p, signal]); throw new Error('EPERM'); };
+    // Lookups before the spawn (stop, takeover) succeed; the first one after it times out.
+    let spawnedYet = false;
+    const spawn = w.sys.spawnDetached;
+    w.sys.spawnDetached = (...args) => { spawnedYet = true; return spawn(...args); };
+    w.sys.listeners = () => { if (spawnedYet) throw timeout; return []; };
+    const evidence = tmp();
+    await assert.rejects(cmdStart(w.sys, opts({ evidence, worktree: '/wt/run' })), (e) => e === timeout);
+    assert.deepEqual(w.kills, pid ? [[-800, 'SIGTERM']] : []);
+    rmSync(evidence, { recursive: true });
+  }
 });
 
 test('stop with no state file or only dead pids is a no-op', async () => {
@@ -562,9 +616,68 @@ const freePort = () => new Promise((res, rej) => {
 });
 
 const cli = (args, factoryHome) => {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_HOME: factoryHome } });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 180_000, env: { ...process.env, FACTORY_HOME: factoryHome } });
   return { code: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : undefined, err: r.stderr };
 };
+
+// Everything a real-process test starts or creates is recorded here. cleanup() runs when a scenario ends,
+// by return or by a throwing assertion, and once more when the file ends.
+// A pid is stored with the command line it had when it was recorded, and is signalled only while it still has it.
+const trackedPids = new Map();
+const trackedRoots = new Set();
+const commandOf = (pid) => {
+  const r = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+};
+const record = (pid, command) => {
+  if (Number.isInteger(pid) && pid > 1 && !trackedPids.has(pid)) trackedPids.set(pid, command ?? commandOf(pid));
+};
+const track = (...pids) => { for (const pid of pids) record(pid); };
+const trackRoot = (dir) => { trackedRoots.add(dir); return dir; };
+const present = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+// The [pid, command] pairs that `start` wrote to dev-server.json in the folder or in a folder one level below it.
+// The command is undefined when the file has none for that pid.
+function statePids(dir) {
+  let names = [];
+  try { names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* no such folder */ }
+  const pids = [];
+  for (const file of [join(dir, 'dev-server.json'), ...names.map((n) => join(dir, n, 'dev-server.json'))]) {
+    try {
+      const state = JSON.parse(readFileSync(file, 'utf8'));
+      for (const pid of state.pids) pids.push([pid, state.commands?.[pid] || undefined]);
+    } catch { /* no state file, or not readable */ }
+  }
+  return pids;
+}
+
+// Never throws, so it cannot hide the failure that made a scenario end early.
+function cleanup() {
+  for (const dir of trackedRoots) {
+    try { for (const [pid, command] of statePids(dir)) record(pid, command); } catch { /* nothing more to find */ }
+  }
+  for (const [pid, command] of trackedPids) {
+    if (command === undefined || !present(pid) || commandOf(pid) !== command) continue;
+    for (const target of [-pid, pid]) {
+      try { process.kill(target, 'SIGKILL'); } catch { /* already gone, or not ours */ }
+    }
+  }
+  for (const dir of trackedRoots) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`cleanup could not remove ${dir}: ${e.message}`); }
+  }
+  trackedPids.clear();
+  trackedRoots.clear();
+}
+after(cleanup);
+// Registered after after(cleanup), so it runs last: cleanup() needs the roots to read dev-server.json from,
+// and node:test skips the later `after` hooks when one throws. Each removal has its own try/catch, so one
+// folder that cannot be removed neither stops the others nor hides a test result.
+after(() => {
+  for (const dir of madeFolders) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch (e) { console.error(`cleanup could not remove ${dir}: ${e.message}`); }
+  }
+  madeFolders.length = 0;
+});
 
 // The parent node process spawns a child that listens, so the tree has a parent and a listener child.
 const SERVER = `
@@ -573,75 +686,226 @@ spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('
 setInterval(() => {}, 1e6);
 `;
 
-test('integration: start, take over, stop and reap against real node processes', async () => {
+// failAt names where the scenario throws on purpose: 'before-start', 'before-track' or 'after-start'.
+async function runScenario({ failAt, seen = {} } = {}) {
   const port = await freePort();
-  const root = tmp();
-  const worktree = join(root, 'wt');
-  const evidence = join(root, 'evidence');
-  mkdirSync(worktree);
-  // A script named pnpm.cjs makes the parent node process a launcher, like `node .../pnpm.cjs exec next dev`.
-  const launcher = join(root, 'pnpm.cjs');
-  writeFileSync(launcher, SERVER);
-  process.env.PORT = String(port);
-  const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
-  const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
+  const root = trackRoot(tmp());
+  try {
+    const worktree = join(root, 'wt');
+    const evidence = join(root, 'evidence');
+    mkdirSync(worktree);
+    // A script named pnpm.cjs makes the parent node process a launcher, like `node .../pnpm.cjs exec next dev`.
+    const launcher = join(root, 'pnpm.cjs');
+    writeFileSync(launcher, SERVER);
+    process.env.PORT = String(port);
+    Object.assign(seen, { port, root });
+    const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
+    const failHere = (point) => {
+      if (failAt !== point) return;
+      seen.aliveAtFailure = [seen.outsiderPid, ...(seen.startedPids ?? [])].filter(alive);
+      throw new Error(`forced failure at ${point}`);
+    };
+    const common = ['--worktree', worktree, '--evidence', evidence, '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees')];
 
-  // 1. A server the factory did not start holds the port: start takes it over.
-  const outsider = spawnSync(process.execPath, ['-e', `
-    const { spawn } = require('node:child_process');
-    const c = spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('x')).listen(Number(process.env.PORT),'127.0.0.1');setInterval(()=>{},1e6)"], { detached: true, stdio: 'ignore' });
-    c.unref(); console.log(c.pid);`], { encoding: 'utf8' });
-  const outsiderPid = Number(outsider.stdout.trim());
-  for (let i = 0; i < 50 && !makeSys().listeners(port).length; i += 1) await new Promise((r) => setTimeout(r, 100));
-  assert.ok(alive(outsiderPid), 'outsider server runs');
+    // 1. A server the factory did not start holds the port: start takes it over.
+    const outsider = spawnSync(process.execPath, ['-e', `
+      const { spawn } = require('node:child_process');
+      const c = spawn(process.execPath, ['-e', "require('node:http').createServer((q,r)=>r.end('x')).listen(Number(process.env.PORT),'127.0.0.1');setInterval(()=>{},1e6)"], { detached: true, stdio: 'ignore' });
+      c.unref(); console.log(c.pid);`], { encoding: 'utf8' });
+    const outsiderPid = Number(outsider.stdout.trim());
+    seen.outsiderPid = outsiderPid;
+    track(outsiderPid);
+    for (let i = 0; i < 50 && !(await makeSys().listeners(port)).length; i += 1) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(alive(outsiderPid), 'outsider server runs');
+    failHere('before-start');
 
-  const started = cli(['start', ...common, '--', process.execPath, launcher], root);
-  assert.equal(started.code, 0, started.err);
-  assert.equal(started.out.took_over.length, 1);
-  assert.equal(started.out.took_over[0].pid, outsiderPid);
-  assert.equal(alive(outsiderPid), false, 'outsider is gone');
-  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
-  const state = JSON.parse(readFileSync(join(evidence, 'dev-server.json'), 'utf8'));
-  assert.ok(state.pids.length >= 2, 'parent and listener recorded');
-  assert.ok(existsSync(join(evidence, 'dev-server.log')));
-  assert.equal(JSON.parse(readFileSync(join(evidence, 'dev-server-takeover.json'), 'utf8'))[0].pid, outsiderPid);
+    const started = cli(['start', ...common, '--', process.execPath, launcher], root);
+    assert.equal(started.code, 0, started.err);
+    seen.startedPids = started.out.pids;
+    failHere('before-track');
+    track(...started.out.pids);
+    failHere('after-start');
+    assert.equal(started.out.took_over.length, 1);
+    assert.equal(started.out.took_over[0].pid, outsiderPid);
+    assert.equal(alive(outsiderPid), false, 'outsider is gone');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+    const state = JSON.parse(readFileSync(join(evidence, 'dev-server.json'), 'utf8'));
+    assert.ok(state.pids.length >= 2, 'parent and listener recorded');
+    assert.ok(existsSync(join(evidence, 'dev-server.log')));
+    assert.equal(JSON.parse(readFileSync(join(evidence, 'dev-server-takeover.json'), 'utf8'))[0].pid, outsiderPid);
 
-  // 2. Reap leaves it alone: its cwd is outside the factory worktrees root.
-  const reaped = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
-  assert.equal(reaped.code, 0);
-  assert.deepEqual(reaped.out.reaped, []);
-  assert.ok(state.pids.every(alive), 'still running after reap');
+    // 2. Reap leaves it alone: its cwd is outside the factory worktrees root.
+    const reaped = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
+    assert.equal(reaped.code, 0);
+    assert.deepEqual(reaped.out.reaped, []);
+    assert.ok(state.pids.every(alive), 'still running after reap');
 
-  // 3. Stop kills the whole tree and frees the port.
-  const stopped = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
-  console.log('integration stop output:', JSON.stringify(stopped.out));
-  assert.equal(stopped.code, 0, stopped.err);
-  assert.deepEqual(stopped.out.stopped.sort(), [...state.pids].sort());
-  for (const p of state.pids) assert.equal(alive(p), false, `pid ${p} gone`);
-  assert.deepEqual(makeSys().listeners(port), []);
-  assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
+    // 3. Stop kills the whole tree and frees the port.
+    const stopped = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
+    console.log('integration stop output:', JSON.stringify(stopped.out));
+    assert.equal(stopped.code, 0, stopped.err);
+    assert.deepEqual(stopped.out.stopped.sort(), [...state.pids].sort());
+    for (const p of state.pids) assert.equal(alive(p), false, `pid ${p} gone`);
+    assert.deepEqual(await makeSys().listeners(port), []);
+    assert.equal(existsSync(join(evidence, 'dev-server.json')), false);
 
-  // 4. Stop again is a no-op.
-  const again = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
-  assert.equal(again.code, 0);
-  assert.deepEqual(again.out, { ok: true, stopped: [] });
+    // 4. Stop again is a no-op.
+    const again = cli(['stop', '--evidence', evidence, '--port', String(port)], root);
+    assert.equal(again.code, 0);
+    assert.deepEqual(again.out, { ok: true, stopped: [] });
 
-  // 5. Reap kills a leftover inside the factory worktrees root.
-  const fwt = join(root, 'factory-worktrees', 'codyssey-frontend-1040');
-  mkdirSync(fwt, { recursive: true });
-  const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher], root);
-  assert.equal(left.code, 0, left.err);
-  const leftPids = left.out.pids;
-  const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
-  console.log('integration reap output:', JSON.stringify(reaped2.out));
-  assert.equal(reaped2.code, 0);
-  assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
-  assert.ok(leftPids.length >= 2, 'launcher and listener both reaped');
-  for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
-  assert.deepEqual(makeSys().listeners(port), []);
+    // 5. Reap kills a leftover inside the factory worktrees root.
+    const fwt = join(root, 'factory-worktrees', 'codyssey-frontend-1040');
+    mkdirSync(fwt, { recursive: true });
+    const left = cli(['start', '--worktree', fwt, '--evidence', join(root, 'e2'), '--port', String(port), '--timeout', '30', '--worktrees', join(root, 'factory-worktrees'), '--', process.execPath, launcher], root);
+    assert.equal(left.code, 0, left.err);
+    const leftPids = left.out.pids;
+    track(...leftPids);
+    const reaped2 = cli(['reap', '--port', String(port), '--worktrees', join(root, 'factory-worktrees'), '--locks', join(root, 'locks')], root);
+    console.log('integration reap output:', JSON.stringify(reaped2.out));
+    assert.equal(reaped2.code, 0);
+    assert.deepEqual(reaped2.out.reaped.sort(), [...leftPids].sort());
+    assert.ok(leftPids.length >= 2, 'launcher and listener both reaped');
+    for (const p of leftPids) assert.equal(alive(p), false, `pid ${p} gone after reap`);
+    assert.deepEqual(await makeSys().listeners(port), []);
+  } finally {
+    delete process.env.PORT;
+    cleanup();
+  }
+}
 
-  rmSync(root, { recursive: true, force: true });
-  delete process.env.PORT;
+test('integration: start, take over, stop and reap against real node processes', () => runScenario(), { timeout: 600_000 });
+
+for (const point of ['before-start', 'before-track', 'after-start']) {
+  test(`#344: a scenario that throws ${point} leaves no process, listener or temp folder behind`, async () => {
+    const seen = {};
+    try {
+      await assert.rejects(runScenario({ failAt: point, seen }), { message: `forced failure at ${point}` });
+      const live = point === 'before-start' ? [seen.outsiderPid] : seen.startedPids;
+      assert.deepEqual([...seen.aliveAtFailure].sort(), [...live].sort(), 'the pids were running when the scenario threw');
+      assert.ok(live.length > 0);
+      // A killed process can stay visible for a moment until init reaps it.
+      for (const pid of live) {
+        for (let i = 0; i < 50 && present(pid); i += 1) await new Promise((r) => setTimeout(r, 100));
+        assert.equal(present(pid), false, `pid ${pid} is gone`);
+      }
+      assert.deepEqual(await makeSys().listeners(seen.port), []);
+      assert.equal(existsSync(seen.root), false, 'temp root is removed');
+    } finally {
+      cleanup();
+    }
+  }, { timeout: 600_000 });
+}
+
+test('#344: cleanup leaves a pid alone when its command line is no longer the recorded one', async () => {
+  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  try {
+    track(child.pid);
+    trackedPids.set(child.pid, 'a command this pid did not have when it was recorded');
+    cleanup();
+    // A signalled child would exit within this time.
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(child.exitCode, null);
+    assert.equal(child.signalCode, null, 'the pid was not signalled');
+    assert.equal(trackedPids.size, 0, 'the registry is emptied');
+  } finally {
+    child.kill('SIGKILL');
+  }
+});
+
+test('#344: cleanup reports a folder it cannot remove and does not throw', { skip: process.getuid?.() === 0 && 'root can remove files inside a read-only folder' }, () => {
+  const parent = tmp();
+  const stuck = trackRoot(join(parent, 'stuck'));
+  mkdirSync(stuck);
+  writeFileSync(join(stuck, 'file'), 'x');
+  const errors = mock.method(console, 'error', () => {});
+  try {
+    chmodSync(parent, 0o500);
+    assert.doesNotThrow(cleanup);
+    assert.match(String(errors.mock.calls[0]?.arguments[0]), /cleanup could not remove .*stuck/);
+  } finally {
+    errors.mock.restore();
+    chmodSync(parent, 0o700);
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+// A lookup binary that ignores SIGTERM and never returns, plus one that exits 1 with no output.
+// The stuck script writes its pid to <script>.pid so the test can check it and clean it up.
+function stubBinary(name, body) {
+  const file = join(tmp(), name);
+  writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+const STUCK = 'trap "" TERM\necho $$ > "$0.pid"\nwhile true; do sleep 1; done';
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function withStuck(fn) {
+  const bin = stubBinary('stuck', STUCK);
+  try {
+    return await fn(bin);
+  } finally {
+    try {
+      const pid = Number(readFileSync(`${bin}.pid`, 'utf8'));
+      // The shell and its current sleep child both need to go.
+      spawnSync('pkill', ['-KILL', '-P', String(pid)]);
+      process.kill(pid, 'SIGKILL');
+    } catch { /* never started or already gone */ }
+  }
+}
+
+test('#309: a lookup that never returns is abandoned and refused as lookup-timeout', async () => {
+  assert.equal(LOOKUP_TIMEOUT_MS, 60_000);
+  await withStuck(async (bin) => {
+    const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 300 });
+    for (const [label, call] of [['listeners', () => sys.listeners(3000)], ['cwdOf', () => sys.cwdOf(123)], ['ps', () => sys.ps()]]) {
+      const t0 = Date.now();
+      await assert.rejects(call(), (e) => {
+        assert.ok(e instanceof RefusedError, `${label} rejects with RefusedError`);
+        assert.equal(e.reason, 'lookup-timeout');
+        assert.equal(e.detail.timeout_s, 0.3);
+        assert.ok(e.detail.command.startsWith(bin), e.detail.command);
+        return true;
+      });
+      assert.ok(Date.now() - t0 < 3000, `${label} returned promptly`);
+    }
+    const stuckPid = Number(readFileSync(`${bin}.pid`, 'utf8'));
+    assert.ok(pidAlive(stuckPid), 'the stuck child is abandoned, not waited for');
+  });
+});
+
+test('#309: the lookup command line is reported', async () => {
+  await withStuck(async (bin) => {
+    const sys = makeSys({ lsof: bin, lookupTimeoutMs: 100 });
+    await assert.rejects(sys.listeners(3000), (e) => {
+      assert.equal(e.detail.command, `${bin} -nP -iTCP:3000 -sTCP:LISTEN -Fp`);
+      return true;
+    });
+  });
+});
+
+test('#309: a non-zero exit with no output is still "nothing found", not an error', async () => {
+  const bin = stubBinary('nomatch', 'exit 1');
+  const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 5000 });
+  assert.deepEqual(await sys.listeners(3000), []);
+  assert.equal(await sys.cwdOf(1), undefined);
+  assert.deepEqual(await sys.ps(), []);
+});
+
+test('#309: a lookup binary that cannot start gives an empty result', async () => {
+  const sys = makeSys({ lsof: join(tmp(), 'missing'), lookupTimeoutMs: 5000 });
+  assert.deepEqual(await sys.listeners(3000), []);
+});
+
+test('#309: reap and stop reject with lookup-timeout instead of reporting the port free', async () => {
+  await withStuck(async (bin) => {
+    const sys = makeSys({ lsof: bin, ps: bin, lookupTimeoutMs: 300 });
+    const dir = tmp();
+    await assert.rejects(main(['reap', '--worktrees', dir, '--locks', dir], sys, { HOME: '/h' }), (e) => e instanceof RefusedError && e.reason === 'lookup-timeout');
+    const evidence = tmp();
+    writeFileSync(join(evidence, 'dev-server.json'), JSON.stringify({ pids: [], commands: {}, cwd: dir }));
+    await assert.rejects(main(['stop', '--evidence', evidence], sys, { HOME: '/h' }), (e) => e instanceof RefusedError && e.reason === 'lookup-timeout');
+  });
 });
 
 test('main wires the commands through an injected system', async () => {

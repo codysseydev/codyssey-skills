@@ -34,7 +34,7 @@ _build/
 notes/
 ```
 
-`_build/` is for your own helper files: a generator script, the digest, reader groups, drafts. `notes/` holds the reader notes (step 3). `check-overlay.py` never reads either, and `place` and `load` copy neither: they place only `.ai/kanon.yml`, `.ai/rules/project/*.md` and the report.
+`_build/` is for your own helper files: a generator script, the digest, reader groups, drafts. `notes/` holds the reader notes (step 3). `check-overlay.py` never reads `_build/` or the notes `.md` files, only `notes/*.reads.json` (step 3), and `place` and `load` copy neither: they place only `.ai/kanon.yml`, `.ai/rules/project/*.md` and the report.
 
 ## Git on the client repo
 
@@ -76,14 +76,15 @@ When the listed files are more than one agent can hold in context, which is most
 
 1. Make the groups. Follow the kinds in `sources` and `siblings` (instructions, docs, linters with CI and scripts, framework config, architecture tests, sibling kinds). Use `sizes` from `inventory.json` to cut each group to about 100 KB of listed bytes, and split a large kind again. Write each group's paths to `<work>/_build/groups/<group>.txt`, one repo-relative path per line.
 2. Launch readers in batches of at most 5, and start the next batch when one finishes. A launch past the concurrent limit is refused (20 readers launched in one message had 17 refused), so never queue more than 5. One reader gets a `git` group: the commit and branch lists, built from `commit_subjects` and `branches` in `inventory.json` and written to `<work>/_build/groups/git.txt`, since those lists are not file paths.
-3. Give each reader its group file, the repo path, the `read_at` commit, `references/reading.md` and its notes path `<work>/notes/<group>.md`. A reader reads only the paths of its group, runs every git command as `git --no-optional-locks`, and writes one line per finding to its notes file, in this one format:
+3. Give each reader its group file, the repo path, the `read_at` commit, `references/reading.md` and its notes path `<work>/notes/<group>.md` and its reads path `<work>/notes/<group>.reads.json`. A reader reads only the paths of its group, runs every git command as `git --no-optional-locks`, writes one line per finding to its notes file, and writes the reads file: a JSON array of the repo-relative path of every file it read (for example `["app/Models/User.php", "tests/UserTest.php"]`). The notes file uses this one format:
 
    ```
    <path>:<line> | "<quote>" | <the convention, in one sentence>
    ```
 
    The quote follows the report's quote rules (`references/standards-report.md`): at least 3 characters that are not spaces, and no `"`, `|` or backtick. For a git-history finding the path is `commit:<sha>` or `branch:<name>`, and a `branch:` finding has no quote.
-4. A reader returns only its notes path and the number of findings. It does not return the notes: they would fill your context, and the files already hold them.
+   The `git` reader reads no files, so it writes no reads file.
+4. A reader returns only its notes path, its reads path (none for the `git` reader) and the number of findings. It does not return the notes: they would fill your context, and the files already hold them.
 
 Write the report and the overlay from the notes files, and check a citation against the file before you rely on it. Give each finding the Source of its group: `written down` for instructions and docs, `configured` for linters, CI, scripts, framework config and architecture tests, `pattern in code` for siblings.
 
@@ -101,10 +102,10 @@ Start from the digest, not from the reference files. It prints every rule ID of 
 python3 <skill dir>/scripts/catalog-digest.py --framework <laravel|symfony|nextjs> --work <work> --repo <repo> > <work>/_build/kanon-digest.txt
 ```
 
-Open a reference file (named in `catalog/families.json`) only for a rule whose digest line is not enough to decide the effect. Name each Kanon rule by its ID. A convention that matches rules in several families gets one overlay entry per rule ID, each with its own evidence (`references/overlay.md`). For each convention pick one effect: `adopt`, `change`, `off`, or `project-only` when the Kanon has no rule for it. Write three outputs into the work folder:
+Open a reference file (named in `catalog/families.json`) only for a rule whose digest line is not enough to decide the effect. Name each Kanon rule by its ID. A convention that matches rules in several families gets one overlay entry per rule ID, each with its own evidence (`references/overlay.md`). For each convention pick one effect: `adopt`, `change`, `off`, or `project-only` when the Kanon has no rule for it. Write an `off` entry only for a rule that a note line contradicts, and cite that line as its evidence. A rule the notes never touch gets no entry. Write three outputs into the work folder:
 
 - `standards-report.md`, following `references/standards-report.md`.
-- `.ai/kanon.yml`, following `references/overlay.md`. Write `mode: project-first`. Quote `'off'`.
+- `.ai/kanon.yml`, following `references/overlay.md`. Write `mode: project-first` and `ai_policy: required` on the next line. Quote `'off'`.
 - `.ai/rules/project/<topic>.md` for each `change`, and for each `project-only` convention the code shows but nothing writes down.
 
 ## Step 5: check
@@ -113,7 +114,7 @@ Open a reference file (named in `catalog/families.json`) only for a rule whose d
 python3 <skill dir>/scripts/check-overlay.py --work <work> --repo <repo>
 ```
 
-It prints `ok` or every problem with where it is. Fix the drafts and rerun until it exits 0. It proves the overlay matches the schema, every entry names a real Kanon rule, every citation resolves in the repo at `read_at` and names a path the inventory lists there, and the report and the overlay agree. It recomputes that list from the repo and does not trust the lists in `inventory.json`. It also proves that every instruction file at `Read at` is cited in a report row or named under `## Read, no convention`, so a rule file cannot go unread without the report saying so. It cannot prove a convention is right, so review the rows you are least sure of.
+It prints `ok` or every problem with where it is. Fix the drafts and rerun until it exits 0. It proves the overlay matches the schema, every entry names a real Kanon rule, every citation resolves in the repo at `read_at` and names a path the inventory lists there, and the report and the overlay agree. It recomputes that list from the repo and does not trust the lists in `inventory.json`. It checks `n of m` against what the readers read: `m` may not exceed the code files, in the folders the row cites, that `notes/*.reads.json` lists. That is a ceiling by the files read. It cannot catch an `m` that is too low, because a row may count a subset of the files read. Every path in a reads file must be one the inventory lists at `Read at`, and a `pattern in code` row with `n of m` fails when `notes/` holds no reads file. It trusts a reads file to list what the reader read, so it proves the row matches the reads files, not that a reader read every file it lists. It also proves that every instruction file at `Read at` is cited in a report row or named under `## Read, no convention`, so a rule file cannot go unread without the report saying so. It cannot prove a convention is right, so review the rows you are least sure of.
 
 ## Step 6: place
 
@@ -129,4 +130,4 @@ The script reruns the policy check and the overlay check, then reads `commit_ai_
 - `no`: it writes nothing under the repo. The files stay in the work folder. Its `next` line holds the `load` command with absolute paths. Tell the owner that running it copies the overlay into the working tree and adds two lines to `.git/info/exclude`, so `git status` stays empty. `load` stops when a target path is committed at `HEAD`, already exists with other content, or sits behind a symlink or a file, when `info/exclude` or its folder is a symlink, and when the record says `yes`.
 - Exit 1: the record, the overlay check or a branch of that name blocks. Report it.
 
-When the overlay lands on origin/main, the repo is project-first, and factory runs on it stop on `record` until the owner's registry has an entry for the client. Tell the owner.
+When the overlay lands on origin/main, `ai_policy: required` marks the repo as a client repo, and factory runs on it stop on `record` until the owner's registry has an entry for the client. `mode: project-first` only makes the project's rule win in the Kanon audits. Tell the owner.

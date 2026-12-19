@@ -191,6 +191,88 @@ class PatternInCodeCount(Golden):
                 self.assertNotRegex(row["convention"], r"\d+ of \d+")
 
 
+class ReadsFile(Golden):
+    """m of `n of m` may not exceed the code files in the cited folders that the readers listed in notes/*.reads.json."""
+    READS = "notes/tests.reads.json"
+    FIRST = "tests/Orders/CreateOrderHandlerTest.php"
+    ROW = "(1 of 1 test files)"
+
+    def more_tests(self, *names):
+        for name in names:
+            put(self.repo, f"tests/Orders/{name}Test.php", f"<?php\nclass {name}Test {{}}\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "test: more order tests")
+        self.info["read_at"] = git(self.repo, "rev-parse", "HEAD")
+        self.work = self.work_for(self.repo, self.info)
+        return [f"tests/Orders/{name}Test.php" for name in names]
+
+    def reads(self, paths, name="tests"):
+        put(self.work, f"notes/{name}.reads.json", json.dumps(paths))
+
+    def test_the_golden_work_folder_holds_a_reads_file(self):
+        self.assertEqual(json.loads(read(self.work, self.READS)), [self.FIRST])
+
+    def test_a_total_below_the_files_read_passes(self):
+        """A row may count a subset of the files read: three test files read, the row says `2 of 2`."""
+        extra = self.more_tests("Cancel", "Refund")
+        self.reads([self.FIRST, *extra])
+        self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_an_overstated_total_at_the_ceiling_fails(self):
+        """The folder holds two code files, which is the ceiling, but the readers read one."""
+        self.more_tests("Cancel")
+        self.reads([self.FIRST])
+        self.edit("standards-report.md", self.ROW, "(1 of 2 test files)")
+        self.assertProblem("n of m", "m = 2", "1 code file", "reads.json")
+
+    def test_a_total_that_matches_the_files_read_passes(self):
+        extra = self.more_tests("Cancel")
+        self.reads([self.FIRST, *extra])
+        self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_reads_files_of_several_readers_are_added_up(self):
+        extra = self.more_tests("Cancel")
+        self.reads([self.FIRST], "tests")
+        self.reads(extra, "more-tests")
+        self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_a_read_path_outside_the_cited_folders_is_not_counted(self):
+        self.reads([self.FIRST, "app/Orders/CreateOrderHandler.php"])
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_no_reads_file_with_a_count_row_fails(self):
+        os.remove(os.path.join(self.work, self.READS))
+        self.assertProblem("n of m", "reads.json")
+
+    def test_a_row_without_a_count_needs_no_reads_file(self):
+        os.remove(os.path.join(self.work, self.READS))
+        self.edit("standards-report.md", " " + self.ROW, "")
+        self.assertProblem("n of m", "pattern in code")
+        self.assertNotIn("reads.json", self.problems())
+
+    def test_a_read_path_the_inventory_does_not_list_fails(self):
+        for path in ("tests/Orders/NoSuchTest.php", "app/Legacy/OldBilling.php", "composer.lock"):
+            with self.subTest(path=path):
+                self.reads([self.FIRST, path])
+                self.assertProblem(self.READS, path, "not a path the inventory lists at Read at")
+
+    def test_a_malformed_reads_file_is_a_problem_not_a_traceback(self):
+        for content in ("{not json", '{"a": 1}', '["a", 1]', '"tests/a.php"'):
+            with self.subTest(content=content):
+                put(self.work, self.READS, content)
+                code, out, err = run_script("check-overlay.py", "--work", self.work, "--repo", self.repo, "--kanon-root", REPO_ROOT)
+                self.assertEqual((code, err), (1, ""), out)
+                self.assertIn(self.READS, out)
+                self.assertIn("JSON array of strings", out)
+
+
 class SiblingTotal(TempDirs):
     """m of `n of m` is bounded by the code files at Read at, not ignored, in the folders the row cites."""
 
@@ -254,6 +336,15 @@ class SchemaMutations(Golden):
         self.edit(".ai/kanon.yml", "mode: project-first", "mode: both")
         self.assertProblem("mode", "must be one of")
 
+    def test_an_ai_policy_outside_the_schema_fails(self):
+        self.edit(".ai/kanon.yml", "ai_policy: required", "ai_policy: optional")
+        self.assertProblem("ai_policy", "must be one of")
+
+    def test_the_overlay_passes_without_an_ai_policy_key(self):
+        self.edit(".ai/kanon.yml", "ai_policy: required\n", "")
+        code, result = self.check()
+        self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
+
     def test_canon_first_fails_because_discovery_writes_project_first(self):
         self.edit(".ai/kanon.yml", "mode: project-first", "mode: canon-first")
         self.assertProblem("mode", "project-first")
@@ -299,6 +390,9 @@ class ParseErrors(unittest.TestCase):
 
     def test_a_wrong_indent_is_refused(self):
         self.fails("mode: project-first\noverlay:\n   - id: ORCH-011\n", 3, "form")
+
+    def test_a_second_ai_policy_is_refused(self):
+        self.fails("mode: project-first\nai_policy: required\nai_policy: required\n", 3, "twice")
 
     def test_a_second_mode_is_refused(self):
         self.fails("mode: project-first\nmode: canon-first\n", 2, "twice")
@@ -433,6 +527,13 @@ class OverlayEvidence(Golden):
     def test_an_evidence_item_missing_from_its_row_fails(self):
         self.edit(".ai/kanon.yml", "CLAUDE.md:12", "CLAUDE.md:8")
         self.assertProblem("CLAUDE.md:8", "not among the citations")
+
+    def test_an_off_entry_evidence_on_a_blank_line_or_past_the_end_fails(self):
+        self.assertIn("    effect: 'off'\n    evidence:\n      - CLAUDE.md:12", read(self.work, ".ai/kanon.yml"))
+        self.edit(".ai/kanon.yml", "CLAUDE.md:12", "CLAUDE.md:11")
+        self.assertProblem("CLAUDE.md:11", "blank")
+        self.edit(".ai/kanon.yml", "CLAUDE.md:11", "CLAUDE.md:99")
+        self.assertProblem("CLAUDE.md:99", "past the end")
 
 
 class QuoteAndPathForms(Golden):
@@ -794,8 +895,9 @@ class CheckPolicyReadsTheOverlay(TempDirs):
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "init")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        mode, path, blocking = cp().client_record({}, "acme/shop", repo)
+        mode, path, blocking, ai_policy = cp().client_record({}, "acme/shop", repo)
         self.assertEqual(mode, "project-first")
+        self.assertEqual(ai_policy, "required")
         self.assertIsNone(path)
         self.assertEqual([b["field"] for b in blocking], ["record"])
         self.assertEqual(co().parse_kanon_yml(text)["mode"], mode)
@@ -910,6 +1012,16 @@ class NextjsOverlayAndReport(NextjsGolden):
         code, result = self.check()
         self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
 
+    def test_a_tsx_citation_needs_the_repo_to_be_a_nextjs_project(self):
+        with open(os.path.join(fs.NEXTJS_CLIENT, "package.json"), encoding="utf-8") as handle:
+            package = handle.read().replace('"next": "15.0.0"', '"nanoid": "5.0.0"')
+        self.assertNotIn('"next"', package)
+        repo, info = self.nextjs_client({"package.json": package})
+        work = self.nextjs_work_for(repo, info)
+        code, result = run_json("check-overlay.py", "--work", work, "--repo", repo, "--kanon-root", REPO_ROOT)
+        self.assertEqual((code, result["result"]), (1, "invalid"), result)
+        self.assertIn("src/features/orders/components/order-list.tsx:1: not a path the inventory lists at Read at", json.dumps(result["problems"]))
+
     def test_an_overlay_naming_a_nextjs_id_is_accepted(self):
         self.assertIn("id: DATA-065", read(self.work, ".ai/kanon.yml"))
         code, result = self.check()
@@ -930,7 +1042,7 @@ class NextjsOverlayAndReport(NextjsGolden):
     def test_silent_on_lists_the_core_families_and_the_add_ons_that_apply(self):
         report, problems = co().parse_report(read(self.work, "standards-report.md"))
         self.assertEqual(problems, [])
-        self.assertEqual(set(report["silent"]), {"tooling", "structure", "ui-a11y-seo", "design-principles", "access-and-security", "plausible"})
+        self.assertEqual(set(report["silent"]), {"tooling", "ui-a11y-seo", "design-principles", "access-and-security", "plausible"})
         self.assertNotIn("sentry", report["silent"])
 
     def test_silent_on_may_not_list_an_add_on_whose_detection_does_not_match(self):

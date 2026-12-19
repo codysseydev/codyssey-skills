@@ -7,6 +7,7 @@
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -169,13 +170,32 @@ export function monthsBefore(isoDate, months) {
   return target.toISOString().slice(0, 10);
 }
 
+// Counts the in-window commits that touched each file at HEAD and keeps the newest committer time (seconds) of those commits.
+// A file name can hold any byte but NUL, so a fixed header marker could be forged by a name. The header carries a random
+// nonce that the repo cannot know. Under -z --name-only a record is `\x01<nonce><ct>\x01`, NUL, a newline, then the names
+// each ended by NUL, so the first name of a record has one leading newline and only that one is stripped. An empty committer time counts as 0.
 function churn(repo, since, present) {
   const counts = new Map();
-  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', '--format=', 'HEAD']);
-  for (const file of log.toString('utf8').split('\0')) {
-    if (present.has(file)) counts.set(file, (counts.get(file) ?? 0) + 1);
+  const newest = new Map();
+  const nonce = randomBytes(16).toString('hex');
+  const header = new RegExp(`^\\x01${nonce}(\\d*)\\x01$`);
+  const log = git(repo, ['log', '--no-show-signature', `--since=${since}T00:00:00Z`, '--no-merges', '--no-renames', '--name-only', '-z', `--format=%x01${nonce}%ct%x01`, 'HEAD']);
+  let time = 0;
+  let firstName = false;
+  for (const token of log.toString('utf8').split('\0')) {
+    const match = header.exec(token);
+    if (match !== null) {
+      time = Number(match[1]);
+      firstName = true;
+      continue;
+    }
+    const file = firstName ? token.replace(/^\n/, '') : token;
+    firstName = false;
+    if (!present.has(file)) continue;
+    counts.set(file, (counts.get(file) ?? 0) + 1);
+    newest.set(file, Math.max(newest.get(file) ?? 0, time));
   }
-  return counts;
+  return { counts, newest };
 }
 
 // ---- args ------------------------------------------------------------------------------
@@ -382,6 +402,43 @@ function decide(isHotspot, families, hits) {
   return { decision: 'none', reason: 'not a hotspot and no rule detect matched' };
 }
 
+// The module of a file, or null when it is in none. On Next.js a module is a folder under src/features
+// (src/features/<x>); route folders under app/ and the other src/ folders (app, components, lib) are not modules,
+// so their files win a place only by rank. Elsewhere a module is a folder directly under a source root: app/<X> or
+// src/<X>. Skeleton folders (config, database, routes), root files and files directly in app/ or src/ are in no module.
+export function moduleOf(file, framework = 'php') {
+  const parts = file.split('/');
+  if (framework === 'nextjs') return parts[0] === 'src' && parts[1] === 'features' && parts.length > 3 ? `src/features/${parts[2]}` : null;
+  if ((parts[0] === 'app' || parts[0] === 'src') && parts.length > 2) return `${parts[0]}/${parts[1]}`;
+  return null;
+}
+
+// `ranked` is every file with a commit, best first. The cut keeps the top `cut`, except inside the lowest commit
+// count when those files do not all fit: there each module without a hotspot at a higher count first gets its best
+// file of that count, and the places left go in rank order. A file in no module only wins a place by rank.
+export function pickHotspots(ranked, counts, cut, framework) {
+  if (ranked.length <= cut) return ranked;
+  const minCount = counts.get(ranked.at(-1));
+  const above = ranked.filter((f) => counts.get(f) > minCount);
+  if (above.length >= cut) return ranked.slice(0, cut);
+  const tier = ranked.slice(above.length);
+  const places = cut - above.length;
+  const covered = new Set(above.map((f) => moduleOf(f, framework)));
+  const firsts = [];
+  for (const f of tier) {
+    const module = moduleOf(f, framework);
+    if (module === null || covered.has(module)) continue;
+    covered.add(module);
+    firsts.push(f);
+  }
+  const chosen = new Set(firsts.slice(0, places));
+  for (const f of tier) {
+    if (chosen.size >= places) break;
+    chosen.add(f);
+  }
+  return [...above, ...tier.filter((f) => chosen.has(f))];
+}
+
 export function plan(args) {
   const repo = path.resolve(args.repo);
   const detect = readJson(args.detect, 'detect file');
@@ -408,14 +465,13 @@ export function plan(args) {
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
-  const counts = churn(repo, since, new Set(tree.map((f) => f.path)));
+  const { counts, newest } = churn(repo, since, new Set(tree.map((f) => f.path)));
   const cut = Math.min(tree.length, Math.max(MIN_HOTSPOTS, Math.ceil((args.topPercent / 100) * tree.length)));
   const ranked = tree
     .map((f) => f.path)
     .filter((f) => (counts.get(f) ?? 0) >= 1)
-    .sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : a > b ? 1 : 0))
-    .slice(0, cut);
-  const hotspots = new Set(ranked);
+    .sort((a, b) => counts.get(b) - counts.get(a) || newest.get(b) - newest.get(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const hotspots = new Set(pickHotspots(ranked, counts, cut, args.framework));
 
   const dirty = tree.some((f) => differsFromHead(repo, f.path, blobs.get(f.sha)));
   const files = [];
@@ -490,6 +546,8 @@ export function renderCoverage(coverage) {
   const out = ['## Coverage', ''];
   const { window: win, files } = coverage;
   out.push(`Churn window: commits since ${win.since}. Cut: top ${coverage.top_percent}% of ${coverage.in_scope_count} in-scope files at ${coverage.head.slice(0, 12)}, at least ${MIN_HOTSPOTS} files, ${coverage.hotspot_count} hotspots.`);
+  out.push('', 'Hotspots are ranked by commits in the window, then by the newest commit in the window, then by path.');
+  out.push('', 'When the cut falls inside the lowest commit count and those files do not all fit, each module (a folder directly under `app/` or `src/`; on Next.js only a folder under `src/features/`) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order.');
   out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');

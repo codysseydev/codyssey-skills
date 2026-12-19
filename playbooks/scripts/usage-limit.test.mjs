@@ -1,9 +1,20 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { analyzeTranscript, findLimitStop, limitStopFromTranscript } from './usage-limit.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const RUN = '11111111-2222-3333-4444-555555555555';
 const RESETS = 1796374800;
@@ -70,7 +81,7 @@ test('limitStopFromTranscript: needs the run id, also JSON-escaped inside a tool
 });
 
 function projects() {
-  const root = mkdtempSync(join(tmpdir(), 'usage-limit-'));
+  const root = makeTmp('usage-limit-');
   const put = (folder, name, text, mtimeMs = T0) => {
     mkdirSync(join(root, folder), { recursive: true });
     const path = join(root, folder, name);

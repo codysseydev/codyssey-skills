@@ -1,14 +1,31 @@
 {
+  "packages": {
+    "@tanstack/eslint-plugin-query": "5.108.7",
+    "oxlint-tsgolint": "7.0.2007",
+    "vite-plus": "1.10.0"
+  },
   "entries": {
     "TOOLING-005": {
-      "draft": "The six @tanstack/query rules load through the @tanstack/eslint-plugin-query JS plugin, which needs that package installed next to Oxlint. A fragment cannot ship it."
+      "jsPlugins": ["@tanstack/eslint-plugin-query"],
+      "rules": {
+        "@tanstack/query/exhaustive-deps": "error",
+        "@tanstack/query/no-rest-destructuring": "error",
+        "@tanstack/query/stable-query-client": "error",
+        "@tanstack/query/no-unstable-deps": "error",
+        "@tanstack/query/infinite-query-property-order": "error",
+        "@tanstack/query/mutation-property-order": "error"
+      },
+      "note": "Only the six rules the catalog rule names are compiled. no-void-query-fn stays off, as the catalog rule says, so a queryFn that returns nothing stays a review check; prefer-query-options and the rest of the plugin's recommended set are not compiled."
     },
     "TOOLING-010": {
       "plugins": ["typescript"],
       "rules": { "typescript/consistent-type-imports": "error" }
     },
     "TOOLING-011": {
-      "draft": "typescript/no-unnecessary-condition is type-aware: it needs oxlint-tsgolint and a tsconfig, which a scratch proof does not have."
+      "plugins": ["typescript"],
+      "typeAware": true,
+      "rules": { "typescript/no-unnecessary-condition": "error" },
+      "note": "The rule reads the project's tsconfig.json; the scope under app/, src/ and scripts/ and the noUncheckedIndexedAccess setting (TYPES-016) are project config, not part of the fragment."
     },
     "TYPES-002": {
       "plugins": ["typescript"],
@@ -19,10 +36,22 @@
       "rules": { "typescript/consistent-type-definitions": ["error", "type"] }
     },
     "TYPES-021": {
-      "draft": "Two rules, and vitest/no-restricted-matchers takes a matcher list; left for a later issue."
+      "plugins": ["vitest"],
+      "rules": {
+        "vitest/expect-expect": "error",
+        "vitest/no-restricted-matchers": ["error", { "toBeDefined": "TYPES-021: assert the exact expected value.", "toBeTruthy": "TYPES-021: assert the exact expected value.", "toBeFalsy": "TYPES-021: assert the exact expected value." }]
+      },
+      "note": "The matcher ban is stricter than the rule: it forbids toBeDefined, toBeTruthy and toBeFalsy even next to an exact assertion. A test whose only assertion is a typeof check stays a review check."
     },
     "TYPES-022": {
-      "draft": "typescript/unbound-method is type-aware, and vite-plus/prefer-vite-plus-imports loads through a JS plugin."
+      "plugins": ["typescript"],
+      "jsPlugins": ["vite-plus/oxlint-plugin"],
+      "typeAware": true,
+      "rules": {
+        "typescript/unbound-method": "error",
+        "vite-plus/prefer-vite-plus-imports": "error"
+      },
+      "note": "The rules cover the vi.mocked(obj.method) and vitest-import parts of TYPES-022; the vi.hoisted constant and the vi.clearAllMocks ban stay review checks."
     },
     "TYPES-039": {
       "draft": "--max-warnings 0 and reportUnusedDisableDirectives are options, not rules; a fragment of rules cannot express them."

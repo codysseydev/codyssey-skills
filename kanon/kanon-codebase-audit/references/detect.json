@@ -1280,6 +1280,16 @@
       "keyword": "MUST"
     },
     {
+      "id": "HTTP-036",
+      "family": "http-api",
+      "keyword": "MUST"
+    },
+    {
+      "id": "HTTP-037",
+      "family": "http-api",
+      "keyword": "SHOULD"
+    },
+    {
       "id": "INT-001",
       "family": "integrations",
       "keyword": "MUST"
@@ -1377,6 +1387,11 @@
       "id": "INT-016",
       "family": "integrations",
       "keyword": "MUST"
+    },
+    {
+      "id": "INT-017",
+      "family": "integrations",
+      "keyword": "MUST NOT"
     },
     {
       "id": "ISO-001",
@@ -1755,6 +1770,11 @@
       "keyword": "SHOULD"
     },
     {
+      "id": "MD-042",
+      "family": "models-domain",
+      "keyword": "MUST"
+    },
+    {
       "id": "MUTATION-001",
       "family": "mutation-testing",
       "keyword": "MAY"
@@ -2010,7 +2030,9 @@
       "keyword": "MUST NOT",
       "signals": [
         "all()->filter()",
-        "get()->where()"
+        "get()->where()",
+        "get()->sortByDesc()->take()",
+        "get()->count()"
       ]
     },
     {
@@ -2332,6 +2354,16 @@
       "keyword": "MUST"
     },
     {
+      "id": "PHP-077",
+      "family": "php-core",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "PHP-078",
+      "family": "php-core",
+      "keyword": "MUST"
+    },
+    {
       "id": "PLAUSIBLE-001",
       "family": "plausible",
       "keyword": "SHOULD"
@@ -2605,7 +2637,11 @@
       "keyword": "MUST NOT",
       "signals": [
         "ContainerInterface",
-        "Psr\\Container\\ContainerInterface"
+        "Psr\\Container\\ContainerInterface",
+        "new DatePoint(",
+        "Clock::get(",
+        "new DateTimeImmutable(",
+        "new \\DateTimeImmutable("
       ]
     },
     {
@@ -3855,6 +3891,11 @@
     },
     {
       "id": "TEST-016",
+      "family": "testing",
+      "keyword": "MUST"
+    },
+    {
+      "id": "TEST-018",
       "family": "testing",
       "keyword": "MUST"
     },

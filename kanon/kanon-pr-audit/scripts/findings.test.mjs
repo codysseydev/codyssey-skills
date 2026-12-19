@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate as catalogValidate } from '../../scripts/catalog.mjs';
 import {
@@ -12,13 +12,18 @@ import {
   SCHEMA_PATH,
   buildFindings,
   loadedFamilies,
+  locationSpan,
   main,
   moduleOf,
+  nameSpan,
+  proseText,
   parseKanonYml,
   parseRules,
   readAuditorLines,
   renderReport,
   severityOf,
+  splitLines,
+  unusualName,
   validate,
   validateFindingsFile,
 } from './findings.mjs';
@@ -36,9 +41,41 @@ const plainPhp = path.join(here, 'fixtures', 'plain-php');
 const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 
+// A git repo holding every file the tests cite, each with 40 non-blank lines. Tags h and def456 name its commit, so
+// the fake --head values the tests pass resolve. Removed when the run ends.
+const FIXTURE_FILES = [
+  'app/A.php', 'app/A/B.php', 'app/A/One.php', 'app/A/Two.php', 'app/A/Three.php', 'app/A/Normal.php',
+  'app/Modules/Billing/A.php', 'app/Modules/Billing/Features/RenewSubscription/RenewSubscriptionHandler.php',
+  'app/X.php', 'src/A.php', 'src/Clock.php', 'tests/A.php',
+  'src/features/billing/utils/price.ts', 'src/features/billing/hooks/useBilling.ts',
+];
+const fixtureText = (file) => Array.from({ length: 40 }, (_, i) => `// ${file} line ${i + 1}`).join('\n') + '\n';
+const gitIn = (cwd, args) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+const makeRepo = (files) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-repo-'));
+  gitIn(dir, ['init', '-q']);
+  gitIn(dir, ['config', 'user.name', 't']);
+  gitIn(dir, ['config', 'user.email', 't@example.com']);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), text);
+  }
+  gitIn(dir, ['add', '-A']);
+  gitIn(dir, ['commit', '-q', '-m', 'fixture']);
+  return dir;
+};
+const fixtureRepo = makeRepo(Object.fromEntries(FIXTURE_FILES.map((f) => [f, fixtureText(f)])));
+gitIn(fixtureRepo, ['tag', 'h']);
+gitIn(fixtureRepo, ['tag', 'def456']);
+after(() => rmSync(fixtureRepo, { recursive: true, force: true }));
+
 const cli = (argv, options) => main(['--families', 'orchestration-di', ...argv], options);
 const rules = parseRules([coreRefs, phpRefs, laravelRefs, symfonyRefs]);
-const lines = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
+const { lines } = readAuditorLines(fixture('auditor-output.jsonl'), 'auditor-output.jsonl');
 const run = (yml, framework = 'laravel', input = lines) => {
   const overlay = yml === null ? null : parseKanonYml(yml);
   return {
@@ -82,7 +119,7 @@ test('AC2: no kanon.yml is canon-first and the header says canon-first and defau
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
   const code = cli([
-    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'abc123', '--head', 'def456',
+    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'abc123', '--head', 'def456', '--repo', fixtureRepo,
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out.json, '--out-report', out.md,
   ]);
   assert.equal(code, 0);
@@ -104,7 +141,7 @@ test('a kanon.yml with no mode key is canon-first and the source says so', (t) =
   writeFileSync(yml, "overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n");
   const out = path.join(dir, 'findings.json');
   const code = cli([
-    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
+    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
   assert.equal(code, 0);
@@ -173,7 +210,7 @@ test('a malformed auditor line is an error naming the input file and line, exit 
   console.error = () => {};
   try {
     const code = cli([
-      '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
+      '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
       '--input', input, '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
     assert.equal(code, 2);
@@ -181,6 +218,65 @@ test('a malformed auditor line is an error naming the input file and line, exit 
     console.error = quiet;
   }
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":"3","why":"w","fix":"f"}\n', 'x.jsonl'), /x\.jsonl line 1: "line"/);
+});
+
+const finding = (id) => JSON.stringify({ id, file: 'app/A.php', line: 3, why: 'w', fix: 'f' });
+const cleanRun = (t, families, input) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const inputFile = path.join(dir, 'auditor.jsonl');
+  writeFileSync(inputFile, input);
+  const outJson = path.join(dir, 'f.json');
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const code = main([
+      '--families', families, '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs,
+      '--base', 'b', '--head', 'h', '--repo', fixtureRepo, '--input', inputFile, '--out-json', outJson, '--out-report', path.join(dir, 'r.md'),
+    ]);
+    return { code, findings: existsSync(outJson) ? JSON.parse(readFileSync(outJson, 'utf8')).findings : null };
+  } finally {
+    console.error = quiet;
+  }
+};
+
+test('a clean line alone is zero findings, exit 0', (t) => {
+  const { code, findings } = cleanRun(t, 'reliability', '{"clean": true, "family": "reliability"}\n');
+  assert.equal(code, 0);
+  assert.equal(findings.length, 0);
+});
+
+test('a clean line plus a finding of the same family exits 2', (t) => {
+  assert.equal(rules.get('REL-001').family, 'reliability');
+  const { code } = cleanRun(t, 'reliability', `{"clean":true,"family":"reliability"}\n${finding('REL-001')}\n`);
+  assert.equal(code, 2);
+});
+
+test('a clean line for one family beside a finding of another audited family is a normal run', (t) => {
+  assert.equal(rules.get('ORCH-008').family, 'orchestration-di');
+  const { code, findings } = cleanRun(t, 'reliability,orchestration-di', `{"clean":true,"family":"reliability"}\n${finding('ORCH-008')}\n`);
+  assert.equal(code, 0);
+  assert.equal(findings.length, 1);
+});
+
+test('prose from an auditor still exits 2', (t) => {
+  const prose = 'No violations found. REL-001 applies only to batch imports and bulk jobs processing many records; neither assigned file does that.\n';
+  assert.equal(cleanRun(t, 'reliability', prose).code, 2);
+});
+
+test('a malformed clean line throws from readAuditorLines', () => {
+  assert.throws(() => readAuditorLines('{"clean": false, "family": "x"}\n', 'x.jsonl'), /x\.jsonl line 1: "clean" must be true/);
+  assert.throws(() => readAuditorLines('{"clean": true}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line needs "family"/);
+  assert.throws(() => readAuditorLines('{"clean": true, "family": ""}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line needs "family"/);
+  assert.throws(() => readAuditorLines('{"clean": true, "family": "x", "id": "REL-001"}\n', 'x.jsonl'), /x\.jsonl line 1: a clean line holds only "clean" and "family", not "id"/);
+  const ok = readAuditorLines('{"clean": true, "family": "x"}\n', 'x.jsonl');
+  assert.deepEqual(ok.lines, []);
+  assert.deepEqual(ok.cleanFamilies, ['x']);
+});
+
+test('a clean line for a family not in --families exits 2', (t) => {
+  assert.equal(cleanRun(t, 'reliability', '{"clean":true,"family":"php-core"}\n').code, 2);
+  assert.equal(cleanRun(t, 'none', '{"clean":true,"family":"reliability"}\n').code, 2);
 });
 
 test('parity: every active catalog entry parses to the catalog keyword and family', () => {
@@ -206,7 +302,13 @@ test('parity: every active catalog entry parses to the catalog keyword and famil
 });
 
 test('framework family sets cover the catalog families exactly', () => {
-  const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
+  const rowsAll = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'));
+  const viewed = new Set(rowsAll.filter((f) => f.view !== undefined).map((f) => f.view));
+  // A family counts once an active entry renders into its own reference: a family that holds only
+  // candidates is registered but has no rule line to parse, so no framework lists it yet.
+  const hasActiveRule = (family) => JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog', `${family}.json`), 'utf8')).sections
+    .some((s) => s.entries.some((e) => e.status === 'active' && !viewed.has(e.scope)));
+  const families = rowsAll.filter((f) => f.view !== undefined || hasActiveRule(f.family)).map((f) => f.family);
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 14);
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['core', 'php-core', 'reliability']);
   assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 19);
@@ -240,6 +342,13 @@ test('kanon.yml subset: quoting, comments and refusals name the line', () => {
   assert.throws(() => parseKanonYml('mode: project-first\nmode: canon-first\n'), /line 2: mode given twice/);
   assert.throws(() => parseKanonYml('mode: sideways\n'), /line 1: mode must be/);
   assert.throws(() => parseKanonYml('mode: project-first\nflow: [a, b]\n'), /line 2: unknown top-level key/);
+  assert.equal(parseKanonYml('mode: project-first\nai_policy: required\n').ai_policy, 'required');
+  assert.equal(parseKanonYml('ai_policy: required\n').mode, null);
+  assert.equal(parseKanonYml('mode: project-first\n').ai_policy, null);
+  assert.throws(() => parseKanonYml('mode: project-first\nai_policy: optional\n'), /line 2: ai_policy must be required/);
+  assert.throws(() => parseKanonYml('ai_policy: true\n'), /line 1: quote this value: true/);
+  assert.throws(() => parseKanonYml('ai_policy:\n'), /line 1: ai_policy needs a value/);
+  assert.throws(() => parseKanonYml('ai_policy: required\nai_policy: required\n'), /line 2: ai_policy given twice/);
   assert.throws(() => parseKanonYml('mode: project-first\noverlay:\n  - id: ORCH-008\n    nope: x\n'), /line 4: unknown key "nope"/);
 });
 
@@ -326,7 +435,7 @@ test('a --kanon-yml path that does not exist is an error naming the path, exit 2
   console.error = (m) => messages.push(m);
   try {
     const code = cli([
-      '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h',
+      '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', missing, '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
       '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
     ]);
     assert.equal(code, 2);
@@ -343,7 +452,7 @@ test('an empty kanon.yml is canon-first and the source says it is empty', (t) =>
   writeFileSync(yml, '');
   const out = path.join(dir, 'findings.json');
   const code = cli([
-    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h',
+    '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--kanon-yml', yml, '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
     '--input', path.join(fixtures, 'auditor-output.jsonl'), '--out-json', out, '--out-report', path.join(dir, 'r.md'),
   ]);
   assert.equal(code, 0);
@@ -378,7 +487,7 @@ const scratch = (t) => {
   return dir;
 };
 const base = (dir, extra = []) => [
-  '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h',
+  '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
   '--input', path.join(fixtures, 'auditor-output.jsonl'),
   '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'),
   ...extra,
@@ -482,6 +591,9 @@ const PARITY_GOOD = [
   "mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - 'a\tb.php:1'\n",
   'mode: project-first\n# c\n\noverlay:\n  # c\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - "src/a b.php:3-4"\n',
   "mode: project-first\noverlay:\n  - id: 'ORCH-008'\n    effect: \"change\"\n    rule: '.ai/rules/project/it''s.md'\n    evidence:\n      - a.php:1\n      - b.php:2\n",
+  'mode: project-first\nai_policy: required\n',
+  'ai_policy: required\n',
+  'ai_policy: required\noverlay:\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - a.php:1\n',
 ];
 const PARITY_BAD = [
   'mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n',
@@ -544,6 +656,7 @@ test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
     assert.equal(js.ok, i < PARITY_GOOD.length, `${label}: sample is in the wrong list`);
     if (js.ok) {
       assert.equal(js.value.mode, expected[i].value.mode ?? null, label);
+      assert.equal(js.value.ai_policy, expected[i].value.ai_policy ?? null, label);
       assert.deepEqual(js.value.overlay, expected[i].value.overlay ?? [], label);
     }
   }
@@ -574,6 +687,34 @@ test('L5: project-first through main() writes a suggestion, with the mode source
   assert.equal(result.run.mode_source, '.ai/kanon.yml at b');
   assert.equal(result.findings[0].kind, 'suggestion');
   assert.match(readFileSync(path.join(dir, 'report.md'), 'utf8'), /\*\*Verdict:\*\* no findings, 1 suggestion$/m);
+});
+
+test('--kanon-yml-from replaces the base-ref wording in mode_source and the report header', (t) => {
+  const dir = scratch(t);
+  const outside = path.join(dir, 'overlays');
+  mkdirSync(outside);
+  const yml = path.join(outside, 'kanon.yml');
+  const cases = [
+    ['mode: project-first\n', yml, 'project-first'],
+    ['', `${yml} is empty, canon-first by default`, 'canon-first'],
+    ["overlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n", `${yml} has no mode key, canon-first by default`, 'canon-first'],
+  ];
+  for (const [text, source, mode] of cases) {
+    writeFileSync(yml, text);
+    assert.equal(cli(base(dir, ['--kanon-yml', yml, '--kanon-yml-from', yml])), 0);
+    const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+    assert.equal(result.run.mode, mode);
+    assert.equal(result.run.mode_source, source);
+    assert.ok(readFileSync(path.join(dir, 'report.md'), 'utf8').includes(`Mode: ${mode} (${source})`));
+  }
+});
+
+test('--kanon-yml-from without --kanon-yml is exit 2', (t) => {
+  const dir = scratch(t);
+  const result = quietly(() => cli(base(dir, ['--kanon-yml-from', '/x/kanon.yml'])));
+  assert.equal(result.value, 2);
+  assert.ok(result.messages.some((m) => m.includes('--kanon-yml-from needs --kanon-yml')));
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
 });
 
 test('L5: an output that fails the schema is exit 1 naming the output', (t) => {
@@ -678,7 +819,7 @@ test('php: only the php-kanon references audit php-core and reliability, and a l
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   const out = { json: path.join(dir, 'findings.json'), md: path.join(dir, 'report.md') };
   assert.equal(main([
-    '--framework', 'php', '--references', coreRefs, '--references', phpRefs, '--families', 'php-core,reliability', '--base', 'b', '--head', 'h',
+    '--framework', 'php', '--references', coreRefs, '--references', phpRefs, '--families', 'php-core,reliability', '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
     '--input', input, '--out-json', out.json, '--out-report', out.md,
   ]), 0);
   const result = JSON.parse(readFileSync(out.json, 'utf8'));
@@ -721,6 +862,90 @@ test('L4: the report collapses whitespace, the JSON keeps the original text', ()
   assert.equal(report.split('\n').filter((l) => l.startsWith('- `')).length, 1);
 });
 
+// What must never reach report.md: C0 (newline allowed), DEL, C1, and the Unicode bidi controls.
+const RAW_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
+test('escape: an unusual file name is JSON-escaped in its code span and listed once under Unusual file names', () => {
+  const names = ['app/A/a`b.php', 'app/A/new\nline.php', 'app/A/rlo\u202efdp.php'];
+  const input = names.map((file, i) => ({ id: 'ORCH-008', file, line: 10 + i, why: `why ${i}`, fix: `fix ${i}` }));
+  input.push({ id: 'ORCH-008', file: 'app/A/Normal.php', line: 12, why: 'why n', fix: 'fix n' });
+  const { result } = run(null, 'laravel', input);
+  assert.deepEqual(result.findings.map((f) => f.file), [...names, 'app/A/Normal.php']);
+  const report = renderReport(result);
+  assert.ok(report.includes('`"app/A/a\\u0060b.php":10`'));
+  assert.ok(report.includes('`"app/A/new\\nline.php":11`'));
+  assert.ok(report.includes('`"app/A/rlo\\u202efdp.php":12`'));
+  assert.ok(report.includes('`app/A/Normal.php:12`'));
+  assert.match(report, /^### Unusual file names \(3\)$/m);
+  assert.match(report, /^These names hold control characters or a backtick, so they are shown JSON-escaped\.$/m);
+  assert.ok(report.includes('- `"app/A/a\\u0060b.php"`\n- `"app/A/new\\nline.php"`\n- `"app/A/rlo\\u202efdp.php"`\n'));
+  assert.ok(report.indexOf('### Unusual file names') < report.indexOf('**Verdict:**'));
+  assert.doesNotMatch(report, RAW_CONTROL);
+  assert.doesNotMatch(renderReport(run(null).result), /Unusual file names/);
+  assert.equal(result.findings[1].file, 'app/A/new\nline.php');
+});
+
+test('escape: helpers leave a normal path as it was and escape prose control characters in place', () => {
+  assert.equal(unusualName('app/X.php'), false);
+  assert.equal(nameSpan('app/X.php'), '`app/X.php`');
+  assert.equal(locationSpan('app/X.php', 12), '`app/X.php:12`');
+  assert.equal(locationSpan('a`b.php', 3), '`"a\\u0060b.php":3`');
+  assert.equal(proseText('keep `code` \u202e\u001b\u0085\u009b\u007f'), 'keep `code` \\u202e\\u001b\\u0085\\u009b\\u007f');
+});
+
+test('escape: no raw control or bidi character from any field reaches report.md through the CLI', (t) => {
+  const dir = scratch(t);
+  const bad = '\u202e\u001b\u0085\u009b';
+  const adoptId = [...rules].find(([id, r]) => id !== 'ORCH-008' && r.family === 'orchestration-di')[0];
+  const input0 = `app/A/f${bad}.php`;
+  const input1 = `app/A/g${bad}.php`;
+  const input = [
+    { id: 'ORCH-008', file: `app/A/f${bad}.php`, line: 3, why: `why ${bad}`, fix: `fix ${bad}`, justification: `just ${bad}` },
+    { id: adoptId, file: `app/A/g${bad}.php`, line: 4, why: `why2 ${bad}`, fix: `fix2 ${bad}`, justification: `just2 ${bad}` },
+    { id: `NOPE-${bad}`, file: `app/A/h${bad}.php`, line: 5, why: 'w', fix: 'f' },
+    { id: 'ORCH-008', file: `app/A/f${bad}.php`, line: 3, why: 'again', fix: 'again' },
+  ];
+  const inputPath = path.join(dir, 'in.jsonl');
+  writeFileSync(inputPath, input.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const yml = path.join(dir, 'kanon.yml');
+  const ymlBad = '\u202e\u200f'; // kanon.yml refuses C0, C1 and the line separators, bidi controls get through
+  writeFileSync(
+    yml,
+    `mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: change\n    rule: 'rule ${ymlBad}'\n    evidence:\n      - CLAUDE.md:1\n  - id: ${adoptId}\n    effect: adopt\n    rule: 'adopt ${ymlBad}'\n    evidence:\n      - CLAUDE.md:1\n  - id: 'GONE-${ymlBad}'\n    effect: adopt\n    evidence:\n      - CLAUDE.md:1\n`
+  );
+  const args = base(dir, ['--kanon-yml', yml, '--note', `note ${bad}`]);
+  args[args.indexOf('--input') + 1] = inputPath;
+  args[args.indexOf('--head') + 1] = `h${bad}`;
+  args[args.indexOf('--repo') + 1] = dir;
+  args.push('--worktree');
+  for (const input of [input0, input1]) {
+    mkdirSync(path.dirname(path.join(dir, input)), { recursive: true });
+    writeFileSync(path.join(dir, input), fixtureText(input));
+  }
+  assert.equal(cli(args), 0);
+  const report = readFileSync(path.join(dir, 'report.md'), 'utf8');
+  assert.doesNotMatch(report, RAW_CONTROL);
+  const expected = [
+    '### Suggestions',
+    '### Dropped',
+    '### Unusual file names (3)',
+    'Note: note \\u202e\\u001b\\u0085\\u009b',
+    'Note: overlay entry GONE-\\u202e\\u200f names no rule',
+    '(rule \\u202e\\u200f)',
+    '(adopt \\u202e\\u200f)',
+    'just2 \\u202e\\u001b\\u0085\\u009b',
+    'NOPE-\\u202e\\u001b\\u0085\\u009b',
+    '..h\\u202e\\u001b\\u0085\\u009b',
+    'duplicate of ORCH-008 at app/A/f\\u202e\\u001b\\u0085\\u009b.php:3',
+  ];
+  for (const part of expected) assert.ok(report.includes(part), part);
+  const stored = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.equal(stored.findings[0].why, `why ${bad}`);
+  assert.equal(stored.findings[0].file, `app/A/f${bad}.php`);
+  assert.equal(stored.run.head, `h${bad}`);
+  assert.equal(stored.dropped.length, 2);
+});
+
 test('L5: repeats with different justifications are not merged', () => {
   const should = [...rules].find(([, r]) => r.keyword === 'SHOULD' && r.family === 'architecture')[0];
   const a = { id: should, file: 'app/A/One.php', line: 3, why: 'same', fix: 'same fix', justification: 'one' };
@@ -733,7 +958,7 @@ test('L6: line must be 1 or more, and a leading ./ is removed from file for the 
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":0,"why":"w","fix":"f"}\n', 'x.jsonl'), /x\.jsonl line 1: "line" must be an integer of 1 or more/);
   assert.throws(() => readAuditorLines('{"id":"ORCH-008","file":"a","line":-2,"why":"w","fix":"f"}\n', 'x.jsonl'), /"line"/);
   const parsed = readAuditorLines('{"id":"ORCH-008","file":"./app/A/B.php","line":3,"why":"w","fix":"f"}\n', 'x.jsonl');
-  assert.equal(parsed[0].file, 'app/A/B.php');
+  assert.equal(parsed.lines[0].file, 'app/A/B.php');
   const input = [
     { id: 'ORCH-008', file: './app/A/B.php', line: 3, why: 'w', fix: 'f' },
     { id: 'ORCH-008', file: 'app/A/B.php', line: 3, why: 'w', fix: 'f' },
@@ -765,7 +990,7 @@ test('core: a plain-PHP run and a Next.js run each audit the moved rules and rep
 
   writeFileSync(input, [{ id: 'PHP-055', file: 'src/Clock.php', line: 9, why: 'caller must ensure the zone is set', fix: 'guard it' }].map((l) => JSON.stringify(l)).join('\n') + '\n');
   assert.equal(main([
-    '--framework', 'php', '--references', coreRefs, '--references', phpRefs, '--families', 'core', '--base', 'b', '--head', 'h',
+    '--framework', 'php', '--references', coreRefs, '--references', phpRefs, '--families', 'core', '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
     '--input', input, '--out-json', out.json, '--out-report', out.md,
   ]), 0);
   const php = JSON.parse(readFileSync(out.json, 'utf8'));
@@ -905,7 +1130,7 @@ test('nextjs: canon-first reports a change-overlay rule as a finding, project-fi
 });
 
 const nextCli = (dir, refs, extra = []) => [
-  '--framework', 'nextjs', ...refs.flatMap((r) => ['--references', r]), '--base', 'b', '--head', 'h',
+  '--framework', 'nextjs', ...refs.flatMap((r) => ['--references', r]), '--base', 'b', '--head', 'h', '--repo', fixtureRepo,
   '--input', path.join(dir, 'auditor.jsonl'), '--out-json', path.join(dir, 'findings.json'), '--out-report', path.join(dir, 'report.md'), ...extra,
 ];
 
@@ -1262,4 +1487,153 @@ test('step 2: package.json with next is nextjs, composer.json plus next stops an
   assert.match(step2, /`peerDependencies` alone does not count/);
   assert.match(step2, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
   assert.match(step2, /Do not audit both/);
+});
+
+// ---- cited line check (#412) ----------------------------------------------------------------
+
+// base() already names the shared fixture repo; point it at another repo and at a head that resolves there.
+const inRepo = (args, repo, head = 'HEAD') => {
+  args[args.indexOf('--repo') + 1] = repo;
+  args[args.indexOf('--head') + 1] = head;
+  return args;
+};
+
+const lineRun = (t, { files, cited, extra = [], worktreeFiles = null }) => {
+  const dir = scratch(t);
+  const repo = makeRepo(files);
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  if (worktreeFiles !== null) for (const [file, text] of Object.entries(worktreeFiles)) writeFileSync(path.join(repo, file), text);
+  const input = path.join(dir, 'auditor.jsonl');
+  writeFileSync(input, cited.map(([file, line]) => JSON.stringify({ id: 'ORCH-008', file, line, why: 'w', fix: 'f' })).join('\n') + '\n');
+  const args = inRepo(base(dir, ['--families', 'orchestration-di', ...extra]), repo);
+  args[args.indexOf('--input') + 1] = input;
+  const { value: code, messages } = quietly(() => main(args));
+  const out = path.join(dir, 'findings.json');
+  return { code, messages, result: existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, report: existsSync(path.join(dir, 'report.md')) ? readFileSync(path.join(dir, 'report.md'), 'utf8') : null };
+};
+const phpFile = 'class A\n{\n    public function testIt()\n    {\n        $x = 1;\n\n        return $x;\n    }\n}\n';
+
+test('cited line: a blank line and a whitespace-only line are dropped with the line number, and the report lists them under Dropped', (t) => {
+  const { code, result, report } = lineRun(t, { files: { 'src/A.php': phpFile.replace('        $x = 1;\n\n', '        $x = 1;\n  \t\n') }, cited: [['src/A.php', 6]] });
+  assert.equal(code, 0);
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.dropped.map((d) => [d.id, d.file, d.line, d.reason]), [['ORCH-008', 'src/A.php', 6, 'cited line 6 is blank']]);
+  assert.match(report, /### Dropped/);
+  assert.match(report, /cited line 6 is blank/);
+  const { result: plain } = lineRun(t, { files: { 'src/A.php': phpFile }, cited: [['src/A.php', 6]] });
+  assert.equal(plain.dropped[0].reason, 'cited line 6 is blank');
+});
+
+test('cited line: a line past the end of the file is dropped with the line count; a final newline adds no line', (t) => {
+  const { code, result } = lineRun(t, { files: { 'src/A.php': phpFile }, cited: [['src/A.php', 10], ['src/A.php', 9], ['src/A.php', 99]] });
+  assert.equal(code, 0);
+  assert.deepEqual(result.findings.map((f) => f.line), [9]);
+  assert.deepEqual(result.dropped.map((d) => d.reason), [
+    'cited line 10 is past the end of the file (9 lines)',
+    'cited line 99 is past the end of the file (9 lines)',
+  ]);
+});
+
+test('cited line: a non-blank line is kept unchanged, with CRLF files and a file without a final newline', (t) => {
+  const { code, result } = lineRun(t, { files: { 'src/A.php': phpFile, 'src/B.php': 'a\r\nb\r\nc' }, cited: [['src/A.php', 3], ['src/B.php', 3]] });
+  assert.equal(code, 0);
+  assert.deepEqual(result.findings.map((f) => [f.file, f.line, f.kind, f.severity]), [['src/A.php', 3, 'finding', result.findings[0].severity], ['src/B.php', 3, 'finding', result.findings[0].severity]]);
+  assert.deepEqual(result.dropped, []);
+  assert.deepEqual(splitLines(''), []);
+  assert.deepEqual(splitLines('a\r\n\r\nb\n'), ['a', '', 'b']);
+});
+
+test('cited line: a missing file and a path outside --repo are dropped with a reason', (t) => {
+  const { code, result } = lineRun(t, { files: { 'src/A.php': phpFile }, cited: [['src/Gone.php', 1], ['../outside.php', 1], ['/etc/hosts', 1], ['src', 1]] });
+  assert.equal(code, 0);
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.dropped.map((d) => d.reason), [
+    'cited file is not at HEAD',
+    'cited file is outside --repo',
+    'cited file is outside --repo',
+    'cited file is not at HEAD',
+  ]);
+  const worktree = lineRun(t, { files: { 'src/A.php': phpFile }, cited: [['src/Gone.php', 1], ['../outside.php', 1]], extra: ['--worktree'] });
+  assert.deepEqual(worktree.result.dropped.map((d) => d.reason), ['cited file is not in the working tree', 'cited file is outside --repo']);
+});
+
+test('cited line: existing drop reasons keep priority over the line check', (t) => {
+  const dir = scratch(t);
+  const repo = makeRepo({ 'src/A.php': 'x\n\ny\n' });
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const input = [
+    { id: 'ZZZ-999', file: 'src/A.php', line: 2, why: 'w', fix: 'f' },
+    { id: 'ORCH-008', file: 'src/A.php', line: 1, why: 'w', fix: 'f' },
+    { id: 'ORCH-008', file: 'src/A.php', line: 1, why: 'w', fix: 'f' },
+  ];
+  const inputPath = path.join(dir, 'in.jsonl');
+  writeFileSync(inputPath, input.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const args = inRepo(base(dir, ['--families', 'orchestration-di']), repo);
+  args[args.indexOf('--input') + 1] = inputPath;
+  assert.equal(main(args), 0);
+  const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
+  assert.equal(result.findings.length, 1);
+  assert.deepEqual(result.dropped.map((d) => d.reason), ['ID is in no reference', 'duplicate of ORCH-008 at src/A.php:1']);
+});
+
+test('cited line: buildFindings with no reader runs no line check', () => {
+  const { result } = run(null, 'laravel', [{ id: 'ORCH-008', file: 'nowhere.php', line: 500, why: 'w', fix: 'f' }]);
+  assert.equal(result.findings.length, 1);
+});
+
+test('--worktree reads the working tree: a line blank at HEAD with content on disk is kept with it and dropped without it', (t) => {
+  const committed = 'a\n\nc\n';
+  const files = { 'src/A.php': committed };
+  const onDisk = { 'src/A.php': 'a\nnow has content\nc\n' };
+  const withFlag = lineRun(t, { files, cited: [['src/A.php', 2]], worktreeFiles: onDisk, extra: ['--worktree'] });
+  assert.equal(withFlag.code, 0);
+  assert.deepEqual(withFlag.result.findings.map((f) => f.line), [2]);
+  assert.deepEqual(withFlag.result.dropped, []);
+  const without = lineRun(t, { files, cited: [['src/A.php', 2]], worktreeFiles: onDisk });
+  assert.equal(without.code, 0);
+  assert.deepEqual(without.result.findings, []);
+  assert.equal(without.result.dropped[0].reason, 'cited line 2 is blank');
+  const reverse = lineRun(t, { files: onDisk, cited: [['src/A.php', 2]], worktreeFiles: { 'src/A.php': committed }, extra: ['--worktree'] });
+  assert.equal(reverse.result.dropped[0].reason, 'cited line 2 is blank');
+});
+
+test('--head that is not a commit in --repo exits 2 naming it, and --repo that is not a git repository exits 2', (t) => {
+  const dir = scratch(t);
+  const repo = makeRepo({ 'src/A.php': phpFile });
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const args = inRepo(base(dir, ['--families', 'orchestration-di']), repo, 'nosuchref');
+  const noHead = quietly(() => main(args));
+  assert.equal(noHead.value, 2);
+  assert.ok(noHead.messages.some((m) => m.includes('--head nosuchref is not a commit')));
+  assert.equal(existsSync(path.join(dir, 'findings.json')), false);
+  const plain = scratch(t);
+  const args2 = inRepo(base(dir, ['--families', 'orchestration-di']), plain);
+  const noRepo = quietly(() => main(args2));
+  assert.equal(noRepo.value, 2);
+  assert.ok(noRepo.messages.some((m) => m.includes('is not a git repository')));
+  const args3 = inRepo(base(dir, ['--families', 'orchestration-di']), path.join(plain, 'missing'));
+  assert.equal(quietly(() => main(args3)).value, 2);
+});
+
+test('--worktree is a flag without a value, given once; --repo needs a value', (t) => {
+  const dir = scratch(t);
+  const twice = quietly(() => main(base(dir, ['--families', 'orchestration-di', '--worktree', '--worktree'])));
+  assert.equal(twice.value, 2);
+  assert.ok(twice.messages.some((m) => m.includes('--worktree given twice')));
+  const noRepo = base(dir, ['--families', 'orchestration-di']);
+  noRepo.splice(noRepo.indexOf('--repo'), 2, '--repo');
+  assert.equal(quietly(() => main(noRepo)).value, 2);
+  const swallowed = base(dir, ['--families', 'orchestration-di']);
+  swallowed.splice(swallowed.indexOf('--repo') + 1, 1, '--worktree');
+  assert.equal(quietly(() => main(swallowed)).value, 2);
+  assert.equal(main(base(dir, ['--families', 'orchestration-di', '--worktree'])), 0);
+});
+
+test('cited line: a file whose first directory name starts with two dots is inside --repo and is kept', (t) => {
+  const files = { '..dots/a.php': phpFile };
+  const git = lineRun(t, { files, cited: [['..dots/a.php', 3]] });
+  assert.deepEqual(git.result.findings.map((f) => f.file), ['..dots/a.php']);
+  assert.deepEqual(git.result.dropped, []);
+  const worktree = lineRun(t, { files, cited: [['..dots/a.php', 3]], extra: ['--worktree'] });
+  assert.deepEqual(worktree.result.findings.map((f) => f.file), ['..dots/a.php']);
 });

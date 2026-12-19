@@ -26,7 +26,8 @@ not re-derive those families' per-line findings.
 ## Vertical slices
 
 - Every capability **MUST** ship as a vertical slice: one action folder holding all
-  of its pieces.
+  of its pieces. A slice's test files sit inside that folder itself, not in a
+  module-level `Tests/` folder.
   - Write slice: `{Action}Command`, `{Action}CommandHandler`, `{Action}Controller`,
     `{Action}Request`, `{Action}Resource` (when a body is returned), a named route,
     tests, and a past-tense domain event when state changes.

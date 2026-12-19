@@ -237,16 +237,16 @@ class RecordCheck(TempDirs):
 class ClientDetection(TempDirs):
     def test_no_file_and_no_entry_is_not_a_client(self):
         repo = self.origin_repo()
-        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, []))
+        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, [], None))
 
     def test_registry_wins_over_an_absent_file(self):
         repo = self.origin_repo()
-        self.assertEqual(cp.client_record({"o/r": "/x.md"}, "o/r", repo), ("canon-first", "/x.md", []))
+        self.assertEqual(cp.client_record({"o/r": "/x.md"}, "o/r", repo), ("canon-first", "/x.md", [], None))
 
     def test_registry_names_match_without_regard_to_case(self):
         repo = self.origin_repo()
-        self.assertEqual(cp.client_record({"Acme/Shop": "/x.md"}, "acme/shop", repo), ("canon-first", "/x.md", []))
-        self.assertEqual(cp.client_record({"acme/shop": "/x.md"}, "Acme/Shop", repo), ("canon-first", "/x.md", []))
+        self.assertEqual(cp.client_record({"Acme/Shop": "/x.md"}, "acme/shop", repo), ("canon-first", "/x.md", [], None))
+        self.assertEqual(cp.client_record({"acme/shop": "/x.md"}, "Acme/Shop", repo), ("canon-first", "/x.md", [], None))
 
     def test_a_record_path_in_the_registry_expands_the_home_folder(self):
         repo = self.origin_repo()
@@ -259,7 +259,7 @@ class ClientDetection(TempDirs):
         registry = {"acme/shop": "/a.md", "Acme/Shop": "/b.md", "other/repo": "/c.md"}
         for name in ("acme/shop", "other/repo"):
             with self.subTest(name):
-                mode, rec, blocking = cp.client_record(registry, name, repo)
+                mode, rec, blocking, _ = cp.client_record(registry, name, repo)
                 self.assertEqual((rec, fields(blocking)), (None, ["record"]))
                 self.assertIn("acme/shop", blocking[0]["reason"])
                 self.assertIn("Acme/Shop", blocking[0]["reason"])
@@ -268,23 +268,86 @@ class ClientDetection(TempDirs):
         repo = self.origin_repo()
         for path in ("rel/x.md", "x.md", "", "~nobody-here/x.md"):
             with self.subTest(path):
-                rec, blocking = cp.client_record({"o/r": path}, "o/r", repo)[1:]
+                rec, blocking = cp.client_record({"o/r": path}, "o/r", repo)[1:3]
                 self.assertEqual((rec, fields(blocking)), (None, ["record"]))
                 self.assertIn("relative path not allowed", blocking[0]["reason"])
 
     def test_a_relative_path_for_another_repo_does_not_stop_this_one(self):
         repo = self.origin_repo()
-        self.assertEqual(cp.client_record({"other/repo": "x.md"}, "o/r", repo), ("canon-first", None, []))
+        self.assertEqual(cp.client_record({"other/repo": "x.md"}, "o/r", repo), ("canon-first", None, [], None))
 
-    def test_project_first_without_an_entry_stops_on_record(self):
+    def test_project_first_without_ai_policy_or_entry_is_not_a_client(self):
         repo = self.origin_repo("mode: project-first\n")
-        mode, rec, blocking = cp.client_record({"other/repo": "/x.md"}, "o/r", repo)
-        self.assertEqual((mode, rec), ("project-first", None))
+        self.assertEqual(
+            cp.client_record({"other/repo": "/x.md"}, "o/r", repo), ("project-first", None, [], None))
+
+    def test_ai_policy_required_without_an_entry_stops_on_record(self):
+        repo = self.origin_repo("ai_policy: required\n")
+        mode, rec, blocking, policy = cp.client_record({"other/repo": "/x.md"}, "o/r", repo)
+        self.assertEqual((mode, rec, policy), ("canon-first", None, "required"))
         self.assertEqual(blocking, [{"field": "record", "reason": "missing, no registry entry"}])
+
+    def test_ai_policy_required_with_project_first_stops_on_record(self):
+        repo = self.origin_repo("mode: project-first\nai_policy: required\n")
+        mode, rec, blocking, policy = cp.client_record({}, "o/r", repo)
+        self.assertEqual((mode, rec, policy, fields(blocking)), ("project-first", None, "required", ["record"]))
+
+    def test_ai_policy_required_with_canon_first_is_a_client(self):
+        repo = self.origin_repo("mode: canon-first\nai_policy: required\n")
+        self.assertEqual(
+            cp.client_record({}, "o/r", repo), ("canon-first", None, [{"field": "record", "reason": "missing, no registry entry"}], "required"))
+
+    def test_a_registry_entry_wins_with_or_without_ai_policy(self):
+        for text in ("mode: project-first\n", "ai_policy: required\n", "mode: project-first\nai_policy: required\n", ""):
+            with self.subTest(text):
+                repo = self.origin_repo(text)
+                rec, blocking = cp.client_record({"o/r": "/x.md"}, "o/r", repo)[1:3]
+                self.assertEqual((rec, blocking), ("/x.md", []))
+
+    def test_a_bad_ai_policy_value_stops_on_ai_policy(self):
+        for text in ("ai_policy: optional\n", "ai_policy: true\n", "ai_policy: Required\n", "ai_policy: yes\n"):
+            with self.subTest(text):
+                blocking = cp.client_record({"o/r": "/x.md"}, "o/r", self.origin_repo(text))[2]
+                self.assertEqual(fields(blocking), ["ai_policy"])
+                self.assertTrue(blocking[0]["reason"].startswith("not an allowed value"))
+
+    def test_an_empty_ai_policy_stops_on_ai_policy(self):
+        for text in ("ai_policy:\n", 'ai_policy: ""\n', "ai_policy: # nothing\n"):
+            with self.subTest(text):
+                blocking = cp.client_record({}, "o/r", self.origin_repo(text))[2]
+                self.assertEqual(blocking, [{"field": "ai_policy", "reason": "empty"}])
+
+    def test_ai_policy_given_twice_stops_on_ai_policy(self):
+        for text in ("ai_policy: required\nai_policy: required\n", "ai_policy: required\nai_policy: optional\n"):
+            with self.subTest(text):
+                blocking = cp.client_record({}, "o/r", self.origin_repo(text))[2]
+                self.assertEqual(fields(blocking), ["ai_policy"])
+                self.assertIn("twice", blocking[0]["reason"])
+
+    def test_a_case_variant_of_the_ai_policy_key_stops_on_ai_policy(self):
+        for text in ("AI_POLICY: required\n", "Ai_Policy: required\n", '"AI_policy": required\n'):
+            with self.subTest(text):
+                blocking = cp.client_record({}, "o/r", self.origin_repo(text))[2]
+                self.assertEqual(fields(blocking), ["ai_policy"])
+                self.assertIn("not spelled ai_policy", blocking[0]["reason"])
+
+    def test_yaml_spellings_of_the_ai_policy_key(self):
+        for line in ("ai_policy : required", '"ai_policy": required', "'ai_policy': 'required'", "ai_policy: required # note"):
+            with self.subTest(line):
+                repo = self.origin_repo(f"{line}\n")
+                self.assertEqual(cp.client_record({}, "o/r", repo)[3], "required")
+
+    def test_a_nested_ai_policy_key_is_not_the_key(self):
+        repo = self.origin_repo("rules:\n  ai_policy: required\n")
+        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, [], None))
+
+    def test_a_bad_mode_is_reported_before_ai_policy(self):
+        blocking = cp.client_record({}, "o/r", self.origin_repo("mode: fast\nai_policy: nope\n"))[2]
+        self.assertEqual(fields(blocking), ["mode"])
 
     def test_project_first_with_an_entry_uses_it(self):
         repo = self.origin_repo("# overlay\nmode: project-first\n")
-        self.assertEqual(cp.client_record({"o/r": "/x.md"}, "o/r", repo), ("project-first", "/x.md", []))
+        self.assertEqual(cp.client_record({"o/r": "/x.md"}, "o/r", repo), ("project-first", "/x.md", [], None))
 
     def test_bad_mode_stops_on_mode(self):
         repo = self.origin_repo("mode: fast\n")
@@ -294,7 +357,7 @@ class ClientDetection(TempDirs):
 
     def test_file_without_a_mode_key_is_canon_first(self):
         repo = self.origin_repo("rules: []\n")
-        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, []))
+        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, [], None))
 
     def test_a_byte_order_mark_does_not_hide_the_mode(self):
         repo = self.origin_repo("\ufeffmode: project-first\n")
@@ -304,13 +367,12 @@ class ClientDetection(TempDirs):
         for line in ("mode : project-first", '"mode": project-first', "'mode': project-first"):
             with self.subTest(line):
                 repo = self.origin_repo(line + "\n")
-                mode, rec, blocking = cp.client_record({}, "o/r", repo)
-                self.assertEqual((mode, rec), ("project-first", None))
-                self.assertEqual(fields(blocking), ["record"])
+                mode, rec, blocking, _ = cp.client_record({}, "o/r", repo)
+                self.assertEqual((mode, rec, blocking), ("project-first", None, []))
 
     def test_a_nested_mode_key_is_not_the_mode(self):
         repo = self.origin_repo("rules:\n  mode: project-first\n")
-        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, []))
+        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, [], None))
 
     def test_a_kanon_file_the_reader_does_not_understand_stops_on_mode(self):
         for text in (
@@ -353,11 +415,11 @@ class ClientDetection(TempDirs):
     def test_a_tag_named_origin_main_does_not_shadow_the_remote_ref(self):
         repo = self.origin_repo()
         git(repo, "tag", "origin/main")
-        put(repo, ".ai/kanon.yml", "mode: project-first\n")
+        put(repo, ".ai/kanon.yml", "mode: project-first\nai_policy: required\n")
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "overlay")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        mode, rec, blocking = cp.client_record({}, "o/r", repo)
+        mode, rec, blocking, _ = cp.client_record({}, "o/r", repo)
         self.assertEqual((mode, rec), ("project-first", None))
         self.assertEqual(fields(blocking), ["record"])
 
@@ -407,10 +469,10 @@ class ClientDetection(TempDirs):
         self.assertEqual(cp.kanon_yml_at(sub), "mode: project-first\n")
 
     def test_a_repo_given_through_a_symlink_is_still_the_top_level(self):
-        repo = self.origin_repo("mode: project-first\n")
+        repo = self.origin_repo("mode: project-first\nai_policy: required\n")
         link = os.path.join(self.tmp(), "link")
         os.symlink(repo, link)
-        mode, rec, blocking = cp.client_record({}, "o/r", link)
+        mode, rec, blocking, _ = cp.client_record({}, "o/r", link)
         self.assertEqual((mode, rec, fields(blocking)), ("project-first", None, ["record"]))
 
     def test_a_second_mode_line_stops_on_mode(self):
@@ -456,7 +518,7 @@ class ClientDetection(TempDirs):
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "-m", "init")
         git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, []))
+        self.assertEqual(cp.client_record({}, "o/r", repo), ("canon-first", None, [], None))
 
     def test_replace_refs_do_not_swap_the_commit_that_is_read(self):
         repo = self.origin_repo("mode: project-first\n")
@@ -467,7 +529,7 @@ class ClientDetection(TempDirs):
         self.assertEqual(cp.client_record({}, "o/r", repo)[0], "project-first")
 
     def test_git_environment_variables_do_not_redirect_the_lookup(self):
-        a = self.origin_repo("mode: project-first\n")
+        a = self.origin_repo("mode: project-first\nai_policy: required\n")
         b = self.origin_repo()
         old = os.environ.get("GIT_DIR")
         os.environ["GIT_DIR"] = os.path.join(b, ".git")
@@ -479,7 +541,7 @@ class ClientDetection(TempDirs):
                 os.environ["GIT_DIR"] = old
 
         self.addCleanup(restore)
-        mode, rec, blocking = cp.client_record({}, "o/r", a)
+        mode, rec, blocking, _ = cp.client_record({}, "o/r", a)
         self.assertEqual((mode, rec, fields(blocking)), ("project-first", None, ["record"]))
 
     def test_case_variants_and_odd_entries_around_the_kanon_file_stop_on_mode(self):
@@ -915,6 +977,21 @@ class Cli(TempDirs):
         self.assertEqual((code, fields(out["blocking"])), (1, ["record"]))
         self.assertIn("mode", out)
         self.assertIsNone(out["mode"])
+        self.assertIsNone(out["ai_policy"])
+
+    def test_the_registry_form_reports_mode_and_ai_policy(self):
+        directory = self.tmp()
+        put(directory, "ai-policy.json", "{}")
+        registry = os.path.join(directory, "ai-policy.json")
+        for text, expected in (
+            ("mode: project-first\n", (0, "not-client", "project-first", None, [])),
+            ("mode: project-first\nai_policy: required\n", (1, "stop", "project-first", "required", ["record"])),
+        ):
+            with self.subTest(text):
+                code, out, _ = self.run_cli(
+                    "--registry", registry, "--repo-name", "o/r", "--repo", self.origin_repo(text), "--model", "m")
+                self.assertEqual(
+                    (code, out["result"], out["mode"], out["ai_policy"], fields(out["blocking"])), expected)
 
 
 if __name__ == "__main__":
