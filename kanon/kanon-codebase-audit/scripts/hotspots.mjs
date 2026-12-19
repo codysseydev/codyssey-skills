@@ -402,20 +402,19 @@ function decide(isHotspot, families, hits) {
   return { decision: 'none', reason: 'not a hotspot and no rule detect matched' };
 }
 
-// The module of a file: where a reader of one file would expect the others of the same feature. Next.js keeps
-// features in src/features/<x>; elsewhere the first folder under app/ or src/ is the module, and any other file
-// belongs to its top-level folder. A file at the repo root shares one group ('').
+// The module of a file, or null when it is in none. A module is a folder directly under a source root: app/<X>,
+// src/<X>, and src/features/<x> on Next.js. Skeleton folders (config, database, routes), root files and files
+// directly in app/ or src/ are in no module.
 export function moduleOf(file, framework = 'php') {
   const parts = file.split('/');
-  if (parts.length === 1) return '';
   if (framework === 'nextjs' && parts[0] === 'src' && parts[1] === 'features' && parts.length > 3) return `src/features/${parts[2]}`;
   if ((parts[0] === 'app' || parts[0] === 'src') && parts.length > 2) return `${parts[0]}/${parts[1]}`;
-  return parts[0];
+  return null;
 }
 
 // `ranked` is every file with a commit, best first. The cut keeps the top `cut`, except inside the lowest commit
 // count when those files do not all fit: there each module without a hotspot at a higher count first gets its best
-// file of that count, and the places left go in rank order.
+// file of that count, and the places left go in rank order. A file in no module only wins a place by rank.
 export function pickHotspots(ranked, counts, cut, framework) {
   if (ranked.length <= cut) return ranked;
   const minCount = counts.get(ranked.at(-1));
@@ -424,15 +423,14 @@ export function pickHotspots(ranked, counts, cut, framework) {
   const tier = ranked.slice(above.length);
   const places = cut - above.length;
   const covered = new Set(above.map((f) => moduleOf(f, framework)));
-  const picked = new Set();
+  const firsts = [];
   for (const f of tier) {
     const module = moduleOf(f, framework);
-    if (covered.has(module)) continue;
+    if (module === null || covered.has(module)) continue;
     covered.add(module);
-    picked.add(f);
+    firsts.push(f);
   }
-  const firsts = [...picked].slice(0, places);
-  const chosen = new Set(firsts);
+  const chosen = new Set(firsts.slice(0, places));
   for (const f of tier) {
     if (chosen.size >= places) break;
     chosen.add(f);
@@ -548,7 +546,7 @@ export function renderCoverage(coverage) {
   const { window: win, files } = coverage;
   out.push(`Churn window: commits since ${win.since}. Cut: top ${coverage.top_percent}% of ${coverage.in_scope_count} in-scope files at ${coverage.head.slice(0, 12)}, at least ${MIN_HOTSPOTS} files, ${coverage.hotspot_count} hotspots.`);
   out.push('', 'Hotspots are ranked by commits in the window, then by the newest commit in the window, then by path.');
-  out.push('', 'When the cut falls inside the lowest commit count and those files do not all fit, each module (the first folder under `app/` or `src/`, `src/features/` for Next.js, otherwise the top-level folder) with no hotspot at a higher count first gets its best tied file, and the places left go by the same order.');
+  out.push('', 'When the cut falls inside the lowest commit count and those files do not all fit, each module (a folder directly under `app/` or `src/`, or under `src/features/` on Next.js) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order.');
   out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
