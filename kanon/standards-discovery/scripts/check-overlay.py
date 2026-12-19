@@ -662,15 +662,34 @@ def _read(path):
         return handle.read()
 
 
-def sibling_total(found, citations):
+def sibling_total(found, citations, only=None):
     """How many code files at Read at (tracked, not ignored, not config) sit in the folders of the files the row cites.
 
     A folder is the directory a cited file is in, without its subfolders. This is the narrowest bound the listing
     supports: found["siblings"] keeps only 3 files per kind, so it cannot say how many exist, and a bound by kind
-    would reject `6 of 6` for six models of six different names.
+    would reject `6 of 6` for six models of six different names. With only, count just the paths in only.
     """
     folders = {posixpath.dirname(item["path"]) for item in citations if item["kind"] == "file"}
-    return sum(1 for path in found["code"] if posixpath.dirname(path) in folders)
+    return sum(1 for path in found["code"] if posixpath.dirname(path) in folders and (only is None or path in only))
+
+
+def reads_files(work):
+    """({file name: its paths}, problems): each notes/*.reads.json that holds a JSON array of strings, and a problem
+    for each one that does not."""
+    by_file, problems = {}, []
+    notes = os.path.join(work, "notes")
+    for name in sorted(os.listdir(notes)) if os.path.isdir(notes) else []:
+        if not name.endswith(".reads.json"):
+            continue
+        try:
+            paths = json.loads(_read(os.path.join(notes, name)))
+            if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+                raise ValueError("it holds something else")
+        except (OSError, ValueError) as error:
+            problems.append({"where": f"notes/{name}", "problem": f"is not a JSON array of strings, the paths the reader read ({error})"})
+            continue
+        by_file[name] = paths
+    return by_file, problems
 
 
 def check_work(work, repo, kanon_root):
@@ -818,6 +837,16 @@ def check_work(work, repo, kanon_root):
         if problem:
             add(f"report line {item['line']}", problem)
 
+    reads, read = {}, set()
+    if sha and found:
+        reads, reads_problems = reads_files(work)
+        problems.extend(reads_problems)
+        for name, paths in reads.items():
+            read.update(paths)
+            for path in paths:
+                if path not in listed:
+                    add(f"notes/{name}", f"{path}: not a path the inventory lists at Read at")
+
     # the rows, and the rows against the entries
     row_keys = {}
     for row in report["rows"]:
@@ -834,6 +863,12 @@ def check_work(work, repo, kanon_root):
             total = sibling_total(found, row["citations"])
             if row["count"][1] > total:
                 add(where, f"`n of m` states m = {row['count'][1]}, but Read at has {total} code {'file' if total == 1 else 'files'} in the folders the row cites (m is bounded by the code files of those folders)")
+            elif not reads:
+                add(where, "`n of m` cannot be checked: notes/ holds no *.reads.json, the paths the readers read")
+            else:
+                seen = sibling_total(found, row["citations"], read)
+                if row["count"][1] != seen:
+                    add(where, f"`n of m` states m = {row['count'][1]}, but the notes/*.reads.json files list {seen} code {'file' if seen == 1 else 'files'} in the folders the row cites (m is the number of siblings the readers read)")
         if not row["ok"]:
             continue
         key = rule_key(row["rule"])

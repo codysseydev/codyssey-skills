@@ -191,6 +191,87 @@ class PatternInCodeCount(Golden):
                 self.assertNotRegex(row["convention"], r"\d+ of \d+")
 
 
+class ReadsFile(Golden):
+    """m of `n of m` must equal the code files in the cited folders that the readers listed in notes/*.reads.json."""
+    READS = "notes/tests.reads.json"
+    FIRST = "tests/Orders/CreateOrderHandlerTest.php"
+    ROW = "(1 of 1 test files)"
+
+    def more_tests(self, *names):
+        for name in names:
+            put(self.repo, f"tests/Orders/{name}Test.php", f"<?php\nclass {name}Test {{}}\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "test: more order tests")
+        self.info["read_at"] = git(self.repo, "rev-parse", "HEAD")
+        self.work = self.work_for(self.repo, self.info)
+        return [f"tests/Orders/{name}Test.php" for name in names]
+
+    def reads(self, paths, name="tests"):
+        put(self.work, f"notes/{name}.reads.json", json.dumps(paths))
+
+    def test_the_golden_work_folder_holds_a_reads_file(self):
+        self.assertEqual(json.loads(read(self.work, self.READS)), [self.FIRST])
+
+    def test_an_understated_total_fails(self):
+        """The readers read three test files, and the row says `2 of 2`."""
+        extra = self.more_tests("Cancel", "Refund")
+        self.reads([self.FIRST, *extra])
+        self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
+        self.assertProblem("n of m", "m = 2", "3 code files", "reads.json")
+
+    def test_an_overstated_total_at_the_ceiling_fails(self):
+        """The folder holds two code files, which is the ceiling, but the readers read one."""
+        self.more_tests("Cancel")
+        self.reads([self.FIRST])
+        self.edit("standards-report.md", self.ROW, "(1 of 2 test files)")
+        self.assertProblem("n of m", "m = 2", "1 code file", "reads.json")
+
+    def test_a_total_that_matches_the_files_read_passes(self):
+        extra = self.more_tests("Cancel")
+        self.reads([self.FIRST, *extra])
+        self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_reads_files_of_several_readers_are_added_up(self):
+        extra = self.more_tests("Cancel")
+        self.reads([self.FIRST], "tests")
+        self.reads(extra, "more-tests")
+        self.edit("standards-report.md", self.ROW, "(2 of 2 test files)")
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_a_read_path_outside_the_cited_folders_is_not_counted(self):
+        self.reads([self.FIRST, "app/Orders/CreateOrderHandler.php"])
+        code, result = self.check()
+        self.assertEqual((code, result["problems"]), (0, []))
+
+    def test_no_reads_file_with_a_count_row_fails(self):
+        os.remove(os.path.join(self.work, self.READS))
+        self.assertProblem("n of m", "reads.json")
+
+    def test_a_row_without_a_count_needs_no_reads_file(self):
+        os.remove(os.path.join(self.work, self.READS))
+        self.edit("standards-report.md", " " + self.ROW, "")
+        self.assertProblem("n of m", "pattern in code")
+        self.assertNotIn("reads.json", self.problems())
+
+    def test_a_read_path_the_inventory_does_not_list_fails(self):
+        for path in ("tests/Orders/NoSuchTest.php", "app/Legacy/OldBilling.php", "composer.lock"):
+            with self.subTest(path=path):
+                self.reads([self.FIRST, path])
+                self.assertProblem(self.READS, path, "not a path the inventory lists at Read at")
+
+    def test_a_malformed_reads_file_is_a_problem_not_a_traceback(self):
+        for content in ("{not json", '{"a": 1}', '["a", 1]', '"tests/a.php"'):
+            with self.subTest(content=content):
+                put(self.work, self.READS, content)
+                code, out, err = run_script("check-overlay.py", "--work", self.work, "--repo", self.repo, "--kanon-root", REPO_ROOT)
+                self.assertEqual((code, err), (1, ""), out)
+                self.assertIn(self.READS, out)
+                self.assertIn("JSON array of strings", out)
+
+
 class SiblingTotal(TempDirs):
     """m of `n of m` is bounded by the code files at Read at, not ignored, in the folders the row cites."""
 
