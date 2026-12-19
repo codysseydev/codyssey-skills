@@ -1543,18 +1543,25 @@ test('real spaze: a list of positional parameter conditions needs every listed a
   assert.deepEqual(seen, { 'Five.php': ['kanon.T001.1'], 'Four.php': [], 'Named.php': ['kanon.T001.1'], 'Lazy.php': [] });
 });
 
-test('SYM-098, real PHPStan: a named fetch on each association attribute and a positional one on OneToMany are flagged, LAZY never', { skip: PHPSTAN_MISSING }, () => {
+test('SYM-098, real PHPStan: a named and a positional fetch of EAGER on each association attribute are flagged, LAZY never', { skip: PHPSTAN_MISSING }, () => {
   const use = (attribute, args) => `use Doctrine\\ORM\\Mapping as ORM;\nfinal class A { #[ORM\\${attribute}(${args})] private $a; }`;
-  const seen = realStan(realItems('SYM-098'), {
-    'Named1.php': use('OneToMany', "targetEntity: 'X', fetch: 'EAGER'"),
-    'Named2.php': use('ManyToOne', "targetEntity: 'X', fetch: 'EAGER'"),
-    'Named3.php': use('OneToOne', "targetEntity: 'X', fetch: 'EAGER'"),
-    'Named4.php': use('ManyToMany', "targetEntity: 'X', fetch: 'EAGER'"),
-    'Positional.php': use('OneToMany', "'X', 'y', [], 'EAGER'"),
-    'Lazy.php': use('OneToMany', "targetEntity: 'X', fetch: 'LAZY'"),
-  }, { id: 'SYM-098' });
-  for (const name of ['Named1.php', 'Named2.php', 'Named3.php', 'Named4.php', 'Positional.php']) assert.deepEqual(seen[name], ['kanon.SYM098.1'], name);
-  assert.deepEqual(seen['Lazy.php'], []);
+  // The 1-based position of `fetch` and the item that carries it, per attribute (Doctrine ORM 3).
+  const attributes = { ManyToOne: [3, 1], OneToMany: [4, 2], OneToOne: [5, 3], ManyToMany: [5, 4] };
+  const files = {};
+  const expected = {};
+  for (const [attribute, [position, item]] of Object.entries(attributes)) {
+    const filler = Array.from({ length: position - 1 }, (_, i) => (i === 0 ? "'X'" : 'null'));
+    const positional = (value) => [...filler, `'${value}'`].join(', ');
+    files[`${attribute}Named.php`] = use(attribute, "targetEntity: 'X', fetch: 'EAGER'");
+    files[`${attribute}Positional.php`] = use(attribute, positional('EAGER'));
+    files[`${attribute}Lazy.php`] = use(attribute, positional('LAZY'));
+    files[`${attribute}NamedLazy.php`] = use(attribute, "targetEntity: 'X', fetch: 'LAZY'");
+    expected[`${attribute}Named.php`] = [`kanon.SYM098.${item}`];
+    expected[`${attribute}Positional.php`] = [`kanon.SYM098.${item}`];
+    expected[`${attribute}Lazy.php`] = [];
+    expected[`${attribute}NamedLazy.php`] = [];
+  }
+  assert.deepEqual(realStan(realItems('SYM-098'), files, { id: 'SYM-098' }), expected);
 });
 
 test('SYM-027, real PHPStan: the DBAL Connection beginTransaction and commit are flagged in a handler and a controller, and not in a plain class', { skip: PHPSTAN_MISSING }, () => {

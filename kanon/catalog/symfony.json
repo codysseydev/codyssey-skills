@@ -4741,7 +4741,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\Order;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\n    private Collection $lines; // loaded on every query, read or not\n}",
+            "bad": "namespace Billing\\Order;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\n    private Collection $lines; // loaded on every query, read or not\n\n    #[ORM\\ManyToOne(Customer::class, [], 'EAGER')]\n    private Customer $customer;\n\n    #[ORM\\OneToOne(Invoice::class, null, null, [], 'EAGER')]\n    private Invoice $invoice;\n\n    #[ORM\\ManyToMany(Tag::class, null, null, [], 'EAGER')]\n    private Collection $tags;\n}",
             "good": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\n    private Collection $lines;\n}\n\nfinal readonly class OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    // the repository joins them for the one query that reads them\n    public function withLines(string $id): mixed\n    {\n        return $this->entityManager->createQuery(\n            'SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l WHERE o.id = :id',\n        );\n    }\n}"
           },
           "provenance": [
