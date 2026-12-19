@@ -882,7 +882,8 @@
           "rule": "Mail that follows a domain change **MUST** be sent from a listener through `MailerInterface` (`symfony/mailer` 4.3+), with `SendEmailMessage` routed to the async transport, never inline from a handler; a console command whose output is the mail **MAY** send it through `MailerInterface`, as long as `SendEmailMessage` is routed to the async transport; this rule owns a mail call, so SYM-014 and SYM-091 do not re-report it.",
           "applies_to": [
             "Listeners",
-            "Mail"
+            "Mail",
+            "Console commands"
           ],
           "detect": {
             "signals": [
@@ -893,7 +894,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Classes depending on `MailerInterface` must be listeners.",
+              "coverage": "Classes depending on `MailerInterface` must be listeners or `*ConsoleCommand` classes; handlers and controllers must not depend on it.",
               "status": "draft"
             }
           ],
