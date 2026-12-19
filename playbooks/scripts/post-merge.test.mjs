@@ -208,7 +208,7 @@ test('facts: a squash merge has one parent and the verified head tree', () => {
   const mergeSha = squash(w, head);
   const out = facts(w, head, fakeGh({ mergeSha, head }).gh);
   assert.deepEqual(out, {
-    merged: true, merge_sha: mergeSha, head_sha: head, head_matches_verified: true, merged_at: '2026-01-01T10:00:00Z',
+    merged: true, merge_sha: mergeSha, base_sha: w.c1, head_sha: head, head_matches_verified: true, merged_at: '2026-01-01T10:00:00Z',
     base: 'main', title: 'Add b', parents: 1, merge_method: 'squash', tree_equals_head: true, deploy: null,
   });
   // a 7 character prefix of the verified sha works the same
@@ -225,6 +225,9 @@ test('facts: a merge commit made after main moved has two parents and a differen
   assert.equal(out.tree_equals_head, false);
   assert.equal(out.head_matches_verified, true);
   assert.equal(out.merge_sha, mergeSha);
+  // the first parent is the "main moves" commit, not the PR head
+  assert.equal(out.base_sha, git(w.seed, 'rev-parse', `${mergeSha}^1`));
+  assert.notEqual(out.base_sha, head);
 });
 
 test('facts: a late push after verification is caught, so the gates are not skipped', () => {
@@ -260,9 +263,13 @@ test('facts: merge_method is rebase for one parent, several PR commits and no (#
   git(w.seed, 'merge', '-q', '--ff-only', 'pr');
   git(w.seed, 'push', '-q', 'origin', 'main');
   const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
-  assert.equal(facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh).merge_method, 'rebase');
+  const rebased = facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh);
+  assert.equal(rebased.merge_method, 'rebase');
+  assert.equal(rebased.base_sha, null);
   // one commit in the PR cannot be told from a squash
-  assert.equal(facts(w, head, fakeGh({ mergeSha, head, commits: 1 }).gh).merge_method, 'squash');
+  const asSquash = facts(w, head, fakeGh({ mergeSha, head, commits: 1 }).gh);
+  assert.equal(asSquash.merge_method, 'squash');
+  assert.equal(asSquash.base_sha, git(w.seed, 'rev-parse', `${mergeSha}^1`));
   // a squash subject ends with (#1), so several PR commits are still a squash
   const w2 = world();
   const head2 = prBranch(w2);
@@ -277,8 +284,21 @@ test('facts: a PR that is not merged reports merged false and touches nothing', 
   const out = facts(w, head, gh, 'Workers Builds: x');
   assert.equal(out.merged, false);
   assert.equal(out.merge_sha, null);
+  assert.equal(out.base_sha, null);
   assert.equal(out.tree_equals_head, null);
   assert.equal(calls.length, 1);
+});
+
+test('facts: base_sha is main before the merge, so a diff against it shows the PR change', () => {
+  const w = world();
+  const head = prBranch(w);
+  const mergeSha = squash(w, head);
+  const out = facts(w, head, fakeGh({ mergeSha, head }).gh);
+  assert.equal(out.base_sha, w.c1);
+  const names = (...args) => git(w.checkout, 'diff', '--name-only', ...args);
+  assert.equal(names(out.base_sha, mergeSha), 'b.txt');
+  // after the merge origin/main is the merge itself, so a diff against it is empty
+  assert.equal(names('origin/main', mergeSha), '');
 });
 
 test('facts: deploy check states success, failure, not_exercised, pending and none', () => {
