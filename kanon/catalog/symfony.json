@@ -485,7 +485,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Slice pieces **MUST** be co-located in that slice's folder, and code **MUST NOT** be scattered across type-named folders (`Controller/`, `Request/`, `Resource/`, `Enum/`, `Event/`, `Entity/`, `Repository/`, `Message/`, `Dto/`) inside a module.",
+          "rule": "Slice pieces **MUST** be co-located in that slice's folder, and code **MUST NOT** be scattered across type-named folders (`Controller/`, `Request/`, `Resource/`, `Enum/`, `Event/`, `Entity/`, `Repository/`, `Message/`, `Dto/`) inside a module; a project with no `modules.php` falls under SYM-100, not this rule.",
           "applies_to": [
             "Modules"
           ],
