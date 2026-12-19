@@ -2,7 +2,7 @@
 // images and write the markdown fragment the run merges into the issue comment or the PR body.
 //
 // Usage:
-//   node capture-ui.mjs detect   --files <path|-> [--glob <pattern> ...] [--project <dir>] [--config <path>]
+//   node capture-ui.mjs detect   --files <path|-> | --base <ref> [--glob <pattern> ...] [--project <dir>] [--config <path>]
 //   node capture-ui.mjs capture  --repo <owner/name> --issue <n> [--attempt <n>] --phase before|after|mockup
 //                                --route <path> [--route ...] --project <dir> [--base-url <url>]
 //                                [--phone] [--sign-in] [--mask <css> ...] [--ignore-request <substring> ...]
@@ -69,11 +69,11 @@ const POST_SUBMIT_TIMEOUT_MS = 30_000;
 const CONSENT_TIMEOUT_MS = 2_000;
 
 export const USAGE = `usage:
-  capture-ui.mjs detect   --files <path|-> [--glob <pattern> ...] [--project <dir>] [--config <path>]
+  capture-ui.mjs detect   --files <path|-> | --base <ref> [--glob <pattern> ...] [--project <dir>] [--config <path>]
   capture-ui.mjs capture  --repo <owner/name> --issue <n> [--attempt <n>] --phase before|after|mockup --route <path> [--route ...] --project <dir> [--base-url <url>] [--phone] [--sign-in] [--mask <css> ...] [--ignore-request <substring> ...] [--caption <text> ...] [--config <path>] [--sha-from <dir>] [--playwright-from <dir>]
   capture-ui.mjs compose  --repo <owner/name> --issue <n> [--attempt <n>] --project <dir> [--playwright-from <dir>]
   capture-ui.mjs markdown --repo <owner/name> --issue <n> [--attempt <n>] --for plan|pr
-detect: build the file list with: git -c core.quotepath=false diff --name-only <base>...HEAD
+detect: --files reads a list of changed paths; --base <ref> builds it with git -c core.quotepath=false diff --name-only <ref>...HEAD run in --project (default: the current directory)
 config: .factory/ui-capture.json (read from origin/main) or --config <path>; keys: base_url, sign_in (an object, or a list of objects that each add a prefix), consent_button, hide_css, masks, globs, ignore_requests, phone
 example base url: http://codyssey.test:3000`;
 
@@ -349,6 +349,8 @@ export function makeDeps(env = process.env) {
         return { sha: null, branch: null, base_sha: null, base_ref: null };
       }
     },
+    // Changed paths between <base> and HEAD, one per line. Throws when git fails (for example an unknown ref).
+    changedFiles: (project, base) => git(project, '-c', 'core.quotepath=false', 'diff', '--name-only', `${base}...HEAD`),
     readStdin: () => readFileSync(0, 'utf8'),
     // True only when GitHub says the repo is private. Throws when the check fails.
     repoIsPrivate(repo) {
@@ -499,7 +501,9 @@ function makeEntry(d, o, git, shot, extra = {}) {
 // ---------- detect ----------
 
 export function cmdDetect(d, o) {
-  const text = o.files === '-' ? d.readStdin() : readFileSync(o.files, 'utf8');
+  let text;
+  if (o.base !== undefined) text = d.changedFiles(o.project ?? process.cwd(), o.base);
+  else text = o.files === '-' ? d.readStdin() : readFileSync(o.files, 'utf8');
   const cfg = loadConfig(d, o);
   return detect(text.split(/\r?\n/), o.globs.length ? o.globs : cfg.globs ?? DEFAULT_UI_GLOBS);
 }
@@ -1177,7 +1181,7 @@ export function cmdMarkdown(d, o) {
 
 const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 const FLAGS = {
-  detect: ['--files', '--glob', '--project', '--config'],
+  detect: ['--files', '--base', '--glob', '--project', '--config'],
   capture: ['--repo', '--issue', '--attempt', '--phase', '--base-url', '--route', '--phone', '--sign-in', '--mask', '--ignore-request', '--project', '--caption', '--config', '--sha-from', '--playwright-from'],
   compose: ['--repo', '--issue', '--attempt', '--project', '--playwright-from'],
   markdown: ['--repo', '--issue', '--attempt', '--for'],
@@ -1203,6 +1207,10 @@ export function parseArgs(argv) {
     if (i + 1 >= rest.length) throw new UsageError(`${f} needs a value`);
     const v = rest[++i];
     if (f === '--files') o.files = v;
+    else if (f === '--base') {
+      if (!v || v.startsWith('-') || /[\s\x00-\x1f\x7f]/.test(v)) throw new UsageError(`bad --base: ${JSON.stringify(v)}`);
+      o.base = v;
+    }
     else if (f === '--glob') o.globs.push(v);
     else if (f === '--repo') {
       if (!REPO_RE.test(v)) throw new UsageError(`bad repo: ${v}`);
@@ -1231,7 +1239,10 @@ export function parseArgs(argv) {
       o.for = v;
     }
   }
-  if (cmd === 'detect' && !o.files) throw new UsageError('--files is required');
+  if (cmd === 'detect') {
+    if (!o.files && o.base === undefined) throw new UsageError('--files or --base is required');
+    if (o.files !== undefined && o.base !== undefined) throw new UsageError('use --files or --base, not both');
+  }
   if (cmd !== 'detect') {
     if (!o.repo) throw new UsageError('--repo is required');
     if (o.issue === undefined) throw new UsageError('--issue is required');
