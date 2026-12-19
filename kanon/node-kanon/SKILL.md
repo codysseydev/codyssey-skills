@@ -8,7 +8,7 @@ description: >-
   module isolation and dependency injection, on a fixed stack, as MUST and SHOULD
   requirements that deliberately IGNORE the host project's own conventions. Do NOT
   auto-apply this in a codebase with established team standards unless the user
-  explicitly asks for the canon there. For a NestJS app, load `nestjs-kanon` too (planned).
+  explicitly asks for the canon there. For a NestJS app, load `nestjs-kanon` too.
   `node-kanon-audit` (planned) will audit code against this skill. This is the rulebook
   for WRITING code.
 ---
@@ -154,7 +154,7 @@ The Node.js Security Best Practices guide
 
 ## Companions
 
-- `nestjs-kanon` (planned, #271) sits above this skill and overrides what a NestJS app
+- `nestjs-kanon` sits above this skill and overrides what a NestJS app
   needs, such as `erasableSyntaxOnly`.
 - `node-kanon-audit` (planned, #289) will audit code against this skill, with path
   routing.
