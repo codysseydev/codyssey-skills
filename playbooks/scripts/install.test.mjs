@@ -67,6 +67,8 @@ const baseFiles = (v) => [
   ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
   ...['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
+  ['kanon/nextjs-kanon/references/add-ons/axios.md', `axios ${v}\n`],
+  ['kanon/nextjs-kanon/references/overlays/cloudflare.md', `cloudflare ${v}\n`],
   ['kanon/kanon-drift/scripts/drift.mjs', `drift ${v}\n`],
   ['kanon/kanon-explain/scripts/explain.mjs', `explain ${v}\n`],
   ['kanon/not-listed/SKILL.md', 'not listed\n'],
@@ -214,6 +216,16 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
   assert.equal(readOrNull(f.skillsDir, 'laravel-kanon-audit/SKILL.md'), 'laravel-kanon-audit v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/SKILL.md'), 'nextjs-kanon v1\n');
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon/references/nextjs.md'), 'nextjs v1\n');
+  assert.deepEqual(
+    [
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/nextjs-kanon/references/nextjs.md'),
+      readOrNull(f.skillsDir, 'nextjs-kanon/references/add-ons/axios.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/nextjs-kanon/references/add-ons/axios.md'),
+      readOrNull(f.skillsDir, 'nextjs-kanon/references/overlays/cloudflare.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/nextjs-kanon/references/overlays/cloudflare.md'),
+    ],
+    ['nextjs v1\n', 'axios v1\n', 'axios v1\n', 'cloudflare v1\n', 'cloudflare v1\n'],
+  );
   assert.equal(readOrNull(f.skillsDir, 'nextjs-kanon-audit/SKILL.md'), 'nextjs-kanon-audit v1\n');
   assert.equal(readOrNull(f.skillsDir, 'kanon-drift/SKILL.md'), 'kanon-drift v1\n');
   assert.equal(readOrNull(f.skillsDir, 'kanon-drift/scripts/drift.mjs'), 'drift v1\n');

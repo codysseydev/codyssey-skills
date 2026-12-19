@@ -24,7 +24,7 @@ const exactRegex = (name) => `^${escapeRegex(name.replace(/^\\/, ''))}$`;
 
 // ---- spec check --------------------------------------------------------------------------
 
-const LAYER_KEYS = ['per', 'shared', 'allow', 'from', 'to'];
+const LAYER_KEYS = ['per', 'shared', 'allow', 'tests_allow', 'from', 'to'];
 
 function checkLayers(id, layers, declared, used) {
   const problems = [];
@@ -45,14 +45,14 @@ function checkLayers(id, layers, declared, used) {
     if (declared[layers.per] === undefined) problems.push(`${id}: layers.per names undeclared parameter "${layers.per}"`);
     else used.add(layers.per);
     if (layers.shared !== undefined && !isStringList(layers.shared)) problems.push(`${id}: layers.shared must be a list of strings`);
-    if (layers.allow !== undefined) problems.push(...listOf('allow'));
+    for (const key of ['allow', 'tests_allow']) if (layers[key] !== undefined) problems.push(...listOf(key));
     for (const key of ['from', 'to']) if (layers[key] !== undefined) problems.push(`${id}: layers.${key} belongs to a "from"/"to" spec`);
   } else {
     for (const key of ['from', 'to']) {
       if (layers[key] === undefined) problems.push(`${id}: layers needs "${key}"`);
       else problems.push(...listOf(key));
     }
-    for (const key of ['shared', 'allow']) if (layers[key] !== undefined) problems.push(`${id}: layers.${key} belongs to a "per" spec`);
+    for (const key of ['shared', 'allow', 'tests_allow']) if (layers[key] !== undefined) problems.push(`${id}: layers.${key} belongs to a "per" spec`);
   }
   return problems;
 }
@@ -93,7 +93,7 @@ export function expandLayers(layers, values, id) {
 }
 
 function expandUnnamed(layers, values) {
-  const names = [layers.per, ...tokensIn([layers.allow, layers.from, layers.to])].filter((name) => name !== undefined);
+  const names = [layers.per, ...tokensIn([layers.allow, layers.tests_allow, layers.from, layers.to])].filter((name) => name !== undefined);
   const missing = [...new Set(names)].filter((name) => values[name] === undefined);
   if (missing.length > 0) return { missing };
   if (layers.per === undefined) {
@@ -107,6 +107,7 @@ function expandUnnamed(layers, values) {
       rules: { From: [], To: ['From'] },
     };
   }
+  if (layers.tests_allow !== undefined) return expandWithTests(layers, values);
   const modules = values[layers.per];
   const sharedNames = layers.shared ?? [];
   const allowed = layers.allow === undefined ? [] : listValue(layers.allow, values);
@@ -126,6 +127,61 @@ function expandUnnamed(layers, values) {
   for (const layer of built) {
     const base = layer.name.endsWith(' (allowed)') ? [layer.name.replace(' (allowed)', '')] : [];
     rules[layer.name] = [...base, ...sharedNames, ...allowedLayers.filter((name) => name !== layer.name)];
+  }
+  const everyone = [...built.map((l) => l.name), ...sharedNames];
+  for (const name of sharedNames) rules[name] = everyone.filter((other) => other !== name);
+  return { layers: [...built, ...sharedLayers], rules };
+}
+
+// Classes under a `Tests` namespace segment anywhere below the module, and the ones among them named `*Factory`.
+const testsRegex = (module) => `^${escapeRegex(module.replace(/^\\/, ''))}\\\\(.+\\\\)?Tests\\\\.*$`;
+const factoriesRegex = (module) => `^${escapeRegex(module.replace(/^\\/, ''))}\\\\(.+\\\\)?Tests\\\\(.+\\\\)?[^\\\\]*Factory$`;
+
+// A layer name may not hold a hyphen (Deptrac drops the rule edge of a layer named `<module> (test-allowed)`), hence `(test allowed)`.
+// The `per` form with `tests_allow`: a module's test classes leave its layer and form `<module> tests` and
+// `<module> factories` (the `*Factory` classes under Tests). Other modules' tests may depend on a factory and on the
+// `tests_allow` classes (`<module> (test allowed)`), and on nothing else of another module. Production layers may
+// not depend on a test layer, or on another module's `(test allowed)` layer.
+function expandWithTests(layers, values) {
+  const modules = values[layers.per];
+  const sharedNames = layers.shared ?? [];
+  const allowed = layers.allow === undefined ? [] : listValue(layers.allow, values);
+  const testAllowed = listValue(layers.tests_allow, values);
+  const ownedBy = (module, names) => names.filter((name) => new RegExp(classRegex(module)).test(name.replace(/^\\/, '')));
+  const built = [];
+  const kind = {};
+  const add = (layer, k, module) => {
+    built.push(layer);
+    kind[layer.name] = { k, module };
+  };
+  const allowedLayers = [];
+  const testAllowedLayers = [];
+  const factoriesLayers = [];
+  for (const module of modules) {
+    const own = ownedBy(module, allowed);
+    const ownTest = ownedBy(module, testAllowed);
+    add({ name: module, include: [classRegex(module)], exclude: [...own.map(exactRegex), ...ownTest.map(exactRegex), testsRegex(module)] }, 'base', module);
+    if (own.length > 0) {
+      add({ name: `${module} (allowed)`, include: own.map(exactRegex), exclude: [] }, 'allowed', module);
+      allowedLayers.push(`${module} (allowed)`);
+    }
+    if (ownTest.length > 0) {
+      add({ name: `${module} (test allowed)`, include: ownTest.map(exactRegex), exclude: [] }, 'testAllowed', module);
+      testAllowedLayers.push(`${module} (test allowed)`);
+    }
+    add({ name: `${module} tests`, include: [testsRegex(module)], exclude: [factoriesRegex(module)] }, 'tests', module);
+    add({ name: `${module} factories`, include: [factoriesRegex(module)], exclude: [] }, 'factories', module);
+    factoriesLayers.push(`${module} factories`);
+  }
+  const sharedLayers = sharedNames.map((name) => ({ name, include: [classRegex(name)], exclude: [] }));
+  const rules = {};
+  for (const layer of built) {
+    const { k, module } = kind[layer.name];
+    const ownTestAllowed = testAllowedLayers.filter((name) => name === `${module} (test allowed)`);
+    if (k === 'base') rules[layer.name] = [...sharedNames, ...allowedLayers, ...ownTestAllowed];
+    else if (k === 'allowed') rules[layer.name] = [module, ...sharedNames, ...allowedLayers.filter((name) => name !== layer.name), ...ownTestAllowed];
+    else if (k === 'testAllowed') rules[layer.name] = [module, ...sharedNames, ...allowedLayers];
+    else rules[layer.name] = [module, ...sharedNames, ...allowedLayers, ...ownTestAllowed, ...testAllowedLayers.filter((n) => !ownTestAllowed.includes(n)), ...factoriesLayers];
   }
   const everyone = [...built.map((l) => l.name), ...sharedNames];
   for (const name of sharedNames) rules[name] = everyone.filter((other) => other !== name);
