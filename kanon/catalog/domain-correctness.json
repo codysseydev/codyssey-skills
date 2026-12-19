@@ -404,7 +404,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "check that a replace or move writes both rows in one transaction. Test: kill the process between the two halves and assert both or neither, and run an invariant check over random sequences for a gap or overlap at every instant.",
+              "coverage": "Check that a replace or move writes both rows in one transaction. Test: kill the process between the two halves and assert both or neither, and run an invariant check over random sequences for a gap or overlap at every instant.",
               "status": "draft"
             }
           ],
@@ -738,7 +738,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "find the accept path and look for a comparison that adds the load of every accepted item due on or before each deadline; test with a new item whose own deadline looks easy but pushes an older, later deadline over capacity.",
+              "coverage": "Find the accept path and look for a comparison that adds the load of every accepted item due on or before each deadline; test with a new item whose own deadline looks easy but pushes an older, later deadline over capacity.",
               "status": "draft"
             }
           ],
@@ -774,7 +774,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "find the dispatch or send step and check it calls a fresh check; grep for a handler on the list-updated event that re-queues waiting items; test replacing the list while a payout waits and assert the payout is not sent for a new match.",
+              "coverage": "Find the dispatch or send step and check it calls a fresh check; grep for a handler on the list-updated event that re-queues waiting items; test replacing the list while a payout waits and assert the payout is not sent for a new match.",
               "status": "draft"
             }
           ],
@@ -872,7 +872,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Find each status that changes when a timer runs out and confirm the system makes the change itself, from a scheduled job or a catch-up on start, with nobody acting. Test: stop the system across a deadline, start it, assert the change is made once, then restart again and assert no second change.",
+              "coverage": "Find each status that changes when a review deadline runs out unanswered and confirm the system makes the change itself from a scheduled job, with nobody acting. Test: let a deadline pass with no answer and assert the change is made with no request from a person.",
               "status": "draft"
             }
           ],
@@ -1142,7 +1142,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Find every place that sets a completed, paid, funded or refunded state and confirm it is reached only from the handler of the outside party's final status or from the status poll; grep for completion set on a send response, an approval handler or a timeout path. Test a send that is accepted and never confirmed and assert the record stays pending and no fee line is booked, and that a held amount is displayed as pending.",
+              "coverage": "Find every place that sets a completed, paid or funded state and confirm it is reached only from the handler of the outside party's final status or from the status poll; grep for completion set on a send response, an approval handler or a timeout path. Test a send that is accepted and never confirmed and assert the record stays pending and no fee line is booked, and that a held amount is displayed as pending.",
               "status": "draft"
             }
           ],
@@ -1163,7 +1163,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "look for separate states for queued-to-send and sent-awaiting-answer and check the no-answer alert query selects only the second; test a bank that refuses connections over a simulated weekend with a kill mid-drain, then assert one request per reference and no alert.",
+              "coverage": "Look for separate states for queued-to-send and sent-awaiting-answer and check the no-answer alert query selects only the second; test a bank that refuses connections over a simulated weekend with a kill mid-drain, then assert one request per reference and no alert.",
               "status": "draft"
             }
           ],
@@ -1556,7 +1556,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "in the escalation scheduler, find how each step's due time is built and flag any due time taken from the event's own timestamp instead of a stored first-known or created time. Test: feed an event stamped hours before receipt and assert step 1 fires at receipt and later steps one interval apart.",
+              "coverage": "In the escalation scheduler, find how each step's due time is built and flag any due time taken from the event's own timestamp instead of a stored first-known or created time. Test: feed an event stamped hours before receipt and assert step 1 fires at receipt and later steps one interval apart.",
               "status": "draft"
             }
           ],
@@ -1575,7 +1575,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "find where derived records are recomputed after new input and flag delete-and-recreate or a fresh auto-increment id per recompute. Test: run grow, split and merge scenarios and assert the identifiers, and that recomputing unchanged input changes none.",
+              "coverage": "Find where derived records are recomputed after new input and flag delete-and-recreate or a fresh auto-increment id per recompute. Test: run grow, split and merge scenarios and assert the identifiers, and that recomputing unchanged input changes none.",
               "status": "draft"
             }
           ],
@@ -1594,7 +1594,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "inspect intake validation for plausibility rules that reject, clamp or silently skip; expect a stored flag. Test: send an impossible value and a far-future timestamp and assert the stored row equals what was sent, carries the flag, and is excluded from or counted in aggregates as documented.",
+              "coverage": "Inspect intake validation for plausibility rules that reject, clamp or silently skip; expect a stored flag. Test: send an impossible value and a far-future timestamp and assert the stored row equals what was sent, carries the flag, and is excluded from or counted in aggregates as documented.",
               "status": "draft"
             }
           ],
@@ -1613,7 +1613,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "open the summary queries and report templates and flag a mean, minimum or maximum exposed without a count or covered-time field. Test: build a window with fewer samples than expected and assert the covered amount is stated and the gap is not filled.",
+              "coverage": "Open the summary queries and report templates and flag a mean, minimum or maximum exposed without a count or covered-time field. Test: build a window with fewer samples than expected and assert the covered amount is stated and the gap is not filled.",
               "status": "draft"
             }
           ],
@@ -1632,7 +1632,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "read the rebuild or reconcile command and flag a delete-then-recompute with no guard on source retention. Test: expire the source of one record, run the rebuild, and assert its derived figures are unchanged and the skip count is printed.",
+              "coverage": "Read the rebuild or reconcile command and flag a delete-then-recompute with no guard on source retention. Test: expire the source of one record, run the rebuild, and assert its derived figures are unchanged and the skip count is printed.",
               "status": "draft"
             }
           ],
@@ -2038,7 +2038,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "look near money code for a bare 100, 0.01, a fixed two-digit number_format and divide-by-100 helpers; check that a per-currency exponent lookup replaces them; push a JPY value whose last two digits are not zero through quoting, ledger posting and message formatting.",
+              "coverage": "Look near money code for a bare 100, 0.01, a fixed two-digit number_format and divide-by-100 helpers; check that a per-currency exponent lookup replaces them; push a JPY value whose last two digits are not zero through quoting, ledger posting and message formatting.",
               "status": "draft"
             }
           ],
@@ -2057,7 +2057,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "list round(, ceil( and floor( calls in money code and check they sit in one function; review that views and later steps read the stored rounded figure; test a half-unit case (231.475 to 231.48) in every view that shows it.",
+              "coverage": "List round(, ceil( and floor( calls in money code and check they sit in one function; review that views and later steps read the stored rounded figure; test a half-unit case (231.475 to 231.48) in every view that shows it.",
               "status": "draft"
             }
           ],
@@ -2320,7 +2320,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "look for one function that totals a held amount from its ledger lines and a test helper that asserts the identity after every operation in the test suite, including refused and repeated operations.",
+              "coverage": "Look for one function that totals a held amount from its ledger lines and a test helper that asserts the identity after every operation in the test suite, including refused and repeated operations.",
               "status": "draft"
             }
           ],
@@ -2339,7 +2339,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "look at the reversal path for a branch that handles a refused reversal and writes a loss entry; test a reversal against an empty balance and assert the loss entry, the notice and the derived yearly figure.",
+              "coverage": "Look at the reversal path for a branch that handles a refused reversal and writes a loss entry; test a reversal against an empty balance and assert the loss entry, the notice and the derived yearly figure.",
               "status": "draft"
             }
           ],
@@ -2357,7 +2357,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "inspect how back-dated records are stored and how derived data reacts. Test: enter a record dated three days back and assert only the affected windows or summaries change and the others keep their last-changed marker.",
+              "coverage": "Inspect how back-dated records are stored and how derived data reacts. Test: enter a record dated three days back and assert only the affected windows or summaries change and the others keep their last-changed marker.",
               "status": "draft"
             }
           ],
@@ -2376,7 +2376,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "read the matcher and grep for lookups keyed on reference alone or amount alone; test two lines with one reference, two unrelated payments with equal amounts, and a right reference with a wrong amount.",
+              "coverage": "Read the matcher and grep for lookups keyed on reference alone or amount alone; test two lines with one reference, two unrelated payments with equal amounts, and a right reference with a wrong amount.",
               "status": "draft"
             }
           ],
@@ -2395,7 +2395,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "look for a pending state and a named window constant in the matcher; test an item recorded after the report's last line and a Friday item that appears on Monday's file, and assert no break and no second import.",
+              "coverage": "Look for a pending state and a named window constant in the matcher; test an item recorded after the report's last line and a Friday item that appears on Monday's file, and assert no break and no second import.",
               "status": "draft"
             }
           ],
