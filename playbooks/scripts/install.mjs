@@ -10,7 +10,7 @@
 // the working tree, so a stale or dirty checkout does not matter. A file is written only when its
 // bytes or its executable bit differ, so a second run with nothing new moves no mtime. The install
 // deletes nothing except the named list of moved files (MOVED_FILES), and only a regular file that
-// sits in real folders inside the skills dir, plus a full install's own ~/.agents/playbooks/.install-refused. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last.
+// sits in real folders inside the skills dir, plus a full install's own ~/.agents/playbooks/.install-refused. The installed sha goes to ~/.agents/playbooks/.installed-sha, written last (a full install then deletes .install-refused).
 // The Kanon audit skills also get their own `<skills>/kanon-pr-audit/.installed-sha` and
 // `<skills>/kanon-codebase-audit/.installed-sha` (the sha the Kanon skills are at), written before install.mjs.
 //
