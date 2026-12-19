@@ -17,7 +17,7 @@
 // it), then issue number, then --repo order.
 //
 // sweep runs the stale sweep (the one claim runs) with no `armed` check and no claim: {status: 'swept',
-// dry_run, repos, stale[, warnings]}. Without --repo it uses every lane repo (lanes.mjs plus
+// dry_run, repos, stale[, warnings]}. Without --repo it uses every lane repo (lane-table.mjs plus
 // projects-lane.json). busy and list also print `stale` (always present): the stale locks of their
 // repos, read-only. Only claim and sweep clear them.
 //
@@ -113,6 +113,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildLanes, readProjectsConfig } from './lane-table.mjs';
 import { findLimitStop } from './usage-limit.mjs';
 
 export const SKIP_LABELS = [
@@ -1000,12 +1001,11 @@ async function handleStale(d, repos, dryRun) {
 }
 
 // Runs the stale sweep on its own: no `armed` check, no claim. Without repos it uses every lane repo
-// (static lanes plus projects-lane.json). lanes.mjs imports this file, so it loads lazily.
+// (static lanes plus projects-lane.json).
 export async function cmdSweep(d, { repos = [], dryRun = false } = {}) {
   let used = repos;
   let warnings = [];
   if (!used.length) {
-    const { buildLanes, readProjectsConfig } = await import('./lanes.mjs');
     const config = readProjectsConfig(d.stateDir);
     warnings = config.warnings;
     used = [...new Set(buildLanes({ codyssey: '', projects: config.repos }).flatMap((l) => l.repos.map((r) => r.repo)))];

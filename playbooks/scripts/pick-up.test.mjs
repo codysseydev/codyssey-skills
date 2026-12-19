@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, parseBuildsOn, buildsOnVerdict, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
   makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock, cmdSweep,
@@ -3359,4 +3360,25 @@ test('list: `stale` is always present, lists stale locks and changes nothing', a
   assert.equal(existsSync(dir), true);
   assert.deepEqual(writesOf(f.calls), []);
   assert.deepEqual(f.events, []);
+});
+
+// The real CLI, not the library: lanes.mjs imports pick-up.mjs, and a dynamic import of it from the entry
+// module deadlocked on the top-level await (node exit 13). Empty FACTORY_HOME and transcript folders, so
+// the dry run reads no lock and makes no gh or dashboard call.
+test('sweep --dry-run runs from the command line and lists the lane repos', () => {
+  const home = makeTmp('pickup-cli-home-');
+  mkdirSync(join(home, 'locks'));
+  const projects = makeTmp('pickup-cli-projects-');
+  const script = fileURLToPath(new URL('./pick-up.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [script, 'sweep', '--dry-run'], {
+    encoding: 'utf8',
+    timeout: 20000,
+    env: { ...process.env, FACTORY_HOME: home, FACTORY_CLAUDE_PROJECTS: projects },
+  });
+  assert.equal(r.status, 0, `exit ${r.status}, signal ${r.signal}, stderr: ${r.stderr}`);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.status, 'swept');
+  assert.equal(out.dry_run, true);
+  assert.deepEqual(out.stale, []);
+  assert.ok(out.repos.includes('codysseydev/codyssey'));
 });
