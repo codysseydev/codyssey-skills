@@ -2637,7 +2637,11 @@
       "keyword": "MUST NOT",
       "signals": [
         "ContainerInterface",
-        "Psr\\Container\\ContainerInterface"
+        "Psr\\Container\\ContainerInterface",
+        "new DatePoint(",
+        "Clock::get(",
+        "new DateTimeImmutable(",
+        "new \\DateTimeImmutable("
       ]
     },
     {
