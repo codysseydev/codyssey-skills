@@ -2937,8 +2937,7 @@
       "family": "symfony",
       "keyword": "MUST",
       "signals": [
-        "#[Route(",
-        "name:"
+        "#[Route("
       ]
     },
     {
