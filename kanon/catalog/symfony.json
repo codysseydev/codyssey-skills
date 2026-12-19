@@ -764,10 +764,11 @@
             "Command handlers"
           ],
           "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
             "signals": [
-              "__invoke(",
-              ": array",
-              ": void"
+              "#[AsMessageHandler"
             ]
           },
           "checks": [
@@ -4792,7 +4793,24 @@
             ],
             "signals": [
               "namespace App\\Service",
-              "namespace App\\Repository"
+              "namespace App\\Repository",
+              "namespace App\\Controller",
+              "namespace App\\Entity",
+              "namespace App\\Command",
+              "namespace App\\EventSubscriber",
+              "namespace App\\Form",
+              "namespace App\\Security",
+              "namespace App\\Message",
+              "namespace App\\MessageHandler",
+              "namespace App\\Action",
+              "namespace App\\EventListener",
+              "namespace App\\Middleware",
+              "namespace App\\RemoteEvent",
+              "namespace App\\Webhook",
+              "namespace App\\Scheduler",
+              "namespace App\\Serializer",
+              "namespace App\\Twig",
+              "namespace App\\Validator"
             ]
           },
           "checks": [
@@ -5036,11 +5054,16 @@
           "keyword": "MUST",
           "rule": "Tests **MUST** use PHPUnit with the `#[Test]` attribute (`phpunit/phpunit`); a test that boots the kernel **MUST** extend `KernelTestCase` (`symfony/framework-bundle`) or `WebTestCase`; Pest **MUST NOT** be used.",
           "detect": {
+            "paths": [
+              "**/tests/**",
+              "**/Tests/**",
+              "**/*Test.php"
+            ],
             "signals": [
               "#[Test]",
               "KernelTestCase",
               "WebTestCase",
-              "it("
+              "extends TestCase"
             ]
           },
           "checks": [

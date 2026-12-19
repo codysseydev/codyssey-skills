@@ -2772,10 +2772,11 @@
       "id": "SYM-017",
       "family": "symfony",
       "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ],
       "signals": [
-        "__invoke(",
-        ": array",
-        ": void"
+        "#[AsMessageHandler"
       ]
     },
     {
@@ -3544,7 +3545,24 @@
       ],
       "signals": [
         "namespace App\\Service",
-        "namespace App\\Repository"
+        "namespace App\\Repository",
+        "namespace App\\Controller",
+        "namespace App\\Entity",
+        "namespace App\\Command",
+        "namespace App\\EventSubscriber",
+        "namespace App\\Form",
+        "namespace App\\Security",
+        "namespace App\\Message",
+        "namespace App\\MessageHandler",
+        "namespace App\\Action",
+        "namespace App\\EventListener",
+        "namespace App\\Middleware",
+        "namespace App\\RemoteEvent",
+        "namespace App\\Webhook",
+        "namespace App\\Scheduler",
+        "namespace App\\Serializer",
+        "namespace App\\Twig",
+        "namespace App\\Validator"
       ]
     },
     {
@@ -3612,11 +3630,16 @@
       "id": "SYM-108",
       "family": "symfony",
       "keyword": "MUST",
+      "paths": [
+        "**/tests/**",
+        "**/Tests/**",
+        "**/*Test.php"
+      ],
       "signals": [
         "#[Test]",
         "KernelTestCase",
         "WebTestCase",
-        "it("
+        "extends TestCase"
       ]
     },
     {
