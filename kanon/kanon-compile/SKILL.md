@@ -1,8 +1,8 @@
 ---
 name: kanon-compile
 description: >-
-  Compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config for a Laravel or Symfony
-  project (PHPArkitect rules, a PHPStan neon file, a Deptrac YAML file), and its Oxlint checks into an
+  Compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config for a Laravel, Symfony or
+  plain PHP project (PHPArkitect rules, a PHPStan neon file, a Deptrac YAML file), and its Oxlint checks into an
   .oxlintrc.json fragment for a Next.js project, and proves each check on the bad and good examples of its
   catalog entry. Use it when the user invokes /kanon-compile, or asks to generate PHPArkitect, PHPStan, Deptrac
   or Oxlint config from the Kanon, to enforce the Kanon in CI, or to check that a catalog check still proves
@@ -30,9 +30,10 @@ The Next.js stack needs only Node and npm. `prove` fetches the pinned `oxlint` (
 ```
 node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel --params <json> --out <php>
 node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack symfony --params <json> --out <php>
+node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack php --params <json> --out <php>
 ```
 
-`--stack` is required, and anything but `laravel` or `symfony` is a usage error for these three tools (`phparkitect`, `phpstan`, `deptrac`). `laravel` emits entries whose `scope` is laravel, filament, php-core or language-agnostic. `symfony` emits symfony, php-core or language-agnostic.
+`--stack` is required, and anything but `laravel`, `symfony` or `php` is a usage error for these three tools (`phparkitect`, `phpstan`, `deptrac`). `laravel` emits entries whose `scope` is laravel, filament, php-core or language-agnostic. `symfony` emits symfony, php-core or language-agnostic. `php` (a plain PHP project) emits php-core or language-agnostic, from the `php-core` and `reliability` families only. `deptrac --stack php` compiles nothing today (no verified Deptrac check applies to it), writes no file and exits 1.
 
 `--params` is a JSON object of string lists, one per parameter in `phparkitect.json` under `params`. Each entry there says what to put in. For example:
 

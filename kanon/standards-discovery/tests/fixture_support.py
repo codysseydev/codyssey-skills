@@ -18,6 +18,8 @@ CLIENT = os.path.join(FIXTURES, "client")
 EXPECTED = os.path.join(FIXTURES, "expected")
 NEXTJS_CLIENT = os.path.join(FIXTURES, "nextjs-client")
 EXPECTED_NEXTJS = os.path.join(FIXTURES, "expected-nextjs")
+PHP_CLIENT = os.path.join(FIXTURES, "php-client")
+EXPECTED_PHP = os.path.join(FIXTURES, "expected-php")
 RECORDS = os.path.join(FIXTURES, "records")
 RECORDS_DISCOVERY = os.path.join(FIXTURES, "records-discovery")
 MODEL = "claude-opus-5-5"
@@ -154,6 +156,18 @@ def build_nextjs_client(dest, files=None):
     return {"read_at": git(dest, "rev-parse", "HEAD")}
 
 
+def build_php_client(dest):
+    """The plain-PHP fixture repo in dest: one commit, AGENTS.fixture.md as AGENTS.md. Returns {"read_at"}."""
+    shutil.copytree(PHP_CLIENT, dest)
+    os.rename(os.path.join(dest, "AGENTS.fixture.md"), os.path.join(dest, "AGENTS.md"))
+    git(dest, "init", "-q", "-b", "main")
+    git(dest, "config", "user.name", "t")
+    git(dest, "config", "user.email", "t@example.com")
+    git(dest, "add", "--all")
+    git(dest, "commit", "-q", "-m", "chore: project setup")
+    return {"read_at": git(dest, "rev-parse", "HEAD")}
+
+
 def make_work(client, dest, record, repo, expected=EXPECTED):
     """A work folder for the fixture client: the expected files with their placeholders filled,
     and policy.json written by the real policy check."""
@@ -187,6 +201,14 @@ class TempDirs(unittest.TestCase):
     def nextjs_work_for(self, repo, info, record=None):
         record = record or os.path.join(RECORDS, "allowing.md")
         return make_work(info, os.path.join(self.tmp(), "work"), record, repo, EXPECTED_NEXTJS)
+
+    def php_client(self):
+        repo = os.path.join(self.tmp(), "php-client")
+        return repo, build_php_client(repo)
+
+    def php_work_for(self, repo, info, record=None):
+        record = record or os.path.join(RECORDS, "allowing.md")
+        return make_work(info, os.path.join(self.tmp(), "work"), record, repo, EXPECTED_PHP)
 
     def work_for(self, repo, info, record=None):
         record = record or os.path.join(RECORDS, "allowing.md")

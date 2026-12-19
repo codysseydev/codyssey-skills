@@ -1152,3 +1152,63 @@ class NextjsDetection(TempDirs):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhpGolden(TempDirs):
+    """The plain-PHP fixture project: a library with no framework."""
+
+    def setUp(self):
+        self.repo, self.info = self.php_client()
+        self.work = self.php_work_for(self.repo, self.info)
+
+    def check(self):
+        return run_json("check-overlay.py", "--work", self.work, "--repo", self.repo, "--kanon-root", REPO_ROOT)
+
+    def edit(self, rel, old, new):
+        text = read(self.work, rel)
+        self.assertIn(old, text, f"{rel} has no {old!r}")
+        put(self.work, rel, text.replace(old, new, 1))
+
+    def problems(self):
+        code, result = self.check()
+        self.assertEqual((code, result["result"]), (1, "invalid"), result)
+        return json.dumps(result["problems"])
+
+
+class PhpOverlayAndReport(PhpGolden):
+    def test_the_golden_overlay_and_report_pass(self):
+        code, result = self.check()
+        self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
+
+    def test_silent_on_lists_php_core_and_reliability_when_the_overlay_touches_neither(self):
+        report, problems = co().parse_report(read(self.work, "standards-report.md"))
+        self.assertEqual(problems, [])
+        self.assertEqual(report["framework"], "php")
+        self.assertEqual(set(report["silent"]), {"php-core", "reliability"})
+        self.edit("standards-report.md", "- reliability\n", "")
+        self.assertIn("reliability", self.problems())
+
+    def test_silent_on_may_not_list_a_family_of_another_framework(self):
+        self.edit("standards-report.md", "- reliability\n", "- reliability\n- http-api\n")
+        self.assertIn("http-api", self.problems())
+
+    def test_an_overlay_naming_a_laravel_only_rule_is_refused(self):
+        self.edit(".ai/kanon.yml", "ai_policy: required\n", "ai_policy: required\noverlay:\n  - id: ORCH-011\n    effect: adopt\n    evidence:\n      - .php-cs-fixer.dist.php:8\n")
+        self.assertIn("orchestration-di is not a php family", self.problems())
+
+    def test_another_framework_value_is_still_refused(self):
+        self.edit("standards-report.md", "Framework: php", "Framework: rails")
+        self.assertIn("`Framework: php` or `Framework: nextjs", self.problems())
+
+    def test_the_php_family_set_is_php_core_and_reliability(self):
+        kanon = co().load_kanon(REPO_ROOT)
+        self.assertEqual(co().framework_families(kanon, "php"), {"php-core", "reliability"})
+        self.assertEqual(co().silent_set(kanon, "php", set()), {"php-core", "reliability"})
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+    def test_php_families_match_findings_framework_families(self):
+        findings = os.path.join(REPO_ROOT, "kanon", "kanon-pr-audit", "scripts", "findings.mjs")
+        script = f"import {{ FRAMEWORK_FAMILIES }} from {json.dumps('file://' + findings)}; console.log(JSON.stringify(FRAMEWORK_FAMILIES.php));"
+        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(set(co().PHP_FAMILIES), set(json.loads(done.stdout)) - {"core"})

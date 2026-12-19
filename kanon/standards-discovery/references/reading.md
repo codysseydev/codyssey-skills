@@ -74,6 +74,8 @@ For a Symfony repo (`Framework: symfony`), ask these as well, in the same way:
 - Twig: component or include style, where logic lives (extension, component class, template).
 - Tests: `KernelTestCase`, `WebTestCase` or plain PHPUnit, Foundry or hand-built fixtures, how the database is reset (a DAMA bundle, `ResetDatabase`, schema recreate).
 
+For a plain PHP repo (`Framework: php`), ask only the framework-free questions: layout, enums, types, naming and tests. Skip the Laravel and Symfony ones.
+
 ## When sources disagree
 
 A written rule that the code does not follow is a finding. Report the written rule as the convention, cite the code that departs from it, and say so in the Convention column.

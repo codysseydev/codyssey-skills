@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print one line per Kanon rule of a framework, so the mapping step reads a digest and not the reference files.
 
-  catalog-digest.py --framework <laravel|symfony|nextjs> --work <dir> --repo <dir> [--kanon-root <dir>]
+  catalog-digest.py --framework <laravel|symfony|php|nextjs> --work <dir> --repo <dir> [--kanon-root <dir>]
 
 Rules are grouped by family, in the order of kanon/catalog/families.json, for the families that apply to
 the framework (the set check-overlay.py uses for `Silent on`). For nextjs an add-on or overlay family is
@@ -81,7 +81,7 @@ def digest(root, framework, overlay, repo=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Print one line per Kanon rule of a framework.")
-    parser.add_argument("--framework", required=True, choices=("laravel", "symfony", "nextjs"))
+    parser.add_argument("--framework", required=True, choices=("laravel", "symfony", "php", "nextjs"))
     parser.add_argument("--kanon-root", help="a folder that holds kanon/catalog/families.json")
     parser.add_argument("--work", required=True, help="the work folder; the Kanon root may not sit inside it")
     parser.add_argument("--repo", required=True, help="the client repo; the Kanon root may not sit inside it")
