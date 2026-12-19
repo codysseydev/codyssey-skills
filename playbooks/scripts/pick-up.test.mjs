@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, parseBuildsOn, buildsOnVerdict, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
-  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock, cmdSweep,
+  makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock, cmdSweep, cmdAge, OWN_LIMIT_MS, STALE_MS,
 } from './pick-up.mjs';
 
 // Every folder this file makes is removed in one `after`, also when a test fails.
@@ -3381,4 +3381,129 @@ test('sweep --dry-run runs from the command line and lists the lane repos', () =
   assert.equal(out.dry_run, true);
   assert.deepEqual(out.stale, []);
   assert.ok(out.repos.includes('codysseydev/codyssey'));
+});
+
+// ---------- age (#449) ----------
+
+const MIN = 60 * 1000;
+const agoIso = (minutes) => new Date(T0 - minutes * MIN).toISOString();
+const quiet = (f) => {
+  assert.deepEqual(writesOf(f.calls), []);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(f.events, []);
+};
+
+test('age: held at 209 minutes is not over', () => {
+  const f = fake();
+  const iso = agoIso(209);
+  writeLock(f.stateDir, R, 7, 'run-1', iso);
+  assert.deepEqual(cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' }), {
+    status: 'held', lock: 'o-r-7', run_id: 'run-1', claimed_at: iso, age_minutes: 209,
+    limit_minutes: OWN_LIMIT_MS / MIN, stale_minutes: STALE_MS / MIN, over: false,
+  });
+  assert.equal(OWN_LIMIT_MS / MIN, 210);
+  assert.equal(STALE_MS / MIN, 240);
+  quiet(f);
+});
+
+test('age: held at 210 minutes is over', () => {
+  const f = fake();
+  writeLock(f.stateDir, R, 7, 'run-1', agoIso(210));
+  const out = cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' });
+  assert.equal(out.status, 'held');
+  assert.equal(out.age_minutes, 210);
+  assert.equal(out.over, true);
+  quiet(f);
+});
+
+test('age: a claimed_at 211 minutes in the future is over, with a negative age', () => {
+  const f = fake();
+  writeLock(f.stateDir, R, 7, 'run-1', agoIso(-211));
+  const out = cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' });
+  assert.equal(out.status, 'held');
+  assert.equal(out.age_minutes, -211);
+  assert.equal(out.over, true);
+  quiet(f);
+});
+
+test('age: another run holds the lock', () => {
+  const f = fake();
+  const iso = agoIso(5);
+  writeLock(f.stateDir, R, 7, 'run-2', iso);
+  assert.deepEqual(cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' }), {
+    status: 'other_run', lock: 'o-r-7', run_id: 'run-2', claimed_at: iso,
+  });
+  quiet(f);
+});
+
+test('age: no lock folder is not_claimed', () => {
+  const f = fake();
+  assert.deepEqual(cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' }), { status: 'not_claimed', lock: 'o-r-7' });
+  quiet(f);
+});
+
+test('age: a broken claim.json is unreadable', () => {
+  const f = fake();
+  rawLock(f.stateDir, 'o-r-7', '{not json', T0);
+  assert.deepEqual(cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' }), {
+    status: 'unreadable', lock: 'o-r-7', reason: 'claim.json does not parse',
+  });
+  rmSync(join(f.stateDir, 'locks', 'o-r-7'), { recursive: true });
+  rawLock(f.stateDir, 'o-r-7', JSON.stringify({ run_id: 'run-1' }), T0);
+  assert.deepEqual(cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' }), {
+    status: 'unreadable', lock: 'o-r-7', reason: 'claimed_at is not a date',
+  });
+  rmSync(join(f.stateDir, 'locks', 'o-r-7'), { recursive: true });
+  rawLock(f.stateDir, 'o-r-7', undefined, T0);
+  assert.equal(cmdAge(f.d, { repo: R, issue: 7, runId: 'run-1' }).reason, 'no claim.json');
+  quiet(f);
+});
+
+test('age: main and cli run it and never write the lock', async () => {
+  const f = fake();
+  const dir = writeLock(f.stateDir, R, 7, 'run-1', agoIso(30));
+  const before = readFileSync(join(dir, 'claim.json'), 'utf8');
+  const out = await main(['age', '--repo', R, '--issue', '7', '--run-id', 'run-1'], f.d);
+  assert.equal(out.age_minutes, 30);
+  const lines = [];
+  const code = await cli(['age', '--repo', R, '--issue', '8', '--run-id', 'run-1'], f.d, { stdout: (l) => lines.push(l), stderr: () => {} });
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(lines[0]), { status: 'not_claimed', lock: 'o-r-8' });
+  assert.equal(readFileSync(join(dir, 'claim.json'), 'utf8'), before);
+  quiet(f);
+});
+
+test('age: parseArgs rejects bad usage and accepts the full form', () => {
+  assert.throws(() => parseArgs(['age', '--repo', R, '--issue', '7']), UsageError);
+  assert.throws(() => parseArgs(['age', '--repo', R, '--run-id', 'x']), UsageError);
+  assert.throws(() => parseArgs(['age', '--repo', R, '--repo', 'o/s', '--issue', '7', '--run-id', 'x']), UsageError);
+  assert.throws(() => parseArgs(['age', '--issue', '7', '--run-id', 'x']), UsageError);
+  assert.throws(() => parseArgs(['age', '--repo', R, '--issue', '7', '--run-id', 'x', '--dry-run']), UsageError);
+  assert.throws(() => parseArgs(['age', '--repo', R, '--issue', '7', '--run-id', 'x', '--only', 'o/r#7']), UsageError);
+  const o = parseArgs(['age', '--repo', R, '--issue', '7', '--run-id', 'x']);
+  assert.deepEqual([o.cmd, o.repos, o.issue, o.runId], ['age', [R], 7, 'x']);
+});
+
+// The real CLI, as for sweep: library tests alone once hid a bug in the entry module.
+test('age runs from the command line and reports a held claim over the limit', () => {
+  const home = makeTmp('pickup-age-home-');
+  const projects = makeTmp('pickup-age-projects-');
+  const dir = join(home, 'locks', 'o-r-7');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'claim.json'), JSON.stringify({
+    repo: R, issue: 7, action: 'implement', attempt: 1, run_id: 'run-1', claimed_at: new Date(Date.now() - 215 * MIN).toISOString(),
+  }));
+  const script = fileURLToPath(new URL('./pick-up.mjs', import.meta.url));
+  const env = { ...process.env, FACTORY_HOME: home, FACTORY_CLAUDE_PROJECTS: projects };
+  const r = spawnSync(process.execPath, [script, 'age', '--repo', R, '--issue', '7', '--run-id', 'run-1'], { encoding: 'utf8', timeout: 20000, env });
+  assert.equal(r.status, 0, `exit ${r.status}, signal ${r.signal}, stderr: ${r.stderr}`);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.status, 'held');
+  assert.equal(out.over, true);
+  assert.equal(out.limit_minutes, 210);
+  assert.equal(out.stale_minutes, 240);
+  assert.ok(out.age_minutes >= 215 && out.age_minutes < 218);
+  const bad = spawnSync(process.execPath, [script, 'age', '--repo', R, '--issue', '7'], { encoding: 'utf8', timeout: 20000, env });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /usage error/);
 });

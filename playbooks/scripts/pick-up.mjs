@@ -11,6 +11,7 @@
 //   node pick-up.mjs family  --repo <owner/name> --issue <n>
 //   node pick-up.mjs builds-on --repo <owner/name> --issue <n>
 //   node pick-up.mjs lint    --repo <owner/name> [--repo ...]
+//   node pick-up.mjs age     --repo <owner/name> --issue <n> --run-id <id>
 //
 // claim and list order candidates by stage (archive, implement, plan), then effective priority
 // (priority:high, none, priority:low; a Depends on: blocker inherits from the open issues waiting on
@@ -20,6 +21,15 @@
 // dry_run, repos, stale[, warnings]}. Without --repo it uses every lane repo (lane-table.mjs plus
 // projects-lane.json). busy and list also print `stale` (always present): the stale locks of their
 // repos, read-only. Only claim and sweep clear them.
+//
+// age reads only the run's own claim.json (no gh call, no dashboard call, no transcripts) and changes
+// nothing. It prints {status: 'held', lock, run_id, claimed_at, age_minutes, limit_minutes: 210,
+// stale_minutes: 240, over} when the lock's run id is --run-id (`over`: claimed_at is 3.5 hours or
+// more from now, in either direction, as the sweep reads it), {status: 'other_run', lock, run_id,
+// claimed_at} for another run's lock, {status: 'not_claimed', lock} when there is no lock folder, and
+// {status: 'unreadable', lock, reason} when claim.json is missing or broken. Exit 0 for all four. An
+// unattended run calls it before each long step so it can stop itself at 3.5 hours, before the 4-hour
+// sweep marks it failed (#449).
 //
 // claim returns the issue's `attempt`: 1 plus the number of times factory-failed was added to it.
 //
@@ -126,6 +136,7 @@ export const SKIP_LABELS = [
 export const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const DONE_DEP_STATES = new Set(['CLOSED', 'MERGED']);
 export const STALE_MS = 4 * 60 * 60 * 1000;
+export const OWN_LIMIT_MS = 3.5 * 60 * 60 * 1000;
 export const RESUME_AFTER_MS = 60 * 1000;
 export const DEFAULT_DASHBOARD_URL = 'https://factory.codyssey.dev';
 export const KEYCHAIN_SERVICE = 'codyssey-factory-ingest';
@@ -1041,6 +1052,29 @@ function buildsOnState(d, issue, repo, action) {
   return verdictToBuildsOn(ref, v);
 }
 
+// A run's view of its own claim age (see the header). Reads claim.json only; writes nothing.
+export function cmdAge(d, { repo, issue, runId }) {
+  const lock = lockName(repo, issue);
+  const found = inspectLock(lockPath(d, repo, issue));
+  if (found.kind === 'gone') return { status: 'not_claimed', lock };
+  if (found.kind === 'unreadable') return { status: 'unreadable', lock, reason: found.reason };
+  const { claim } = found;
+  if (claim.run_id !== runId) {
+    return { status: 'other_run', lock, run_id: claim.run_id, claimed_at: claim.claimed_at };
+  }
+  const ageMs = d.now() - Date.parse(claim.claimed_at);
+  return {
+    status: 'held',
+    lock,
+    run_id: claim.run_id,
+    claimed_at: claim.claimed_at,
+    age_minutes: Math.floor(ageMs / 60000),
+    limit_minutes: OWN_LIMIT_MS / 60000,
+    stale_minutes: STALE_MS / 60000,
+    over: Math.abs(ageMs) >= OWN_LIMIT_MS,
+  };
+}
+
 // `builds-on` prints one issue's `builds_on`, open or closed. A missing issue or a PR throws.
 export function cmdBuildsOn(d, { repo, issue }) {
   let found;
@@ -1469,8 +1503,8 @@ const REPO_RE = /^[\w.-]+\/[\w.-]+$/;
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!['list', 'claim', 'release', 'busy', 'sweep', 'family', 'builds-on', 'lint'].includes(cmd)) {
-    throw new UsageError('command must be list, claim, release, busy, sweep, family, builds-on or lint');
+  if (!['list', 'claim', 'release', 'busy', 'sweep', 'family', 'builds-on', 'lint', 'age'].includes(cmd)) {
+    throw new UsageError('command must be list, claim, release, busy, sweep, family, builds-on, lint or age');
   }
   const o = { cmd, repos: [], dryRun: false };
   for (let i = 0; i < rest.length; i++) {
@@ -1503,6 +1537,11 @@ export function parseArgs(argv) {
     if (o.issue === undefined) throw new UsageError('--issue is required');
     if (o.repos.length !== 1) throw new UsageError(`${cmd} takes exactly one --repo`);
     if (o.only || o.dryRun || o.runId) throw new UsageError(`${cmd} takes only --repo and --issue`);
+  }
+  if (cmd === 'age') {
+    if (o.issue === undefined) throw new UsageError('--issue is required');
+    if (o.repos.length !== 1) throw new UsageError('age takes exactly one --repo');
+    if (o.only || o.dryRun) throw new UsageError('age takes only --repo, --issue and --run-id');
   }
   if (cmd === 'lint' && (o.only || o.dryRun || o.runId || o.issue !== undefined)) {
     throw new UsageError('lint takes only --repo');
@@ -1537,6 +1576,7 @@ export async function main(argv, d = makeDeps()) {
   if (o.cmd === 'family') return cmdFamily(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'builds-on') return cmdBuildsOn(d, { repo: o.repos[0], issue: o.issue });
   if (o.cmd === 'lint') return cmdLint(d, o);
+  if (o.cmd === 'age') return cmdAge(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
   if (o.cmd === 'sweep') return await cmdSweep(d, o);
   if (o.cmd === 'claim') return await cmdClaim(d, o);
   return await cmdRelease(d, { repo: o.repos[0], issue: o.issue, runId: o.runId });
