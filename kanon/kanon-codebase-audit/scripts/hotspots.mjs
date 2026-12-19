@@ -402,12 +402,13 @@ function decide(isHotspot, families, hits) {
   return { decision: 'none', reason: 'not a hotspot and no rule detect matched' };
 }
 
-// The module of a file, or null when it is in none. A module is a folder directly under a source root: app/<X>,
-// src/<X>, and src/features/<x> on Next.js. Skeleton folders (config, database, routes), root files and files
-// directly in app/ or src/ are in no module.
+// The module of a file, or null when it is in none. On Next.js a module is a folder under src/features
+// (src/features/<x>); route folders under app/ and the other src/ folders (app, components, lib) are not modules,
+// so their files win a place only by rank. Elsewhere a module is a folder directly under a source root: app/<X> or
+// src/<X>. Skeleton folders (config, database, routes), root files and files directly in app/ or src/ are in no module.
 export function moduleOf(file, framework = 'php') {
   const parts = file.split('/');
-  if (framework === 'nextjs' && parts[0] === 'src' && parts[1] === 'features' && parts.length > 3) return `src/features/${parts[2]}`;
+  if (framework === 'nextjs') return parts[0] === 'src' && parts[1] === 'features' && parts.length > 3 ? `src/features/${parts[2]}` : null;
   if ((parts[0] === 'app' || parts[0] === 'src') && parts.length > 2) return `${parts[0]}/${parts[1]}`;
   return null;
 }
@@ -546,7 +547,7 @@ export function renderCoverage(coverage) {
   const { window: win, files } = coverage;
   out.push(`Churn window: commits since ${win.since}. Cut: top ${coverage.top_percent}% of ${coverage.in_scope_count} in-scope files at ${coverage.head.slice(0, 12)}, at least ${MIN_HOTSPOTS} files, ${coverage.hotspot_count} hotspots.`);
   out.push('', 'Hotspots are ranked by commits in the window, then by the newest commit in the window, then by path.');
-  out.push('', 'When the cut falls inside the lowest commit count and those files do not all fit, each module (a folder directly under `app/` or `src/`, or under `src/features/` on Next.js) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order.');
+  out.push('', 'When the cut falls inside the lowest commit count and those files do not all fit, each module (a folder directly under `app/` or `src/`; on Next.js only a folder under `src/features/`) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order.');
   out.push('', 'History before a rename is not followed: a renamed file counts its commits from the rename.');
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
