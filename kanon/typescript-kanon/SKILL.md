@@ -71,9 +71,7 @@ This layer sits above `core-kanon`. A rule that holds in any language lives in
 
 ## Status
 
-The four reference files hold their scope and section headings. The rule entries are
-written in a later change; until then the files have none, and the map in
-`references/index.md` says which `nextjs-kanon` rule each file will take.
+The four reference files hold the 43 rules the map in `references/index.md` assigns to this layer. `scripts/entries.test.mjs` checks that the files and the map agree.
 
 ## Companions
 
