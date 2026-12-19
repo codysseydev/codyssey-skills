@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { render, renderView } = await import('./catalog.mjs');
+const { duplicateKeys, render, renderView } = await import('./catalog.mjs');
 const repoRoot = path.resolve(here, '..', '..');
 const script = path.join(here, 'catalog.mjs');
 const fixtures = path.join(here, 'fixtures');
@@ -164,6 +164,27 @@ test('entry with no keyword fails and names the file, the entry and its ID', (t)
   assert.ok(r.lines[0].includes(`sections[${s}].entries[${e}]`), r.out);
   assert.ok(r.lines[0].includes('(ORCH-005)'), r.out);
   assert.ok(r.lines[0].includes('"keyword"'), r.out);
+});
+
+test('a key repeated in one object fails check and names the file, the key and the line', (t) => {
+  const root = makeRoot(t);
+  const lines = read(root, ORCH_JSON).split('\n');
+  const at = lines.findIndex((l) => l.trim() === '"status": "active"');
+  lines.splice(at + 1, 0, lines[at]); // the repeat is line at + 2 (1-based)
+  lines[at] += ','; // the original was the last property of its entry, so the copy keeps the JSON valid
+  writeFileSync(path.join(root, ORCH_JSON), lines.join('\n'));
+  const r = run(root, 'check');
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.lines.length, 1, r.out);
+  assert.ok(r.lines[0].includes(ORCH_JSON), r.out);
+  assert.ok(r.lines[0].includes(`line ${at + 2}: duplicate key "status"`), r.out);
+});
+
+test('duplicateKeys finds a repeat in one object and not the same key elsewhere', () => {
+  assert.deepEqual(duplicateKeys('{"a":1,"a":2}'), [{ key: 'a', line: 1 }]);
+  assert.deepEqual(duplicateKeys('{"a":{"a":1},"b":[{"a":1},{"a":2}],"c":["a","a"]}'), []);
+  assert.deepEqual(duplicateKeys('{"s":"{\\"a\\":1,\\"a\\":2} \\\\","a":1}'), []);
+  assert.deepEqual(duplicateKeys('{\n"a":1,\n"b":2,\n"a":3\n}'), [{ key: 'a', line: 4 }]);
 });
 
 test('two entries sharing an ID in one file fail and name both entries', (t) => {
