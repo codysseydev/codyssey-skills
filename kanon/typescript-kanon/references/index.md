@@ -24,22 +24,23 @@ A rule that holds in any language is not given an id here. It is cited by its id
 ## Entry format
 
 ```
-  - `TS-001` **<title>** <rule text> **MUST**.
-    - Why: <reason, with a neutral example>
-    - Check: <the lint rule, `tsc` option or guard-test row> (only where one exists)
-    - Source: <title> https://codyssey.dev/... | vault: Content/<path>.md
-    - From: <nextjs-kanon id>, for example TYPES-015
+- `TS-001` **<title>** <rule text> **MUST**.
+  - Why: <reason, with a neutral example>
+  - Example: <a bad and a good fenced `ts` block, complete and runnable> (only where the source rule has catalog examples)
+  - Check: <the lint rule, `tsc` option or guard-test row> (only where one exists)
+  - Source: <title> <public URL>
+  - From: <nextjs-kanon id>, for example TYPES-015
 ```
 
 - The id is in a code span, the shape `kanon/kanon-pr-audit/scripts/findings.mjs` reads.
 - The keyword ends the rule text: **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** or **MAY**.
-- Sub-bullets come in the order `Why`, `Check`, `Source`, `From`. `Check` and `Source` appear only where the source rule has one.
+- Sub-bullets come in the order `Why`, `Example`, `Check`, `Source`, `From`; `Example`, `Check` and `Source` appear only where they apply.
 - `From:` is on every entry.
 - A rule here names no Vite+ command or import path. A `Check:` line may name an Oxlint rule, a `tsc` option or a guard-test row.
 
 ## Source policy
 
-A source that is live on https://codyssey.dev/ when the rule is written cites its URL. Check the vault file's frontmatter and the site. A draft or a scheduled item that is not live yet cites `vault: Content/<path>.md`.
+A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A draft or a scheduled item that is not live yet is not cited.
 
 ## Extraction map
 
