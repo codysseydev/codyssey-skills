@@ -394,6 +394,25 @@
             "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform"
           ],
           "status": "candidate"
+        },
+        {
+          "id": "DC-073",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A chain of consecutive intervals for one thing (a trip's vehicle stretches, a lot's placements, logger assignments) **SHOULD** be edited so each interval begins exactly where the previous one finishes, leaving neither a hole nor an overlap, and the closing of one and the opening of the next **SHOULD** be saved together.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "check that a replace or move writes both rows in one transaction. Test: kill the process between the two halves and assert both or neither, and run an invariant check over random sequences for a gap or overlap at every instant.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -709,6 +728,60 @@
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
           ],
           "status": "candidate"
+        },
+        {
+          "id": "DC-074",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "Accepting a commitment that has a deadline **SHOULD** be checked against every deadline already accepted (the work due by each date against the capacity available by that date), not only against the new commitment's own deadline.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "find the accept path and look for a comparison that adds the load of every accepted item due on or before each deadline; test with a new item whose own deadline looks easy but pushes an older, later deadline over capacity.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-075",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A payout that cannot be pulled back once sent **SHOULD** be held for a stated period after it is approved. A stop that was made before the approval and reaches the system inside that period **SHOULD** take effect and send nothing, and a stop that reaches the system once the money has left **SHOULD** be refused, with the reason recorded.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Find the payout path and confirm it is scheduled with a not-before time and that the stop path and the payout path claim the record through one atomic change on its state. Test a stop one tick before the due time (it takes effect and nothing is sent), a stop after the payout has gone (refused, reason stored), and a stop at the due instant repeated many times (exactly one of the two outcomes).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-076",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A check whose input can change while an item waits (a sanctions list, a permission, a limit) **SHOULD** be run again for the waiting items when that input changes and just before the step that cannot be undone.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "find the dispatch or send step and check it calls a fresh check; grep for a handler on the list-updated event that re-queues waiting items; test replacing the list while a payout waits and assert the payout is not sent for a new match.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -787,6 +860,25 @@
           "sources": [
             "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
             "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-077",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A change of state that falls due when a review deadline passes unanswered (silence counted as approval) **SHOULD** be made by the system itself, with nobody acting.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Find each status that changes when a timer runs out and confirm the system makes the change itself, from a scheduled job or a catch-up on start, with nobody acting. Test: stop the system across a deadline, start it, assert the change is made once, then restart again and assert no second change.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk"
           ],
           "status": "candidate"
         }
@@ -1038,6 +1130,45 @@
           ],
           "sources": [
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-078",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A payment, payout or transfer **MUST** be marked complete only when the outside party reports its own final success; being sent, accepted, queued or unanswered **MUST NOT** complete it, and a status saying money has moved (funded, paid) **MUST NOT** appear before that report. An amount that is waiting or held **SHOULD** be shown as pending, never as already taken.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Find every place that sets a completed, paid, funded or refunded state and confirm it is reached only from the handler of the outside party's final status or from the status poll; grep for completion set on a send response, an approval handler or a timeout path. Test a send that is accepted and never confirmed and assert the record stays pending and no fee line is booked, and that a held amount is displayed as pending.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-079",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A request that was never sent because the other party was closed or unreachable **SHOULD** be kept as waiting to be sent and sent once when the party returns, oldest first, and **SHOULD NOT** be treated as an unknown outcome or raise the no-answer alert that a sent but unanswered request raises.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "look for separate states for queued-to-send and sent-awaiting-answer and check the no-answer alert query selects only the second; test a bank that refuses connections over a simulated weekend with a kill mid-drain, then assert one request per reference and no alert.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform"
           ],
           "status": "candidate"
         }
@@ -1396,6 +1527,139 @@
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "status": "candidate"
+        },
+        {
+          "id": "DC-080",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "Inputs that a later decision may still require **SHOULD** be retained for the decision window plus the longest delay with which the triggering event can arrive, and a test **SHOULD** run the purge at the latest permitted moment and show the decision is still reproduced.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep the purge or retention job for its age setting and compare it with the window and lateness constants it must cover; review for a test that runs the purge at the latest allowed moment and then asks for the decision.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-081",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A timer that escalates an unanswered alert (a page to the next person, a reminder) **SHOULD** count from the moment the system first learned of the problem, never from the event time the data carries, while the length of the problem itself is still measured from event times.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "in the escalation scheduler, find how each step's due time is built and flag any due time taken from the event's own timestamp instead of a stored first-known or created time. Test: feed an event stamped hours before receipt and assert step 1 fires at receipt and later steps one interval apart.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-082",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A derived record that people were already told about (an incident, an alert) **SHOULD** keep its identifier when late data lengthens, splits or merges it: a merge keeps the earliest identifier, only the new part of a split gets a new one, and an identifier is never reused.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "find where derived records are recomputed after new input and flag delete-and-recreate or a fresh auto-increment id per recompute. Test: run grow, split and merge scenarios and assert the identifiers, and that recomputing unchanged input changes none.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-083",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A reading or message that looks wrong (a value outside physical limits, a device clock ahead of the receipt time, a very old timestamp) **SHOULD** be stored exactly as received with a flag naming the reason and be counted in the answer to the sender, never corrected, clipped or dropped, and derived figures **SHOULD** state whether they leave flagged items out.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "inspect intake validation for plausibility rules that reject, clamp or silently skip; expect a stored flag. Test: send an impossible value and a far-future timestamp and assert the stored row equals what was sent, carries the flag, and is excluded from or counted in aggregates as documented.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-084",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A figure computed over a period from samples (a mean, a minimum, a trip or lot summary) **SHOULD** be shown with how much of the period the samples actually cover, so a gap stays visible and a figure built from part of the period is not read as covering all of it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "open the summary queries and report templates and flag a mean, minimum or maximum exposed without a count or covered-time field. Test: build a window with fewer samples than expected and assert the covered amount is stated and the gap is not filled.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-085",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A repair or rebuild of derived data **SHOULD** skip any record whose source data has expired or been removed, report how many it skipped, and never recompute such a record as empty.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "read the rebuild or reconcile command and flag a delete-then-recompute with no guard on source retention. Test: expire the source of one record, run the rebuild, and assert its derived figures are unchanged and the skip count is printed.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-086",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A rate taken from an outside feed **SHOULD** be refused as stale once it has stayed unchanged for longer than a stated limit, with its age counted on the product's own clock from the rate's last real change and never from the last fetch, so that asking again and getting the same answer does not make it fresh.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Find where staleness is judged and confirm the age is counted on the product's own clock from the rate's last real change, never from the time of the last fetch. Test a feed that keeps answering with the same rate, move past the limit, and assert refusals that further reads do not cure.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -1683,6 +1947,126 @@
             "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk"
           ],
           "status": "candidate"
+        },
+        {
+          "id": "DC-087",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "An amount that arrives with more digits after the point than its currency has, or in any form other than a whole number of its smallest unit, **MUST** be refused where it enters, with a reason given and nothing stored, and **MUST NOT** be trimmed or rounded to fit.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "List every entry point that takes an amount (order lines, refunds, deposits, payment messages, forms) and read the code that turns the text into a money value: grep it for round(, floor(, ceil( and intdiv on inbound strings, for float casts and for money fields typed as a numeric string. Look for a test that sends one digit too many (12.345 EUR, 1500.5 JPY), a string amount and exponent notation, and asserts a refusal with no stored row.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-088",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A rate or percentage that a person enters and that later computes money **SHOULD** be held as an exact value in one fixed unit (a scaled integer or decimal text), within a stated range; a value outside the range or finer than the unit **SHOULD** be refused when entered, **SHOULD** read back as entered, and the money it yields **SHOULD** be worked out in whole-number arithmetic.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep for a rate or percentage held in a float column, property or cast, and for money multiplied by such a float value; review that the setter refuses out-of-range and over-precise values and that the rate reads back as entered. Test a four-decimal and a six-decimal rate read back unchanged, a value one step outside the range and one with an extra digit refused, and a conversion landing on the hand-worked cent.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-089",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A decision that later records depend on (who is credited for an order, why a payment was held) **SHOULD** be stored with the inputs and the rule version it was reached from, so that showing it again after the source data is deleted or new data has arrived gives the same answer, and a test **SHOULD** delete the sources and compare the stored answer with a fresh recomputation to show the two can differ.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Find the screen or command that explains a decision and check whether it reads the stored decision record or derives the answer again from live tables; look for a test that deletes the source rows, adds a competing row, and asserts the stored answer is unchanged.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-090",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "When no dated rate or rule was in force at the moment an event happened, the result **SHOULD** be an explicit recorded outcome saying none applied, visible on the line, and **SHOULD NOT** be a default value, the nearest later rule or a silent drop.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Find the lookup of the version in force at a date and check the case where the date precedes the first version; look for a test with an event dated before the first version asserting the recorded 'none in force' outcome.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-091",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "The number of minor-unit digits **SHOULD** come from one per-currency table (two for EUR, none for JPY) wherever an amount is parsed, converted, shown or sent in a message, never from a fixed assumption of two, and a test **SHOULD** run each money path with a zero-decimal currency.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "look near money code for a bare 100, 0.01, a fixed two-digit number_format and divide-by-100 helpers; check that a per-currency exponent lookup replaces them; push a JPY value whose last two digits are not zero through quoting, ledger posting and message formatting.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-092",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "Every place that rounds money **SHOULD** use one rounding step whose mode, treatment of exactly half and favoured party are written down, the rounded figure **SHOULD** be stored and reused, and no other code **SHOULD** round the same figure again.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "list round(, ceil( and floor( calls in money code and check they sit in one function; review that views and later steps read the stored rounded figure; test a half-unit case (231.475 to 231.48) in every view that shows it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+          ],
+          "status": "candidate"
         }
       ]
     },
@@ -1924,6 +2308,100 @@
           "sources": [
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-093",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "For every amount a system holds on behalf of others, the sum received **SHOULD** be fully explained by four parts (sent onward, fee kept, returned, still held), at every moment and on every statement the system can produce.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "look for one function that totals a held amount from its ledger lines and a test helper that asserts the identity after every operation in the test suite, including refused and repeated operations.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-094",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "When money cannot be recovered (a reversal refused because the balance is gone), the gap **SHOULD** be booked as a labelled loss entry carrying its size, and any figure derived for the other party **SHOULD** subtract only what was actually recovered.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "look at the reversal path for a branch that handles a refused reversal and writes a loss entry; test a reversal against an empty balance and assert the loss entry, the notice and the derived yearly figure.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-095",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A record that takes effect from a past date (a back-dated assignment, a calibration finding) **SHOULD** alter the answers for the moments inside its span and nothing else, with the figures derived from that span recomputed and marked as changed while every other answer stays as it was.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "inspect how back-dated records are stored and how derived data reacts. Test: enter a record dated three days back and assert only the affected windows or summaries change and the others keep their last-changed marker.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-096",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A match between an outside statement line and an internal record **SHOULD** require reference, currency, direction and amount to agree, with each line pairing with at most one record and each record with at most one line, and a line whose reference agrees but whose amount does not **SHOULD** be reported as an amount difference.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "read the matcher and grep for lookups keyed on reference alone or amount alone; test two lines with one reference, two unrelated payments with equal amounts, and a right reference with a wrong amount.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "DC-097",
+          "family": "domain-correctness",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "rule": "A reconciliation **SHOULD** state a cut-off and an allowance window: an item present on one side only **SHOULD** stay pending until the window has passed before it becomes a break, and an item that shows up later **SHOULD** be matched on arrival without importing the outside file again.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "look for a pending state and a named window constant in the matcher; test an item recorded after the report's last line and a Friday item that appears on Monday's file, and assert no break and no second import.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "status": "candidate"
         }
