@@ -36,7 +36,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: T3
 - `TYPES-004` **Type API boundaries once.** Response and request shapes are declared in the feature's `types/*.types.ts` and imported; do not re-declare the shape inline in a component or hook. **SHOULD**.
   - Why: the frontend already restates each backend response in TypeScript and nothing checks that the two agree; a second inline copy can drift from both.
-  - Source: The Honest Cost of Two Repos vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/42 - The Honest Cost of Two Repos.md
   - From: T4
 - `TYPES-005` **Use `type` for object shapes, including component props.** Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **MUST**.
   - Why: one form for every object shape ends the choice in review, and two `interface` declarations with one name merge silently where two `type` declarations fail to compile.
@@ -53,7 +52,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - A payload the backend sends as `null` is typed `| null` on the envelope, and every reader is fixed, not one read widened.
   - Why: a fixture proves something only when it matches the response it stands in for, ids reach the app as the backend sends them, and a request body that lists its fields cannot carry a field the API should not get.
   - Source: Test Doubles - Mocks, Stubs, Fakes and Spies https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies
-  - Source: The Honest Cost of Two Repos vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/42 - The Honest Cost of Two Repos.md
   - Source: Don't Spread validated() Into create() https://codyssey.dev/quick-tips/dont-spread-validated-into-create
   - From: T24
 - `TYPES-009` **A new API field is optional until the caches have turned over.** A field the backend has just added is typed `?:` (and `| null` when the column is nullable) in the response type until every cached response that predates it is gone. The type carries a one-line comment naming the backend change. Code reads it defensively and the page renders without it. Remove the `?` in a later change, once the CDN or cache window has passed. Temporary compat code follows the same rule: a fallback that stands in for something the backend has not shipped yet names its removal condition in a comment and is deleted then (STRUCT-032 covers the dead code after that). For example, a branch that reads an old status field "until the backend ships `fulfillment_state`" goes once that field ships. **SHOULD**.
@@ -93,7 +91,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: T9
 - `TYPES-019` **A pure-logic test starts with `// @vitest-environment node` on line 1.** Pure logic means services, stores, utils and schemas that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. **SHOULD**.
   - Why: logic that takes plain values needs no DOM, so running its test under `node` proves it has no hidden browser dependency.
-  - Source: Test Business Rules Without Booting Laravel vault: Content/Quick Tips/57 - Test Business Rules Without Booting Laravel.md
   - From: T10
 - `TYPES-020` **Component and hook tests use Testing Library and exercise user behaviour**, not implementation details. Query by role or visible text first (`getByRole`, `getByText`) and use `data-testid` only when no accessible handle exists. Do not assert Tailwind class names or use CSS-selector queries (`container.querySelector`, `.firstChild`, `.children`) when an accessible handle exists. Create a `userEvent.setup()` instance for interactions and use `waitFor` for async assertions; do not use `fireEvent` in new tests. **SHOULD**.
   - Why: a test tied to markup, class names or internal calls breaks on a refactor that reaches the same behaviour another way.
@@ -102,7 +99,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `TYPES-021` **A test of a calculation or a decision asserts the exact expected value.** It asserts the exact value, the boundary case included. A type-only or presence-only assertion (`toBeDefined`, `toBeTruthy`, `typeof x` equals `'number'`) is never the only assertion of such a test. **SHOULD**.
   - Why: an assertion that the result is a number passes whatever the math returns; a discount function whose only assertion is `typeof total === 'number'` stays green when the discount is applied twice.
   - Check: the sheet's idea: `vitest/expect-expect`, plus `vitest/no-restricted-matchers` for `toBeDefined`, `toBeTruthy` and `toBeFalsy`. Oxlint 1.94 lists both rules under those names.
-  - Source: Your Tests Are Green and the Bug Shipped Anyway vault: Content/Insights/Your Tests Are Green and the Bug Shipped Anyway.md
   - From: NX-14
 - `TYPES-022` **Mock external modules with `vi.mock()` at the top of the file.** A mocked method is its own `vi.fn()` constant from `vi.hoisted`, since `vi.mock` is hoisted. A test does not use `vi.mocked(obj.method)`, which `typescript/unbound-method` reports. Test files import from `vite-plus/test`, not `vitest`. The shared Vitest config resets mocks before each test (TYPES-030), so a test file does not call `vi.clearAllMocks()` itself. **SHOULD**.
   - Why: `vi.mock` runs before the imports, so a mock factory that reads a plain constant from the file body fails because the constant does not exist yet; `vi.hoisted` declares it before the hoisted call.
@@ -117,7 +113,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `TYPES-026` **Business logic is testable without UI**: put logic in functions a test can import without rendering. Same intent as STRUCT-003. **SHOULD**.
   - Why: logic in a plain function is tested by calling it with values, with nothing to render or stub, so the test breaks only when the rule changes.
   - Source: Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models
-  - Source: Test Business Rules Without Booting Laravel vault: Content/Quick Tips/57 - Test Business Rules Without Booting Laravel.md
   - From: T16
 - `TYPES-027` **Guard tests change by allowlist entry with a reason.** To permit a new exception to a row of the guard test `src/lib/tests/architectureRules.test.ts`, add an allowlist entry with its reason beside the row, and update the matching rule in the rule folder `.ai/rules/`. Delete entries that stop matching. Never loosen a regex to make a file pass. An allowlist entry is a deliberate exception and needs a reason; a lint or guard baseline is adoption debt and only shrinks, never grows to make a failure pass. **MUST**.
   - Why: a loosened regex or a grown baseline switches a check off for every later file in a diff that looks like a one-line test change; the fix for a failure belongs in the code.
@@ -134,7 +129,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: T25
 - `TYPES-030` **Tests reset the global state they change.** The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs test files in threads with isolation on, which keeps files from leaking into each other. **SHOULD**.
   - Why: a test that switches a global on leaves it on for every test that runs after it, so results depend on run order.
-  - Source: Avoid the Singleton vault: Content/Quick Tips/11 - Avoid the Singleton.md
   - Source: The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern
   - Source: clearMocks (Vitest config) https://vitest.dev/config/clearmocks
   - From: T29
@@ -153,7 +147,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 - `TYPES-035` **New or changed logic ships with a test in the same change**: services, stores, hooks, utils, schemas and metadata builders. **SHOULD**.
   - Why: a test written with the change pins its behaviour, so a later refactor that breaks it fails at once; when the tests do not exist, they come first.
-  - Source: Refactoring Is Not Rewriting vault: Content/Insights/Refactoring Is Not Rewriting.md
   - Source: Refactoring as a Discipline https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-as-a-discipline
   - From: T18
 - `TYPES-036` **A change passes every gate CI runs:** the typecheck script, `vp check` (Oxfmt, then Oxlint with clean output, TYPES-039), `vp test` and `next build`. The pre-commit hook runs `vp staged`, which is `vp check --fix` on the staged files only (CI runs the full `vp check`), and then `vp test related` for the staged files. `vp test related` follows static imports and dynamic imports of a string literal, but not a module that a test replaces with `vi.mock(path, factory)` (TYPES-022), nor that module's own imports, which bring in no test: a staged change to such a module runs that test only in CI, which is the backstop. **MUST**.

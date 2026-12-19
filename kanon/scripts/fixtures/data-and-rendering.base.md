@@ -36,7 +36,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   through `serverFetchJson` or `contentService` (DATA-011). **MUST.**
   - Condition: Cache Components is off. Next.js 16 removes the `dynamic` and `revalidate` exports when it is on (<https://nextjs.org/docs/app/api-reference/file-conventions/route-segment-config>).
   - Why: a prerendered page is rendered once and served from the cache, while a page that renders per request pays a full render and an API call on every visit.
-  - Source: Why Not Inertia or Livewire vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/37 - Why Not Inertia or Livewire.md
   - From: D1 (core part)
 
 - **DATA-002. A 404 from the API calls `notFound()`; any other failure throws.** Never catch
@@ -44,7 +43,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   `loadOrNotFound(fetcher)` and check an archive page's range with
   `assertInRange(page, items)`, both in `src/lib/pageData.ts` (see STRUCT-029). **MUST.**
   - Why: a degraded page would become the cached one, while a throw keeps the last good render.
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
   - From: D2
 
 - **DATA-003. A public page that depends on a query string uses the rewrite mechanism.**
@@ -81,7 +79,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   DATA-006 and any route handler that must run per request. **MUST.**
   - Condition: Cache Components is off. Next.js 16 removes the `dynamic` export when Cache Components is on.
   - Why: every `force-dynamic` route renders on every request, so each one is a decision and not a default.
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
   - From: D7
 
 - **DATA-008. No `Cache-Control` entry for a prerendered page in `headers()` of
@@ -110,7 +107,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   (`src/lib/upstreamApiError.ts`); read `error.status` or call `isNotFoundError`, never
   `error.message`. A 4xx is never retried. **SHOULD.**
   - Why: React `cache()` lets `generateMetadata` and the page render share one request to the API.
-  - Source: SEO in a Decoupled Architecture vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/41 - SEO in a Decoupled Architecture.md
   - From: D11
 
 ## Seeding server data into client queries
@@ -121,7 +117,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   on `isFetchedAfterMount` must also open for a signed-out visitor, for whom no fetch runs.
   **MUST.**
   - Why: the seed's timestamp decides who refetches: a signed-in member gets one credentialed refetch on mount, and a signed-out visitor trusts the seed.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D12
 
 - **DATA-013. Draw fetch-state UI only through `FetchingIndicator`** from
@@ -169,7 +164,7 @@ rule, or the sheet's check idea for a rule, where one exists.
   a default, in one parse function, before it is passed as `params` (DATA-048). **SHOULD.**
   - Why: the client then picks a name the app published, and the API never receives a field or size it did not offer.
   - Check: a grep finds `searchParams`, `URLSearchParams` and `window.location.search` reads whose value reaches `apiClient` or `serverFetchJson` `params` without a `parse*` or `is*` function; a unit test checks that the parse function returns the default for an unknown value.
-  - Source: Stop Writing Laravel APIs Like This vault: Content/Insights/Stop Writing Laravel APIs Like This.md
+  - Source: Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this
   - Source: Allowlist Sort Columns With an Enum https://codyssey.dev/quick-tips/allowlist-sort-columns-with-an-enum
   - From: NX-07
 
@@ -207,14 +202,12 @@ rule, or the sheet's check idea for a rule, where one exists.
   optimistic value of one store action; a list page's store holds only UI state such as
   `visibleCount`. **SHOULD.**
   - Why: a copy of server data in a store goes stale when the query refetches, so the page shows the previous data for a frame.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D19 (core part)
 
 - **DATA-022. A feature exposes one combined hook** (`use<Feature>`) that joins query data,
   store state, store actions (including async ones) and handlers, so the entry component has
   one source. **SHOULD.**
   - Why: the query never knows about page state and the store never knows about retries, and the hook is the one place they meet.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D20
 
 - **DATA-023. Define each query once with `queryOptions()`.** The key, `queryFn` and shared
@@ -227,7 +220,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   (`getQueriesData`) checks each entry's shape before using it, because different queries
   under one prefix can hold different shapes (a list and infinite pages). **SHOULD.**
   - Why: one options object passes to `useQuery` and to the imperative APIs, so the key and the fetcher cannot drift apart.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - Source: Query Options https://tanstack.com/query/latest/docs/framework/react/guides/query-options
   - From: D21
 
@@ -256,7 +248,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   stable error `code`, check the code, never the sentence. Mutation hooks decide their own
   retry through `shouldRetryMutation` (DATA-027). **SHOULD.**
   - Why: a query is never retried after a 4xx, because the same request would get the same answer.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D24
 
 - **DATA-027. A mutation is retried at most once, and only after a network error or a 5xx.**
@@ -265,7 +256,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   is not retried (see DATA-032). **SHOULD.**
   - Why: a write that reached the server before the network failed runs twice when it is retried, so only a write that is safe to repeat gets the one retry.
   - Check: the provider default retries queries only; a mutation opts in per hook. A unit test of `shouldRetryMutation`: a 4xx gives no retry, the first 5xx retries, the second 5xx does not, and a request with no response retries once; a grep finds no `retry:` above 1 in a `useMutation`.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - Source: The Decorator Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-decorator-pattern
   - From: NX-06
 
@@ -276,7 +266,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   `field: keyof State; value: string`. **MUST.** An event is named in the past tense for what
   happened, not for the field it writes (**SHOULD**).
   - Why: the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D25
 
 - **DATA-029. A store event and its action are named in the past tense for what happened**
@@ -285,7 +274,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: a name that says what happened keeps the decision inside the store, while a setter name hands the caller the store's internals.
   - Check: a guard test fails when a member of an event enum in `types/*.enums.ts` that feeds a store `on:` block matches `^(Set|Update)[A-Z]`.
   - Source: Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask
-  - Source: Name Your Events in the Past Tense vault: Content/Quick Tips/20 - Name Your Events in the Past Tense.md
   - From: NX-09
 
 - **DATA-030. A store resets its state on unmount when the state is feature-scoped.**
@@ -309,7 +297,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   guard it so a remount or a Strict Mode re-run cannot send it twice (a ref set before the
   call, or a mutation key). **SHOULD.**
   - Why: one owner runs the whole cancel, snapshot, restore and invalidate sequence, so a failed save always rolls back.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D69 (core part)
 
 - **DATA-033. Query timings are named, and defaults are not repeated.** A query hook sets
@@ -323,7 +310,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   `staleTime: 0` stays a literal where a poll or `fetchQuery` must skip the cache.
   **SHOULD.**
   - Why: a named timing says what kind of data it is for, and a repeated default hides which hooks differ from it.
-  - Source: XState Store and TanStack Query vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/39 - XState Store and TanStack Query.md
   - From: D74
 
 ## Forms
@@ -354,9 +340,7 @@ implementation.
   **SHOULD.**
   - Why: a field retyped in two schemas drifts until one has a regex nobody remembers writing, and a schema per form never branches on which form it serves.
   - Source: Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation
-  - Source: Put the Date Rule in a DateRange vault: Content/Quick Tips/51 - Put the Date Rule in a DateRange.md
   - Source: One Form Request per Write Action https://codyssey.dev/quick-tips/one-form-request-per-write-action
-  - Source: Require Every Field the Controller Reads vault: Content/Quick Tips/48 - Require Every Field the Controller Reads.md
   - From: D44
 
 - **DATA-036. A form schema checks shape and format only.** It checks presence, type, format
@@ -367,7 +351,6 @@ implementation.
   - Check: a grep of `utils/*Schema.ts` fails a `.refine(` or `.superRefine(` whose callback imports a service or `apiClient`, and any async refine; it flags a literal limit (`.min(`, `.max(`, `.regex(`) with no comment naming its backend source.
   - Source: Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation
   - Source: Value Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects
-  - Source: Keep the Form Request Rule When the Value Object Checks It Too vault: Content/Quick Tips/52 - Keep the Form Request Rule When the Value Object Checks It Too.md
   - From: NX-05
 
 - **DATA-037. Submit flow.** `onSubmit` calls a function from the feature's `services/`,
@@ -433,7 +416,6 @@ implementation.
   `/api/` strings in tests, stories, docs and comments. **SHOULD.**
   - Why: if the backend renames a route, one constant changes.
   - Check: guard-test row DATA-044: no `/api/` string literal outside `src/constants/apiRoutes.ts`; tests, stories, docs and comments are exempt.
-  - Source: Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md
   - From: D49
 
 - **DATA-045. A service takes its inputs as arguments.** A function in `services/` receives
@@ -442,7 +424,7 @@ implementation.
   - Why: a service that reads a store needs a store set up in every test, so a value that lives in a store (a selected filter, say) is read by the caller and passed in.
   - Source: Don't Read Auth::user() Inside a Use Case https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case
   - Source: The Command Pattern: Commands and Command Handlers https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers
-  - Source: Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md
+  - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: D70
 
 - **DATA-046. A query function only reads.** A `queryFn`, a `select` option, a selector, and
@@ -539,7 +521,6 @@ implementation.
   session check ends the client session; a 5xx or a network failure keeps the member signed
   in and retries. **SHOULD.**
   - Why: the stored auth flag is only a hint and the session check is the authority, and a 5xx or a network failure says nothing about the session.
-  - Source: Authentication Across the Boundary vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/40 - Authentication Across the Boundary.md
   - From: D52
 
 - **DATA-056. Gated UI waits for every query it reads.** A pending query is not a denial: a

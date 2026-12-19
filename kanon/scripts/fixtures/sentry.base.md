@@ -32,7 +32,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: a wrapper around the whole request reports an API error a second time, while a wrapper around one step reports only that step, for example the transform that parses a response.
   - Source: Exception Handling as Design https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
-  - Source: Skip Bad Rows, Don't Fail the Import vault: Content/Quick Tips/58 - Skip Bad Rows, Don't Fail the Import.md
   - From: D40
 
 ## Clauses

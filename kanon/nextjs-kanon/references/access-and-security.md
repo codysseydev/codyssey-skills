@@ -26,7 +26,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: A2
 - `ACCESS-003` **A URL from the API is scheme-checked before it goes into `href`, `window.open` or `location`.** `safeExternalUrl` in `src/lib/safeExternalUrl.ts` returns the URL or `null`, and allows `http` and `https`, plus `mailto` where a mail link is meant. `null` renders no link. **SHOULD**.
   - Why: escaping text does not check a URL's scheme, so a `javascript:` URL passes through it. React 19 blocks a `javascript:` URL in an `<a href>`, but not in an assignment to `window.location.href`.
-  - Source: The Injection Bugs Your Blade Templates Are Hiding vault: Content/Insights/The Injection Bugs Your Blade Templates Are Hiding.md
   - From: A8 (core part)
 - `ACCESS-004` **Read a token from the URL once, then remove it from the address bar.** One shared hook, `useScrubbedSearchParams` in `src/lib/useScrubbedSearchParams.ts`, reads the query value, keeps it in memory, and removes it from the address bar with `history.replaceState`. **SHOULD**.
   - Why: a token left in the address bar ends up in the browser history and in any link the visitor copies, so the page removes it as soon as it has read it.
@@ -36,12 +35,10 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 - `ACCESS-005` **One module owns the browser auth flag.** `src/lib/authSession.ts` owns the `<app>_auth` key and reads and writes it through the helpers in `src/lib/browserStorage.ts`: a try/catch around storage, a key constant, and a parse to `unknown` with a type guard. The key is not versioned, because renaming it signs every member out; the other keys are short-lived hints. The flag is a hint for UI and cache keys, never proof of a session. **SHOULD**.
   - Why: the cookie session is the authority and the flag only a hint; storage calls throw when storage is blocked, and one module makes the key and its shape testable.
-  - Source: Authentication Across the Boundary vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/40 - Authentication Across the Boundary.md
   - From: A3
 - `ACCESS-006` **No session token or credential in browser storage.** The app does not store a session token, bearer token or credential in `localStorage`, `sessionStorage` or any script-readable cookie. The session stays in an HttpOnly cookie, and storage holds at most a hint flag (ACCESS-005). **MUST NOT**.
   - Why: any script that runs on the page can read storage and script-readable cookies, so one injected script can carry a stored token off. An HttpOnly cookie is out of its reach.
   - Check: grep `setItem` call sites against an allowlist of keys (consent, hint flag, UTM); fail on a key or value named token, jwt, bearer, secret or password.
-  - Source: Authentication Across the Boundary vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/40 - Authentication Across the Boundary.md
   - From: NX-02
 - `ACCESS-007` **Client route guards are UX only; the API enforces access.** A client guard runs after the HTML is served, so no member data may be in prerendered HTML. One guard hook, `src/providers/useRequireAuth.ts`, redirects a signed-out visitor to `/sign-in?redirect=<encoded>` (ACCESS-002), and every guarded component uses it. **SHOULD**.
   - Why: the visitor controls the browser and can skip any check that runs there, so only the API can refuse a request. Copies of the same redirect logic drift: a fix that lands in one copy misses the others.
@@ -49,12 +46,10 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: A4
 - `ACCESS-008` **Sign-out, sign-in and session expiry remove every `<app>_*` key except a short keep-list.** `removeMemberStorage()` in `src/lib/memberStorage.ts` walks `localStorage` and `sessionStorage`, removes each key that starts with `<app>_` and is not on the keep-list `BROWSER_OWNED_STORAGE_KEYS`, and leaves other keys alone. The keep-list holds the keys that belong to the browser, not the member, such as the visitor's consent choice. A new key that holds member data is covered without being listed; a new browser-owned key joins the keep-list with a written reason. Sign-out, sign-in and expiry do not call `localStorage.clear()` or `sessionStorage.clear()` outside tests, and they do not try to expire `HttpOnly` cookies from script. Anything written as part of sign-out, sign-in or expiry (a toast flash, a session-expired notice, the signed-in flag) is written after the removal. **SHOULD**.
   - Why: sign-out clears the member's stored data along with the flag. A blanket clear deletes keys other modules own, and a remove-list misses each new member key, such as a draft a new feature saves, so the list names what to keep and everything else goes.
-  - Source: Authentication Across the Boundary vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/40 - Authentication Across the Boundary.md
   - From: A16
 - `ACCESS-009` **One API client sends credentials and the CSRF header, and replays once after a CSRF failure.** `src/lib/apiClient.ts` sends the browser's cookies with every request and copies the API's CSRF cookie into the API's CSRF header on every request. After a CSRF failure it fetches a fresh CSRF cookie once and replays the request. A per-request flag guards the replay, so a second failure rejects. **MUST**.
   - Why: the API's cookie session needs the cookie and the CSRF header on every call, and the CSRF cookie can expire while the session lives. One replay recovers; the flag stops a loop. The CSRF token is not a session credential: script reads it on purpose, and on its own it signs no one in (ACCESS-006 keeps the session cookie out of script's reach). Example, Laravel Sanctum: the client copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header, and a CSRF failure answers 419. With `fetch` the client passes `credentials: 'include'`; with axios it sets `withCredentials: true`.
   - Check: a unit test of the client: a request carries the CSRF header when the cookie exists; a mocked CSRF failure triggers exactly one CSRF-cookie request and one replay; a second failure rejects. A grep finds the credentials option in the one client file.
-  - Source: Authentication Across the Boundary vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/40 - Authentication Across the Boundary.md
   - From: NX-01
 
 ## Gated content

@@ -28,8 +28,7 @@
           "rule": "Code for one product area goes in `src/features/<kebab-name>/`, with the entry component `<FeatureName>.tsx` at the folder root, named after its folder, and subfolders `components/`, `hooks/`, `services/`, `store/`, `types/`, `utils/`, `constants/`, `tests/` and `stories/` created as needed. Flag product code added to `src/lib/` or to a type-named folder outside a feature. **SHOULD**.",
           "why": "one folder per product area holds everything that area needs, so a change to `shipments` touches one folder instead of a file in each of five type-named folders.",
           "sources": [
-            "Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md",
-            "Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md"
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "from": "S1",
           "status": "active"
@@ -42,9 +41,6 @@
           "title": "Pages are thin.",
           "rule": "A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. **SHOULD**.",
           "why": "a page's job is to turn a route into a feature render, so the logic stays in the feature, where a test reaches it without the router.",
-          "sources": [
-            "Stop Putting Business Logic in Symfony Controllers vault: Content/Insights/Stop Putting Business Logic in Symfony Controllers.md"
-          ],
           "from": "S2",
           "status": "active"
         },
@@ -211,8 +207,7 @@
             }
           ],
           "sources": [
-            "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now",
-            "Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md"
+            "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now"
           ],
           "from": "S12",
           "status": "active"
