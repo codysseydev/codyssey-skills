@@ -528,7 +528,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every command and query **MUST** have exactly one handler, bound to its bus explicitly with `#[AsMessageHandler(bus: 'command.bus')]` (`symfony/messenger` 5.4+) or `#[AsMessageHandler(bus: 'query.bus')]`; Messenger has no bus option enforcing one handler (`HandleTrait` checks it only for its own caller), so a check fails a message handled twice.",
+          "rule": "Every command and query **MUST** have exactly one handler, bound to its bus explicitly with `#[AsMessageHandler(bus: 'command.bus')]` (`symfony/messenger` 5.4+) or `#[AsMessageHandler(bus: 'query.bus')]`; Messenger has no bus option enforcing one handler (`HandleTrait` checks it only for its own caller), so a project **MUST** run a check (the PHPStan rule in the catalog, or an architecture test) that fails when one message class has two handlers.",
           "applies_to": [
             "Commands and queries"
           ],
