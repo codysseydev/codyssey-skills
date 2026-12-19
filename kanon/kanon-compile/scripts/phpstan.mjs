@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  COMPILE_DIR, becauseText, buildExample, checkToolEntries, crashText, hasClass, inStack, isPlainObject, isStringList,
-  phpParses, tokenProblems, tokensIn,
+  COMPILE_DIR, TOOL_TIMEOUT_MS, becauseText, buildExample, checkToolEntries, crashText, hasClass, inStack, isPlainObject, isStringList,
+  phpParses, tokenProblems, tokensIn, toolOutput,
 } from './shared.mjs';
 
 export const phpstanBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phpstan');
@@ -197,13 +197,13 @@ const safeStubFiles = () => {
   }
 };
 
-export function runPhpstan(config, files) {
-  const run = spawnSync(
+export function runPhpstan(config, files, spawn = spawnSync) {
+  const run = spawn(
     phpstanBin(),
     ['analyse', `--configuration=${config}`, '--error-format=json', '--no-progress', '--no-interaction', '--memory-limit=1G', ...files],
-    { encoding: 'utf8', cwd: path.dirname(config), timeout: 300_000 },
+    { encoding: 'utf8', cwd: path.dirname(config), timeout: TOOL_TIMEOUT_MS },
   );
-  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+  return toolOutput(run);
 }
 
 // A PHPStan JSON report: the identifiers of each file's errors. Only identifiers matter, the rest is framework noise.

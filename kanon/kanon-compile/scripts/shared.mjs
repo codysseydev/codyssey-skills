@@ -172,11 +172,22 @@ export const isStringList = (v) => Array.isArray(v) && v.length > 0 && v.every((
 
 export const hasClass = (code) => /\b(?:class|interface|enum|trait)\s+\w+/.test(code);
 
+// One limit for every tool run of a proof (PHPStan, Deptrac, PHPArkitect), so a slow machine does not fail one and pass another.
+export const TOOL_TIMEOUT_MS = 300_000;
+export const timedOutText = (tool) => `${tool} timed out after ${TOOL_TIMEOUT_MS / 1000} s`;
+
+// What a tool run left on stdout and stderr. A run killed at its timeout is a crash, so its partial stdout is dropped.
+export function toolOutput(run) {
+  if (run.error?.code === 'ETIMEDOUT') return { stdout: '', stderr: 'ETIMEDOUT' };
+  return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? run.error.message : ''}` };
+}
+
 // A tool that crashed: the first line that says why.
 export const MISSING_PHP = /env: php: No such file or directory|php: command not found|php: not found/i;
 export function crashText(tool, bin, { stdout, stderr }) {
   const text = `${stderr}\n${stdout}`;
   if (MISSING_PHP.test(text)) return `php is missing or not on PATH (${tool} needs PHP 8.5 or newer)`;
+  if (text.includes('ETIMEDOUT')) return timedOutText(tool);
   if (/ENOENT/.test(text)) return `vendor/bin/${bin} is missing: run "composer install --working-dir=kanon/kanon-compile"`;
   const line = text.split('\n').map((l) => l.trim()).find((l) => /error|exception|fatal/i.test(l));
   return line ?? `${tool} printed no report`;
