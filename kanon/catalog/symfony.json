@@ -67,7 +67,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "Product modules **MUST NOT** depend on a `ContainerInterface` (`psr/container`) (a closed locator under SYM-005 excepted), and production classes **MUST** inject contracts (`LoggerInterface` (`psr/log`), `ClockInterface` (`psr/clock`), `Security` (`symfony/security-bundle` 6.2+) in controllers only) instead of globals; `Framework\\` is exempt.",
+          "rule": "Product modules **MUST NOT** depend on a `ContainerInterface` (`psr/container`) (a closed locator under SYM-005 excepted), and production classes **MUST** inject contracts (`LoggerInterface` (`psr/log`), `ClockInterface` (`psr/clock`), `Security` (`symfony/security-bundle` 6.2+) in controllers only) instead of globals. Production classes **MUST** read the current time only through an injected `ClockInterface`: `new DatePoint()` with no argument, `Clock::get()` (`symfony/clock`), `date()` with no timestamp argument, `time()`, `new \\DateTimeImmutable()` and `new \\DateTimeImmutable('now')` are banned in them. Tests **MAY** set the static clock (`Clock::set()`, `ClockSensitiveTrait`). `Framework\\` is exempt.",
           "applies_to": [
             "Product module classes"
           ],
@@ -77,7 +77,11 @@
           "detect": {
             "signals": [
               "ContainerInterface",
-              "Psr\\Container\\ContainerInterface"
+              "Psr\\Container\\ContainerInterface",
+              "new DatePoint(",
+              "Clock::get(",
+              "new DateTimeImmutable(",
+              "new \\DateTimeImmutable("
             ]
           },
           "checks": [
@@ -88,8 +92,8 @@
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(LoggerInterface::class)->info('Issuing invoice');\n    }\n}",
-            "good": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private LoggerInterface $logger,\n        private ClockInterface $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->logger->info('Issuing invoice', ['at' => $this->clock->now()->format('c')]);\n    }\n}"
+            "bad": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(LoggerInterface::class)->info('Issuing invoice');\n    }\n}\n\nfinal readonly class ReceiptNumber\n{\n    public function next(): string\n    {\n        return 'R-'.date('Ymd').'-'.bin2hex(random_bytes(3));\n    }\n}\n\nnamespace Billing\\Trial;\n\nfinal readonly class TrialExpiry\n{\n    public function isOver(Trial $trial): bool\n    {\n        return $trial->endsAt() < new DatePoint();\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private LoggerInterface $logger,\n        private ClockInterface $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->logger->info('Issuing invoice', ['at' => $this->clock->now()->format('c')]);\n    }\n}\n\nfinal readonly class ReceiptNumber\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function next(): string\n    {\n        return 'R-'.$this->clock->now()->format('Ymd').'-'.bin2hex(random_bytes(3));\n    }\n}\n\nnamespace Billing\\Trial;\n\nfinal readonly class TrialExpiry\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function isOver(Trial $trial): bool\n    {\n        return $trial->endsAt() < $this->clock->now();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
