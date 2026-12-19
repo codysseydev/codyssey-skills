@@ -65,7 +65,7 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 - State changes and deletes **MUST** return 204 with no body; reads return 200.
 - Controllers **MUST** return a `*Resource` in a `JsonResponse` (`symfony/http-foundation` 2.1+) or `Response` with an explicit status, and **MUST NOT** hand-assemble arrays; dedicated `*Resource` classes build the body.
 - A `*Resource` **MUST NOT** map a nested collection inline; nested relations **MUST** get their own `*Resource` class.
-- A `*Resource` **MUST** be built from the typed Result DTO the handler returns through `QueryBus::ask()`, never from array keys.
+- A `*Resource` **MUST** be built from the typed Result DTO the handler returns through `QueryBus::ask()`, never from array keys. A secret returned once at creation and stored only hashed (an access token, an API key) **MAY** be put in the `*Resource` from the value the controller generated; every other field of that `*Resource` still comes from a Result DTO read back through `QueryBus::ask()`.
 - Response keys **MUST** be snake_case, a single object **MUST** be wrapped in `data`, collections **MUST** add `meta` and `links`, and errors **MUST** use the RFC 9457 (formerly 7807) problem details shape Symfony's `ProblemNormalizer` (`symfony/serializer` 4.4+) emits (`type`, `title`, `status`, `detail`).
 - Dates **MUST** serialize as ISO 8601 with `format(\DATE_ATOM)` or the default `DateTimeNormalizer` (`symfony/serializer`).
 - Every API controller **MUST** carry attribute-driven OpenAPI documentation (`#[OA\Response]` (`zircote/swagger-php` 4.0+) and the like), with a matching `#[OA\Parameter]` for every route parameter.
@@ -159,5 +159,5 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 - Side effects **MUST** be asserted (`assertEmailCount()` (`symfony/framework-bundle` 6.2+), `assertQueuedEmailCount()`, the notifier assertions, `InMemoryTransport::getSent()` (`symfony/messenger`)).
 - Every product `*Exception` **MUST** have a test that triggers it and asserts the HTTP status and message.
 - Every authenticated endpoint **MUST** have a test asserting the unauthenticated response, and every owned-resource endpoint a test asserting failure for a non-owner.
-- Controller tests **SHOULD** assert the dispatched command against an in-memory bus instead of running the handler.
+- Controller tests **SHOULD** assert the dispatched command against an in-memory bus instead of running the handler. A controller that builds its `*Resource` from a query after dispatching (a create endpoint that reads the new record back under SYM-050) is exempt; its test runs the real handler, so the read-back finds the record and the full-response assertion of SYM-114 can pass.
 - An outbound-HTTP adapter's own tests **MUST** fake the HTTP client with `MockHttpClient` (`symfony/http-client` 6.3+) and `MockResponse` or `JsonMockResponse`, never the real network; tests of code above the adapter fake the port (SYM-070), not the HTTP client.
