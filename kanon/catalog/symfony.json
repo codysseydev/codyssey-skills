@@ -764,10 +764,11 @@
             "Command handlers"
           ],
           "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
             "signals": [
-              "__invoke(",
-              ": array",
-              ": void"
+              "#[AsMessageHandler"
             ]
           },
           "checks": [
@@ -1873,7 +1874,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "HTTP input **MUST** be a `*Request` DTO bound with `#[MapRequestPayload]` (`symfony/http-kernel` 6.4+) or `#[MapQueryString]` and validated with `#[Assert\\...]` (`symfony/validator` 5.2+) constraints, never an inline `$validator->validate()` call; `#[MapQueryString]` **MUST** set `validationFailedStatusCode: 422` because it defaults to 404, and authorization **MUST NOT** live in the DTO.",
+          "rule": "HTTP input **MUST** be a `*Request` DTO bound with `#[MapRequestPayload]` (`symfony/http-kernel` 6.4+) or `#[MapQueryString]` and validated with `#[Assert\\...]` (`symfony/validator` 5.2+) constraints, never an inline `$validator->validate()` call; `#[MapQueryString]` **MUST** set `validationFailedStatusCode: 422` because it defaults to 404, and authorization **MUST NOT** live in the DTO. A non-nullable typed field whose denormalization format alone decides validity, such as a `\\DateTimeImmutable` bound with `DateTimeNormalizer::FORMAT_KEY` (`symfony/serializer`), needs no `#[Assert\\...]` constraint: a missing or malformed value already fails denormalization with the 422 before validation runs, and SYM-115 asks for its test instead. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "signals": [
               "#[MapRequestPayload]",
@@ -1889,8 +1890,8 @@
             }
           ],
           "examples": {
-            "bad": "public function __invoke(Request $request): JsonResponse\n{\n    $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n        'customerId' => new Assert\\NotBlank(),\n        'quantity' => new Assert\\Positive(),\n    ]));\n}",
-            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\npublic function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse {}\n// a GET controller reading the query string:\npublic function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse {}"
+            "bad": "public function __invoke(Request $request): JsonResponse\n{\n    $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n        'customerId' => new Assert\\NotBlank(),\n        'quantity' => new Assert\\Positive(),\n    ]));\n}\n\n// a typed, format-bound field: #[Assert\\NotNull] never runs, because a missing or malformed date fails denormalization first\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(\n        #[Assert\\NotNull]\n        public \\DateTimeImmutable $deliveryDate,\n    ) {}\n}\n// the controller binds it with #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]",
+            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\npublic function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse {}\n// a GET controller reading the query string:\npublic function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse {}\n\n// a typed, format-bound field needs no #[Assert]: a missing or malformed date is already a 422\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Serializer\\Normalizer\\DateTimeNormalizer;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(public \\DateTimeImmutable $deliveryDate) {}\n}\n\nfinal readonly class ScheduleDeliveryController\n{\n    public function __invoke(\n        #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]\n        ScheduleDeliveryRequest $request,\n    ): Response {\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n// config/packages/security.php: json_login reads and checks the login body before any controller, so it has no *Request DTO\nnamespace Symfony\\Component\\DependencyInjection\\Loader\\Configurator;\n\nreturn static function (ContainerConfigurator $container): void {\n    $container->extension('security', [\n        'firewalls' => [\n            'login' => [\n                'pattern' => '^/api/login$',\n                'stateless' => true,\n                'json_login' => ['check_path' => 'identity.access_tokens.issue'],\n                'login_throttling' => null,\n            ],\n        ],\n    ]);\n};"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
@@ -1960,7 +1961,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions.",
+          "rule": "Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "paths": [
               "**/*Request.php"
@@ -2000,7 +2001,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422.",
+          "rule": "Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "signals": [
               "ALLOW_EXTRA_ATTRIBUTES",
@@ -2382,7 +2383,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "A `*Resource` **MUST** be built from the typed Result DTO the handler returns through `QueryBus::ask()`, never from array keys.",
+          "rule": "A `*Resource` **MUST** be built from the typed Result DTO the handler returns through `QueryBus::ask()`, never from array keys. A secret returned once at creation and stored only hashed (an access token, an API key) **MAY** be put in the `*Resource` from the value the controller generated; every other field of that `*Resource` still comes from a Result DTO read back through `QueryBus::ask()`.",
           "detect": {
             "signals": [
               "QueryBus::ask",
@@ -2390,8 +2391,8 @@
             ]
           },
           "examples": {
-            "bad": "$data = $this->queries->ask(new GetOrderQuery($id));\n\nreturn new JsonResponse(new OrderResource($data['id'], $data['total']), Response::HTTP_OK);",
-            "good": "/** @var OrderResult $result */\n$result = $this->queries->ask(new GetOrderQuery($id));\n\nreturn new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);"
+            "bad": "namespace Commerce\\ShowOrder;\n\nuse Framework\\Bus\\QueryBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n\n#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __construct(private QueryBus $queries) {}\n\n    public function __invoke(string $id): JsonResponse\n    {\n        $data = $this->queries->ask(new GetOrderQuery($id));\n\n        return new JsonResponse(new OrderResource($data['id'], $data['total']), Response::HTTP_OK);\n    }\n}\n\nnamespace Accounts\\IssueApiKey;\n\nuse Framework\\Bus\\CommandBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[Route('/api/api-keys', name: 'accounts.api_keys.issue', methods: ['POST'])]\nfinal readonly class IssueApiKeyController\n{\n    public function __construct(private CommandBus $commands) {}\n\n    public function __invoke(#[MapRequestPayload] IssueApiKeyRequest $request): JsonResponse\n    {\n        $id = Uuid::v7()->toRfc4122();\n        $plainKey = bin2hex(random_bytes(32));\n        $this->commands->dispatch(new IssueApiKeyCommand($id, $request->name, $plainKey));\n\n        // id and name come from the request, not from a Result read back through QueryBus::ask()\n        return new JsonResponse(new ApiKeyResource($id, $request->name, $plainKey), Response::HTTP_CREATED);\n    }\n}",
+            "good": "namespace Commerce\\ShowOrder;\n\nuse Framework\\Bus\\QueryBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n\n#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __construct(private QueryBus $queries) {}\n\n    public function __invoke(string $id): JsonResponse\n    {\n        /** @var OrderResult $result */\n        $result = $this->queries->ask(new GetOrderQuery($id));\n\n        return new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);\n    }\n}\n\nnamespace Accounts\\IssueApiKey;\n\nuse Framework\\Bus\\CommandBus;\nuse Framework\\Bus\\QueryBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueApiKeyCommandHandler\n{\n    public function __construct(private ApiKeyRepository $apiKeys) {}\n\n    public function __invoke(IssueApiKeyCommand $command): void\n    {\n        $this->apiKeys->add(ApiKey::issue($command->id, $command->name, hash('sha256', $command->plainKey)));\n    }\n}\n\n#[Route('/api/api-keys', name: 'accounts.api_keys.issue', methods: ['POST'])]\nfinal readonly class IssueApiKeyController\n{\n    public function __construct(private CommandBus $commands, private QueryBus $queries) {}\n\n    public function __invoke(#[MapRequestPayload] IssueApiKeyRequest $request): JsonResponse\n    {\n        $id = Uuid::v7()->toRfc4122();\n        $plainKey = bin2hex(random_bytes(32));\n        $this->commands->dispatch(new IssueApiKeyCommand($id, $request->name, $plainKey)); // the handler stores only the hash\n\n        /** @var ApiKeyResult $result */\n        $result = $this->queries->ask(new GetApiKeyQuery($id)); // id and name, never the plain key\n\n        return new JsonResponse(ApiKeyResource::fromResult($result, $plainKey), Response::HTTP_CREATED);\n    }\n}\n\nfinal readonly class ApiKeyResource\n{\n    public function __construct(public string $id, public string $name, public string $key) {}\n\n    public static function fromResult(ApiKeyResult $result, string $plainKey): self\n    {\n        return new self($result->id, $result->name, $plainKey); // the key is shown once, here\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
@@ -3967,7 +3968,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "Doctrine-backed repositories **SHOULD** implement a domain interface by wrapping `EntityManagerInterface` (`doctrine/orm`), not extend `ServiceEntityRepository` (`doctrine/doctrine-bundle`), so `find*` is not public; `add()` **SHOULD** only `persist()`, because the `doctrine_transaction` middleware on `command.bus` flushes.",
+          "rule": "Doctrine-backed repositories **SHOULD** implement a domain interface by wrapping `EntityManagerInterface` (`doctrine/orm`), not extend `ServiceEntityRepository` (`doctrine/doctrine-bundle`), so `find*` is not public; `add()` **SHOULD** only `persist()`, because the `doctrine_transaction` middleware on `command.bus` flushes. `add()` **MAY** `flush()` when the entity has a unique index whose duplicate-key violation it translates under PHP-059: the `doctrine_transaction` middleware has already opened the transaction, so the flush sends the INSERT inside it, and the commit still happens in the middleware.",
           "applies_to": [
             "repositories"
           ],
@@ -3986,7 +3987,7 @@
           ],
           "examples": {
             "bad": "final class SubscriptionRepository extends ServiceEntityRepository\n{\n    public function __construct(ManagerRegistry $registry)\n    {\n        parent::__construct($registry, Subscription::class);\n    }\n\n    public function save(Subscription $subscription): void\n    {\n        $this->getEntityManager()->persist($subscription);\n        $this->getEntityManager()->flush();\n    }\n}",
-            "good": "final readonly class DoctrineSubscriptionRepository implements SubscriptionRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Subscription\n    {\n        return $this->entityManager->find(Subscription::class, $id)\n            ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n    }\n\n    public function add(Subscription $subscription): void\n    {\n        $this->entityManager->persist($subscription); // the doctrine_transaction middleware flushes\n    }\n}"
+            "good": "namespace Billing\\Infrastructure;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class DoctrineSubscriptionRepository implements SubscriptionRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Subscription\n    {\n        return $this->entityManager->find(Subscription::class, $id)\n            ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n    }\n\n    public function add(Subscription $subscription): void\n    {\n        $this->entityManager->persist($subscription); // the doctrine_transaction middleware flushes\n    }\n}\n\nnamespace Accounts\\Infrastructure;\n\nuse Doctrine\\DBAL\\Exception\\UniqueConstraintViolationException;\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class DoctrineMemberRepository implements MemberRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function add(Member $member): void\n    {\n        $this->entityManager->persist($member);\n\n        try {\n            $this->entityManager->flush(); // unique index on email; the INSERT runs inside the middleware's transaction\n        } catch (UniqueConstraintViolationException $e) {\n            throw EmailTaken::for($member->email(), $e);\n        }\n    }\n}"
           },
           "provenance": [
             {
@@ -4792,7 +4793,24 @@
             ],
             "signals": [
               "namespace App\\Service",
-              "namespace App\\Repository"
+              "namespace App\\Repository",
+              "namespace App\\Controller",
+              "namespace App\\Entity",
+              "namespace App\\Command",
+              "namespace App\\EventSubscriber",
+              "namespace App\\Form",
+              "namespace App\\Security",
+              "namespace App\\Message",
+              "namespace App\\MessageHandler",
+              "namespace App\\Action",
+              "namespace App\\EventListener",
+              "namespace App\\Middleware",
+              "namespace App\\RemoteEvent",
+              "namespace App\\Webhook",
+              "namespace App\\Scheduler",
+              "namespace App\\Serializer",
+              "namespace App\\Twig",
+              "namespace App\\Validator"
             ]
           },
           "checks": [
@@ -5036,11 +5054,16 @@
           "keyword": "MUST",
           "rule": "Tests **MUST** use PHPUnit with the `#[Test]` attribute (`phpunit/phpunit`); a test that boots the kernel **MUST** extend `KernelTestCase` (`symfony/framework-bundle`) or `WebTestCase`; Pest **MUST NOT** be used.",
           "detect": {
+            "paths": [
+              "**/tests/**",
+              "**/Tests/**",
+              "**/*Test.php"
+            ],
             "signals": [
               "#[Test]",
               "KernelTestCase",
               "WebTestCase",
-              "it("
+              "extends TestCase"
             ]
           },
           "checks": [
@@ -5355,7 +5378,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every `#[Assert\\...]` (`symfony/validator` 5.2+) constraint on a `*Request` **MUST** have a `WebTestCase` (`symfony/framework-bundle`) test that triggers it and asserts the 422.",
+          "rule": "Every `#[Assert\\...]` (`symfony/validator` 5.2+) constraint on a `*Request` **MUST** have a `WebTestCase` (`symfony/framework-bundle`) test that triggers it and asserts the 422; a non-nullable typed field that SYM-039 leaves without a constraint because its denormalization format decides validity **MUST** have a `WebTestCase` test that sends a malformed value for that field and asserts the 422.",
           "applies_to": [
             "*Request classes mapped with #[MapRequestPayload]"
           ],
@@ -5633,7 +5656,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "Controller tests **SHOULD** assert the dispatched command against an in-memory bus instead of running the handler.",
+          "rule": "Controller tests **SHOULD** assert the dispatched command against an in-memory bus instead of running the handler. A controller that builds its `*Resource` from a query after dispatching (a create endpoint that reads the new record back under SYM-050) is exempt; its test runs the real handler, so the read-back finds the record and the full-response assertion of SYM-114 can pass.",
           "detect": {
             "signals": [
               "getContainer()->set(",
@@ -5641,8 +5664,8 @@
             ]
           },
           "examples": {
-            "bad": "$client->jsonRequest('POST', '/api/orders', ['sku' => 'A1']);\nself::assertResponseStatusCodeSame(201); // the real handler ran, with its database writes",
-            "good": "$client = self::createClient(); // createClient() before getContainer()->set()\n$bus = new InMemoryCommandBus(); // test double implementing Framework\\Bus\\CommandBus\nself::getContainer()->set(CommandBus::class, $bus);\n$client->jsonRequest('POST', '/api/orders', ['sku' => 'A1']);\nself::assertResponseStatusCodeSame(201);\nself::assertInstanceOf(PlaceOrderCommand::class, $bus->dispatched()[0]);"
+            "bad": "namespace Commerce\\PlaceOrder\\Tests;\n\nuse Symfony\\Bundle\\FrameworkBundle\\Test\\WebTestCase;\n\nfinal class PlaceOrderControllerTest extends WebTestCase\n{\n    public function test_it_places_an_order(): void\n    {\n        $client = self::createClient();\n        $client->jsonRequest('POST', '/api/orders', ['sku' => 'A1']);\n\n        self::assertResponseStatusCodeSame(201); // the real handler ran, with its database writes\n    }\n}\n\nnamespace Accounts\\IssueApiKey\\Tests;\n\nuse Framework\\Bus\\CommandBus;\nuse Symfony\\Bundle\\FrameworkBundle\\Test\\WebTestCase;\n\nfinal class IssueApiKeyControllerTest extends WebTestCase\n{\n    public function test_it_issues_an_api_key(): void\n    {\n        $client = self::createClient();\n        self::getContainer()->set(CommandBus::class, new InMemoryCommandBus()); // test double implementing Framework\\Bus\\CommandBus\n        $client->jsonRequest('POST', '/api/api-keys', ['name' => 'CI']);\n\n        self::assertResponseStatusCodeSame(201); // fails: nothing was stored, so the controller's read-back through QueryBus::ask() throws ApiKeyNotFound\n    }\n}",
+            "good": "namespace Commerce\\PlaceOrder\\Tests;\n\nuse Commerce\\PlaceOrder\\PlaceOrderCommand;\nuse Framework\\Bus\\CommandBus;\nuse Symfony\\Bundle\\FrameworkBundle\\Test\\WebTestCase;\n\nfinal class PlaceOrderControllerTest extends WebTestCase\n{\n    public function test_it_dispatches_place_order(): void\n    {\n        $client = self::createClient(); // createClient() before getContainer()->set()\n        $bus = new InMemoryCommandBus(); // test double implementing Framework\\Bus\\CommandBus\n        self::getContainer()->set(CommandBus::class, $bus);\n        $client->jsonRequest('POST', '/api/orders', ['sku' => 'A1']);\n\n        self::assertResponseStatusCodeSame(201); // PlaceOrderController returns Response(null, 201) and reads nothing back\n        self::assertInstanceOf(PlaceOrderCommand::class, $bus->dispatched()[0]);\n    }\n}\n\nnamespace Accounts\\IssueApiKey\\Tests;\n\nuse Symfony\\Bundle\\FrameworkBundle\\Test\\WebTestCase;\n\nfinal class IssueApiKeyControllerTest extends WebTestCase\n{\n    public function test_it_issues_an_api_key(): void\n    {\n        $client = self::createClient(); // real CommandBus: IssueApiKeyController reads the key back through QueryBus::ask(), so SYM-121 exempts it\n        $client->jsonRequest('POST', '/api/api-keys', ['name' => 'CI']);\n\n        self::assertResponseStatusCodeSame(201);\n        $body = json_decode($client->getResponse()->getContent(), true, flags: JSON_THROW_ON_ERROR);\n        self::assertSame(['data'], array_keys($body));\n        self::assertSame(['id', 'name', 'key'], array_keys($body['data']));\n        self::assertSame('CI', $body['data']['name']);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
