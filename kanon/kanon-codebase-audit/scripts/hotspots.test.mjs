@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
-import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, classifySignal, globToRegExp, inScope, matchesGlob, monthsBefore } from './hotspots.mjs';
+import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
@@ -1134,7 +1134,6 @@ test('recency tie-break: empty commits, out-of-scope-only commits and a leading-
 });
 
 // ---- module spread (#373) ----------------------------------------------------------------
-const { moduleOf } = await import('./hotspots.mjs');
 const commitEach = (dir, files, day0, month = '02') => files.forEach((file, i) => commit(dir, { [file]: php('class C {}') }, `2025-${month}-${pad2(day0 + i)}T12:00:00Z`, `commit ${file}`));
 
 test('module spread: flat counts give every module a hotspot', () => {
