@@ -280,6 +280,38 @@ class ProveOptionsTest(unittest.TestCase):
         self.assertEqual(code, 0, ev)
         self.assertNotIn("base_moved_to", ev)
 
+    def test_base_sets_origin_main_for_a_rebase_merge(self):
+        recipe = ("version: 1\nchecks:\n  - name: pr-diff\n"
+                  "    run: test \"$(git diff --name-only origin/main...HEAD | sort | tr '\\n' ' ')\" "
+                  "= \"p1.txt p2.txt p3.txt \"\n")
+        repo = make_repo(recipe, untracked=False)
+        base = self.sha(repo, "HEAD")
+        for name in ("p1.txt", "p2.txt"):
+            self.commit_file(repo, name)
+        tip = self.commit_file(repo, "p3.txt")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", tip], cwd=repo, check=True)
+        code, ev, _ = self.run_script(repo, "--rev", tip)
+        self.assertEqual(code, 1, ev)
+        code, ev, _ = self.run_script(repo, "--rev", tip, "--base", base)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["base_moved_to"], base)
+
+    def test_base_wins_over_first_parent_rule_when_rev_is_ahead_of_origin_main(self):
+        repo = make_repo("version: 1\nchecks:\n  - name: base\n    run: test -n \"$(git rev-parse origin/main)\"\n",
+                         untracked=False)
+        base = self.sha(repo, "HEAD")
+        older = self.commit_file(repo, "older.txt")
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/main", older], cwd=repo, check=True)
+        head = self.commit_file(repo, "ahead.txt")
+        code, ev, _ = self.run_script(repo, "--rev", head, "--base", base)
+        self.assertEqual(code, 0, ev)
+        self.assertEqual(ev["base_moved_to"], base)
+
+    def test_base_that_does_not_resolve_exit_2(self):
+        code, ev, _ = self.run_script(make_repo(GOOD), "--base", "no-such-base")
+        self.assertEqual(code, 2)
+        self.assertIn("no-such-base", ev["error"])
+
     def test_no_remote_refs_still_passes(self):
         code, ev, _ = self.run_script(make_repo(GOOD))
         self.assertEqual(code, 0, ev)
