@@ -528,6 +528,13 @@ class OverlayEvidence(Golden):
         self.edit(".ai/kanon.yml", "CLAUDE.md:12", "CLAUDE.md:8")
         self.assertProblem("CLAUDE.md:8", "not among the citations")
 
+    def test_an_off_entry_evidence_on_a_blank_line_or_past_the_end_fails(self):
+        self.assertIn("    effect: 'off'\n    evidence:\n      - CLAUDE.md:12", read(self.work, ".ai/kanon.yml"))
+        self.edit(".ai/kanon.yml", "CLAUDE.md:12", "CLAUDE.md:11")
+        self.assertProblem("CLAUDE.md:11", "blank")
+        self.edit(".ai/kanon.yml", "CLAUDE.md:11", "CLAUDE.md:99")
+        self.assertProblem("CLAUDE.md:99", "past the end")
+
 
 class QuoteAndPathForms(Golden):
     def test_a_quote_holding_a_double_quote_fails(self):

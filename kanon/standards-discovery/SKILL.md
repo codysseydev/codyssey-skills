@@ -102,7 +102,7 @@ Start from the digest, not from the reference files. It prints every rule ID of 
 python3 <skill dir>/scripts/catalog-digest.py --framework <laravel|symfony|nextjs> --work <work> --repo <repo> > <work>/_build/kanon-digest.txt
 ```
 
-Open a reference file (named in `catalog/families.json`) only for a rule whose digest line is not enough to decide the effect. Name each Kanon rule by its ID. A convention that matches rules in several families gets one overlay entry per rule ID, each with its own evidence (`references/overlay.md`). For each convention pick one effect: `adopt`, `change`, `off`, or `project-only` when the Kanon has no rule for it. Write three outputs into the work folder:
+Open a reference file (named in `catalog/families.json`) only for a rule whose digest line is not enough to decide the effect. Name each Kanon rule by its ID. A convention that matches rules in several families gets one overlay entry per rule ID, each with its own evidence (`references/overlay.md`). For each convention pick one effect: `adopt`, `change`, `off`, or `project-only` when the Kanon has no rule for it. Write an `off` entry only for a rule that a note line contradicts, and cite that line as its evidence. A rule the notes never touch gets no entry. Write three outputs into the work folder:
 
 - `standards-report.md`, following `references/standards-report.md`.
 - `.ai/kanon.yml`, following `references/overlay.md`. Write `mode: project-first` and `ai_policy: required` on the next line. Quote `'off'`.
