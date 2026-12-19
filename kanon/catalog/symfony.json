@@ -4841,11 +4841,12 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "A module **MUST NOT** import another module's classes (entities, enums, messages, handlers, services or value objects), except a published domain event and an interface the consuming module owns that the providing module implements (SYM-102); `Framework\\` is allowed from every module.",
+          "rule": "A module **MUST NOT** import another module's classes (entities, enums, messages, handlers, services or value objects), except a published domain event and an interface the consuming module owns that the providing module implements (SYM-102); `Framework\\` is allowed from every module. A module's tests **MAY** also import another module's `Tests\\*Factory` and the entity type its methods return, so they can seed the rows that module reads (SYM-074, SYM-111); every other cross-module import from tests is banned.",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
             "a published domain event",
-            "an interface the consuming module owns that the providing module implements"
+            "an interface the consuming module owns that the providing module implements",
+            "in a module's tests: another module's Tests\\*Factory and the entity type its methods return"
           ],
           "detect": {
             "signals": [
@@ -4861,13 +4862,13 @@
             },
             {
               "tool": "Deptrac",
-              "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed.",
+              "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed. A module's classes under a Tests namespace form their own tests and factories layers: tests may import other modules' Tests\\*Factory classes and the entity classes listed in cross_module_test_allowed; every other cross-module import from tests is flagged, and production classes may not import a factory or an entity listed in cross_module_test_allowed from another module.",
               "status": "verified"
             }
           ],
           "examples": {
             "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n}",
-            "good": "namespace Billing\\IssueInvoice;\n\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals; // allowed: interface the consuming module owns\n\nfinal readonly class BillingOrderTotals implements OrderTotals\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}"
+            "good": "namespace Billing\\IssueInvoice;\n\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals; // allowed: interface the consuming module owns\n\nfinal readonly class BillingOrderTotals implements OrderTotals\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testItInvoicesAPaidOrder(): void\n    {\n        // allowed in a test: another module's test factory and the entity type it returns\n        $order = \\Orders\\Order\\Tests\\OrderFactory::new()->paid()->create();\n        self::assertInstanceOf(\\Orders\\Order\\Order::class, $order);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
