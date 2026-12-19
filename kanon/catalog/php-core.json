@@ -343,20 +343,25 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.",
+          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide. Read DTOs of another module's data, obtained through a read-only cross-module query or a consumer-owned contract, **MAY** feed a command handler's decision; the ban stays for read models of the handler's own module.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs.",
+              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs of their own module; read DTOs of another module's data, from a read-only cross-module query or a consumer-owned contract, are allowed.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Ordering\\PlaceOrder;\n\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private Orders $orders,\n        private OpenOrdersQuery $openOrders,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // OpenOrdersQuery reads this module's own order list read model.\n        $open = $this->openOrders->forCustomer($command->customerId);\n\n        if (count($open) >= 5) {\n            throw new TooManyOpenOrders($command->customerId);\n        }\n\n        $this->orders->add(Order::place($command->orderId, $command->customerId, $command->productId));\n    }\n}",
+            "good": "namespace Ordering\\PlaceOrder;\n\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private Orders $orders,\n        private StockLevels $stockLevels,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // StockLevels is a read-only query over the Inventory module's data; it returns StockLevel DTOs.\n        $stock = $this->stockLevels->forProduct($command->productId);\n\n        $this->orders->add(Order::place($command->orderId, $command->productId, $command->quantity, $stock));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
             "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
             "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop"
           ],
+          "lane_note": "Symfony counterpart: the read-only cross-module query is SYM-074's DBAL route, which SYM-104 names as an exception to materializing; the consumer-owned contract is SYM-102. Those rules are unchanged.",
           "status": "active"
         }
       ]
