@@ -263,9 +263,7 @@ test('facts: merge_method is rebase for one parent, several PR commits and no (#
   git(w.seed, 'merge', '-q', '--ff-only', 'pr');
   git(w.seed, 'push', '-q', 'origin', 'main');
   const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
-  const rebased = facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh);
-  assert.equal(rebased.merge_method, 'rebase');
-  assert.equal(rebased.base_sha, null);
+  assert.equal(facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh).merge_method, 'rebase');
   // one commit in the PR cannot be told from a squash
   const asSquash = facts(w, head, fakeGh({ mergeSha, head, commits: 1 }).gh);
   assert.equal(asSquash.merge_method, 'squash');
@@ -299,6 +297,60 @@ test('facts: base_sha is main before the merge, so a diff against it shows the P
   assert.equal(names(out.base_sha, mergeSha), 'b.txt');
   // after the merge origin/main is the merge itself, so a diff against it is empty
   assert.equal(names('origin/main', mergeSha), '');
+});
+
+test('facts: a rebase merge of a 3-commit PR reports main before the rebase as base_sha', () => {
+  const w = world();
+  git(w.seed, 'checkout', '-q', '-b', 'pr', w.c1);
+  const prCommits = ['p1', 'p2', 'p3'].map((f) => {
+    write(w.seed, `${f}.txt`, `${f}\n`);
+    return commitAll(w.seed, `add ${f}`);
+  });
+  const head = prCommits[2];
+  git(w.seed, 'push', '-q', 'origin', `${head}:refs/pull/1/head`);
+  git(w.seed, 'checkout', '-q', 'main');
+  write(w.seed, 'c.txt', 'c\n');
+  const before = commitAll(w.seed, 'main moves');
+  // rebase merge: the PR commits are replayed onto main, one parent each, subjects kept
+  for (const c of prCommits) git(w.seed, 'cherry-pick', c);
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 3 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, before);
+  assert.equal(git(w.checkout, 'diff', '--name-only', out.base_sha, mergeSha), 'p1.txt\np2.txt\np3.txt');
+});
+
+test('facts: a rebase base_sha is null when the history is shorter than the PR commit count', () => {
+  const w = world();
+  const head = prBranch(w);
+  git(w.seed, 'merge', '-q', '--ff-only', 'pr');
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
+  // history is c1 and the PR commit: two commits, so ~5 does not resolve
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 5 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, null);
+});
+
+test('facts: a rebase base_sha is null when a merge commit sits in the walked range', () => {
+  const w = world();
+  const head = prBranch(w);
+  git(w.seed, 'checkout', '-q', '-b', 'side', w.c1);
+  write(w.seed, 's.txt', 's\n');
+  commitAll(w.seed, 'side');
+  git(w.seed, 'checkout', '-q', 'main');
+  write(w.seed, 'm.txt', 'm\n');
+  commitAll(w.seed, 'main work');
+  git(w.seed, 'merge', '-q', '--no-ff', '-m', 'join side', 'side');
+  write(w.seed, 't.txt', 't\n');
+  const mergeSha = commitAll(w.seed, 'tip');
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  assert.equal(git(w.seed, 'rev-list', '--parents', '-n', '1', mergeSha).split(' ').length, 2);
+  // ~2 resolves ("main work"), but the range contains the two-parent "join side"
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 2 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, null);
 });
 
 test('facts: deploy check states success, failure, not_exercised, pending and none', () => {
