@@ -695,21 +695,43 @@
       "disallowed": {
         "disallowedAttributes": [
           {
-            "attribute": [
-              "Doctrine\\ORM\\Mapping\\OneToMany",
-              "Doctrine\\ORM\\Mapping\\ManyToOne",
-              "Doctrine\\ORM\\Mapping\\OneToOne",
-              "Doctrine\\ORM\\Mapping\\ManyToMany"
-            ],
+            "attribute": "Doctrine\\ORM\\Mapping\\ManyToOne",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 3,
+                "name": "fetch",
+                "value": "EAGER"
+              }
+            ]
+          },
+          {
+            "attribute": "Doctrine\\ORM\\Mapping\\OneToMany",
             "allowExceptParamsAnywhere": [
               {
                 "position": 4,
                 "name": "fetch",
                 "value": "EAGER"
               }
-            ],
-            "probe": [
-              "fetch: 'EAGER'"
+            ]
+          },
+          {
+            "attribute": "Doctrine\\ORM\\Mapping\\OneToOne",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 5,
+                "name": "fetch",
+                "value": "EAGER"
+              }
+            ]
+          },
+          {
+            "attribute": "Doctrine\\ORM\\Mapping\\ManyToMany",
+            "allowExceptParamsAnywhere": [
+              {
+                "position": 5,
+                "name": "fetch",
+                "value": "EAGER"
+              }
             ]
           }
         ]
