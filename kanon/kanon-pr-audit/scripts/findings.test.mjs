@@ -385,6 +385,17 @@ test('a rule line with no keyword is not usable and its finding is dropped', (t)
   assert.match(result.dropped[0].reason, /no MUST, SHOULD or MAY keyword/);
 });
 
+test('departures.md in symfony-kanon/references holds no rule line, so every SYM rule still comes from symfony.md', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-refs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'departures.md'), readFileSync(path.join(symfonyRefs, 'departures.md'), 'utf8'));
+  assert.equal(parseRules([dir]).size, 0);
+  const symfony = parseRules([symfonyRefs]);
+  assert.equal(symfony.get('SYM-030').family, 'symfony');
+  assert.equal(symfony.get('SYM-030').keyword, 'MUST NOT');
+  for (const [id, rule] of symfony) assert.equal(rule.family, 'symfony', id);
+});
+
 test('module derivation', () => {
   assert.equal(moduleOf('app/Modules/Billing/Features/X.php'), 'Billing');
   assert.equal(moduleOf('src/Modules/Shipping/Y.php'), 'Shipping');
