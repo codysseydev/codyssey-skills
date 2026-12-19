@@ -353,6 +353,20 @@ test('facts: a rebase base_sha is null when a merge commit sits in the walked ra
   assert.equal(out.base_sha, null);
 });
 
+test('facts: a rebase base_sha is null for a PR of 250 or more commits, the most GitHub lists', () => {
+  const w = world();
+  const head = prBranch(w);
+  git(w.seed, 'merge', '-q', '--ff-only', 'pr');
+  for (let i = 0; i < 251; i++) git(w.seed, 'commit', '-q', '--allow-empty', '-m', `c${i}`);
+  git(w.seed, 'push', '-q', 'origin', 'main');
+  const mergeSha = git(w.seed, 'rev-parse', 'HEAD');
+  // ~250 resolves here, so only the 250 cap can make this null: the PR count may be truncated
+  assert.ok(git(w.seed, 'rev-parse', '--verify', `${mergeSha}~250`));
+  const out = facts(w, head, fakeGh({ mergeSha, head, commits: 250 }).gh);
+  assert.equal(out.merge_method, 'rebase');
+  assert.equal(out.base_sha, null);
+});
+
 test('facts: deploy check states success, failure, not_exercised, pending and none', () => {
   const w = world();
   const head = prBranch(w);
