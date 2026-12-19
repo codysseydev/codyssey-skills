@@ -2395,7 +2395,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Look for a pending state and a named window constant in the matcher; test an item recorded after the report's last line and a Friday item that appears on Monday's file, and assert no break and no second import.",
+              "coverage": "Look for a pending state and a named window constant in the matcher; test an item booked later than the final line of the outside file and a Friday item that appears on Monday's file, and assert no break and no second import.",
               "status": "draft"
             }
           ],
