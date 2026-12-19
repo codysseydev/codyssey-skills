@@ -108,7 +108,7 @@ Applies to: Symfony controllers, services, Messenger message handlers, console c
 - `SYM-080` A Doctrine migration **MUST** implement a `down()` (`doctrine/migrations`) that reverses it, or call `throwIrreversibleMigrationException()` with a note.
 - `SYM-081` PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, discriminator values); use plain string identifiers.
 - `SYM-082` Lifecycle state **MUST** be a string column mapped to a backed enum with an index, never a boolean flag.
-- `SYM-083` Doctrine-backed repositories **SHOULD** implement a domain interface by wrapping `EntityManagerInterface` (`doctrine/orm`), not extend `ServiceEntityRepository` (`doctrine/doctrine-bundle`), so `find*` is not public; `add()` **SHOULD** only `persist()`, because the `doctrine_transaction` middleware on `command.bus` flushes.
+- `SYM-083` Doctrine-backed repositories **SHOULD** implement a domain interface by wrapping `EntityManagerInterface` (`doctrine/orm`), not extend `ServiceEntityRepository` (`doctrine/doctrine-bundle`), so `find*` is not public; `add()` **SHOULD** only `persist()`, because the `doctrine_transaction` middleware on `command.bus` flushes. `add()` **MAY** `flush()` when the entity has a unique index whose duplicate-key violation it translates under PHP-059: the `doctrine_transaction` middleware has already opened the transaction, so the flush sends the INSERT inside it, and the commit still happens in the middleware.
 - `SYM-123` A repository **SHOULD** cover one aggregate (root plus children), not one table.
 
 ## Integrations
