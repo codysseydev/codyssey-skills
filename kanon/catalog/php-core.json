@@ -219,7 +219,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.",
+          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.",
           "checks": [
             {
               "tool": "grep",
@@ -227,6 +227,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Payments;\n\nfinal readonly class ChargeCardCommandHandler\n{\n    public function __construct(private PaymentGateway $gateway) {}\n\n    public function __invoke(ChargeCardCommand $command): void\n    {\n        try {\n            $this->gateway->charge($command->cardToken, $command->amount);\n        } catch (GatewayTimeout $exception) {\n            throw new PaymentFailed($command->paymentId);\n        }\n    }\n}",
+            "good": "namespace Shared\\Bus;\n\nfinal readonly class CommandBus\n{\n    public function __construct(private MessageBus $bus) {}\n\n    public function dispatch(object $command): void\n    {\n        try {\n            $this->bus->dispatch($command);\n        } catch (HandlerFailed $failure) {\n            throw $failure->getPrevious() ?? $failure;\n        }\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
