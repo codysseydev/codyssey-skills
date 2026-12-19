@@ -10,9 +10,11 @@ top of them. Profiling and hunting slow paths that no written rule names stays w
 
 ## Filter in the database
 
-- Queries **MUST NOT** load a whole table and filter it in PHP (`all()->filter()`,
-  `get()->where()`); the condition **MUST** go into the query. The database filters
-  with indexes and returns only the rows needed; PHP filtering loads every row first.
+- Queries **MUST NOT** load a whole table and then filter, sort, limit or count it
+  in PHP (`all()->filter()`, `get()->where()`, `get()->sortByDesc()->take()`,
+  `get()->count()`); the condition, order, limit and count **MUST** go into the
+  query. The database filters with indexes and returns only the rows needed; PHP
+  filtering loads every row first.
 - Filtering on a relation **SHOULD** use `whereHas()`/`withCount()` so the database
   decides; eager-loading every related row to filter in PHP **SHOULD NOT** be used.
   This does not contradict "eager-load what you iterate" (`models-domain.md`): that
@@ -29,8 +31,11 @@ top of them. Profiling and hunting slow paths that no written rule names stays w
 - A trimmed `select()` **MUST** include the keys every eager-loaded relation needs
   (parent foreign key, related id in `relation:columns`). A missing key hides as a
   null relation, not as an error.
-- List and report queries **SHOULD** select only the columns they use instead of
-  `SELECT *`.
+- List and report queries and other read-only lookups **SHOULD** select only the
+  columns they use instead of `SELECT *`; a query that needs one column, or one
+  column keyed by another, **SHOULD** use `pluck()`. `SELECT *` stays fine on a
+  single row a use case is about to change: a partial model misses columns that
+  observers or accessors read, and strict mode throws.
 
 ## Reports
 

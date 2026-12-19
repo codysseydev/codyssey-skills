@@ -42,7 +42,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dependency-injection-vs-facades-and-app",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "lane_note": "The Laravel calls (`app()`, `resolve()`, facades, helpers) are owned by `orchestration-di.md`; the plain-PHP file shape is in this family's File shape section. Laravel overlay: ORCH-008 (its `app()`, `resolve()`, `collect()` item).",
           "status": "active"
@@ -124,11 +126,15 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "SHOULD NOT",
-          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.",
+          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.",
           "detect": {
             "signals": [
               "a->b()->c()->d()"
             ]
+          },
+          "examples": {
+            "bad": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->customer()->account()->owner()->email(),\n            new ReminderMail($invoice->number()),\n        );\n    }\n}",
+            "good": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->billingEmail(),\n            new ReminderMail($invoice->number(), $invoice->dueAt()->getTimezone()->getName()),\n        );\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter"
@@ -213,7 +219,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.",
+          "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.",
           "checks": [
             {
               "tool": "grep",
@@ -221,6 +227,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Payments;\n\nfinal readonly class ChargeCardCommandHandler\n{\n    public function __construct(private PaymentGateway $gateway) {}\n\n    public function __invoke(ChargeCardCommand $command): void\n    {\n        try {\n            $this->gateway->charge($command->cardToken, $command->amount);\n        } catch (GatewayTimeout $exception) {\n            throw new PaymentFailed($command->paymentId);\n        }\n    }\n}",
+            "good": "namespace Shared\\Bus;\n\nfinal readonly class CommandBus\n{\n    public function __construct(private MessageBus $bus) {}\n\n    public function dispatch(object $command): void\n    {\n        try {\n            $this->bus->dispatch($command);\n        } catch (HandlerFailed $failure) {\n            throw $failure->getPrevious() ?? $failure;\n        }\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
           ],
@@ -333,18 +343,25 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.",
+          "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide. Read DTOs of another module's data, obtained through a read-only cross-module query or a consumer-owned contract, **MAY** feed a command handler's decision; the ban stays for read models of the handler's own module.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs.",
+              "coverage": "Reads the dependencies of query and command handlers. PHPArkitect rule idea: query handlers must not depend on write repositories, and command handlers must not depend on read DTOs of their own module; read DTOs of another module's data, from a read-only cross-module query or a consumer-owned contract, are allowed.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Ordering\\PlaceOrder;\n\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private Orders $orders,\n        private OpenOrdersQuery $openOrders,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // OpenOrdersQuery reads this module's own order list read model.\n        $open = $this->openOrders->forCustomer($command->customerId);\n\n        if (count($open) >= 5) {\n            throw new TooManyOpenOrders($command->customerId);\n        }\n\n        $this->orders->add(Order::place($command->orderId, $command->customerId, $command->productId));\n    }\n}",
+            "good": "namespace Ordering\\PlaceOrder;\n\nfinal readonly class PlaceOrderCommandHandler\n{\n    public function __construct(\n        private Orders $orders,\n        private StockLevels $stockLevels,\n    ) {}\n\n    public function __invoke(PlaceOrderCommand $command): void\n    {\n        // StockLevels is a read-only query over the Inventory module's data; it returns StockLevel DTOs.\n        $stock = $this->stockLevels->forProduct($command->productId);\n\n        $this->orders->add(Order::place($command->orderId, $command->productId, $command->quantity, $stock));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop"
           ],
+          "lane_note": "Symfony counterpart: the read-only cross-module query is SYM-074's DBAL route, which SYM-104 names as an exception to materializing; the consumer-owned contract is SYM-102. Those rules are unchanged.",
           "status": "active"
         }
       ]
@@ -382,6 +399,9 @@
             "bad": "// Three names for one concept, and no glossary to settle which is right.\nfinal class Booking {}\nfinal class StayOrder {}\nfinal class Reservation {}",
             "good": "// docs/glossary.md\n// | Term        | Meaning                                         |\n// | Reservation | A guest's claim on a room type for a date range |\n// | Stay        | The nights a guest actually spends in a room    |\nfinal class Reservation {}\nfinal class Stay {}"
           },
+          "sources": [
+            "OpenSpec and Claude Code: Write the Plan Before the Code https://codyssey.dev/insights/write-the-plan-before-claude-code-writes-the-code"
+          ],
           "lane_note": "Laravel counterpart: ARCH-004. The Laravel entry says \"a slice that introduces a new context\"; the php-core wording says \"a change\" because a slice is a Laravel vertical-slice term.",
           "status": "candidate"
         },
@@ -537,7 +557,9 @@
           "sources": [
             "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-traits-for-business-rules",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "lane_note": "Laravel counterpart: MD-012. Its allowed-trait list (`HasFactory`, `SoftDeletes`, `RefreshDatabase`) is Laravel-only and stays there; php-core allows framework and package traits without naming any. This rule newly binds Symfony: SYM-110 only says the Foundry `ResetDatabase` and `Factories` traits are deprecated.",
           "status": "candidate"
@@ -669,7 +691,8 @@
             "https://codyssey.dev/quick-tips/tell-dont-ask",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "lane_note": "Laravel counterpart: ORCH-005 and the condition-plus-action half of MD-006. Symfony counterpart: SYM-064. Finders are left out of this entry on purpose: MD-006 puts finders on the model while SYM-064 says \"finders MUST NOT live on the entity\", so each overlay keeps its own finder rule. Logic spanning several aggregates stays in a handler, as in MD-006 and SYM-064. PHP-006 (do not chain through objects) is a different rule.",
           "status": "candidate"
@@ -833,7 +856,9 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-driven-development",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-value-objects-instead-of-primitives",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "lane_note": "Laravel counterpart: MD-025. Symfony counterpart: none.",
           "status": "candidate"
@@ -900,14 +925,15 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "Domain code **MUST NOT** throw framework or generic exceptions (`\\RuntimeException`, an HTTP exception) for business rules; it **MUST** throw a named domain exception. The not-found case of a plain id lookup is left to the framework overlay.",
+          "rule": "Domain code **MUST NOT** throw framework or generic exceptions (`\\RuntimeException`, an HTTP exception) for business rules; it **MUST** throw a named domain exception. The not-found case of a plain id lookup is left to the framework overlay. A value object constructor **MAY** throw `\\InvalidArgumentException` for invalid input; a broken business rule still throws a named domain exception.",
           "applies_to": [
             "handlers",
             "entities",
             "domain objects"
           ],
           "allowed_in": [
-            "plain id lookups: the not-found case is owned by the framework overlay"
+            "plain id lookups: the not-found case is owned by the framework overlay",
+            "value object constructors: `\\InvalidArgumentException` for invalid input"
           ],
           "detect": {
             "signals": [
@@ -942,14 +968,18 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A service class **MUST** be stateless: no mutable state kept between calls.",
+          "rule": "A service class **MUST** be stateless: no mutable state kept between calls. A private property assigned at most once, from readonly constructor input only, whose value never depends on call order or request data, is not mutable state, so a lazily computed memo of such a value is allowed.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads service classes for properties that are assigned after construction.",
+              "coverage": "Reads service classes for properties that are assigned after construction, except a memo assigned once from readonly constructor input only.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace Billing\\Pricing;\n\nfinal class PriceCalculator\n{\n    private ?Currency $currency = null;\n\n    public function setCurrency(Currency $currency): void\n    {\n        $this->currency = $currency;\n    }\n\n    public function total(Order $order): Money\n    {\n        return $order->subtotal()->convertTo($this->currency);\n    }\n}",
+            "good": "namespace Billing\\Tax;\n\nfinal class TaxRateTable\n{\n    private ?array $byCountry = null;\n\n    public function __construct(private readonly array $rates) {}\n\n    public function forCountry(string $code): float\n    {\n        $this->byCountry ??= array_column($this->rates, 'rate', 'country');\n\n        return $this->byCountry[$code];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
@@ -987,7 +1017,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio"
           ],
           "status": "active"
         },
@@ -1025,7 +1056,10 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform"
           ],
           "applies_to": [
             "domain classes",
@@ -1233,7 +1267,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live",
+            "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now"
           ],
           "status": "active"
         },
@@ -1329,7 +1364,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "active"
         }
@@ -1368,12 +1404,35 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/behavior-driven-development",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/thinking-data-vs-thinking-business-processes",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/where-framework-code-is-allowed-to-live",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Session Pack Tracker https://codyssey.dev/projects/build-a-session-pack-tracker",
+            "Build a Table Book for a Small Bistro https://codyssey.dev/projects/build-a-table-book-for-a-small-bistro",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
           ],
           "status": "candidate",
           "id": "PHP-041",
           "keyword": "MUST",
-          "rule": "A class whose behavior depends on the current time **MUST** receive a clock, or use the clock call its framework overlay sanctions, and **MUST NOT** construct the current time ad hoc (`new DateTimeImmutable()`, `new DateTimeImmutable('now')`, `time()`, `date()`).",
+          "rule": "A class whose behavior depends on the current time **MUST** receive a clock (a PSR-20 `Psr\\Clock\\ClockInterface`), or use the clock call its framework overlay sanctions, and **MUST NOT** construct the current time ad hoc (`new DateTimeImmutable()`, `new DateTimeImmutable('now')`, `time()`, `date()`).",
           "detect": {
             "signals": [
               "new DateTimeImmutable()",
@@ -1393,7 +1452,7 @@
             "bad": "final readonly class ReservationExpiry\n{\n    public function isExpired(Reservation $reservation): bool\n    {\n        return $reservation->holdUntil < new DateTimeImmutable('now');\n    }\n}",
             "good": "use Psr\\Clock\\ClockInterface;\n\nfinal readonly class ReservationExpiry\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function isExpired(Reservation $reservation): bool\n    {\n        return $reservation->holdUntil < $this->clock->now();\n    }\n}"
           },
-          "lane_note": "Laravel counterpart: none. Related: ORCH-008 allows a static clock call, \"`now()` -> `CarbonImmutable::now()` (explicit import)\"; the clause \"or use the clock call its framework overlay sanctions\" keeps that valid, and a static `CarbonImmutable::now()` call is not on the banned list. Symfony counterpart: SYM-003 (inject `ClockInterface`). Pure value construction from an explicit timestamp or string (`new DateTimeImmutable('2026-03-01')`) is not \"the current time\" and stays allowed."
+          "lane_note": "Laravel counterpart: none. Related: ORCH-008's `now()` item, \"`now()` -> `CarbonImmutable::now()` (explicit import) or an injected `Psr\\Clock\\ClockInterface`\", allows both a static call and an injected PSR-20 clock; the clause \"or use the clock call its framework overlay sanctions\" keeps the static call valid, and a static `CarbonImmutable::now()` call is not on the banned list. Symfony counterpart: SYM-003 (inject `ClockInterface`). Pure value construction from an explicit timestamp or string (`new DateTimeImmutable('2026-03-01')`) is not \"the current time\" and stays allowed."
         }
       ]
     },
@@ -1498,6 +1557,9 @@
         {
           "family": "php-core",
           "scope": "php-core",
+          "sources": [
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
           "status": "candidate",
           "id": "PHP-045",
           "keyword": "MUST",
@@ -1586,6 +1648,42 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/migrating-a-legacy-php-app-step-by-step",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-a-codebase-you-didnt-write",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-077",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "rule": "A change **MUST NOT** add an entry to a static-analysis or architecture-test baseline to get a check passing, and a new inline analyser ignore **MUST** carry a stated reason (`// @phpstan-ignore identifier (reason)`).",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep new lines in a baseline file in a diff and `@phpstan-ignore` without a trailing `(reason)`, and review the intent.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "PHP-078",
+          "family": "php-core",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "rule": "A project **MUST** run its formatter, static analyzer, architecture check and tests in an automated gate that fails the build on a violation, not only on a developer machine.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review the CI workflow or recipe file for each gate, check that composer scripts exist for each, and that the analyser level is set in the tool config.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now"
           ],
           "status": "active"
         }

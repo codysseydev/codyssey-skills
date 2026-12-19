@@ -14,12 +14,12 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 ## Control flow
 
 - Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs.
-- Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need.
+- Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.
 - Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.
 - `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
 - A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.
 - Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.
-- An exception thrown from a `catch` **MUST** pass the caught exception as `previous`.
+- An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.
 - A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.
 
 ## Immutability
@@ -31,7 +31,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 - A method **SHOULD NOT** both change state and return data for display. A command **MAY** return the id it created or the outcome or decision of the change (see the handler Result DTO rule in `orchestration-di.md` and the command/query slices in `architecture.md`).
 - A handler **MUST NOT** call another handler; use cases chain through an event.
-- A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide.
+- A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide. Read DTOs of another module's data, obtained through a read-only cross-module query or a consumer-owned contract, **MAY** feed a command handler's decision; the ban stays for read models of the handler's own module.
 
 ## Naming
 
@@ -45,7 +45,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 
 - Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry
   timings) **SHOULD** be named constants, not bare literals.
-- A service class **MUST** be stateless: no mutable state kept between calls.
+- A service class **MUST** be stateless: no mutable state kept between calls. A private property assigned at most once, from readonly constructor input only, whose value never depends on call order or request data, is not mutable state, so a lazily computed memo of such a value is allowed.
 - A Null Object **MUST NOT** stand in where absence is a real problem (payments, authorization).
 - A template **MUST NOT** restate a business rule; it **MUST** ask the domain
   object (`$reservation->canBeCancelled($now)`) or show a value the handler or
@@ -93,3 +93,9 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
   characterization tests that pin its current behavior, including odd or buggy
   cases, before any of it is moved or restructured; the tests **SHOULD** stay
   green through the move.
+- A change **MUST NOT** add an entry to a static-analysis or architecture-test
+  baseline to get a check passing, and a new inline analyser ignore **MUST** carry a
+  stated reason (`// @phpstan-ignore identifier (reason)`).
+- A project **MUST** run its formatter, static analyzer, architecture check and tests
+  in an automated gate that fails the build on a violation, not only on a developer
+  machine.

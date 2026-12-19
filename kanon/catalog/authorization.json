@@ -38,7 +38,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
           ],
           "status": "active"
         },
@@ -63,7 +64,11 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm"
           ],
           "status": "active"
         }
@@ -124,7 +129,10 @@
           ],
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service"
           ],
           "status": "active"
         },
@@ -232,9 +240,10 @@
           "family": "authorization",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Capability-gated endpoints **MUST** use ability middleware with a typed constant (`'abilities:'.PublishingAbility::NAME`), never a string literal.",
+          "rule": "Capability-gated endpoints **MUST** use ability middleware with a typed constant (`'abilities:'.PublishingAbility::NAME`), never a string literal. A Gate ability checked in a Form Request's `authorize()` **MUST** also be named by a typed constant (`$this->user()->can(FrontDeskAbility::CHECK_IN)`), never a string literal.",
           "applies_to": [
-            "capability-gated endpoints"
+            "capability-gated endpoints",
+            "Gate ability checks in a Form Request `authorize()`"
           ],
           "detect": {
             "signals": [

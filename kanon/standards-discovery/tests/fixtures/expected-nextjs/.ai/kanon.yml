@@ -1,0 +1,20 @@
+# Written by standards-discovery. The standards report names the commit it read.
+mode: project-first
+ai_policy: required
+overlay:
+  - id: TYPES-001
+    effect: adopt
+    evidence:
+      - tsconfig.json:3
+  - id: DATA-065
+    effect: 'off'
+    evidence:
+      - AGENTS.md:5
+  - id: AXIOS-001
+    effect: adopt
+    evidence:
+      - package.json:8
+  - id: STRUCT-009
+    effect: adopt
+    evidence:
+      - src/features/orders/components/order-list.tsx:1

@@ -1,0 +1,45 @@
+{
+  "family": "axios",
+  "title": "Add-on: axios",
+  "paths": [
+    "src/lib/apiClient.ts",
+    "src/lib/**",
+    "src/features/**/services/**"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Rules for an API client built on axios. They load when `axios` is in `package.json`. These rules add to the core rules and never replace them.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Clauses",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "AXIOS-001",
+          "family": "axios",
+          "scope": "nextjs",
+          "keyword": "SHOULD",
+          "title": "Only the configured axios instance makes requests.",
+          "rule": "This adds to DATA-039: `apiClient` in `src/lib/apiClient.ts` is the configured axios instance, and no other code creates a raw `axios` instance or calls `axios` directly. Importing `AxiosError` or `isAxiosError` from `axios` for an error check is fine. **SHOULD**.",
+          "why": "a raw axios call skips the base URL, credentials and interceptors of the configured instance, for example the CSRF header a write needs.",
+          "from": "D27 (axios clause)",
+          "status": "active"
+        },
+        {
+          "id": "AXIOS-002",
+          "family": "axios",
+          "scope": "nextjs",
+          "keyword": "SHOULD",
+          "title": "Only the transport-failure mapper reads the axios error body.",
+          "rule": "This adds to DATA-047: no code reads `error.response.data.message` by hand to build a message, because `instanceof AxiosError` narrows to `AxiosError<any>` and the read is untyped. **SHOULD**.",
+          "why": "an untyped read compiles whatever shape the backend sends, so a renamed field shows `undefined` to the user instead of failing a type check.",
+          "from": "D71 (axios clause)",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

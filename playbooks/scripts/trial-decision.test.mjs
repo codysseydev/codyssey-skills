@@ -1,11 +1,22 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decide, InputError, parseRecipeChecks, NO_RECIPE_NOTE, WHY_LIMIT } from './trial-decision.mjs';
+
+// Every folder this file makes is removed in one `after`, also when a test fails.
+const madeFolders = [];
+const makeTmp = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  madeFolders.push(dir);
+  return dir;
+};
+after(() => {
+  for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
+});
 
 const SCRIPT = fileURLToPath(new URL('./trial-decision.mjs', import.meta.url));
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
@@ -234,7 +245,7 @@ test('malformed input throws InputError', () => {
 });
 
 test('CLI: valid file prints the verdict and exits 0', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trial-'));
+  const dir = makeTmp('trial-');
   const file = join(dir, 'in.json');
   writeFileSync(file, JSON.stringify(input()));
   const out = JSON.parse(execFileSync('node', [SCRIPT, file], { encoding: 'utf8' }));
@@ -260,7 +271,7 @@ test('CLI: malformed input exits 2 with a message and no verdict', () => {
 });
 
 test('CLI: --recipe hands over for a missing check', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trial-'));
+  const dir = makeTmp('trial-');
   const recipe = join(dir, 'recipe.yml');
   writeFileSync(recipe, 'version: 1\nsetup: []\nchecks:\n  - name: g1\n    run: x\n  - name: absent\n    run: y\nteardown: []\n');
   const r = spawnSync('node', [SCRIPT, '--recipe', recipe, '-'], { input: JSON.stringify(input()), encoding: 'utf8' });
@@ -271,7 +282,7 @@ test('CLI: --recipe hands over for a missing check', () => {
 });
 
 test('CLI: --recipe with every check present can merge', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trial-'));
+  const dir = makeTmp('trial-');
   const recipe = join(dir, 'recipe.yml');
   writeFileSync(recipe, 'version: 1\nsetup: []\nchecks:\n  - name: g1\n    run: x\nteardown: []\n');
   const r = spawnSync('node', [SCRIPT, '--recipe', recipe, '-'], { input: JSON.stringify(input()), encoding: 'utf8' });
@@ -280,7 +291,7 @@ test('CLI: --recipe with every check present can merge', () => {
 });
 
 test('CLI: an unreadable or malformed recipe exits 2 with no verdict', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trial-'));
+  const dir = makeTmp('trial-');
   const bad = join(dir, 'bad.yml');
   writeFileSync(bad, 'version: 1\n');
   for (const path of [bad, join(dir, 'missing.yml')]) {
@@ -291,4 +302,33 @@ test('CLI: an unreadable or malformed recipe exits 2 with no verdict', () => {
   }
   const noValue = spawnSync('node', [SCRIPT, '-', '--recipe'], { input: '{}', encoding: 'utf8' });
   assert.equal(noValue.status, 2);
+});
+
+test('merge_after: absent and null give the verdict of an old input', () => {
+  const base = decide(input());
+  assert.equal(base.would_merge, true);
+  assert.deepEqual(decide(input({ merge_after: null })), base);
+  assert.deepEqual(decide(input({ merge_after: undefined })), base);
+});
+
+test('merge_after: a ref hands over with that reason', () => {
+  const r = handsOver(input({ merge_after: 'codysseydev/codyssey#1090' }), 'merge after codysseydev/codyssey#1090, which is not merged');
+  assert.deepEqual(r.reasons, ['merge after codysseydev/codyssey#1090, which is not merged']);
+});
+
+test('merge_after: a malformed value is an input error', () => {
+  for (const bad of ['', 'soon', '#12', 'o/r', 'o/r#x', 12, true, {}, ['o/r#1']]) {
+    assert.throws(() => decide(input({ merge_after: bad })), InputError, JSON.stringify(bad));
+  }
+});
+
+test('CLI: merge_after prints would_merge false; a malformed value exits 2', () => {
+  const run = (merge_after) => spawnSync('node', [SCRIPT, '-'], { input: JSON.stringify(input({ merge_after })), encoding: 'utf8' });
+  const handed = run('o/backend#7');
+  assert.equal(handed.status, 0);
+  assert.equal(JSON.parse(handed.stdout).would_merge, false);
+  const bad = run(7);
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stdout, '');
+  assert.match(bad.stderr, /^trial-decision: merge_after must be/);
 });

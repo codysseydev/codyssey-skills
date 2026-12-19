@@ -1,10 +1,11 @@
 # The project overlay
 
-The overlay is `.ai/kanon.yml` plus prose rule files in `.ai/rules/project/`. No file, or a file with no `mode:` key, means canon-first. This skill writes only `mode: project-first`, and the checker refuses `canon-first`. The schema is `kanon-yml.schema.json` in this folder. `scripts/check-overlay.py` enforces it.
+The overlay is `.ai/kanon.yml` plus prose rule files in `.ai/rules/project/`. No file, or a file with no `mode:` key, means canon-first. This skill writes only `mode: project-first`, and the checker refuses `canon-first`. It also writes `ai_policy: required`, which marks a client repo for the factory's AI policy check; `mode` only sets which rule wins, and `ai_policy` is the only client marker in the file. The checker accepts the key and does not require it, and `required` is its only allowed value. The schema is `kanon-yml.schema.json` in this folder. `scripts/check-overlay.py` enforces it.
 
 ```yaml
 # Written by standards-discovery. The standards report names the commit it read.
 mode: project-first
+ai_policy: required
 overlay:
   - id: ORCH-011
     effect: adopt

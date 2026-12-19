@@ -37,11 +37,13 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body. One endpoint serving several intents forces a single authorization rule to cover all of them.",
+          "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body, and one intent **MUST NOT** be reachable through two routes (a status change on a `PATCH` next to a dedicated cancel route). One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "why": "One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
-            "https://codyssey.dev/quick-tips/give-each-intent-its-own-endpoint"
+            "https://codyssey.dev/quick-tips/give-each-intent-its-own-endpoint",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "status": "active"
         },
@@ -87,7 +89,8 @@
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "status": "active"
         },
@@ -129,6 +132,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
           ],
+          "duplicate_of": "ORCH-037",
           "status": "active"
         }
       ]
@@ -254,7 +258,9 @@
             "https://codyssey.dev/quick-tips/one-form-request-per-write-action",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -274,7 +280,8 @@
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-form-request-shared-by-create-and-update",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -295,7 +302,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204.",
+          "rule": "Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204. A Form Request **SHOULD NOT** keep a validation rule for a field the handler no longer reads: delete the rule, or mark the field `prohibited` when clients may still send it.",
           "why": "clients get a 422 instead of a silent 204",
           "detect": {
             "signals": [
@@ -324,7 +331,8 @@
           "sources": [
             "https://codyssey.dev/quick-tips/the-date-rule-accepts-dates-your-query-doesnt",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough",
+            "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -344,7 +352,9 @@
           },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough",
-            "https://codyssey.dev/quick-tips/allowlist-sort-columns-with-an-enum"
+            "https://codyssey.dev/quick-tips/allowlist-sort-columns-with-an-enum",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
           "status": "active"
@@ -363,7 +373,8 @@
             }
           ],
           "sources": [
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-validation-is-not-enough",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
           ],
           "status": "active"
         },
@@ -413,9 +424,47 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request",
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this",
+            "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
           ],
           "lane_note": "Form Request shape (array-syntax rules, `authorize()` plus `rules()`, no inline `$request->validate()`) is owned by `orchestration-di.md`. This file owns what the rules accept and how input reaches the handler.",
+          "status": "active"
+        },
+        {
+          "id": "HTTP-036",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "MUST",
+          "rule": "A list endpoint **MUST** bound its result set: a client-chosen limit or page size has a default and a maximum set in the Form Request, and the query never receives a null or unvalidated limit.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Review list endpoints and grep `->limit(` or `->take(` fed by `$request->input(` or `$request->query(`, `paginate(` with an unvalidated per-page value, and a Form Request with a limit rule but no `max:`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
+          ],
+          "status": "active"
+        },
+        {
+          "id": "HTTP-037",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "A Form Request used for an update **SHOULD** exclude the current record from any `unique` rule with `Rule::unique(...)->ignore($id)`, so a caller can resubmit its own value; `$id` is a cast integer or a validated ULID, never free-form request input.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep Form Requests named Update* or Edit* with `unique:` or `Rule::unique(` and no `->ignore(`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
+          ],
           "status": "active"
         }
       ]
@@ -557,7 +606,8 @@
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },
@@ -597,7 +647,10 @@
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
-            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers"
+            "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         }
@@ -710,6 +763,20 @@
               "loadRoutesFrom()"
             ]
           },
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
+          ],
           "status": "active"
         },
         {
@@ -725,6 +792,27 @@
               "markFailed($error)"
             ]
           },
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
+          ],
           "status": "active"
         },
         {

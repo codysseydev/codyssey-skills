@@ -31,7 +31,7 @@ Policy warnings: `.aiignore` excludes `app/Legacy/` (1 file not read).
 ## Header
 
 - `Read at`: the full commit sha from `inventory.json` (`read_at`). Every citation is checked at this commit, so a later edit to the working tree does not break the check.
-- `Framework`: `laravel` or `symfony`.
+- `Framework`: `laravel`, `symfony` or `nextjs`.
 - `Policy warnings`: the warnings from `policy.json`, in one line, or `none`.
 
 ## Rows
@@ -43,7 +43,7 @@ Policy warnings: `.aiignore` excludes `app/Legacy/` (1 file not read).
 - A quote has at least 3 characters that are not spaces, one of them a letter or a digit. It holds no `"`, no `|` and no backtick. On a line full of them, quote a fragment without them.
 - Git history uses `` `commit:<sha>` "<text in the subject>" `` and `` `branch:<name>` ``. A `commit:` citation takes a quote from the subject. A `branch:` citation takes no quote: a branch name is its own evidence, and the checker fails a branch citation that has one. The commit must be `Read at` or reachable from it. The branch must be in `inventory.json`.
 - Every row has at least one evidence item. A path in `ignored` is never cited. Every cited path, here and in the overlay's `evidence`, is a source or a sibling the inventory lists. The checker recomputes that list at `Read at`, so editing `inventory.json` does not widen it.
-- A `pattern in code` row that cites code (not only a commit or a branch) says how many of the siblings it read show the pattern, as `n of m` in the Convention cell, for example `3 of 3 handlers`. `m` is the number of siblings of that kind you read, and `1 <= n <= m`. The checker enforces the form (at most 4 digits each) and a ceiling: `m` may not exceed the tracked code files at `Read at`, not ignored, in the folders of the files the row cites (a folder means its own files, not its subfolders). It cannot tell whether the numbers are true, so count them. A pattern shown by 2 of 5 siblings is a finding about those 2, not a convention.
+- A `pattern in code` row that cites code (not only a commit or a branch) says how many of the siblings it read show the pattern, as `n of m` in the Convention cell, for example `3 of 3 handlers`. `m` is the number of siblings of that kind you read, and `1 <= n <= m`. The checker enforces the form (at most 4 digits each), a ceiling (`m` may not exceed the tracked code files at `Read at`, not ignored, in the folders of the files the row cites; a folder means its own files, not its subfolders) and a second ceiling: `m` may not exceed the code files in those folders that the readers' `notes/*.reads.json` files list. A row may count a subset of the files read, so a low `m` passes. It cannot tell whether `n` or `m` is true, so count them. A pattern shown by 2 of 5 siblings is a finding about those 2, not a convention.
 - Source is `written down` (a rule file, README or doc), `configured` (a linter, CI or script config) or `pattern in code`.
 - Kanon rule is a catalog ID, the same one as the overlay entry, or `none`.
 - Effect is `adopt`, `change`, `off` or `project-only`. `project-only` goes with `none`, and `none` goes with `project-only`.
@@ -55,4 +55,4 @@ The checker recomputes the instruction files at `Read at` (`sources.instructions
 
 ## Silent on
 
-One bullet per Kanon family with no overlay entry, using the family names from `kanon/catalog/families.json`. For `Framework: laravel` the set is every family except `symfony`. For `Framework: symfony` it is `symfony`, `php-core` and `reliability`, the files `symfony-kanon` reads. Every overlay entry's family must be in the same set. A missing family, an extra family and a wrong family all fail.
+One bullet per Kanon family with no overlay entry, using the family names from `kanon/catalog/families.json`. For `Framework: laravel` the set is the 13 Laravel families. For `Framework: symfony` it is `symfony`, `php-core` and `reliability`, the files `symfony-kanon` reads. For `Framework: nextjs` it is the seven core families (`structure`, `data-and-rendering`, `types-and-tests`, `ui-a11y-seo`, `design-principles`, `access-and-security`, `tooling`) plus each add-on or overlay family whose detection matches the repo at `Read at`: the table in `kanon-pr-audit`'s `references/fan-out.md`. An add-on or overlay family whose detection does not match is not in the set, and an overlay entry that names one of its rules fails. Every overlay entry's family must be in the same set. A missing family, an extra family and a wrong family all fail.
