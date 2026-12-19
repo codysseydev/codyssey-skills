@@ -46,6 +46,11 @@ function checkItem(id, label, section, item, declared, used) {
     if (item[forbidden] !== undefined) problems.push(`${id}: ${label} must not set "${forbidden}", the emitter does`);
   }
   if (item.probe !== undefined && !isStringList(item.probe)) problems.push(`${id}: ${label} "probe" must be a list of PHP argument texts`);
+  else if (item.probe !== undefined) {
+    // A probe is written as it is, so a {param} token would reach PHP. The arguments must also parse as a call.
+    for (const token of tokensIn(item.probe)) problems.push(`${id}: ${label} "probe" must not hold {${token}}, a probe is written as it is`);
+    if (!phpParses(`<?php\nkanon_probe(${item.probe.join(', ')});\n`)) problems.push(`${id}: ${label} "probe" is not valid PHP argument text: ${item.probe.join(', ')}`);
+  }
   const { probe, ...emitted } = item;
   problems.push(...tokenProblems(`${id}: ${label}`, emitted, declared, used));
   return problems;
