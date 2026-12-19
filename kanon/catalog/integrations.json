@@ -120,7 +120,8 @@
           "rule": "Decoded external payloads (webhooks, queue messages, API responses) **MUST** be turned into a typed DTO once, at the edge, before any other code reads them. See the typed request/response rule in Connectors, the rule that an orchestrator **MAY** parse inbound payloads in `orchestration-di.md`, and the webhook rules in `http-api.md`.",
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
-            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything"
+            "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
           ],
           "status": "active"
         }
@@ -169,7 +170,11 @@
             "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
             "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
-            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "status": "active"
         },
@@ -315,7 +320,9 @@
             "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
             "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
-            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "duplicate_of": "ORCH-029",
           "status": "active"

@@ -33,6 +33,8 @@ checks:
     run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/run-now.test.mjs playbooks/scripts/lanes.test.mjs
   - name: run-cost-tests
     run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/run-cost.test.mjs
+  - name: usage-limit-tests
+    run: node playbooks/scripts/tmp-leak-check.mjs -- node --test playbooks/scripts/usage-limit.test.mjs
   - name: kanon-catalog-check
     run: node kanon/scripts/catalog.mjs check --base origin/main
   - name: kanon-catalog-tests
