@@ -1283,7 +1283,16 @@
             "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
-            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk",
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
           ],
           "provenance": [
             {
@@ -2096,6 +2105,9 @@
             "bad": "final readonly class ListOrdersRequest\n{\n    public function __construct(public \\DateTimeImmutable $from) {}\n}\n\npublic function __invoke(#[MapQueryString] ListOrdersRequest $request): Response {}",
             "good": "final readonly class ListOrdersRequest\n{\n    public function __construct(public \\DateTimeImmutable $from) {}\n}\n\npublic function __invoke(\n    #[MapQueryString(\n        serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'],\n        validationFailedStatusCode: 422,\n    )]\n    ListOrdersRequest $request,\n): Response {}"
           },
+          "sources": [
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker"
+          ],
           "provenance": [
             {
               "url": "https://symfony.com/doc/8.1/reference/constraints/Date.html",
@@ -2608,7 +2620,9 @@
             "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
             "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
             "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
-            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
           ],
           "provenance": [
             {
@@ -2684,7 +2698,13 @@
             "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
             "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
-            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "lane_note": "Laravel counterpart: HTTP-028 (webhook processing queued and idempotent).",
           "status": "active"
@@ -4162,7 +4182,11 @@
             "good": "// config/packages/acme_pay.php\n$container->extension('framework', [\n    'http_client' => [\n        'scoped_clients' => [\n            'acme_pay.client' => [\n                'base_uri' => '%env(ACME_PAY_BASE_URI)%',\n                'timeout' => 5,\n                'max_duration' => 15,\n                'retry_failed' => ['max_retries' => 2],\n            ],\n        ],\n    ],\n]);\n\n// In the gateway:\npublic function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n{\n}"
           },
           "sources": [
-            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "provenance": [
             {
@@ -4347,7 +4371,9 @@
             "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
             "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
-            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria"
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "provenance": [
             {
@@ -4965,7 +4991,8 @@
             "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class SyncBillingContactOnContactRenamedListener\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(ContactRenamed $event): void // the Contacts module's published event (SYM-101)\n    {\n        // event.bus has no doctrine_transaction: the command updates Billing's own table\n        $this->commandBus->dispatch(new RenameBillingContactCommand($event->memberId, $event->name));\n    }\n}"
           },
           "sources": [
-            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network"
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace"
           ],
           "lane_note": "Laravel counterpart: ISO-008 (materialize data you need from another module).",
           "status": "active"

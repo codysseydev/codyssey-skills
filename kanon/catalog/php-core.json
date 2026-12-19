@@ -316,7 +316,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker"
           ],
           "status": "active"
         },
@@ -400,7 +401,9 @@
             "good": "// docs/glossary.md\n// | Term        | Meaning                                         |\n// | Reservation | A guest's claim on a room type for a date range |\n// | Stay        | The nights a guest actually spends in a room    |\nfinal class Reservation {}\nfinal class Stay {}"
           },
           "sources": [
-            "OpenSpec and Claude Code: Write the Plan Before the Code https://codyssey.dev/insights/write-the-plan-before-claude-code-writes-the-code"
+            "OpenSpec and Claude Code: Write the Plan Before the Code https://codyssey.dev/insights/write-the-plan-before-claude-code-writes-the-code",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
           ],
           "lane_note": "Laravel counterpart: ARCH-004. The Laravel entry says \"a slice that introduces a new context\"; the php-core wording says \"a change\" because a slice is a Laravel vertical-slice term.",
           "status": "candidate"
@@ -1059,7 +1062,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
             "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
-            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform"
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
           "applies_to": [
             "domain classes",
@@ -1427,7 +1431,17 @@
             "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
-            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator",
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
+            "Build a Fridge Log for a Fish Stall https://codyssey.dev/projects/build-a-fridge-log-for-a-fish-stall",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
           ],
           "status": "candidate",
           "id": "PHP-041",
@@ -1466,7 +1480,8 @@
           "scope": "php-core",
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk"
           ],
           "status": "candidate",
           "id": "PHP-042",
@@ -1558,7 +1573,8 @@
           "family": "php-core",
           "scope": "php-core",
           "sources": [
-            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace"
           ],
           "status": "candidate",
           "id": "PHP-045",
