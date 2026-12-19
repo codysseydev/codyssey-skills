@@ -40,6 +40,13 @@ Rules of engagement:
   preferences no rule states. Read only your assigned files; do not hunt for
   violations elsewhere. A source file with no test is in the testing auditor's lane:
   for such a finding, cite the source file and the first line of its class.
+- A project-level absence is a rule broken by something the project lacks, for
+  example a CI step that no workflow and no composer script runs. For an absence
+  finding only, read the root composer.json and every file under .github/workflows/
+  at HEAD, assigned or not; this is the one exception to "Read only your assigned
+  files". Report the absence only when none of those files has what the rule asks
+  for. Cite composer.json at the line of its "scripts" key, or line 1 when it has
+  no "scripts" key. Report it once.
 - One line per occurrence. Do not consolidate repeats; the report does that.
 - Respect the reference file's own lane notes ("owned by X, do not re-audit"):
   a rule another family owns is not yours to flag.
@@ -81,3 +88,4 @@ table, verbatim>
 - One record per occurrence keeps per-module counts honest. The markdown report merges repeats of one ID with the same `why`, `fix` and `justification` into one line.
 - An ID that is in no reference, or in a family outside the framework's set, is dropped and listed in the report under Dropped.
 - A clean auditor sends the one clean line because the subagent hand-back rejects an empty message. The script skips it. A clean line for a family that also has a finding line, a malformed clean line, or a clean line for a family not in `--families` stops the run (exit 2).
+- A project-level absence has no line of its own, so it cites a fixed place: the line of the `"scripts"` key in the root `composer.json`, or line 1 when there is no `"scripts"` key. Line 1 of a JSON file is `{`, never blank, so `findings.mjs` keeps the finding. The auditor reads `composer.json` and every file under `.github/workflows/` before it reports one, because the files it was assigned may not include all of them.

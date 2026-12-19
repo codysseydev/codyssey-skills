@@ -110,7 +110,8 @@
         "shared": [
           "Framework"
         ],
-        "allow": "{cross_module_allowed}"
+        "allow": "{cross_module_allowed}",
+        "tests_allow": "{cross_module_test_allowed}"
       },
       "proof_params": {
         "modules": [
@@ -120,6 +121,9 @@
         "cross_module_allowed": [
           "Orders\\PlaceOrder\\OrderPlaced",
           "Billing\\IssueInvoice\\OrderTotals"
+        ],
+        "cross_module_test_allowed": [
+          "Orders\\Order\\Order"
         ]
       }
     }

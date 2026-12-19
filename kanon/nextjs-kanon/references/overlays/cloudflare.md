@@ -118,7 +118,6 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `CF-023` **Deploy only through the deploy script, and the deploy fails when the skew mapping cannot be built.** Every deploy runs `scripts/deploy-cloudflare.ts`, and the script stops before it uploads anything when it cannot build the skew mapping (CF-017). **SHOULD**.
   - Why: a deploy without the mapping leaves pages from the previous build unable to reach their own version, so their next request fails.
   - Check: the skew-mapping sync check (see "Checks the template may ship" in `index.md`).
-  - Source: The Honest Cost of Two Repos vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/42 - The Honest Cost of Two Repos.md
   - From: I2 (Cloudflare clause)
   - Tags: OpenNext
 - `CF-024` **The Worker script has a size budget below the Workers limit.** The Worker script stays under a stated gzip budget of 8 MiB, below the 10 MiB limit of the Workers Paid plan. The deploy script runs the size budget of CF-008 after the build and also fails the deploy when the Worker gzip size grows more than 5% over the baseline or passes 8 MiB. **MUST**.

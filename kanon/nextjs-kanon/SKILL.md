@@ -22,8 +22,8 @@ entirely. Do not read the project's CLAUDE.md, style guides, or sibling files as
 source; the canon is the only authority. If following the canon would conflict with
 something the project does, follow the canon and tell the user about the conflict.
 
-The rules are derived from `codysseydev/codyssey-frontend` at commit `abdfd9f2`. Each rule
-names the source rule it came from. `references/index.md` holds the id of every rule.
+The rules are derived from the rule files of a private Next.js project. Each rule names the
+source rule it came from. `references/index.md` holds the id of every rule.
 
 ## Normative language
 

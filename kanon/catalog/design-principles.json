@@ -32,8 +32,7 @@
             "SOLID Principles Explained With Real Code https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "The Builder Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern",
             "The Factory Design Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern",
-            "The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
-            "When Event Sourcing Is Worth It, and When It Isn't vault: Content/Insights/When Event Sourcing Is Worth It, and When It Isn't.md"
+            "The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
           ],
           "from": "P1",
           "status": "active"
@@ -61,7 +60,7 @@
           "sources": [
             "Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
             "CQRS: Separate Models for Reads and Writes https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
-            "Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md"
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "from": "P2",
           "status": "active"
@@ -84,10 +83,7 @@
             "Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
             "Tell, Don't Ask https://codyssey.dev/quick-tips/tell-dont-ask",
             "Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
-            "The Specification Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern",
-            "A Rich Model Beats an Anemic One vault: Content/Quick Tips/23 - A Rich Model Beats an Anemic One.md",
-            "The Specification Pattern for Reusable Query Rules vault: Content/Quick Tips/15 - The Specification Pattern for Reusable Query Rules.md",
-            "Your Service Classes Are Where Logic Goes to Die vault: Content/Insights/Your Service Classes Are Where Logic Goes to Die.md"
+            "The Specification Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
           ],
           "from": "P3 (core part)",
           "status": "active"
@@ -130,8 +126,7 @@
             }
           ],
           "sources": [
-            "The State Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern",
-            "Your Service Classes Are Where Logic Goes to Die vault: Content/Insights/Your Service Classes Are Where Logic Goes to Die.md"
+            "The State Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
           ],
           "from": "NX-12",
           "status": "active"
@@ -155,10 +150,7 @@
             "Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
             "Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
             "The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
-            "Don't Return the Eloquent Model From a Handler vault: Content/Quick Tips/50 - Don't Return the Eloquent Model From a Handler.md",
-            "Turn Decoded JSON Into a DTO at the Edge vault: Content/Quick Tips/49 - Turn Decoded JSON Into a DTO at the Edge.md",
-            "Your Laravel Code Needs More Objects vault: Content/Insights/Your Laravel Code Needs More Objects.md",
-            "Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md"
+            "Your Laravel Code Needs More Objects https://codyssey.dev/insights/your-laravel-code-needs-more-objects"
           ],
           "from": "P4",
           "status": "active"
@@ -179,8 +171,7 @@
             }
           ],
           "sources": [
-            "The Law of Demeter https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter",
-            "Stop Chaining Through Objects vault: Content/Quick Tips/18 - Stop Chaining Through Objects.md"
+            "The Law of Demeter https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter"
           ],
           "from": "NX-11",
           "status": "active"
@@ -237,7 +228,7 @@
             "A Facade Is Service Location Too https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
             "Service Location Is a Hidden Dependency https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
             "The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
-            "Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md"
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable"
           ],
           "from": "P7",
           "status": "active"
@@ -274,8 +265,7 @@
           "sources": [
             "Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
             "Exception Handling as Design https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
-            "Throw a Domain Exception, Not a Framework One https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
-            "Skip Bad Rows, Don't Fail the Import vault: Content/Quick Tips/58 - Skip Bad Rows, Don't Fail the Import.md"
+            "Throw a Domain Exception, Not a Framework One https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one"
           ],
           "from": "P9",
           "status": "active"
@@ -289,8 +279,7 @@
           "rule": "DESIGN-012 keeps named errors for faults and not-found. An outcome the user's input causes, which the caller handles case by case (an invalid or expired coupon code), is returned as a discriminated union (`{ ok: true; value: T } | { ok: false; reason: 'invalid' | 'expired' }`) by a pure function, and the caller handles it with an exhaustive `switch` (TYPES-015). A `queryFn` or `mutationFn` never returns such a union: it throws, so the query's error state sees the failure (DATA-025). **SHOULD**.",
           "why": "throwing for routine validation turns it into control flow and forces every caller into `try`/`catch`, while a union shows each case in the type. A union returned from a `queryFn` or `mutationFn` never reaches `isError`, so the error-state and retry rules (DATA-025, DATA-026) would not see it.",
           "sources": [
-            "The Result Pattern: An Alternative to Throwing Exceptions https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
-            "Result Objects When Failure Isn't Exceptional vault: Content/Quick Tips/10 - Result Objects When Failure Isn't Exceptional.md"
+            "The Result Pattern: An Alternative to Throwing Exceptions https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern"
           ],
           "from": "NX-13",
           "status": "active"

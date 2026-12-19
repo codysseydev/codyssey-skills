@@ -33,6 +33,7 @@
     "modules": "Root namespaces of the product modules, for example Billing, Orders (the list in modules.php).",
     "applications": "Root namespaces of the applications, for example Admin, Web.",
     "cross_module_allowed": "Classes a module may import from another module: published domain events and interfaces the consuming module owns. An empty list allows none.",
+    "cross_module_test_allowed": "Entity classes that other modules' tests may import (the type a module's Tests\\*Factory returns). An empty list allows none.",
     "read_only_namespaces": "Namespaces of read-only or reporting contexts, for example App\\Reporting.",
     "panel_enum_namespaces": "Namespaces that hold the Filament panel enums, for example App\\Filament.",
     "read_model_factory_namespaces": "Namespaces of read-model factories, which may be non-final. An empty list exempts none.",

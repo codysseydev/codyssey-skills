@@ -22,12 +22,10 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **STRUCT-001. Product code lives in a feature folder.** Code for one product area goes in `src/features/<kebab-name>/`, with the entry component `<FeatureName>.tsx` at the folder root, named after its folder, and subfolders `components/`, `hooks/`, `services/`, `store/`, `types/`, `utils/`, `constants/`, `tests/` and `stories/` created as needed. Flag product code added to `src/lib/` or to a type-named folder outside a feature. **SHOULD.**
   - Why: one folder per product area holds everything that area needs, so a change to `shipments` touches one folder instead of a file in each of five type-named folders.
-  - Source: Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md
-  - Source: Why Your Laravel Codebase Is Unmaintainable vault: Content/Insights/Why Your Laravel Codebase Is Unmaintainable.md
+  - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: S1
 - **STRUCT-002. Pages are thin.** A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. **SHOULD.**
   - Why: a page's job is to turn a route into a feature render, so the logic stays in the feature, where a test reaches it without the router.
-  - Source: Stop Putting Business Logic in Symfony Controllers vault: Content/Insights/Stop Putting Business Logic in Symfony Controllers.md
   - From: S2
 - **STRUCT-003. Logic is separate from UI.** Parsing, formatting, filtering and decision logic live in `utils/`, `hooks/` or `services/`, so it can be tested without rendering. See DESIGN-002. **SHOULD.**
   - Why: logic with no rendering in it runs in a test without a DOM and serves a second caller, for example a stock-level filter that both the inventory list and its CSV export use.
@@ -75,7 +73,6 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: review alone does not hold an import boundary, because reviewers tire, and a test fails on the first import that crosses it, for example a `shipments` hook that starts importing from `inventory/services/`.
   - Check: guard-test row STRUCT-014 (import boundaries).
   - Source: 7 PHP Code Quality Tools That Pay Off Years Later https://codyssey.dev/insights/7-php-tools-that-pay-off-three-years-from-now
-  - Source: Feature Modules vault: Content/Courses/Building Codyssey/08 - The Decoupled Frontend/38 - Feature Modules.md
   - From: S12
 
 ## Server and client components
