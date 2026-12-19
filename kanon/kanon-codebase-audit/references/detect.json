@@ -2361,7 +2361,11 @@
     {
       "id": "PHP-078",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        ".github/workflows/**",
+        "composer.json"
+      ]
     },
     {
       "id": "PLAUSIBLE-001",
@@ -2667,6 +2671,10 @@
       "id": "SYM-006",
       "family": "symfony",
       "keyword": "SHOULD",
+      "paths": [
+        ".github/workflows/**",
+        "composer.json"
+      ],
       "signals": [
         "lint:container"
       ]
@@ -2929,8 +2937,7 @@
       "family": "symfony",
       "keyword": "MUST",
       "signals": [
-        "#[Route(",
-        "name:"
+        "#[Route("
       ]
     },
     {
