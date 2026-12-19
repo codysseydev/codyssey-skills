@@ -747,10 +747,13 @@ const USAGE = [
   '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
 ].join('\n');
 
+// A Map, so an inherited property such as `constructor` is not a command.
+const COMMAND_FLAGS = new Map([['check', []], ['prove', ['--write']], ['phparkitect', []], ['phpstan', []], ['deptrac', []], ['oxlint', []]]);
+
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const compiling = ['phparkitect', 'phpstan', 'deptrac', 'oxlint'];
-  const flags = { check: [], prove: ['--write'], phparkitect: [], phpstan: [], deptrac: [], oxlint: [] }[command];
+  const flags = COMMAND_FLAGS.get(command);
   const valued = compiling.includes(command) ? ['--root', '--params', '--out', '--stack'] : command === 'prove' ? ['--root', '--only'] : ['--root'];
   if (!flags) return {};
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
