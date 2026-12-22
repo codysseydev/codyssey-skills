@@ -340,6 +340,51 @@ class LiveReadTest(ProductCase):
             self.assertTrue(w['doc_id'].startswith('g') or w['doc_id'] == 'meta', w)
         self.assertIn('e1', self.sent(self.meta_write(plan))['order'])
 
+    def test_versionless_live_docs_store_no_null_versions(self):
+        folder = self.synced()
+        i, j = self.pick(folder), self.pick(folder, 1)
+        orig_j = dict(self.board(self.state(folder))['published'][j])
+        self.drop(folder, j)
+        st = self.state(folder)
+        b = self.board(st)
+        orig_i = dict(b['published'][i])
+        b['published'][i] = {**orig_i, 'x': orig_i['x'] + 10}
+        self.save(folder, st)
+        self.read_live(folder, {
+            f'elements/{i}': orig_i,
+            f'elements/{j}': orig_j,
+            'board/meta': {'title': 't', 'order': list(b['order'])},
+        })
+        _, plan = self.plan(folder)
+        self.assertEqual(plan['applied'], {i: 2, j: 1})
+        self.assertNotIn('meta_version', plan)
+        self.commit(folder)
+        versions = self.board(self.state(folder))['versions']
+        self.assertNotIn(None, versions.values())
+        self.drop(folder, self.pick(folder, 2))
+        r = wb(folder, 'plan', self.KEY)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('no version known', r.stdout + r.stderr)
+
+    def test_live_meta_version_is_stored_when_no_meta_write_is_planned(self):
+        folder = self.synced()
+        i = self.pick(folder)
+        st = self.state(folder)
+        b = self.board(st)
+        b['published'][i] = {**b['published'][i], 'x': b['published'][i]['x'] + 10}
+        self.save(folder, st)
+        live_order = ['e1'] + b['order']
+        self.read_live(folder, {
+            f'elements/{i}': flat(b['published'][i], 3),
+            'board/meta': wrapped('meta', {'title': 't', 'order': live_order}, 9),
+        })
+        _, plan = self.plan(folder)
+        self.assertEqual([w['op'] for w in self.writes(plan)], ['update'])
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        self.assertEqual(after['order'], live_order)
+        self.assertEqual(after['versions']['meta'], 9)
+
 
 if __name__ == '__main__':
     unittest.main()

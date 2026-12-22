@@ -267,7 +267,7 @@ def plan(keys):
                 if ldoc is None:
                     writes.append({'op': 'set', 'collection': 'elements', 'doc_id': i, 'file_path': write_doc(i, el)})
                 elif same(body(ldoc), el):
-                    applied[i] = version_of(ldoc)  # a partial send already created it
+                    applied[i] = version_of(ldoc) or 1  # a partial send already created it
                 else:
                     conflict(i, 'create', differing(body(ldoc), el), el.get('text'))
                 continue
@@ -278,7 +278,7 @@ def plan(keys):
                 continue
             if ldoc is not None and not same(body(ldoc), pub[i]):
                 if same(body(ldoc), el):
-                    applied[i] = version_of(ldoc)  # a partial send already updated it
+                    applied[i] = version_of(ldoc) or (vers.get(i) or 0) + 1  # a partial send already updated it
                 else:
                     conflict(i, 'update', differing(body(ldoc), pub[i]), el.get('text'))
                 continue
@@ -334,7 +334,7 @@ def plan(keys):
         if missing:
             raise SystemExit(f'{key}: no version known for {missing[:5]}; read the board into .wb/{key}/live first')
         out = {'url': b['url'], 'batches': batches, 'elements': els, 'order': final_order, 'conflicts': conflicts, 'applied': applied}
-        if mw is None and live.get(os.path.join('board', 'meta')) is not None:
+        if mw is None and live.get(os.path.join('board', 'meta')) is not None and version_of(meta) is not None:
             out['meta_version'] = version_of(meta)
         json.dump(out, open(os.path.join(d, 'plan.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{key}: {len(els)} elements, {len(writes)} writes in {len(batches)} batches'
