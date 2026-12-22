@@ -19,13 +19,17 @@ Usage:
   python3 wb.py [--product DIR] titles [--missing]    print board keys and titles (to create the boards)
   python3 wb.py [--product DIR] set-url <key> <url>   record the URL of a board you created
   python3 wb.py [--product DIR] plan [key ...]        write <out_dir>/<key>/plan.json: batches of ArtifactData writes
-  python3 wb.py [--product DIR] commit <key> [...]    record a board as published once its batches were sent
+  python3 wb.py [--product DIR] commit [--accept-conflicts] <key> [...]  record a board as published once its batches were sent
+  python3 wb.py [--product DIR] release <key> <id> [...] | --all  take handed-over cards back (wb_state.json only)
 Before `plan` on a board that already has content, save its live documents with
 ArtifactData list (collection "elements", query.limit 1000, out_dir ".wb/<key>/live") and
 get board/meta (out_dir ".wb/<key>/live"), so updates and deletes carry if_version. Flat docs and
 {id, data, version} docs both work. With a read, a generated element a person changed since the last
 sync is not updated or deleted: plan prints it as a conflict, and commit hands it over to people, so it
 is treated like an element people added. When the journey later changes it, plan prints it as kept.
+commit refuses a board whose read looks wrong (at least 5 compared cards differ and more than half of them
+do) and that has conflicts, unless --accept-conflicts says a person checked them. release moves kept cards
+back into the published ones; the next plan of that board needs a live read, which finds each card's version.
 The doc files go to the product's out_dir (default .wb, gitignored); file paths in the plans are absolute, because
 ArtifactData resolves a relative file_path against the calling session's working directory.
 """
@@ -213,6 +217,10 @@ def version_of(doc):
     return None
 
 
+# A bad read (a wrong file shape) changes every doc, people rarely touch half a board's generated cards
+# between syncs, and 5 keeps small boards with a couple of real edits from tripping. A board is suspect
+# when at least DRIFT_MIN compared cards differ and more than half of them do.
+DRIFT_MIN = 5
 META_KEYS = ('id', 'doc_id', 'version', '__version__', '_version', 'updatedAt', 'updated_at')
 
 
@@ -230,6 +238,14 @@ def same(a, b):
 
 def differing(a, b):
     return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
+def drift_suspect(drift):
+    return bool(drift) and drift['differing'] >= DRIFT_MIN and drift['differing'] * 2 > drift['compared']
+
+
+def top_field(drift):
+    return max(sorted(drift['fields']), key=lambda f: drift['fields'][f], default='')
 
 
 def plan(keys):
@@ -252,6 +268,10 @@ def plan(keys):
         os.makedirs(os.path.join(d, 'docs'), exist_ok=True)
         writes, skipped, conflicts, applied, kept_changed = [], [], [], {}, []
         kept = b.get('kept', {})  # handed over to people after a conflict: never written again
+        released = b.get('released', [])  # taken back from kept: their version is unknown until a live read
+        if released and not live:
+            raise SystemExit(f'{key}: no version known for {released[:5]}; read the board into .wb/{key}/live first')
+        drift = {'compared': 0, 'differing': 0, 'fields': {}}
 
         def write_doc(name, data):
             p = os.path.join(d, 'docs', f'{name}.json')
@@ -272,6 +292,13 @@ def plan(keys):
                     print(f'{key}: kept {i} "{" ".join(str(el.get("text", "")).split())[:40]}": the journey changed this card, '
                           'but people keep it as they left it; update it on the board by hand if wanted')
                 continue
+            if ldoc is not None and i in pub:
+                lb = body(ldoc)
+                if not same(lb, pub[i]) and not same(lb, el):
+                    drift['differing'] += 1
+                    for f in differing(lb, pub[i]):
+                        drift['fields'][f] = drift['fields'].get(f, 0) + 1
+                drift['compared'] += 1
             if i not in pub:
                 if ldoc is None:
                     writes.append({'op': 'set', 'collection': 'elements', 'doc_id': i, 'file_path': write_doc(i, el)})
@@ -280,6 +307,16 @@ def plan(keys):
                 else:
                     conflict(i, 'create', differing(body(ldoc), el), el.get('text'))
                 continue
+            if i in released:
+                if ldoc is None:
+                    skipped.append(i)  # a person deleted it: leave it deleted
+                    continue
+                if same(body(ldoc), el):
+                    applied[i] = version_of(ldoc) or 1
+                    continue
+                if not same(body(ldoc), pub[i]):
+                    conflict(i, 'update', differing(body(ldoc), pub[i]), el.get('text'))
+                    continue
             if h(pub[i]) == h(el):
                 continue
             if ldoc is None and (live or i not in vers):
@@ -343,9 +380,14 @@ def plan(keys):
         if missing:
             raise SystemExit(f'{key}: no version known for {missing[:5]}; read the board into .wb/{key}/live first')
         out = {'url': b['url'], 'batches': batches, 'elements': els, 'order': final_order, 'conflicts': conflicts, 'applied': applied,
-               'kept_changed': kept_changed}
+               'kept_changed': kept_changed, 'drift': drift}
+        if released:
+            out['released_checked'] = sorted(released)
         if mw is None and live.get(os.path.join('board', 'meta')) is not None and version_of(meta) is not None:
             out['meta_version'] = version_of(meta)
+        if drift_suspect(drift):
+            print(f"{key}: warning: {drift['differing']} of {drift['compared']} cards differ from the last sync, most often in "
+                  f"field '{top_field(drift)}'; check the live read's file shape (fields body() should strip) before sending or committing")
         json.dump(out, open(os.path.join(d, 'plan.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{key}: {len(els)} elements, {len(writes)} writes in {len(batches)} batches'
               + (f', {len(conflicts)} conflicts' if conflicts else '')
@@ -354,10 +396,23 @@ def plan(keys):
               + (f', {len(grown)} boxes may be drawn larger than planned' if grown else ''))
 
 
-def commit(keys):
+def commit(args):
+    accept = '--accept-conflicts' in args
+    keys = [a for a in args if a != '--accept-conflicts']
+    plans = {key: json.load(open(os.path.join(OUT, key, 'plan.json'))) for key in keys}
+    refused = []
+    for key, p in plans.items():
+        dr = p.get('drift')
+        if not accept and p.get('conflicts') and drift_suspect(dr):
+            refused.append(f"{key}: not committed: {len(p['conflicts'])} conflicts, and {dr['differing']} of {dr['compared']} compared "
+                           f"cards differ from the last sync, most often in field '{top_field(dr)}'. The live read may have a file shape "
+                           "this script does not read (check the fields body() should strip). Once a person has checked that the "
+                           f"conflicts are real, run: commit --accept-conflicts {key}")
+    if refused:
+        raise SystemExit('\n'.join(refused))
     st = load_state()
     for key in keys:
-        p = json.load(open(os.path.join(OUT, key, 'plan.json')))
+        p = plans[key]
         b = st['boards'][key]
         vers = b.setdefault('versions', {})
         for batch in p['batches']:
@@ -381,11 +436,40 @@ def commit(keys):
             vers.pop(i, None)
         b['published'] = pub
         b['order'] = p['order']
+        left = [i for i in b.get('released', []) if i not in p.get('released_checked', [])]
+        if left:
+            b['released'] = left
+        else:
+            b.pop('released', None)
         if 'meta_version' in p and not any(w['collection'] == 'board' for batch in p['batches'] for w in batch):
             vers['meta'] = p['meta_version']
         shutil.rmtree(os.path.join(OUT, key, 'live'), ignore_errors=True)  # a board read is stale once the board changed
         print(f'{key}: recorded {len(p["elements"])} elements as published')
     json.dump(st, open(STATE, 'w'), ensure_ascii=False, separators=(',', ':'), sort_keys=True)
+
+
+def release(args):
+    """Take handed-over cards back: wb_state.json only, nothing is written to a board."""
+    if not args:
+        raise SystemExit('usage: release <key> <id> [...] | release <key> --all')
+    key, ids = args[0], args[1:]
+    st = load_state()
+    b = st['boards'].get(key)
+    if b is None:
+        raise SystemExit(f'unknown board key {key!r}; nothing changed')
+    kept = b.get('kept', {})
+    if ids == ['--all']:
+        ids = sorted(kept)
+    elif not ids:
+        raise SystemExit('usage: release <key> <id> [...] | release <key> --all')
+    unknown = [i for i in ids if i not in kept]
+    if unknown:
+        raise SystemExit(f'{key}: not in the kept cards: {unknown}; nothing changed')
+    for i in ids:
+        b.setdefault('published', {})[i] = kept.pop(i)
+    b['released'] = sorted(set(b.get('released', [])) | set(ids))
+    json.dump(st, open(STATE, 'w'), ensure_ascii=False, separators=(',', ':'), sort_keys=True)
+    print(f'{key}: released {len(set(ids))} cards; the next plan needs a live read of the board')
 
 
 def titles(args):
@@ -452,6 +536,8 @@ def main(argv):
         plan(args)
     elif cmd == 'commit':
         commit(args)
+    elif cmd == 'release':
+        release(args)
     elif cmd == 'check':
         check()
     elif cmd == 'set-url':
