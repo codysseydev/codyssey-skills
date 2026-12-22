@@ -21,7 +21,9 @@ Usage:
   python3 wb.py [--product DIR] commit <key> [...]    record a board as published once its batches were sent
 Before `plan` on a board that already has content, save its live documents with
 ArtifactData list (collection "elements", query.limit 1000, out_dir ".wb/<key>/live") and
-get board/meta (out_dir ".wb/<key>/live"), so updates and deletes carry if_version.
+get board/meta (out_dir ".wb/<key>/live"), so updates and deletes carry if_version. Flat docs and
+{id, data, version} docs both work. With a read, a generated element a person changed since the last
+sync is not updated or deleted: plan prints it as a conflict and leaves it as the person left it.
 The doc files go to the product's out_dir (default .wb, gitignored); file paths in the plans are absolute, because
 ArtifactData resolves a relative file_path against the calling session's working directory.
 """
@@ -209,6 +211,25 @@ def version_of(doc):
     return None
 
 
+META_KEYS = ('id', 'doc_id', 'version', '__version__', '_version', 'updatedAt', 'updated_at')
+
+
+def body(doc):
+    """The element fields of a saved doc: its data when wrapped, else the doc without metadata keys."""
+    if isinstance(doc.get('data'), dict):
+        return doc['data']
+    return {k: v for k, v in doc.items() if k not in META_KEYS}
+
+
+def same(a, b):
+    """Field by field, so 1 and 1.0 are equal."""
+    return all(a.get(k) == b.get(k) for k in set(a) | set(b))
+
+
+def differing(a, b):
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+
+
 def plan(keys):
     st = load_state()
     urls = {k: b['url'] for k, b in st['boards'].items() if b.get('url')}
@@ -227,49 +248,77 @@ def plan(keys):
         live = live_docs(key)
         d = os.path.join(OUT, key)
         os.makedirs(os.path.join(d, 'docs'), exist_ok=True)
-        writes, skipped = [], []
+        writes, skipped, conflicts, applied = [], [], [], {}
 
         def write_doc(name, data):
             p = os.path.join(d, 'docs', f'{name}.json')
             json.dump(data, open(p, 'w'), ensure_ascii=False, separators=(',', ':'))
-            return os.path.abspath(p)  # ArtifactData resolves relative paths against the caller's cwd
+            return os.path.abspath(p)  # ArtifactData resolves a relative path against the caller's cwd
+
+        def conflict(i, op, fields, text):
+            conflicts.append({'id': i, 'op': op, 'fields': fields})
+            excerpt = f' "{" ".join(text.split())[:40]}"' if text else ''
+            print(f'{key}: conflict {i} {op} fields {",".join(fields)}{excerpt}: '
+                  'changed on the board since the last sync, left as it is')
 
         for i, el in els.items():
             ldoc = live.get(os.path.join('elements', i))
             if i not in pub:
                 if ldoc is None:
                     writes.append({'op': 'set', 'collection': 'elements', 'doc_id': i, 'file_path': write_doc(i, el)})
+                elif same(body(ldoc), el):
+                    applied[i] = version_of(ldoc)  # a partial send already created it
+                else:
+                    conflict(i, 'create', differing(body(ldoc), el), el.get('text'))
                 continue
             if h(pub[i]) == h(el):
                 continue
             if ldoc is None and (live or i not in vers):
                 skipped.append(i)  # the fresh read shows a person deleted it: leave it deleted
                 continue
+            if ldoc is not None and not same(body(ldoc), pub[i]):
+                if same(body(ldoc), el):
+                    applied[i] = version_of(ldoc)  # a partial send already updated it
+                else:
+                    conflict(i, 'update', differing(body(ldoc), pub[i]), el.get('text'))
+                continue
             changed = {k: v for k, v in el.items() if pub[i].get(k) != v}
             changed.update({k: {'__delete__': True} for k in pub[i] if k not in el})
             writes.append({'op': 'update', 'collection': 'elements', 'doc_id': i, 'file_path': write_doc(i, changed),
                            'if_version': version_of(ldoc) or vers.get(i)})
         gone = [i for i in pub if i not in els]
+        removed = []  # gone ids that are off the board after these writes
         for i in gone:
             ldoc = live.get(os.path.join('elements', i))
-            if ldoc is not None or (not live and i in vers):
+            if ldoc is None:
+                removed.append(i)
+                if not live and i in vers:
+                    writes.append({'op': 'delete', 'collection': 'elements', 'doc_id': i, 'if_version': vers.get(i)})
+            elif same(body(ldoc), pub[i]):
+                removed.append(i)
                 writes.append({'op': 'delete', 'collection': 'elements', 'doc_id': i, 'if_version': version_of(ldoc) or vers.get(i)})
+            else:
+                conflict(i, 'delete', differing(body(ldoc), pub[i]), pub[i].get('text'))
         meta = live.get(os.path.join('board', 'meta'))
         if meta is None and 'meta' in vers:
             meta = {'order': b.get('order', [])}
-        new_ids = [i for i in order if i not in pub]
+        cur = body(meta).get('order', []) if meta is not None else []
+        new_ids = [i for i in order if i not in pub and i not in cur]
+        final_order = order
         if meta is None:
             mdata = {'v': 1, 'title': title, 'order': order}
             mw = {'op': 'set', 'collection': 'board', 'doc_id': 'meta', 'file_path': write_doc('meta', mdata)}
-        elif new_ids or gone:
-            old = [i for i in meta.get('order', []) if i not in gone]
+        elif new_ids or removed:
+            old = [i for i in cur if i not in removed]
             secs = [i for i in new_ids if els[i]['type'] == 'container']
             rest = [i for i in new_ids if els[i]['type'] != 'container']
-            mdata = {'title': title, 'order': secs + old + rest}
+            final_order = secs + old + rest
+            mdata = {'title': title, 'order': final_order}
             mw = {'op': 'update', 'collection': 'board', 'doc_id': 'meta', 'file_path': write_doc('meta', mdata),
                   'if_version': version_of(meta) or vers.get('meta')}
         else:
             mw = None
+            final_order = cur
         if mw and meta is None:
             writes.insert(0, mw)
         elif mw:
@@ -284,9 +333,12 @@ def plan(keys):
         missing = [w['doc_id'] for w in writes if w['op'] != 'set' and 'if_version' not in w]
         if missing:
             raise SystemExit(f'{key}: no version known for {missing[:5]}; read the board into .wb/{key}/live first')
-        json.dump({'url': b['url'], 'batches': batches, 'elements': els, 'order': order}, open(os.path.join(d, 'plan.json'), 'w'),
-                  ensure_ascii=False, separators=(',', ':'))
+        out = {'url': b['url'], 'batches': batches, 'elements': els, 'order': final_order, 'conflicts': conflicts, 'applied': applied}
+        if mw is None and live.get(os.path.join('board', 'meta')) is not None:
+            out['meta_version'] = version_of(meta)
+        json.dump(out, open(os.path.join(d, 'plan.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{key}: {len(els)} elements, {len(writes)} writes in {len(batches)} batches'
+              + (f', {len(conflicts)} conflicts' if conflicts else '')
               + (f', {len(skipped)} deleted on the board and left deleted' if skipped else '')
               + (f', {len(grown)} boxes may be drawn larger than planned' if grown else ''))
 
@@ -306,8 +358,21 @@ def commit(keys):
                     vers[i] = 1
                 else:
                     vers[i] = w['if_version'] + 1
-        b['published'] = p['elements']
+        for i, v in p.get('applied', {}).items():
+            vers[i] = v
+        pub = dict(p['elements'])
+        for c in p.get('conflicts', []):
+            i = c['id']
+            if c['op'] == 'create':
+                vers[i] = 1  # a blind write is refused if a person edited it
+            elif i in b.get('published', {}):
+                pub[i] = b['published'][i]  # keep the stale record and version: the next blind plan is refused
+            else:
+                pub.pop(i, None)
+        b['published'] = pub
         b['order'] = p['order']
+        if 'meta_version' in p and not any(w['collection'] == 'board' for batch in p['batches'] for w in batch):
+            vers['meta'] = p['meta_version']
         shutil.rmtree(os.path.join(OUT, key, 'live'), ignore_errors=True)  # a board read is stale once the board changed
         print(f'{key}: recorded {len(p["elements"])} elements as published')
     json.dump(st, open(STATE, 'w'), ensure_ascii=False, separators=(',', ':'), sort_keys=True)
