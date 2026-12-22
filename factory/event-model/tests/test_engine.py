@@ -263,21 +263,99 @@ class LiveReadTest(ProductCase):
         self.assertEqual(self.sent(w), {'x': orig['x']})
         self.assertEqual(plan['conflicts'], [])
 
-    def test_conflict_commit_keeps_old_published_and_version(self):
+    def assert_handed_over(self, folder, i, generated):
+        after = self.board(self.state(folder))
+        self.assertEqual(after['kept'][i], generated)
+        self.assertNotIn(i, after['published'])
+        self.assertNotIn(i, after['versions'])
+        r = wb(folder, 'plan', self.KEY)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn('no version known', r.stdout + r.stderr)
+        with open(os.path.join(folder, '.wb', self.KEY, 'plan.json'), encoding='utf-8') as f:
+            plan = json.load(f)
+        self.assertNotIn(i, [w['doc_id'] for w in self.writes(plan)])
+        self.assertEqual(plan['conflicts'], [])
+
+    def test_update_conflict_commit_hands_the_card_over_to_people(self):
         folder = self.synced()
         i = self.moved_card(folder)
-        before = self.board(self.state(folder))
         _, plan = self.plan(folder)
         self.commit(folder)
-        after = self.board(self.state(folder))
-        self.assertEqual(after['published'][i], before['published'][i])
-        self.assertEqual(after['versions'][i], before['versions'][i])
-        _, plan = self.plan(folder)  # blind again
-        (w,) = [w for w in self.writes(plan) if w['doc_id'] == i]
-        self.assertEqual(w['if_version'], before['versions'][i])
-        self.read_live(folder, {f'elements/{i}': flat({**before['published'][i], 'x': 999}, 9)})
+        self.assert_handed_over(folder, i, plan['elements'][i])
+
+    def test_create_conflict_commit_hands_the_card_over_to_people(self):
+        folder = self.synced()
+        j = self.pick(folder, 1)
+        orig = dict(self.board(self.state(folder))['published'][j])
+        self.drop(folder, j)
+        self.read_live(folder, {f'elements/{j}': flat({**orig, 'y': orig['y'] + 40}, 6)})
         _, plan = self.plan(folder)
-        self.assertEqual(plan['conflicts'], [{'id': i, 'op': 'update', 'fields': ['x']}])
+        self.assertEqual(plan['conflicts'], [{'id': j, 'op': 'create', 'fields': ['y']}])
+        self.commit(folder)
+        self.assert_handed_over(folder, j, orig)
+
+    def test_delete_conflict_commit_hands_the_card_over_and_keeps_it_in_the_order(self):
+        folder = self.synced()
+        fake = 'g0000000001'
+        st = self.state(folder)
+        b = self.board(st)
+        old = {**b['published'][self.pick(folder)], 'text': 'Retired card'}
+        b['published'][fake] = old
+        b['versions'][fake] = 1
+        b['order'] = b['order'] + [fake]
+        self.save(folder, st)
+        self.read_live(folder, {f'elements/{fake}': flat({**old, 'x': old['x'] + 5}, 3)})
+        _, plan = self.plan(folder)
+        self.assertEqual(plan['conflicts'], [{'id': fake, 'op': 'delete', 'fields': ['x']}])
+        self.assertIn(fake, plan['order'])
+        self.commit(folder)
+        self.assertIn(fake, self.board(self.state(folder))['order'])
+        self.assert_handed_over(folder, fake, old)
+        self.drop(folder, self.pick(folder, 2))  # a meta write goes out
+        _, plan = self.plan(folder)
+        self.assertIn(fake, self.sent(self.meta_write(plan))['order'])
+
+    def keep(self, folder, i, **changes):
+        """Hand card i over to people, as a commit would, with its kept copy changed."""
+        st = self.state(folder)
+        b = self.board(st)
+        b['kept'] = {i: {**b['published'].pop(i), **changes}}
+        b['versions'].pop(i)
+        self.save(folder, st)
+
+    def test_kept_card_changed_in_the_journey_is_reported_not_written(self):
+        folder = self.synced()
+        i = self.pick(folder)
+        self.keep(folder, i, x=-1)
+        out, plan = self.plan(folder)
+        self.assertNotIn(i, [w['doc_id'] for w in self.writes(plan)])
+        self.assertEqual(plan['kept_changed'], [i])
+        lines = [ln for ln in out.splitlines() if f': kept {i} "' in ln]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn('the journey changed this card, but people keep it as they left it; update it on the board by hand if wanted', lines[0])
+        self.assertIn('1 kept cards changed in the journey', out)
+
+    def test_kept_card_deleted_by_a_person_stays_deleted(self):
+        folder = self.synced()
+        i = self.pick(folder)
+        self.keep(folder, i)
+        order = [x for x in self.board(self.state(folder))['order'] if x != i]
+        self.read_live(folder, {'board/meta': flat({'title': 't', 'order': order}, 3)})
+        out, plan = self.plan(folder)
+        self.assertEqual(self.writes(plan), [])
+        self.assertEqual(plan['kept_changed'], [])
+        self.assertNotIn('kept', out)
+
+    def test_kept_id_is_not_created_or_added_twice_when_the_meta_is_written(self):
+        folder = self.synced()
+        i, j = self.pick(folder), self.pick(folder, 1)
+        self.keep(folder, i)
+        self.drop(folder, j)  # a new id, so a meta write goes out
+        _, plan = self.plan(folder)
+        self.assertEqual([w['doc_id'] for w in self.writes(plan) if w['collection'] == 'elements'], [j])
+        sent = self.sent(self.meta_write(plan))['order']
+        self.assertEqual(sent.count(i), 1)
+        self.assertIn(j, sent)
 
     def test_update_already_on_the_board_is_applied_not_conflicted(self):
         folder = self.synced()
@@ -311,20 +389,6 @@ class LiveReadTest(ProductCase):
         self.assertEqual(plan['applied'], {j: 3})
         self.commit(folder)
         self.assertEqual(self.board(self.state(folder))['versions'][j], 3)
-
-    def test_create_over_a_changed_card_is_a_conflict_and_blocks_blind_writes(self):
-        folder = self.synced()
-        j = self.pick(folder, 1)
-        orig = dict(self.board(self.state(folder))['published'][j])
-        self.drop(folder, j)
-        self.read_live(folder, {f'elements/{j}': flat({**orig, 'y': orig['y'] + 40}, 6)})
-        _, plan = self.plan(folder)
-        self.assertNotIn(j, [w['doc_id'] for w in self.writes(plan)])
-        self.assertEqual(plan['conflicts'], [{'id': j, 'op': 'create', 'fields': ['y']}])
-        self.commit(folder)
-        after = self.board(self.state(folder))
-        self.assertEqual(after['published'][j], orig)
-        self.assertEqual(after['versions'][j], 1)
 
     def test_people_elements_are_never_written(self):
         folder = self.synced()
