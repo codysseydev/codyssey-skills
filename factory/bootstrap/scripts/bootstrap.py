@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Bootstrap a factory product: its brain vault, its event model journey setup, its code repo.
+"""Bootstrap a factory product: its brain vault, its event model journey setup, its code repo or repos.
 
 Usage: python3 bootstrap.py --name "Sample Product" --slug sample-product --pitch "One line." \\
-           --modules Billing,Catalog --stack laravel|symfony --root ~/Code [--brain-template PATH_OR_URL] \\
-           [--pack PATH_OR_URL] [--date YYYY-MM-DD] [--dry-run]
+           --modules Billing,Catalog --stack laravel|symfony|none --root ~/Code [--frontend nextjs] \\
+           [--brain-template PATH_OR_URL] [--pack PATH_OR_URL] [--frontend-pack PATH_OR_URL] [--date YYYY-MM-DD] [--dry-run]
 
 Creates <root>/<slug>-docs and <root>/<slug>, writes and commits the repo's .factory/playbook.md,
-then proves the repo's .factory/recipe.yml from a clean clone. Local only: it never creates a GitHub repository and never pushes.
+then proves the repo's .factory/recipe.yml from a clean clone. --frontend adds <root>/<slug>-frontend
+with the same steps, and --stack none leaves out <root>/<slug>. Local only: it never creates a GitHub repository and never pushes.
 Exit code: 0 when everything passed, 1 when a step failed, 2 on bad input.
 """
 import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile
@@ -15,8 +16,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.abspath(os.path.join(HERE, "..", ".."))
 DEFAULT_BRAIN = os.environ.get("FACTORY_BRAIN_TEMPLATE", "https://github.com/codysseydev/brain-template")
 PACK_ENV = {"laravel": "FACTORY_LARAVEL_PACK", "symfony": "FACTORY_SYMFONY_PACK"}
-DEFAULT_PACKS = {stack: os.environ.get(env, f"https://github.com/codysseydev/{stack}-template")
-                 for stack, env in PACK_ENV.items()}
+FRONTEND_PACK_ENV = {"nextjs": "FACTORY_NEXTJS_PACK"}
+
+
+def default_packs(pack_env):
+    return {stack: os.environ.get(env, f"https://github.com/codysseydev/{stack}-template") for stack, env in pack_env.items()}
+
+
+def env_help(pack_env):
+    return "(env " + ", ".join(f"{env} for {stack}" for stack, env in pack_env.items()) + ")"
+
+
+DEFAULT_PACKS = default_packs(PACK_ENV)
+DEFAULT_FRONTEND_PACKS = default_packs(FRONTEND_PACK_ENV)
 SLUG_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 MODULE_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 JOURNEY_DIR = os.path.join("Architecture", "event-model-generator")
@@ -120,13 +132,16 @@ def main(argv=None):
     ap.add_argument("--slug", required=True)
     ap.add_argument("--pitch", required=True)
     ap.add_argument("--modules", default="", help="comma-separated module names, from Architecture/Bounded Contexts.md")
-    ap.add_argument("--stack", default="laravel", choices=sorted(DEFAULT_PACKS))
-    ap.add_argument("--root", required=True, help="folder that will hold <slug>-docs and <slug>")
+    ap.add_argument("--stack", default="laravel", choices=[*sorted(DEFAULT_PACKS), "none"],
+                    help="the backend's stack; none creates no <slug> repo and needs --frontend")
+    ap.add_argument("--frontend", choices=sorted(DEFAULT_FRONTEND_PACKS), help="also create <slug>-frontend from this stack's pack")
+    ap.add_argument("--root", required=True, help="folder that will hold <slug>-docs, <slug> and <slug>-frontend")
     ap.add_argument("--brain-template", default=DEFAULT_BRAIN, help="path or git URL (env FACTORY_BRAIN_TEMPLATE)")
-    ap.add_argument("--pack", help="path or git URL of the stack pack (env " + ", ".join(f"{e} for {s}" for s, e in PACK_ENV.items()) + ")")
+    ap.add_argument("--pack", help="path or git URL of the stack pack " + env_help(PACK_ENV))
+    ap.add_argument("--frontend-pack", help="path or git URL of the frontend pack " + env_help(FRONTEND_PACK_ENV))
     ap.add_argument("--date", default=datetime.date.today().isoformat())
     ap.add_argument("--dry-run", action="store_true",
-                    help="local git only; the recipe is committed instead of proposed in a PR")
+                    help="local git only; each recipe is committed instead of proposed in a PR")
     args = ap.parse_args(argv)
 
     if not SLUG_RE.match(args.slug):
@@ -142,19 +157,40 @@ def main(argv=None):
     except ValueError:
         print(f"error: --date must be YYYY-MM-DD, got {args.date!r}", file=sys.stderr)
         return 2
+    if args.stack == "none" and not args.frontend:
+        print("error: --stack none needs --frontend, or there is no code repo to create", file=sys.stderr)
+        return 2
+    if args.stack == "none" and args.pack:
+        print("error: --pack has no use with --stack none; --frontend-pack names the frontend pack", file=sys.stderr)
+        return 2
+    if args.frontend_pack and not args.frontend:
+        print("error: --frontend-pack needs --frontend", file=sys.stderr)
+        return 2
     root = os.path.abspath(os.path.expanduser(args.root))
-    brain, repo = os.path.join(root, f"{args.slug}-docs"), os.path.join(root, args.slug)
-    for p in (brain, repo):
+    brain = os.path.join(root, f"{args.slug}-docs")
+    report = {"slug": args.slug, "brain": brain, "repo": None, "dry_run": args.dry_run, "steps": [], "passed": False}
+    # The code repos to build, backend first. `kind` starts each step name; `out` is the part of the report the repo fills.
+    repos = []
+    if args.stack != "none":
+        repos.append({"kind": "", "label": "pack", "spec": args.pack or DEFAULT_PACKS[args.stack],
+                      "path": os.path.join(root, args.slug), "out": report})
+    if args.frontend:
+        report["frontend"] = {}
+        repos.append({"kind": "frontend ", "label": "frontend-pack", "spec": args.frontend_pack or DEFAULT_FRONTEND_PACKS[args.frontend],
+                      "path": os.path.join(root, f"{args.slug}-frontend"), "out": report["frontend"]})
+    for r in repos:
+        r["out"]["repo"] = r["path"]
+    for p in (brain, *(r["path"] for r in repos)):
         if non_empty(p):
             print(f"error: {p} exists and is not empty; refusing to touch it", file=sys.stderr)
             return 2
 
-    report = {"slug": args.slug, "brain": brain, "repo": repo, "dry_run": args.dry_run, "steps": [], "passed": False}
     tmp = tempfile.mkdtemp(prefix="factory-bootstrap-")
     try:
         os.makedirs(root, exist_ok=True)
         brain_tpl = resolve_template(args.brain_template, tmp, os.path.join("scripts", "new-brain.py"), "brain-template")
-        pack = resolve_template(args.pack or DEFAULT_PACKS[args.stack], tmp, os.path.join("scripts", "new-repo.py"), "pack")
+        for r in repos:
+            r["pack"] = resolve_template(r["spec"], tmp, os.path.join("scripts", "new-repo.py"), r["label"])
 
         # 1. the brain vault
         run([sys.executable, os.path.join(brain_tpl, "scripts", "new-brain.py"), "--name", args.name, "--slug", args.slug,
@@ -170,29 +206,33 @@ def main(argv=None):
         run(["git", "commit", "-q", "-m", "Add the event model journey setup"], cwd=brain)
         report["steps"].append("event model journey setup checked and committed")
 
-        # 3. the code repo from the pack
-        cmd = [sys.executable, os.path.join(pack, "scripts", "new-repo.py"), "--name", args.name, "--slug", args.slug,
-               "--pitch", args.pitch, "--target", repo, "--date", args.date]
-        if modules:
-            cmd += ["--modules", ",".join(modules)]
-        run(cmd, what="new-repo.py")
-        report["steps"].append("repo created")
+        # 3. the code repos from their packs. The frontend pack gets the bare slug: it adds -frontend itself.
+        for r in repos:
+            cmd = [sys.executable, os.path.join(r["pack"], "scripts", "new-repo.py"), "--name", args.name, "--slug", args.slug,
+                   "--pitch", args.pitch, "--target", r["path"], "--date", args.date]
+            if modules:
+                cmd += ["--modules", ",".join(modules)]
+            run(cmd, what=r["kind"] + "new-repo.py")
+            report["steps"].append(r["kind"] + "repo created")
 
-        # 4. the factory project file, committed before the recipe proof
-        report["playbook"] = write_playbook(repo)
-        report["steps"].append("playbook written, checked and committed")
+        # 4. each repo's factory project file, committed before the recipe proof
+        for r in repos:
+            r["out"]["playbook"] = write_playbook(r["path"])
+            report["steps"].append(r["kind"] + "playbook written, checked and committed")
 
-        # 5. prove the repo's recipe from a clean clone
-        code, evidence = prove(repo, os.path.join(tmp, "evidence.json"))
-        report["evidence"] = evidence
-        if code != 0:
-            raise Fail("the repo's .factory/recipe.yml did not prove: " + (evidence.get("error") or "see evidence"))
-        report["steps"].append("recipe proved from a clean clone")
+        # 5. prove each repo's recipe from a clean clone, last because it is the slow step
+        for r in repos:
+            code, evidence = prove(r["path"], os.path.join(tmp, r["label"] + "-evidence.json"))
+            r["out"]["evidence"] = evidence
+            if code != 0:
+                raise Fail(f"the {r['kind']}repo's .factory/recipe.yml did not prove: " + (evidence.get("error") or "see evidence"))
+            report["steps"].append(r["kind"] + "recipe proved from a clean clone")
         report["passed"] = True
+        *names, last = [os.path.basename(p) for p in (brain, *(r["path"] for r in repos))]
         report["next"] = ("Local only, nothing pushed. Ask the user, then create the private GitHub repos "
-                          f"{args.slug}-docs and {args.slug} with gh and push. "
+                          f"{', '.join(names)} and {last} with gh and push. "
                           + ("Dry run: the recipe and the playbook stay committed locally." if args.dry_run
-                             else "Run factory-onboard on the repo to confirm the recipe and the playbook and open their PR."))
+                             else f"Run factory-onboard on {'the repo' if len(repos) == 1 else 'each code repo'} to confirm the recipe and the playbook and open their PR."))
     except Fail as e:
         report["error"] = str(e)
     finally:

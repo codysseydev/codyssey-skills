@@ -158,11 +158,12 @@ generated reference was edited by hand, so edit the catalog and regenerate inste
   and syncs the feature's two boards before the plan stop. It ships Python scripts
   (`check`, `plan`, `commit`) and a sample product to copy.
 
-- `bootstrap`: creates a product's brain vault and code repository from templates, sets up
-  the event model journey folder in the brain, writes the repo's `.factory/playbook.md`
-  through `factory-onboard`'s `write-playbook.py`, and proves the repo's recipe from a clean
-  clone. Local only: it never creates GitHub repositories or pushes. Needs a
-  brain template and a stack pack (Laravel or Symfony).
+- `bootstrap`: creates a product's brain vault and code repository from templates, and with
+  `--frontend nextjs` its Next.js frontend repository. Sets up the event model journey folder
+  in the brain, writes each code repo's `.factory/playbook.md` through `factory-onboard`'s
+  `write-playbook.py`, and proves each repo's recipe from a clean clone. Local only: it never
+  creates GitHub repositories or pushes. Needs a brain template and a stack pack (Laravel,
+  Symfony or Next.js).
 - `factory-onboard`: writes or updates a repository's `.factory/recipe.yml` (setup, checks,
   teardown) from its documented gates (workflow files, scripts, docs), proves it from a
   clean clone with `prove-recipe.py`, and opens a PR with the evidence. It also writes a
