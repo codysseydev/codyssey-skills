@@ -4,6 +4,8 @@
 //
 // Usage:
 //   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] [--kanon-only]
+//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> [--stack laravel|symfony|nextjs]
+//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> --standards-discovery
 //
 // Without --ref it runs `git fetch -q origin` in the checkout and installs origin/main. With
 // --ref it does not fetch. Files come from the commit (`git ls-tree`, `git cat-file`), never from
@@ -44,6 +46,11 @@
 // no .installed-sha and no .install-refused), the scheduled tasks, the session profile or ~/.claude/agents.
 // Kanon files do not touch the scripts a claim uses, so a running lock does not matter.
 //
+// With --project the install writes one stack's set from stack-sets.json (beside this file) to
+// <dir>/.claude/skills/, or with --standards-discovery that skill and its snapshot instead. The stack comes
+// from <dir>/composer.json or <dir>/package.json unless --stack names it. Test files and fixtures are left
+// out. It ignores claim locks, deletes nothing, records no sha and writes nothing outside <dir>.
+//
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
 // FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_CLAUDE_AGENTS_DIR (default
 // ~/.claude/agents), FACTORY_HOME (default ~/.factory; the session profile goes to its session/.claude/).
@@ -52,7 +59,7 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -61,7 +68,6 @@ import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
 export const KANON_SKILLS = ['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-explain', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nestjs-kanon', 'nextjs-kanon', 'nextjs-kanon-audit', 'node-kanon', 'php-kanon', 'standards-discovery', 'symfony-kanon', 'typescript-kanon'];
-export const KANON_SNAPSHOT = ['catalog', 'core-kanon/references', 'laravel-kanon/references', 'nextjs-kanon/references', 'php-kanon/references', 'symfony-kanon/references'];
 // Files that moved to another skill folder, relative to the skills dir. The install deletes these and nothing else.
 export const MOVED_FILES = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects', 'factory-sweep'];
@@ -69,7 +75,21 @@ export const KANON_AUDIT_SKILLS = ['kanon-pr-audit', 'kanon-codebase-audit'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
-// The only place the install list lives: a path prefix in the commit -> its folder on disk, or one
+// The stack sets and the standards-discovery snapshot paths, shared with the stack templates' sync scripts.
+const stackSets = () => JSON.parse(readFileSync(new URL('./stack-sets.json', import.meta.url), 'utf8'));
+
+// The kanon/ folders of a stack, in order and once each: those of the stack it `extends`, then its own.
+export function setFolders(stacks, name) {
+  if (!Object.hasOwn(stacks, name)) throw new UsageError(`unknown stack: ${name} (known: ${Object.keys(stacks).join(', ')})`);
+  const { extends: base, skills = [], siblings = [] } = stacks[name];
+  return [...new Set([...(base ? setFolders(stacks, base) : []), ...skills, ...siblings])];
+}
+
+// A snapshot of the Kanon the standards-discovery skill reads, so the paths in families.json resolve from its folder.
+const snapshotMap = (skillsDir, paths) =>
+  paths.map((path) => ({ prefix: `kanon/${path}/`, dir: join(skillsDir, 'standards-discovery', 'kanon', path) }));
+
+// The global install list: a path prefix in the commit -> its folder on disk, or one
 // exact file (`file`) -> its folder, written under its base name.
 // One repo file can match several entries (a Kanon skill's references/ file is in its skill folder and
 // in the standards-discovery snapshot), and it installs to every matching folder.
@@ -79,8 +99,7 @@ export function installMap({ agentsDir, skillsDir, tasksDir, stateDir, claudeAge
     { prefix: 'playbooks/', dir: join(agentsDir, 'playbooks') },
     ...FACTORY_SKILLS.map((name) => ({ prefix: `factory/${name}/`, dir: join(skillsDir, name) })),
     ...KANON_SKILLS.map((name) => ({ prefix: `kanon/${name}/`, dir: join(skillsDir, name) })),
-    // A snapshot of the Kanon the standards-discovery skill reads, so the paths in families.json resolve from its folder.
-    ...KANON_SNAPSHOT.map((path) => ({ prefix: `kanon/${path}/`, dir: join(skillsDir, 'standards-discovery', 'kanon', path) })),
+    ...snapshotMap(skillsDir, stackSets().standardsDiscovery.snapshot),
     ...FACTORY_TASKS.map((name) => ({ prefix: `scheduled-tasks/${name}/`, dir: join(tasksDir, name), existingOnly: true })),
     { prefix: 'factory/session/', dir: join(stateDir, 'session', '.claude') },
     { file: 'factory/session/agents/factory-shell.md', dir: claudeAgentsDir },
@@ -142,10 +161,14 @@ const isInside = (root, path) => {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
 
+// True for a path, relative to its map folder, that the `exclude` rule of stack-sets.json leaves out.
+const isExcluded = (path, { dirs, suffixes }) =>
+  path.split('/').slice(0, -1).some((segment) => dirs.includes(segment)) || suffixes.some((suffix) => path.endsWith(suffix));
+
 // {entries: [{src, dest, mode, blob}], skipped: [dir]}: every file of the commit that the map
-// installs, and each `existingOnly` folder that is missing, whose files are left out.
-export function planInstall(d, { source, sha, kanonOnly = false }) {
-  const map = installMap(d, { kanonOnly });
+// installs, and each `existingOnly` folder that is missing, whose files are left out. A map entry may
+// carry `exclude` and `required` (it must get a file). With `within`, every map folder must resolve inside it.
+export function planInstall(d, { source, sha, kanonOnly = false, map = installMap(d, { kanonOnly }), within }) {
   for (const { dir } of map) {
     if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`${dir} is a symlink; refusing to write through it`);
   }
@@ -153,7 +176,13 @@ export function planInstall(d, { source, sha, kanonOnly = false }) {
     .filter((t) => t.existingOnly && !lstatSync(t.dir, { throwIfNoEntry: false })?.isDirectory())
     .map((t) => t.dir);
   const realRoots = new Map(map.map(({ dir }) => [dir, realPathOfNearest(dir)]));
+  if (within !== undefined) {
+    for (const [dir, real] of realRoots) {
+      if (!isInside(within, real)) throw new Error(`${dir} resolves outside ${within} through a symlink; refusing to write through it`);
+    }
+  }
   const checkedDirs = new Set();
+  const filled = new Set();
   const listing = d.git(['-C', source, 'ls-tree', '-r', '-z', sha]).toString('utf8');
   const entries = [];
   for (const rec of listing.split('\0')) {
@@ -161,7 +190,8 @@ export function planInstall(d, { source, sha, kanonOnly = false }) {
     const m = /^(\d+) (\w+) (\w+)\t(.*)$/s.exec(rec);
     if (!m) throw new Error(`cannot parse ls-tree entry: ${rec}`);
     const [, mode, type, blob, src] = m;
-    const targets = map.filter((t) => (t.file ? src === t.file : src.startsWith(t.prefix)) && !skipped.includes(t.dir));
+    const targets = map.filter((t) => (t.file ? src === t.file : src.startsWith(t.prefix)) && !skipped.includes(t.dir)
+      && !(t.exclude && isExcluded(src.slice(t.prefix.length), t.exclude)));
     if (!targets.length) continue;
     if (type !== 'blob' || (mode !== '100644' && mode !== '100755')) {
       throw new Error(`${src} is a ${type} with mode ${mode}; only regular files install`);
@@ -176,8 +206,11 @@ export function planInstall(d, { source, sha, kanonOnly = false }) {
         checkedDirs.add(destDir);
       }
       entries.push({ src, dest, mode, blob });
+      filled.add(target);
     }
   }
+  const empty = map.find((t) => t.required && !filled.has(t));
+  if (empty) throw new Error(`${empty.prefix} has no files at ${sha}`);
   if (!entries.length) throw new Error(`${sha} has no files to install`);
   return { entries, skipped };
 }
@@ -232,11 +265,31 @@ function removeRefusal(d) {
   return [path];
 }
 
+const resolveSha = (d, source, target) => d.git(['-C', source, 'rev-parse', '--verify', `${target}^{commit}`]).toString('utf8').trim();
+
+// The ref to install: the given one, or origin/main after a fetch.
+function fetchTarget(d, { source, ref }) {
+  if (ref !== undefined) return { target: ref, fetched: false };
+  d.git(['-C', source, 'fetch', '-q', 'origin']);
+  return { target: DEFAULT_REF, fetched: true };
+}
+
+// Every blob is read before the first write, so a git failure leaves the install untouched.
+const readBlobs = (d, source, entries) => entries.map((e) => ({ e, bytes: d.git(['-C', source, 'cat-file', 'blob', e.blob]) }));
+
+// Returns the paths that changed.
+function writeItems(items) {
+  const changed = [];
+  for (const { e, bytes } of items) {
+    if (syncFile(e.dest, bytes, e.mode === '100755')) changed.push(e.dest);
+  }
+  return changed;
+}
+
 // -> {status: 'refused', locks, refusalFile}
 //  | {status: 'installed', sha, changed: [dest paths], skipped: [dirs], removed: [paths], kanonOnly?: true}
 // `removed` lists the moved files and, on a full install, a deleted .install-refused.
 export function install(d, { source, ref, kanonOnly = false }) {
-  const resolveSha = (target) => d.git(['-C', source, 'rev-parse', '--verify', `${target}^{commit}`]).toString('utf8').trim();
   // `wanted` is a function so the sha is only looked up when a refusal needs it.
   const refusal = (wanted, fetched) => {
     if (kanonOnly) return undefined;
@@ -247,39 +300,73 @@ export function install(d, { source, ref, kanonOnly = false }) {
   // The first check runs before any fetch, so `wanted` is what the checkout already has for the ref, or null.
   const first = refusal(() => {
     try {
-      return resolveSha(ref ?? DEFAULT_REF);
+      return resolveSha(d, source, ref ?? DEFAULT_REF);
     } catch {
       return null;
     }
   }, false);
   if (first) return first;
-  let target = ref;
-  let fetched = false;
-  if (target === undefined) {
-    d.git(['-C', source, 'fetch', '-q', 'origin']);
-    fetched = true;
-    target = DEFAULT_REF;
-  }
-  const sha = resolveSha(target);
+  const { target, fetched } = fetchTarget(d, { source, ref });
+  const sha = resolveSha(d, source, target);
   const second = refusal(() => sha, fetched);
   if (second) return second;
   const { entries, skipped } = planInstall(d, { source, sha, kanonOnly });
-  // Every blob is read before the first write, so a git failure leaves the install untouched.
   // install.mjs is written after every other file: the new one imports exports that only the new
   // pick-up.mjs has, so a failure between the two writes must not leave a new installer on old scripts.
-  const items = entries
-    .map((e) => ({ e, bytes: d.git(['-C', source, 'cat-file', 'blob', e.blob]) }))
+  const items = readBlobs(d, source, entries)
     .concat(KANON_AUDIT_SKILLS.map((name) => ({ e: { src: '', dest: join(d.skillsDir, name, '.installed-sha'), mode: '100644' }, bytes: Buffer.from(`${sha}\n`) })))
     .sort((a, b) => (a.e.src === INSTALLER_SRC) - (b.e.src === INSTALLER_SRC));
-  const changed = [];
-  for (const { e, bytes } of items) {
-    if (syncFile(e.dest, bytes, e.mode === '100755')) changed.push(e.dest);
-  }
+  const changed = writeItems(items);
   const removed = removeMoved(d);
   if (kanonOnly) return { status: 'installed', sha, changed, skipped, removed, kanonOnly: true };
   if (syncFile(shaFile(d), Buffer.from(`${sha}\n`), false)) changed.push(shaFile(d));
   removed.push(...removeRefusal(d));
   return { status: 'installed', sha, changed, skipped, removed };
+}
+
+// ---------- project install ----------
+
+function readManifest(path) {
+  if (!existsSync(path)) return null;
+  const text = readFileSync(path, 'utf8');
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new UsageError(`${path} is not valid JSON: ${e.message}`);
+  }
+}
+
+// The one stack the project's manifests show. The package.json rule is step 2 of kanon/kanon-pr-audit/SKILL.md.
+function detectStack(project, stacks) {
+  const composer = readManifest(join(project, 'composer.json'))?.require ?? {};
+  const pkg = readManifest(join(project, 'package.json'));
+  const found = [];
+  if (Object.hasOwn(composer, 'laravel/framework')) found.push('laravel');
+  if (Object.hasOwn(composer, 'symfony/framework-bundle')) found.push('symfony');
+  if (['dependencies', 'devDependencies', 'optionalDependencies'].some((key) => Object.hasOwn(pkg?.[key] ?? {}, 'next'))) found.push('nextjs');
+  if (found.length === 1) return found[0];
+  const what = found.length ? `found ${found.join(' and ')}` : 'no stack found';
+  throw new UsageError(`${what} in ${project}; pass --stack ${Object.keys(stacks).join('|')}`);
+}
+
+// -> {status: 'installed', sha, project, stack | standardsDiscovery: true, changed: [dest paths], skipped: [], removed: []}
+export function installProject(d, { source, ref, project, stack, standardsDiscovery }) {
+  if (!statSync(project, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`--project is not a directory: ${project}`);
+  const skillsDir = join(project, '.claude', 'skills');
+  if (realPathOfNearest(skillsDir) === realPathOfNearest(resolve(d.skillsDir))) {
+    throw new UsageError(`${skillsDir} is the global skills folder; --project takes a project folder`);
+  }
+  const sets = stackSets();
+  const chosen = standardsDiscovery ? { standardsDiscovery: true } : { stack: stack ?? detectStack(project, sets.stacks) };
+  const folders = standardsDiscovery ? sets.standardsDiscovery.skills : setFolders(sets.stacks, chosen.stack);
+  const map = [
+    ...folders.map((name) => ({ prefix: `kanon/${name}/`, dir: join(skillsDir, name) })),
+    ...(standardsDiscovery ? snapshotMap(skillsDir, sets.standardsDiscovery.snapshot) : []),
+  ].map((t) => ({ ...t, exclude: sets.exclude, required: true }));
+  const sha = resolveSha(d, source, fetchTarget(d, { source, ref }).target);
+  const { entries } = planInstall(d, { source, sha, map, within: realpathSync(project) });
+  const changed = writeItems(readBlobs(d, source, entries));
+  return { status: 'installed', sha, project, ...chosen, changed, skipped: [], removed: [] };
 }
 
 // ---------- CLI ----------
@@ -294,17 +381,30 @@ export function parseArgs(argv) {
     };
     if (f === '--kanon-only') o.kanonOnly = true;
     else if (f === '--source') o.source = resolve(val());
+    else if (f === '--project') {
+      const dir = val();
+      if (!dir) throw new UsageError('--project needs a value');
+      o.project = resolve(dir);
+    }
+    else if (f === '--stack') o.stack = val();
+    else if (f === '--standards-discovery') o.standardsDiscovery = true;
     else if (f === '--ref') {
       o.ref = val();
       if (!o.ref || o.ref.startsWith('-')) throw new UsageError(`bad ref: ${o.ref}`);
     } else throw new UsageError(`unknown flag: ${f}`);
   }
   if (!o.source) throw new UsageError('--source is required');
+  for (const [key, flag] of [['stack', '--stack'], ['standardsDiscovery', '--standards-discovery']]) {
+    if (o[key] !== undefined && o.project === undefined) throw new UsageError(`${flag} needs --project`);
+  }
+  if (o.stack !== undefined && o.standardsDiscovery) throw new UsageError('--stack cannot be combined with --standards-discovery');
+  if (o.project !== undefined && o.kanonOnly) throw new UsageError('--project cannot be combined with --kanon-only');
   return o;
 }
 
 export function main(argv, d = makeDeps()) {
-  return install(d, parseArgs(argv));
+  const o = parseArgs(argv);
+  return o.project === undefined ? install(d, o) : installProject(d, o);
 }
 
 // argv[1] may be a symlink; import.meta.url is already the real path.

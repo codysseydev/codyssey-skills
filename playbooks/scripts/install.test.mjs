@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FACTORY_SKILLS, FACTORY_TASKS, KANON_SKILLS, MOVED_FILES, install, makeDeps, parseArgs } from './install.mjs';
+import * as installer from './install.mjs';
 
 // Everything the tests create lives under this one folder, which is deleted at the end. Leaked
 // per-test folders had piled up in $TMPDIR and slowed mkdtemp and git there.
@@ -923,4 +924,286 @@ test('a symlinked laravel-kanon/references folder is not deleted through', () =>
   assert.deepEqual(out.removed, []);
   assert.equal(read(elsewhere, 'php-core.md'), 'precious\n');
   assert.equal(read(elsewhere, 'reliability.md'), 'precious\n');
+});
+
+// ---------- --project ----------
+
+const SETS_FILE = join(dirname(SCRIPT), 'stack-sets.json');
+const LARAVEL_SET = ['core-kanon', 'kanon-pr-audit', 'laravel-kanon', 'php-kanon'];
+const SYMFONY_SET = ['core-kanon', 'kanon-pr-audit', 'php-kanon', 'symfony-kanon'];
+const NEXTJS_SET = ['core-kanon', 'kanon-pr-audit', 'nextjs-kanon', 'nextjs-kanon-audit'];
+const LARAVEL_JSON = JSON.stringify({ require: { 'laravel/framework': '^12.0' } });
+const NEXT_JSON = JSON.stringify({ dependencies: { next: '16.0.0' } });
+const LEFT_OUT = [
+  'kanon-pr-audit/scripts/findings.test.mjs',
+  'kanon-pr-audit/scripts/fixtures/plain-php/composer.json',
+  'kanon-pr-audit/scripts/fixtures/plain-php/src/Clock.php',
+];
+
+// The base fixture plus the files a project copy and the snapshot need, committed in the source checkout.
+function projectFixture() {
+  const f = fixture();
+  commit(f.source, [
+    ['kanon/laravel-kanon/references/laravel.md', 'laravel v1\n'],
+    ['kanon/kanon-pr-audit/scripts/findings.mjs', 'findings v1\n'],
+    ['kanon/php-kanon/references/tests', 'a file called tests\n'],
+    ['kanon/standards-discovery/tests/test_x.py', 'test v1\n'],
+    ...LEFT_OUT.map((path) => [`kanon/${path}`, 'left out\n']),
+  ], 'project files');
+  return f;
+}
+
+// A project dir with the given manifests. It sits under a tests/ folder, which must not count as one to leave out.
+function projectDir(f, files = {}) {
+  const dir = join(mkdtempSync(join(f.root, 'p-')), 'tests', 'app');
+  mkdirSync(dir, { recursive: true });
+  for (const [path, content] of Object.entries(files)) put(dir, path, content);
+  return dir;
+}
+
+const runProject = (f, dir, ...args) => f.run('--source', f.source, '--ref', 'HEAD', '--project', dir, ...args);
+const skillsOf = (dir) => join(dir, '.claude', 'skills');
+const folders = (dir) => readdirSync(skillsOf(dir)).sort();
+
+test('--project installs the set of the detected stack, and --stack overrides it', () => {
+  const f = projectFixture();
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const { code, out, stderr } = runProject(f, dir);
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(folders(dir), LARAVEL_SET);
+  assert.equal(read(skillsOf(dir), 'laravel-kanon/SKILL.md'), 'laravel-kanon v1\n');
+  assert.equal(read(skillsOf(dir), 'kanon-pr-audit/scripts/findings.mjs'), 'findings v1\n');
+  assert.deepEqual(out, {
+    status: 'installed', sha: git(f.source, 'rev-parse', 'HEAD'), project: dir, stack: 'laravel',
+    changed: out.changed, skipped: [], removed: [],
+  });
+  assert.deepEqual([...out.changed].sort(), listFiles(skillsOf(dir)).map((p) => join(skillsOf(dir), p)));
+
+  const other = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const symfony = runProject(f, other, '--stack', 'symfony');
+  assert.equal(symfony.code, 0, symfony.stderr);
+  assert.equal(symfony.out.stack, 'symfony');
+  assert.deepEqual(folders(other), SYMFONY_SET);
+});
+
+test('--project detects symfony from composer.json and nextjs from any of the three dependency keys', () => {
+  const f = projectFixture();
+  const cases = [
+    [{ 'composer.json': JSON.stringify({ require: { 'symfony/framework-bundle': '*' } }) }, SYMFONY_SET],
+    [{ 'package.json': NEXT_JSON }, NEXTJS_SET],
+    [{ 'package.json': JSON.stringify({ devDependencies: { next: '1' } }) }, NEXTJS_SET],
+    [{ 'package.json': JSON.stringify({ optionalDependencies: { next: '1' } }), 'composer.json': '{}' }, NEXTJS_SET],
+  ];
+  for (const [files, set] of cases) {
+    const dir = projectDir(f, files);
+    const { code, stderr } = runProject(f, dir);
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(folders(dir), set);
+  }
+});
+
+test('--project with no stack, two stacks or a broken manifest is a usage error that writes nothing', () => {
+  const f = projectFixture();
+  const cases = [
+    [{}, /no stack found.*--stack laravel\|symfony\|nextjs/],
+    [{ 'composer.json': 'null', 'package.json': '{}' }, /no stack found/],
+    [{ 'package.json': JSON.stringify({ peerDependencies: { next: '1' } }) }, /no stack found/],
+    [{ 'composer.json': LARAVEL_JSON, 'package.json': NEXT_JSON }, /laravel and nextjs.*--stack/],
+    [{ 'composer.json': JSON.stringify({ require: { 'laravel/framework': '1', 'symfony/framework-bundle': '1' } }) }, /laravel and symfony.*--stack/],
+    [{ 'composer.json': '{nope' }, /composer\.json is not valid JSON/],
+    [{ 'composer.json': LARAVEL_JSON, 'package.json': '{nope' }, /package\.json is not valid JSON/],
+  ];
+  for (const [files, message] of cases) {
+    const dir = projectDir(f, files);
+    const { code, stderr } = runProject(f, dir);
+    assert.equal(code, 2, stderr);
+    assert.match(stderr, message);
+    assert.ok(!existsSync(join(dir, '.claude')), stderr);
+  }
+  const broken = projectDir(f, { 'composer.json': '{nope' });
+  assert.equal(runProject(f, broken, '--stack', 'laravel').code, 0, '--stack does not read the manifests');
+});
+
+test('--project flag usage errors exit 2 and write nothing', () => {
+  const f = projectFixture();
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const cases = [
+    [['--stack', 'laravel'], /--stack needs --project/],
+    [['--standards-discovery'], /--standards-discovery needs --project/],
+    [['--project', dir, '--stack', 'laravel', '--standards-discovery'], /--stack cannot be combined with --standards-discovery/],
+    [['--project', dir, '--kanon-only'], /--project cannot be combined with --kanon-only/],
+    [['--project', join(dir, 'missing')], /not a directory/],
+    [['--project', join(dir, 'composer.json')], /not a directory/],
+    [['--project'], /--project needs a value/],
+    [['--project', ''], /--project needs a value/],
+    [['--project', dir, '--stack', 'constructor'], /unknown stack: constructor \(known: laravel, symfony, nextjs\)/],
+  ];
+  for (const [args, message] of cases) {
+    const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD', ...args);
+    assert.equal(code, 2, `${args.join(' ')}: ${stderr}`);
+    assert.match(stderr, message);
+  }
+  assert.deepEqual(listFiles(dir), ['composer.json']);
+  nothingWritten(f);
+});
+
+test('--standards-discovery installs only that skill and its snapshot, with no stack detection', () => {
+  const f = projectFixture();
+  commit(f.source, [['kanon/nextjs-kanon/references/nextjs.md', 'nextjs v2\n']], 'v2');
+  const dir = projectDir(f);
+  const { code, out, stderr } = runProject(f, dir, '--standards-discovery');
+  assert.equal(code, 0, stderr);
+  assert.equal(out.standardsDiscovery, true);
+  assert.ok(!('stack' in out));
+  assert.deepEqual(folders(dir), ['standards-discovery']);
+  assert.equal(read(skillsOf(dir), 'standards-discovery/kanon/catalog/families.json'), 'families v1\n');
+  assert.equal(read(skillsOf(dir), 'standards-discovery/kanon/nextjs-kanon/references/nextjs.md'), 'nextjs v2\n');
+  assert.equal(read(skillsOf(dir), 'standards-discovery/scripts/check-policy.py'), 'check-policy v1\n');
+  assert.ok(!existsSync(join(skillsOf(dir), 'standards-discovery/tests')));
+});
+
+test('--project leaves out tests and fixtures, the global install still copies them', () => {
+  const f = projectFixture();
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  assert.equal(runProject(f, dir).code, 0);
+  for (const path of LEFT_OUT) assert.ok(!existsSync(join(skillsOf(dir), path)), path);
+  assert.ok(!existsSync(join(skillsOf(dir), 'kanon-pr-audit/scripts/fixtures')));
+  assert.equal(read(skillsOf(dir), 'php-kanon/references/tests'), 'a file called tests\n');
+  assert.equal(f.run('--source', f.source, '--ref', 'HEAD').code, 0);
+  for (const path of LEFT_OUT) assert.equal(read(f.skillsDir, path), 'left out\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/tests/test_x.py'), 'test v1\n');
+});
+
+test('--project ignores claim locks and writes nothing but the skills folder of the project', () => {
+  const f = projectFixture();
+  writeLock(f.home, 'o-r-1', Date.now());
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const { code, stderr } = runProject(f, dir);
+  assert.equal(code, 0, stderr);
+  nothingWritten(f);
+  assert.deepEqual(listFiles(f.home), ['locks/o-r-1/claim.json']);
+  const written = listFiles(dir).filter((p) => p !== 'composer.json');
+  assert.ok(written.length);
+  assert.deepEqual(written.filter((p) => !p.startsWith('.claude/skills/')), []);
+  assert.deepEqual(written.filter((p) => /\.installed-sha$|\.install-refused$|\.tmp$/.test(p)), []);
+});
+
+test('a --project rerun changes nothing, and after a new commit only the changed file', () => {
+  const f = projectFixture();
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  assert.equal(runProject(f, dir).code, 0);
+  const old = new Date('2020-01-01T00:00:00Z');
+  const files = listFiles(skillsOf(dir)).map((p) => join(skillsOf(dir), p));
+  for (const file of files) utimesSync(file, old, old);
+  const again = runProject(f, dir);
+  assert.equal(again.code, 0);
+  assert.deepEqual(again.out.changed, []);
+  for (const file of files) assert.equal(statSync(file).mtimeMs, old.getTime(), file);
+
+  commit(f.source, [['kanon/core-kanon/SKILL.md', 'core-kanon v2\n']], 'v2');
+  const changed = join(skillsOf(dir), 'core-kanon/SKILL.md');
+  assert.deepEqual(runProject(f, dir).out.changed, [changed]);
+  assert.equal(read(changed), 'core-kanon v2\n');
+  for (const file of files.filter((p) => p !== changed)) assert.equal(statSync(file).mtimeMs, old.getTime(), file);
+});
+
+test('--project refuses a .claude or skills folder that leads out of the project', () => {
+  const f = projectFixture();
+  for (const link of ['.claude', '.claude/skills', '.claude/skills/core-kanon']) {
+    const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+    const outside = mkdtempSync(join(f.root, 'outside-'));
+    mkdirSync(dirname(join(dir, link)), { recursive: true });
+    symlinkSync(outside, join(dir, link));
+    const { code, stderr } = runProject(f, dir);
+    assert.equal(code, 1, `${link}: ${stderr}`);
+    assert.match(stderr, /symlink|outside/);
+    assert.deepEqual(readdirSync(outside), [], link);
+    assert.deepEqual(listFiles(dir).filter((p) => p.endsWith('SKILL.md')), [], link);
+  }
+  const real = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const linked = join(f.root, 'linked-project');
+  symlinkSync(real, linked);
+  const { code, stderr } = runProject(f, linked);
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(folders(real), LARAVEL_SET);
+});
+
+test('--project refuses when its skills folder is the global one', () => {
+  const f = projectFixture();
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  // As with `--project ~`: the global skills dir is <dir>/.claude/skills, here reached through a symlink.
+  mkdirSync(skillsOf(dir), { recursive: true });
+  rmSync(f.skillsDir, { recursive: true });
+  symlinkSync(skillsOf(dir), f.skillsDir);
+  const { code, stderr } = runProject(f, dir);
+  assert.equal(code, 2, stderr);
+  assert.match(stderr, /global skills folder/);
+  assert.deepEqual(readdirSync(skillsOf(dir)), []);
+  // The same when the folder does not exist yet and FACTORY_SKILLS_DIR names it outright.
+  const fresh = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const d = { ...depsWith(f, (args, real) => real(args)), skillsDir: skillsOf(fresh) };
+  assert.throws(() => installer.installProject(d, { source: f.source, ref: 'HEAD', project: fresh }), /global skills folder/);
+  assert.ok(!existsSync(join(fresh, '.claude')));
+});
+
+test('a set folder or snapshot path with no files at the commit exits 1, names it and writes nothing', () => {
+  const f = projectFixture();
+  git(f.source, 'rm', '-q', '-r', 'kanon/php-kanon', 'kanon/laravel-kanon/references');
+  git(f.source, 'commit', '-q', '-m', 'drop folders');
+  const sha = git(f.source, 'rev-parse', 'HEAD');
+  for (const [args, missing] of [[[], 'kanon/php-kanon'], [['--standards-discovery'], 'kanon/laravel-kanon/references']]) {
+    const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+    const { code, stderr } = runProject(f, dir, ...args);
+    assert.equal(code, 1, stderr);
+    assert.ok(stderr.includes(missing) && stderr.includes(sha), stderr);
+    assert.ok(!existsSync(join(dir, '.claude')), stderr);
+  }
+});
+
+test('setFolders follows extends, keeps order, drops duplicates and refuses an unknown stack', () => {
+  const stacks = {
+    base: { skills: ['a', 'b'], siblings: ['c'] },
+    pack: { extends: 'base', skills: ['d', 'a'] },
+    top: { extends: 'pack', siblings: ['c', 'e'] },
+  };
+  assert.deepEqual(installer.setFolders(stacks, 'base'), ['a', 'b', 'c']);
+  assert.deepEqual(installer.setFolders(stacks, 'top'), ['a', 'b', 'c', 'd', 'e']);
+  assert.throws(() => installer.setFolders(stacks, 'nope'), /unknown stack: nope \(known: base, pack, top\)/);
+});
+
+test('every folder and snapshot path in stack-sets.json exists in this repo', () => {
+  const sets = JSON.parse(readFileSync(SETS_FILE, 'utf8'));
+  const names = [...Object.keys(sets.stacks).flatMap((s) => installer.setFolders(sets.stacks, s)), ...sets.standardsDiscovery.skills];
+  for (const name of names) {
+    assert.ok(existsSync(join(REPO, 'kanon', name, 'SKILL.md')), name);
+    assert.ok(KANON_SKILLS.includes(name), name);
+  }
+  for (const path of sets.standardsDiscovery.snapshot) assert.ok(existsSync(join(REPO, 'kanon', path)), path);
+});
+
+// The references kanon/kanon-pr-audit/SKILL.md step 5 passes for each framework, below the installed skills folder.
+const AUDIT_REFERENCES = {
+  laravel: ['core-kanon/references', 'php-kanon/references', 'laravel-kanon/references'],
+  symfony: ['core-kanon/references', 'php-kanon/references', 'symfony-kanon/references'],
+  nextjs: ['core-kanon/references', 'nextjs-kanon/references', 'nextjs-kanon/references/add-ons', 'nextjs-kanon/references/overlays'],
+};
+
+test('the audit script runs from each installed set of this repo', () => {
+  const f = fixture();
+  const sha = git(REPO, 'rev-parse', 'HEAD');
+  for (const [stack, references] of Object.entries(AUDIT_REFERENCES)) {
+    const dir = projectDir(f);
+    const installed = f.run('--source', REPO, '--ref', 'HEAD', '--project', dir, '--stack', stack);
+    assert.equal(installed.code, 0, installed.stderr);
+    const out = mkdtempSync(join(f.root, 'audit-'));
+    writeFileSync(join(out, 'auditor.jsonl'), '');
+    const r = spawnSync('node', [
+      join(skillsOf(dir), 'kanon-pr-audit/scripts/findings.mjs'), '--framework', stack,
+      ...references.flatMap((p) => ['--references', join(skillsOf(dir), p)]),
+      '--families', 'none', '--base', sha, '--head', sha, '--repo', REPO,
+      '--input', join(out, 'auditor.jsonl'), '--out-json', join(out, 'findings.json'), '--out-report', join(out, 'report.md'),
+    ], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `${stack}: ${r.stderr}`);
+    assert.ok(existsSync(join(out, 'findings.json')), stack);
+  }
 });

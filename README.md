@@ -257,7 +257,9 @@ factory is disarmed; it claims nothing. The install script writes them into the 
 
 Copy a skill folder into `.claude/skills/` in your project, or into `~/.claude/skills/` to
 use it in every project. Install `laravel-kanon`, `core-kanon`, `php-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`,
-`kanon-drift` and `kanon-explain` side by side, and `nextjs-kanon`, `core-kanon` and `nextjs-kanon-audit` side by side.
+`kanon-drift` and `kanon-explain` side by side, and `nextjs-kanon`, `core-kanon`, `kanon-pr-audit` and `nextjs-kanon-audit` side by side.
+For one stack in one project, the install script does this for you: see
+[Install a stack's skills into one project](#install-a-stacks-skills-into-one-project).
 Install `symfony-kanon` next to `php-kanon` too, because it reads files from
 `php-kanon`'s `references/` folder.
 Install `typescript-kanon` next to `core-kanon`. `node-kanon` and, once #273 lands, `nextjs-kanon` read
@@ -327,6 +329,49 @@ For unattended runs:
   knows the new targets. Then check that the three `~/.claude/scheduled-tasks/*/SKILL.md` files
   changed. From then on the prompts install themselves.
 - `mkdir -p ~/.factory && touch ~/.factory/armed` arms it. `rm ~/.factory/armed` disarms it.
+
+### Install a stack's skills into one project
+
+`--project <dir>` copies one stack's Kanon skills into `<dir>/.claude/skills/`. Run it from a
+checkout of this repo:
+
+```
+node playbooks/scripts/install.mjs --source . --project <dir>
+node playbooks/scripts/install.mjs --source . --project <dir> --stack symfony
+```
+
+The stack comes from the project: `laravel/framework` or `symfony/framework-bundle` in the
+`require` of `composer.json`, or `next` in the `dependencies`, `devDependencies` or
+`optionalDependencies` of `package.json`. When the script finds none, or more than one, it stops
+and asks for `--stack laravel|symfony|nextjs`, which also overrides what it would detect.
+
+| Stack | Folders it installs |
+|---|---|
+| `laravel` | `laravel-kanon`, `kanon-pr-audit`, `core-kanon`, `php-kanon` |
+| `symfony` | `symfony-kanon`, `kanon-pr-audit`, `core-kanon`, `php-kanon` |
+| `nextjs` | `nextjs-kanon`, `kanon-pr-audit`, `nextjs-kanon-audit`, `core-kanon` |
+
+[`playbooks/scripts/stack-sets.json`](playbooks/scripts/stack-sets.json) is the one list of these
+sets that the install script and the stack templates read. The folders must sit next to each
+other, because the skills read and import each other by sibling path. A project copy leaves out
+`tests/` and `fixtures/` folders and `*.test.mjs` files.
+
+As in the global install, `--project` fetches the checkout's `origin` and reads files from
+`origin/main`, or from `--ref <ref>` without fetching. It writes nothing outside `<dir>` and does
+not wait for claim locks. To update a project, run the same command again. It rewrites the files
+that changed and deletes nothing, so remove by hand a file that a skill has since dropped.
+
+For a client codebase, `--standards-discovery` installs only the `standards-discovery` skill, with
+no stack set and no stack detection:
+
+```
+node playbooks/scripts/install.mjs --source . --project <client brain folder> --standards-discovery
+```
+
+The copy carries a snapshot of the Kanon in `standards-discovery/kanon/`: the rule catalog and
+the reference files that the catalog's paths point at. The skill refuses a Kanon folder inside the
+repo it reads, so install it in the client's brain folder (your notes for that client), not in the
+client repo it will read.
 
 ## License
 
