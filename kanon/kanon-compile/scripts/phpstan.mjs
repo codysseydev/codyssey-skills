@@ -491,14 +491,16 @@ function proveWithCache({ id, entry }, spec, entrySpec, run, others, cache) {
 
 // The items of the active entries in the stack whose PHPStan check is verified. An item identical to one already
 // emitted is dropped, and its ID joins the comment of the one that holds it.
-export function compileStan(catalog, stanSpec, params, stack) {
+export function compileStan(catalog, stanSpec, params, stack, only) {
   const sections = [];
   const emitted = new Map();
   const cores = [];
   const skipped = [];
   const compiled = new Set();
+  const missing = new Map();
   let level;
   for (const id of [...catalog.byTool.PHPStan.keys()].sort()) {
+    if (only && !only.has(id)) continue;
     const { entry, check } = catalog.byTool.PHPStan.get(id);
     const entrySpec = stanSpec.entries[id];
     if (!inStack(stack, entry)) continue;
@@ -510,8 +512,9 @@ export function compileStan(catalog, stanSpec, params, stack) {
       continue;
     }
     if (!entrySpec.disallowed) continue;
-    const { items, missing } = expandStanEntry(entrySpec, params);
-    for (const name of missing) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+    const { items, missing: absent } = expandStanEntry(entrySpec, params);
+    for (const name of absent) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+    if (absent.length > 0) missing.set(id, absent);
     for (const it of items) {
       compiled.add(id);
       const key = JSON.stringify([it.section, emittedItem(it, '', '')]);
@@ -532,6 +535,8 @@ export function compileStan(catalog, stanSpec, params, stack) {
     neon: renderNeon({ groups: { sections, cores }, level }),
     levelNote: level === undefined ? undefined : `note: ${levelNote(cores)} Set it in your phpstan.neon.`,
     skipped,
+    missing,
+    compiled,
     items: sections.length + cores.length,
     checks: compiled.size,
   };

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,10 +64,11 @@ function makeRoot(t, entries, spec, extra = {}) {
   return root;
 }
 
-const cli = (...args) => {
-  const run = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+const cliWith = (spawnOptions, ...args) => {
+  const run = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', ...spawnOptions });
   return { code: run.status, out: run.stdout, err: run.stderr };
 };
+const cli = (...args) => cliWith({}, ...args);
 
 const output = (violating, { census = 1, probe = 0 } = {}) => {
   const details = {};
@@ -2291,4 +2292,355 @@ test('Oxlint compile: the real catalog and spec put TOOLING-005, TOOLING-011 and
   assert.equal(config.rules['typescript/no-unnecessary-condition'], 'error');
   assert.equal(config.rules['typescript/unbound-method'], 'error');
   assert.equal(config.rules['vite-plus/prefer-vite-plus-imports'], 'error');
+});
+
+// ---- --only and --check on phparkitect and phpstan ----------------------------------------------
+
+const VERIFIED = (tool) => [{ tool, coverage: 'c', status: 'verified' }];
+const FINAL = (name) => ({ that: [{ HaveNameMatching: [name] }], should: [{ IsFinal: [] }] });
+const PER = (param, name) => ({ per: param, that: [{ ResideInOneOfTheseNamespaces: ['{item}'] }], should: [{ HaveNameMatching: [name] }] });
+
+const SEL_ARK_ENTRIES = [
+  entry('X-001', 'PHPArkitect', { rule: 'First.', checks: VERIFIED('PHPArkitect') }),
+  entry('X-002', 'PHPArkitect', { rule: 'Twin of one.', checks: VERIFIED('PHPArkitect') }),
+  entry('X-003', 'PHPArkitect', { rule: 'Third.', checks: VERIFIED('PHPArkitect') }),
+  entry('X-004', 'PHPArkitect', { checks: [{ tool: 'PHPArkitect', coverage: 'c', status: 'draft' }] }),
+  entry('X-005', 'PHPArkitect', { checks: VERIFIED('PHPArkitect'), status: 'candidate' }),
+  entry('X-006', 'PHPArkitect', { checks: VERIFIED('PHPArkitect'), scope: 'symfony' }),
+  entry('X-007', 'PHPStan', { checks: VERIFIED('PHPStan') }),
+  entry('X-008', 'PHPArkitect', { rule: 'Per module.', checks: VERIFIED('PHPArkitect') }),
+  entry('X-009', 'PHPArkitect', { rule: 'Two parts.', checks: VERIFIED('PHPArkitect') }),
+  entry('X-010', 'PHPArkitect', { rule: 'Two params.', checks: VERIFIED('PHPArkitect') }),
+];
+const SEL_ARK_SPEC = {
+  params: { modules: 'Modules.', apps: 'Apps.' },
+  entries: {
+    'X-001': { rules: [FINAL('*A')] },
+    'X-002': { rules: [FINAL('*A')] },
+    'X-003': { rules: [FINAL('*C')] },
+    'X-004': { rules: [FINAL('*D')] },
+    'X-005': { rules: [FINAL('*E')] },
+    'X-006': { rules: [FINAL('*F')] },
+    'X-008': { rules: [PER('modules', '*M')] },
+    'X-009': { rules: [FINAL('*N'), PER('apps', '*P')] },
+    'X-010': { rules: [{ that: [{ ResideInOneOfTheseNamespaces: ['{modules}'] }], should: [{ ResideInOneOfTheseNamespaces: ['{apps}'] }] }] },
+  },
+};
+
+const SEL_STAN_ENTRIES = [
+  entry('S-001', 'PHPStan', { rule: 'First.', checks: VERIFIED('PHPStan') }),
+  entry('S-002', 'PHPStan', { rule: 'Twin of one.', checks: VERIFIED('PHPStan') }),
+  entry('S-003', 'PHPStan', { rule: 'Third.', checks: VERIFIED('PHPStan') }),
+  entry('S-004', 'PHPStan', { checks: VERIFIED('PHPStan'), status: 'candidate' }),
+  entry('S-005', 'PHPStan', { checks: VERIFIED('PHPStan'), scope: 'symfony' }),
+  entry('S-006', 'PHPStan', { rule: 'Needs a param.', checks: VERIFIED('PHPStan') }),
+  entry('S-007', 'PHPStan', { checks: [{ tool: 'PHPStan', coverage: 'c', status: 'draft' }] }),
+  entry('S-008', 'PHPArkitect', { checks: VERIFIED('PHPArkitect') }),
+  entry('S-009', 'PHPStan', { rule: 'No spec items.', checks: VERIFIED('PHPStan') }),
+];
+const stanFn = (name) => ({ disallowed: { disallowedFunctionCalls: [{ function: name }] } });
+const SEL_STAN_SPEC = {
+  entries: {
+    'S-001': stanFn('a()'),
+    'S-002': stanFn('a()'),
+    'S-003': stanFn('c()'),
+    'S-004': stanFn('d()'),
+    'S-005': stanFn('e()'),
+    'S-006': { disallowed: { disallowedFunctionCalls: [{ function: 'f()' }], disallowedNamespaces: [{ namespace: ['{ns}'] }] } },
+    'S-007': stanFn('g()'),
+    'S-009': { disallowed: {} },
+  },
+};
+
+function selRoot(t) {
+  const root = makeRoot(t, [...SEL_ARK_ENTRIES, ...SEL_STAN_ENTRIES], SEL_ARK_SPEC, { phpstan: SEL_STAN_SPEC });
+  const params = path.join(root, 'params.json');
+  writeFileSync(params, '{}');
+  return { root, params, ark: path.join(root, 'rules.php'), stan: path.join(root, 'kanon.neon') };
+}
+const idComments = (text) => [...text.matchAll(/^\s*(?:\/\/|#) ([A-Z]+-\d+(?:, [A-Z]+-\d+)*)$/gm)].flatMap((m) => m[1].split(', '));
+const runTool = (r, tool, ids, ...more) => cli(tool, '--stack', 'laravel', '--params', r.params, '--out', tool === 'phpstan' ? r.stan : r.ark, '--root', r.root, ...(ids === undefined ? [] : ['--only', ids]), ...more);
+
+test('--only writes just the named rules, and a merged twin leaks into no comment, because or message', (t) => {
+  const r = selRoot(t);
+  const ark = runTool(r, 'phparkitect', 'X-001,X-003');
+  assert.equal(ark.code, 0, ark.out);
+  const php = readFileSync(r.ark, 'utf8');
+  assert.deepEqual(idComments(php), ['X-001', 'X-003']);
+  assert.doesNotMatch(php, /X-002|\*E|\*F/);
+  assert.match(ark.out, /wrote .*rules\.php: 2 rule\(s\) from 2 check\(s\)/);
+  assert.equal(runTool(r, 'phparkitect', 'X-002').code, 0);
+  assert.deepEqual(idComments(readFileSync(r.ark, 'utf8')), ['X-002']);
+  assert.doesNotMatch(readFileSync(r.ark, 'utf8'), /X-001/);
+
+  const stan = runTool(r, 'phpstan', 'S-001,S-003');
+  assert.equal(stan.code, 0, stan.out);
+  const neon = readFileSync(r.stan, 'utf8');
+  assert.deepEqual(idComments(neon), ['S-001', 'S-003']);
+  assert.doesNotMatch(neon, /S-002/);
+  assert.equal(runTool(r, 'phpstan', 'S-002').code, 0);
+  assert.doesNotMatch(readFileSync(r.stan, 'utf8'), /S-001/);
+});
+
+test('--only with the twin and the original named keeps the merged group, and the order of the IDs does not matter', (t) => {
+  const r = selRoot(t);
+  assert.equal(runTool(r, 'phparkitect', 'X-003,X-002,X-001').code, 0);
+  const first = readFileSync(r.ark, 'utf8');
+  assert.deepEqual(idComments(first), ['X-001', 'X-002', 'X-003']);
+  assert.match(first, /\/\/ X-001, X-002\n/);
+  assert.equal(runTool(r, 'phparkitect', 'X-001,X-002,X-003').code, 0);
+  assert.equal(readFileSync(r.ark, 'utf8'), first);
+  assert.equal(runTool(r, 'phpstan', 'S-003,S-001').code, 0);
+  const neon = readFileSync(r.stan, 'utf8');
+  assert.equal(runTool(r, 'phpstan', 'S-001,S-003').code, 0);
+  assert.equal(readFileSync(r.stan, 'utf8'), neon);
+});
+
+test('--only: every problem of every named ID gets a line, and nothing is written', (t) => {
+  const r = selRoot(t);
+  writeFileSync(r.ark, 'KEEP\n');
+  writeFileSync(r.stan, 'KEEP\n');
+  const ark = runTool(r, 'phparkitect', 'X-001,NOPE-1,X-007,X-004,X-005,X-006,X-008,X-009');
+  assert.equal(ark.code, 1);
+  const lines = ark.out.trim().split('\n');
+  assert.deepEqual(lines, [
+    'NOPE-1: not an ID in the catalog',
+    'X-004: the PHPArkitect check is "draft", not verified',
+    'X-005: the entry is "candidate", not active',
+    'X-006: is outside the laravel stack',
+    'X-007: has no PHPArkitect check',
+    'X-008: no value for parameter "modules"',
+    'X-009: no value for parameter "apps"',
+  ].sort());
+  assert.equal(readFileSync(r.ark, 'utf8'), 'KEEP\n');
+
+  const stan = runTool(r, 'phpstan', 'S-001,S-004,S-005,S-006,S-007,S-008,S-009');
+  assert.equal(stan.code, 1);
+  assert.deepEqual(stan.out.trim().split('\n'), [
+    'S-004: the entry is "candidate", not active',
+    'S-005: is outside the laravel stack',
+    'S-006: no value for parameter "ns"',
+    'S-007: the PHPStan check is "draft", not verified',
+    'S-008: has no PHPStan check',
+    'S-009: compiled to nothing although no parameter is missing',
+  ]);
+  assert.equal(readFileSync(r.stan, 'utf8'), 'KEEP\n');
+});
+
+test('--only: an ID that is both a draft check and not active gets a line for each', (t) => {
+  const entries = [entry('X-001', 'PHPArkitect', { status: 'candidate' })];
+  const root = makeRoot(t, entries, { entries: { 'X-001': { rules: [FINAL('*')] } } });
+  const params = path.join(root, 'p.json');
+  writeFileSync(params, '{}');
+  const run = cli('phparkitect', '--stack', 'laravel', '--params', params, '--out', path.join(root, 'o.php'), '--only', 'X-001', '--root', root);
+  assert.equal(run.code, 1);
+  assert.deepEqual(run.out.trim().split('\n'), ['X-001: the entry is "candidate", not active', 'X-001: the PHPArkitect check is "draft", not verified']);
+});
+
+test('--only: partial params fail, and pass when every value is given, an empty list included', (t) => {
+  const r = selRoot(t);
+  const give = (value) => writeFileSync(r.params, JSON.stringify(value));
+  give({ modules: ['Billing'] });
+  const partial = runTool(r, 'phparkitect', 'X-009');
+  assert.equal(partial.code, 1);
+  assert.match(partial.out, /X-009: no value for parameter "apps"/);
+  assert.equal(existsSync(r.ark), false);
+  give({ modules: ['Billing'], apps: [] });
+  const done = runTool(r, 'phparkitect', 'X-008,X-009');
+  assert.equal(done.code, 0, done.out);
+  assert.match(readFileSync(r.ark, 'utf8'), /HaveNameMatching\('\*N'\)/);
+  give({ ns: ['Evil\\*'] });
+  assert.equal(runTool(r, 'phpstan', 'S-006').code, 0);
+  assert.match(readFileSync(r.stan, 'utf8'), /Evil/);
+});
+
+test('--only: a per list that is empty leaves no rule, and the ID is reported instead of vanishing', (t) => {
+  const r = selRoot(t);
+  writeFileSync(r.params, JSON.stringify({ modules: [] }));
+  const run = runTool(r, 'phparkitect', 'X-008');
+  assert.equal(run.code, 1);
+  assert.equal(run.out.trim(), 'X-008: compiled to nothing although no parameter is missing');
+  assert.equal(existsSync(r.ark), false);
+  writeFileSync(r.params, JSON.stringify({ modules: [], apps: ['Web'] }));
+  assert.equal(runTool(r, 'phparkitect', 'X-009').code, 0);
+});
+
+test('--only "" and --only , name nothing: a usage error for phparkitect and phpstan, prove is unchanged', (t) => {
+  const r = selRoot(t);
+  for (const tool of ['phparkitect', 'phpstan']) {
+    for (const value of ['', ',']) {
+      const run = runTool(r, tool, value);
+      assert.equal(run.code, 2, `${tool} "${value}"`);
+      assert.match(run.err, /usage: compile\.mjs/);
+    }
+  }
+  assert.equal(existsSync(r.ark), false);
+  assert.equal(existsSync(r.stan), false);
+  assert.notEqual(cli('prove', '--only', '', '--root', r.root).code, 2);
+});
+
+test('deptrac and oxlint reject --only and --check with the usage error', (t) => {
+  const r = selRoot(t);
+  const out = path.join(r.root, 'x');
+  for (const extra of [['--only', 'X-001'], ['--check']]) {
+    const dep = cli('deptrac', '--stack', 'laravel', '--params', r.params, '--out', out, '--root', r.root, ...extra);
+    assert.equal(dep.code, 2, extra.join(' '));
+    assert.match(dep.err, /usage: compile\.mjs/);
+    const ox = cli('oxlint', '--stack', 'nextjs', '--out', out, '--root', r.root, ...extra);
+    assert.equal(ox.code, 2, extra.join(' '));
+  }
+  assert.equal(existsSync(out), false);
+});
+
+const snapshot = (file) => ({ text: readFileSync(file, 'utf8'), mtime: statSync(file).mtimeMs });
+
+test('--check: a fresh file exits 0, an edited one exits 1 with the first differing line, a missing one is not created', (t) => {
+  const r = selRoot(t);
+  for (const [tool, file, ids] of [['phparkitect', r.ark, 'X-001,X-003'], ['phpstan', r.stan, 'S-001,S-003']]) {
+    for (const only of [ids, undefined]) {
+      assert.equal(runTool(r, tool, only).code, 0);
+      const before = snapshot(file);
+      const fresh = runTool(r, tool, only, '--check');
+      assert.equal(fresh.code, 0, fresh.out);
+      assert.match(fresh.out, new RegExp(`${path.basename(file).replace('.', '\\.')} is current: \\d+ (rule|item)\\(s\\) from \\d+ check\\(s\\)`));
+      assert.deepEqual(snapshot(file), before);
+
+      const lines = before.text.split('\n');
+      lines[5] += ' edited';
+      writeFileSync(file, lines.join('\n'));
+      const edited = snapshot(file);
+      const stale = runTool(r, tool, only, '--check');
+      assert.equal(stale.code, 1);
+      assert.match(stale.out, /is not current: line 6 differs/);
+      assert.match(stale.out, /without --check/);
+      assert.deepEqual(snapshot(file), edited);
+
+      rmSync(file);
+      const missing = runTool(r, tool, only, '--check');
+      assert.equal(missing.code, 1);
+      assert.match(missing.out, /does not exist: running the same command without --check writes it/);
+      assert.doesNotMatch(missing.out + missing.err, /ENOENT/);
+      assert.equal(existsSync(file), false);
+    }
+  }
+});
+
+test('--check: a longer or shorter file differs at the first extra line, and compile problems exit 1 without touching the file', (t) => {
+  const r = selRoot(t);
+  assert.equal(runTool(r, 'phparkitect', 'X-001').code, 0);
+  const text = readFileSync(r.ark, 'utf8');
+  writeFileSync(r.ark, `${text}// extra\n`);
+  const longer = runTool(r, 'phparkitect', 'X-001', '--check');
+  assert.equal(longer.code, 1);
+  assert.match(longer.out, new RegExp(`line ${text.split('\n').length} differs`));
+  const before = snapshot(r.ark);
+  const bad = runTool(r, 'phparkitect', 'X-001,NOPE-1', '--check');
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /NOPE-1: not an ID in the catalog/);
+  assert.deepEqual(snapshot(r.ark), before);
+});
+
+test('the same command gives the same bytes from another cwd, another TZ and LANG, and a copied root at another path', (t) => {
+  const r = selRoot(t);
+  const copy = mkdtempSync(path.join(tmpdir(), 'kanon-compile-copy-'));
+  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  cpSync(r.root, path.join(copy, 'elsewhere', 'deeper'), { recursive: true });
+  const moved = path.join(copy, 'elsewhere', 'deeper');
+  const variants = [
+    [{}, r.root],
+    [{ cwd: tmpdir() }, r.root],
+    [{ env: { ...process.env, TZ: 'Pacific/Kiritimati', LANG: 'tr_TR.UTF-8', LC_ALL: 'tr_TR.UTF-8' } }, r.root],
+    [{ cwd: moved }, moved],
+  ];
+  for (const tool of ['phparkitect', 'phpstan']) {
+    const only = tool === 'phpstan' ? 'S-001,S-003' : 'X-003,X-001';
+    const texts = variants.map(([spawnOptions, root], i) => {
+      const out = path.join(root, `variant-${tool}-${i}`);
+      const run = cliWith(spawnOptions, tool, '--stack', 'laravel', '--params', path.join(root, 'params.json'), '--out', out, '--only', only, '--root', root);
+      assert.equal(run.code, 0, run.out);
+      return readFileSync(out, 'utf8');
+    });
+    for (const text of texts) {
+      assert.equal(text, texts[0], tool);
+      assert.doesNotMatch(text, /\/private\/|\/tmp\/|\/var\/|\/Users\/|\d{4}-\d{2}-\d{2}/);
+    }
+  }
+});
+
+// The issue's four lists, run on the real catalog with no params.
+const ISSUE_LISTS = [
+  ['phparkitect', 'laravel', ['ARCH-014', 'INT-008', 'MD-010']],
+  ['phpstan', 'laravel', ['AUTH-004', 'HTTP-009', 'INT-011', 'MD-032', 'PERS-007']],
+  ['phparkitect', 'symfony', ['SYM-016', 'SYM-018', 'SYM-030', 'SYM-032', 'SYM-036', 'SYM-067', 'SYM-083']],
+  ['phpstan', 'symfony', ['SYM-059', 'SYM-060', 'SYM-096', 'SYM-098']],
+];
+for (const [tool, stack, ids] of ISSUE_LISTS) {
+  test(`the real catalog: ${stack} ${tool} --only the issue's list writes exactly those IDs`, (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-issue-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const params = path.join(dir, 'params.json');
+    const out = path.join(dir, 'out');
+    writeFileSync(params, '{}');
+    const run = cli(tool, '--stack', stack, '--params', params, '--out', out, '--only', ids.join(','), '--root', repoRoot);
+    assert.equal(run.code, 0, run.out);
+    assert.deepEqual([...new Set(idComments(readFileSync(out, 'utf8')))].sort(), ids);
+    assert.equal(cli(tool, '--stack', stack, '--params', params, '--out', out, '--only', [...ids].reverse().join(','), '--check', '--root', repoRoot).code, 0);
+  });
+}
+
+test('--only on a core check writes its comment only and prints the level note, with and without --check', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-core-'));
+  try {
+    const params = path.join(dir, 'params.json');
+    const out = path.join(dir, 'kanon.neon');
+    writeFileSync(params, '{}');
+    const args = ['phpstan', '--stack', 'laravel', '--params', params, '--out', out, '--only', 'MD-033', '--root', repoRoot];
+    const written = cli(...args);
+    assert.equal(written.code, 0, written.out);
+    assert.match(written.out, /^note: MD-033 need PHPStan level 6 or higher\./m);
+    const neon = readFileSync(out, 'utf8');
+    assert.match(neon, /^# MD-033: level 6, identifiers missingType\.iterableValue$/m);
+    assert.match(neon, /^parameters:$/m);
+    const checked = cli(...args, '--check');
+    assert.equal(checked.code, 0, checked.out);
+    assert.match(checked.out, /^note: MD-033 need PHPStan level 6/m);
+    assert.match(checked.out, /is current: 1 item\(s\) from 1 check\(s\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--only: one ID that lacks two parameters gets a line for each', (t) => {
+  const r = selRoot(t);
+  const run = runTool(r, 'phparkitect', 'X-010');
+  assert.equal(run.code, 1);
+  assert.deepEqual(run.out.trim().split('\n'), ['X-010: no value for parameter "modules"', 'X-010: no value for parameter "apps"']);
+  assert.equal(existsSync(r.ark), false);
+});
+
+test('--only given twice is a usage error for phparkitect and phpstan and touches no file', (t) => {
+  const r = selRoot(t);
+  writeFileSync(r.ark, 'KEEP\n');
+  writeFileSync(r.stan, 'KEEP\n');
+  for (const [tool, file, a, b] of [['phparkitect', r.ark, 'X-001', 'X-003'], ['phpstan', r.stan, 'S-001', 'S-003']]) {
+    const run = runTool(r, tool, a, '--only', b);
+    assert.equal(run.code, 2, tool);
+    assert.match(run.err, /usage: compile\.mjs/);
+    assert.equal(readFileSync(file, 'utf8'), 'KEEP\n');
+  }
+});
+
+test('--check compares bytes: CRLF line ends and a missing final newline both make the file stale', (t) => {
+  const r = selRoot(t);
+  for (const [tool, file, ids] of [['phparkitect', r.ark, 'X-001'], ['phpstan', r.stan, 'S-001']]) {
+    assert.equal(runTool(r, tool, ids).code, 0);
+    const text = readFileSync(file, 'utf8');
+    for (const variant of [text.replace(/\n/g, '\r\n'), text.replace(/\n$/, '')]) {
+      writeFileSync(file, variant);
+      const run = runTool(r, tool, ids, '--check');
+      assert.equal(run.code, 1, tool);
+      assert.match(run.out, /is not current/);
+      assert.equal(readFileSync(file, 'utf8'), variant);
+    }
+  }
 });

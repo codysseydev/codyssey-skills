@@ -3,12 +3,14 @@
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--only <ID,ID>] [--check] [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
+// `--only` on phparkitect and phpstan writes just the named rules, and writes nothing unless every named rule is in the
+// file. `--check` compiles in memory and compares with the `--out` file instead of writing it.
 // `prove` needs PHP 8.5+ and `composer install --working-dir=kanon/kanon-compile`, and the network: it installs a
 // pinned oxlint, and the extra packages the entries being proved need, into a scratch folder with `npm install --prefix`.
 import { spawnSync } from 'node:child_process';
@@ -655,21 +657,26 @@ function proveWith(root, { write, only }, run, runners, oxlint) {
 
 // Rules of the active entries in the stack whose PHPArkitect check is verified. A rule identical to one already
 // emitted is dropped, and its ID joins the comment of the group that holds it.
-export function compileProject(root, params, stack) {
+export function compileProject(root, params, stack, only) {
   const catalog = loadCatalog(root);
   const spec = loadSpec(root);
   const groups = [];
   const emitted = new Map();
   const compiled = new Set();
   const skipped = [];
+  const missing = new Map();
   for (const id of [...catalog.phparkitect.keys()].sort()) {
+    if (only && !only.has(id)) continue;
     const { entry, check } = catalog.phparkitect.get(id);
     const entrySpec = spec.entries[id];
     if (!inStack(stack, entry)) continue;
     if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec?.rules) continue;
     for (const rule of entrySpec.rules) {
-      const { rules = [], missing = [] } = expandRule(rule, params);
-      for (const name of missing) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+      const { rules = [], missing: absent = [] } = expandRule(rule, params);
+      for (const name of absent) {
+        skipped.push(`${id}: skipped, no value for parameter "${name}"`);
+        missing.set(id, [...new Set([...(missing.get(id) ?? []), name])]);
+      }
       for (const r of rules) {
         compiled.add(id);
         const key = JSON.stringify([r.that, r.should]);
@@ -692,15 +699,54 @@ export function compileProject(root, params, stack) {
       }
     }
   }
-  return { php: renderFragment(groups), skipped, rules: groups.reduce((n, g) => n + g.rules.length, 0), checks: compiled.size };
+  return { php: renderFragment(groups), skipped, missing, compiled, rules: groups.reduce((n, g) => n + g.rules.length, 0), checks: compiled.size };
+}
+
+// One line per reason a named ID is not wholly in the file. `compiled` holds the IDs that gave at least one rule, and
+// `missing` maps an ID to the parameters it lacks. Naming a rule means all of it is written, so any line stops the write.
+export function namedProblems({ only, catalog, tool, stack, compiled, missing }) {
+  return [...only].sort().flatMap((id) => {
+    if (!catalog.ids.has(id)) return [`${id}: not an ID in the catalog`];
+    const found = catalog.byTool[tool].get(id);
+    if (!found) return [`${id}: has no ${tool} check`];
+    const lines = [
+      ...(found.entry.status === 'active' ? [] : [`${id}: the entry is "${found.entry.status}", not active`]),
+      ...(found.check.status === 'verified' ? [] : [`${id}: the ${tool} check is "${found.check.status}", not verified`]),
+      ...(inStack(stack, found.entry) ? [] : [`${id}: is outside the ${stack} stack`]),
+    ];
+    if (lines.length > 0) return lines;
+    const absent = (missing.get(id) ?? []).map((name) => `${id}: no value for parameter "${name}"`);
+    if (absent.length > 0) return absent;
+    return compiled.has(id) ? [] : [`${id}: compiled to nothing although no parameter is missing`];
+  });
+}
+
+// Writes the file, or with --check compares it with what would be written and changes nothing. `summary` is the count
+// text that follows the file name.
+function writeOrCompare(options, content, summary, skipped = []) {
+  const file = path.resolve(options.out);
+  if (!options.check) {
+    writeFileSync(file, content);
+    return { lines: [...skipped, `wrote ${options.out}: ${summary}`], code: 0 };
+  }
+  if (!existsSync(file)) return { lines: [...skipped, `${options.out} does not exist: running the same command without --check writes it`], code: 1 };
+  const current = readFileSync(file);
+  if (current.equals(Buffer.from(content))) return { lines: [...skipped, `${options.out} is current: ${summary}`], code: 0 };
+  const have = current.toString('utf8').split('\n');
+  const want = content.split('\n');
+  const line = want.findIndex((text, i) => text !== have[i]);
+  return { lines: [...skipped, `${options.out} is not current: line ${(line === -1 ? want.length : line) + 1} differs; running the same command without --check rewrites it`], code: 1 };
 }
 
 function phparkitectCommand(root, options) {
   const { params, problems } = paramsOf(options);
   if (problems.length > 0) return { lines: problems, code: 1 };
-  const { php, skipped, rules, checks } = compileProject(root, params, options.stack);
-  writeFileSync(path.resolve(options.out), php);
-  return { lines: [...skipped, `wrote ${options.out}: ${rules} rule(s) from ${checks} check(s)`], code: 0 };
+  const { php, skipped, rules, checks, compiled, missing } = compileProject(root, params, options.stack, options.only);
+  if (options.only) {
+    const named = namedProblems({ only: options.only, catalog: loadCatalog(root), tool: 'PHPArkitect', stack: options.stack, compiled, missing });
+    if (named.length > 0) return { lines: named, code: 1 };
+  }
+  return writeOrCompare(options, php, `${rules} rule(s) from ${checks} check(s)`, skipped);
 }
 
 function paramsOf(options) {
@@ -714,9 +760,13 @@ function paramsOf(options) {
 function phpstanCommand(root, options) {
   const { params, problems } = paramsOf(options);
   if (problems.length > 0) return { lines: problems, code: 1 };
-  const { neon, skipped, items, checks, levelNote } = compileStan(loadCatalog(root), loadSpecs(root).phpstan, params, options.stack);
-  writeFileSync(path.resolve(options.out), neon);
-  return { lines: [...skipped, ...(levelNote ? [levelNote] : []), `wrote ${options.out}: ${items} item(s) from ${checks} check(s)`], code: 0 };
+  const catalog = loadCatalog(root);
+  const { neon, skipped, items, checks, levelNote, compiled, missing } = compileStan(catalog, loadSpecs(root).phpstan, params, options.stack, options.only);
+  if (options.only) {
+    const named = namedProblems({ only: options.only, catalog, tool: 'PHPStan', stack: options.stack, compiled, missing });
+    if (named.length > 0) return { lines: named, code: 1 };
+  }
+  return writeOrCompare(options, neon, `${items} item(s) from ${checks} check(s)`, [...skipped, ...(levelNote ? [levelNote] : [])]);
 }
 
 function deptracCommand(root, options) {
@@ -741,24 +791,33 @@ function oxlintCommand(root, options) {
 const USAGE = [
   'usage: compile.mjs check [--root <dir>]',
   '       compile.mjs prove [--write | --only <ID,ID>] [--root <dir>]',
-  '       compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--root <dir>]',
-  '       compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--root <dir>]',
+  '       compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--only <ID,ID>] [--check] [--root <dir>]',
+  '       compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]',
   '       compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]',
   '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
 ].join('\n');
 
-// A Map, so an inherited property such as `constructor` is not a command.
-const COMMAND_FLAGS = new Map([['check', []], ['prove', ['--write']], ['phparkitect', []], ['phpstan', []], ['deptrac', []], ['oxlint', []]]);
+// The flags and valued options each command takes. A Map, so an inherited property such as `constructor` is not a command.
+const PHP_OPTIONS = ['--root', '--params', '--out', '--stack'];
+const COMMAND_OPTIONS = new Map([
+  ['check', { flags: [], valued: ['--root'] }],
+  ['prove', { flags: ['--write'], valued: ['--root', '--only'] }],
+  ['phparkitect', { flags: ['--check'], valued: [...PHP_OPTIONS, '--only'] }],
+  ['phpstan', { flags: ['--check'], valued: [...PHP_OPTIONS, '--only'] }],
+  ['deptrac', { flags: [], valued: PHP_OPTIONS }],
+  ['oxlint', { flags: [], valued: PHP_OPTIONS }],
+]);
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
   const compiling = ['phparkitect', 'phpstan', 'deptrac', 'oxlint'];
-  const flags = COMMAND_FLAGS.get(command);
-  const valued = compiling.includes(command) ? ['--root', '--params', '--out', '--stack'] : command === 'prove' ? ['--root', '--only'] : ['--root'];
-  if (!flags) return {};
+  if (!COMMAND_OPTIONS.has(command)) return {};
+  const { flags, valued } = COMMAND_OPTIONS.get(command);
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
   for (let i = 0; i < rest.length; i += 1) {
     if (flags.includes(rest[i])) options[rest[i].slice(2)] = true;
+    // A second --only would silently replace the first, so for the compile commands it is a usage error.
+    else if (rest[i] === '--only' && command !== 'prove' && options.only !== undefined) return {};
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
@@ -767,6 +826,7 @@ function parseArgs(argv) {
   if (compiling.includes(command) && (!options.out || !stacks.includes(options.stack) || (command !== 'oxlint' && !options.params))) return {};
   options.root = path.resolve(options.root);
   if (options.only !== undefined) options.only = new Set(options.only.split(',').filter(Boolean));
+  if (options.only?.size === 0 && command !== 'prove') return {};
   return { command, options };
 }
 
