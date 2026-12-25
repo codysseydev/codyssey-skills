@@ -82,6 +82,13 @@
                 "value": 403
               }
             ],
+            "allowExceptParams": [
+              {
+                "position": 1,
+                "name": "code",
+                "value": 403
+              }
+            ],
             "probe": [
               "403"
             ]
@@ -95,6 +102,13 @@
               "*Controller"
             ],
             "allowExceptParamsInAllowed": [
+              {
+                "position": 2,
+                "name": "code",
+                "value": 403
+              }
+            ],
+            "allowExceptParams": [
               {
                 "position": 2,
                 "name": "code",

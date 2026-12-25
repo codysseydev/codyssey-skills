@@ -1111,6 +1111,7 @@ test('spec check: each PHPStan and Deptrac problem exits 1 and names the ID', (t
     ['unknown section', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': { disallowed: { disallowedMagic: [{ function: 'x()' }] } } } } }, /unknown disallowed-calls section "disallowedMagic"/],
     ['no key', 'S-002', { phpstan: { entries: { 'S-001': ban({}) } } }, /no key in kanon\/kanon-compile\/phpstan\.json/],
     ['no spec and no draft', 'S-002', { phpstan: { entries: { ...good.phpstan.entries, 'S-002': {} } } }, /needs a spec or a "draft" reason/],
+    ['two name keys', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ method: 'y()' }) } } }, /disallowedFunctionCalls item 1 must set only one of "function", "method"/],
     ['undeclared param', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{nope}'] }) } } }, /undeclared parameter "nope"/],
     ['proof_params gap', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{modules}'] }) } } }, /proof_params has no value for parameter "modules"/],
     ['an ID without the tool', 'D-001', { phpstan: { entries: { ...good.phpstan.entries, 'D-001': { draft: 'x' } } } }, /no PHPStan check/],
@@ -2642,5 +2643,128 @@ test('--check compares bytes: CRLF line ends and a missing final newline both ma
       assert.match(run.out, /is not current/);
       assert.equal(readFileSync(file, 'utf8'), variant);
     }
+  }
+});
+
+// ---- rules that would cancel each other in one PHPStan config ------------------------------------
+
+test('AUTH-004 with MD-032, real PHPStan on the compiled neon: abort(403) in a controller and abort() in a handler or a model are both reported', { skip: PHPSTAN_MISSING }, (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-pair-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { neon } = compileStan(loadCatalog(repoRoot), loadSpecs(repoRoot).phpstan, {}, 'laravel', new Set(['AUTH-004', 'MD-032']));
+  writeFileSync(path.join(dir, 'kanon.neon'), neon);
+  const config = renderStanProofConfig({ sections: [], level: 0, tmpDir: path.join(dir, 'tmp'), stubs: STUB_FILES });
+  writeFileSync(path.join(dir, 'phpstan.neon'), config.replace(/^includes:\n/, '$&    - kanon.neon\n'));
+  const cases = [
+    ['AbortController', '', 'abort(403);', ['kanon.AUTH004.1']],
+    ['AbortIfController', '', 'abort_if($x, 403);', ['kanon.AUTH004.2']],
+    ['AbortUnlessController', '', 'abort_unless($x, 403);', ['kanon.AUTH004.2']],
+    ['NotFoundController', '', 'abort_if($x, 404); abort_unless($x, 404); abort(404);', []],
+    ['ShipHandler', '', 'abort(404);', ['kanon.MD032.4']],
+    ['Order', ' extends \\Illuminate\\Database\\Eloquent\\Model', 'abort(403);', ['kanon.MD032.4']],
+  ];
+  // abort() returns never, so it comes last: PHPStan does not report calls in dead code.
+  const files = cases.map(([name, parent, body]) => {
+    const file = path.join(dir, `${name}.php`);
+    writeFileSync(file, `<?php\nnamespace App;\nfinal class ${name}${parent} { public function run(bool $x): void { ${body} } }\n`);
+    return file;
+  });
+  const parsed = parseStan(runPhpstan(path.join(dir, 'phpstan.neon'), files));
+  assert.equal(parsed.crashed, undefined, parsed.crashed);
+  const seen = cases.map(([name], i) => [name, resultFor(parsed, files[i]).identifiers.filter((identifier) => identifier.startsWith('kanon.'))]);
+  assert.deepEqual(Object.fromEntries(seen), Object.fromEntries(cases.map(([name, , , expected]) => [name, expected])));
+});
+
+test('two rules PHPStan would keep only one of stop the phpstan command, which names both and writes nothing', (t) => {
+  const inside = (names, context) => ({ disallowed: { disallowedFunctionCalls: [{ function: names, disallowInInstanceOf: [context] }] } });
+  const entries = ['C-001', 'C-002'].map((id) => entry(id, 'PHPStan', { checks: VERIFIED('PHPStan') }));
+  const spec = { entries: { 'C-001': inside('halt()', '*Controller'), 'C-002': inside(['stop()', 'halt()'], '*Handler') } };
+  const root = makeRoot(t, entries, { params: {}, entries: {} }, { phpstan: spec });
+  const r = { root, params: path.join(root, 'params.json'), stan: path.join(root, 'kanon.neon') };
+  writeFileSync(r.params, '{}');
+  const stops = (...args) => {
+    const run = runTool(r, 'phpstan', ...args);
+    assert.equal(run.code, 1, run.out);
+    assert.equal(run.out.trim().split('\n').length, 1, run.out);
+    for (const part of ['C-001', 'C-002', '"halt"', 'disallowedFunctionCalls', 'keep only the later one']) assert.ok(run.out.includes(part), `${part}: ${run.out}`);
+  };
+
+  for (const args of [[undefined], [undefined, '--check'], ['C-001,C-002'], ['C-001,C-002', '--check']]) {
+    stops(...args);
+    assert.equal(existsSync(r.stan), false);
+  }
+  writeFileSync(r.stan, 'KEEP\n');
+  const before = snapshot(r.stan);
+  for (const args of [[undefined], [undefined, '--check']]) {
+    stops(...args);
+    assert.deepEqual(snapshot(r.stan), before);
+  }
+  for (const id of ['C-001', 'C-002']) {
+    assert.equal(runTool(r, 'phpstan', id).code, 0);
+    assert.deepEqual(idComments(readFileSync(r.stan, 'utf8')), [id]);
+  }
+});
+
+test('the clash check keys items as the extension does and compares every other field', () => {
+  const FN = 'disallowedFunctionCalls';
+  const inside = (context, more = {}) => ({ disallowInInstanceOf: [context], ...more });
+  const code = (value) => [{ position: 1, name: 'code', value }];
+  // [what, section, item, section, item, the name in the error or undefined when both items survive]
+  const cases = [
+    ['only allowExceptParamsInAllowed differs', FN, { function: 'x()', ...inside('*A', { allowExceptParamsInAllowed: code(403) }) }, FN, { function: 'x()', ...inside('*A', { allowExceptParamsInAllowed: code(404) }) }, 'x'],
+    ['allowExceptParams differs', FN, { function: 'x()', ...inside('*A', { allowExceptParams: code(403) }) }, FN, { function: 'x()', ...inside('*B') }, undefined],
+    ['allowExceptParams under two of its names', FN, { function: 'x()', ...inside('*A', { allowExceptParams: code(403) }) }, FN, { function: 'x()', ...inside('*B', { disallowParamsAnywhere: code(403) }) }, 'x'],
+    ['two names of allowExceptParams in one item, the first counts', FN, { function: 'x()', ...inside('*A', { allowExceptParamsAnywhere: code(403), disallowParams: code(404) }) }, FN, { function: 'x()', ...inside('*B', { allowExceptParams: code(403) }) }, 'x'],
+    ['allowExceptParamsAnyValue differs', FN, { function: 'x()', ...inside('*A', { allowExceptParamsAnyValue: [{ position: 1, name: 'code' }] }) }, FN, { function: 'x()', ...inside('*B') }, undefined],
+    ['allowExceptParamFlags differs', FN, { function: 'x()', ...inside('*A', { allowExceptParamFlags: code(4) }) }, FN, { function: 'x()', ...inside('*B') }, undefined],
+    ['allowExceptCaseInsensitiveParams differs', FN, { function: 'x()', ...inside('*A', { allowExceptCaseInsensitiveParams: code('a') }) }, FN, { function: 'x()', ...inside('*B') }, undefined],
+    ['a value and a type string for it', FN, { function: 'x()', ...inside('*A', { allowExceptParams: code(403) }) }, FN, { function: 'x()', ...inside('*B', { allowExceptParams: [{ position: 1, name: 'code', typeString: '403' }] }) }, 'x'],
+    ['a class pattern with and without a leading backslash', FN, { function: 'x()', ...inside('*A', { allowExceptParams: [{ position: 1, classPattern: 'Foo*' }] }) }, FN, { function: 'x()', ...inside('*B', { allowExceptParams: [{ position: 1, classPattern: '\\Foo*' }] }) }, 'x'],
+    ['a position in its short and long form', FN, { function: 'x()', ...inside('*A', { allowExceptParamsAnyValue: [1] }) }, FN, { function: 'x()', ...inside('*B', { allowExceptParamsAnyValue: [{ position: 1 }] }) }, 'x'],
+    ['an empty allowExceptParams, other context', FN, { function: 'x()', ...inside('*A', { allowExceptParams: [] }) }, FN, { function: 'x()', ...inside('*B') }, 'x'],
+    ['an empty allowExceptParams, same context', FN, { function: 'x()', ...inside('*A', { allowExceptParams: [] }) }, FN, { function: ['x()', 'y()'], ...inside('*A') }, undefined],
+    ['a leading backslash and no parentheses', FN, { function: '\\abort', ...inside('*A') }, FN, { function: 'abort()', ...inside('*B') }, 'abort'],
+    ['same conditions, overlapping names', FN, { function: ['x()', 'y()'], ...inside('*A') }, FN, { function: ['y()', 'z()'], ...inside('*A') }, undefined],
+    ['same conditions, another key order', FN, { function: 'x()', allowParamsAnywhere: [{ position: 1, value: 2 }], ...inside('*A') }, FN, { function: ['x()', 'y()'], ...inside('*A'), allowParamsAnywhere: [{ value: 2, position: 1 }] }, undefined],
+    ['one class, two contexts', 'disallowedClasses', { class: 'Foo\\Bar', ...inside('*A') }, 'disallowedClasses', { class: ['\\Foo\\Bar', 'Baz'], ...inside('*B') }, 'Foo\\Bar'],
+    ['one name as a class and as a namespace', 'disallowedClasses', { class: 'Foo\\Bar', ...inside('*A') }, 'disallowedNamespaces', { namespace: 'Foo\\Bar', ...inside('*B') }, undefined],
+    ['one name as a method and as a static call', 'disallowedMethodCalls', { method: 'Foo::bar()', ...inside('*A') }, 'disallowedStaticCalls', { method: 'Foo::bar()', ...inside('*B') }, 'Foo::bar'],
+    ['one name as a static call and as a method', 'disallowedStaticCalls', { method: 'Foo::bar()', ...inside('*A') }, 'disallowedMethodCalls', { method: 'Foo::bar()', ...inside('*B') }, 'Foo::bar'],
+    ['a control structure under its two names', 'disallowedControlStructures', { controlStructure: 'if', ...inside('*A') }, 'disallowedControlStructures', { structure: 'if', ...inside('*B') }, 'if'],
+    ['an attribute keyed without its parameters', 'disallowedAttributes', { attribute: '#[Foo()]', allowExceptParams: code(1) }, 'disallowedAttributes', { attribute: 'Foo', allowExceptParams: code(2) }, 'Foo'],
+    ['a property with and without the dollar sign', 'disallowedProperties', { property: 'Foo::bar', ...inside('*A') }, 'disallowedProperties', { property: 'Foo::$bar', ...inside('*B') }, 'Foo::$bar'],
+    ['two cases of one enum', 'disallowedEnums', { enum: 'Foo', case: 'A', ...inside('*A') }, 'disallowedEnums', { enum: 'Foo', case: 'B', ...inside('*B') }, undefined],
+    ['one case of one enum', 'disallowedEnums', { enum: 'Foo', case: 'A', ...inside('*A') }, 'disallowedEnums', { enum: 'Foo', case: ['A', 'B'], ...inside('*B') }, 'Foo::A'],
+  ];
+  const compile = (specs) => {
+    const rows = Object.keys(specs).map((id) => [id, { entry: entry(id, 'PHPStan'), check: { status: 'verified' } }]);
+    return () => compileStan({ byTool: { PHPStan: new Map(rows) } }, { entries: specs }, {}, 'laravel');
+  };
+  for (const [what, sectionA, a, sectionB, b, name] of cases) {
+    const run = compile({ 'C-001': { disallowed: { [sectionA]: [a] } }, 'C-002': { disallowed: { [sectionB]: [b] } } });
+    if (name === undefined) assert.doesNotThrow(run, what);
+    else {
+      const loss = sectionA === sectionB ? 'and PHPStan would keep only the later one' : 'and for callables passed as arguments PHPStan would drop the disallowedMethodCalls one';
+      assert.throws(run, ({ message }) => ['C-001', 'C-002', `"${name}"`, sectionA, sectionB].every((part) => message.includes(part)) && message.endsWith(loss), what);
+    }
+  }
+
+  // Three rules on one name. The one without allowExceptParams has its own key, wherever it stands.
+  const item = (context, more) => ({ disallowed: { [FN]: [{ function: 'x()', ...inside(context, more) }] } });
+  const forbidden = { allowExceptParams: code(403) };
+  assert.throws(compile({ 'C-001': item('*A', forbidden), 'C-002': item('*B'), 'C-003': item('*C', forbidden) }), /^Error: C-001 \S+ and C-003 .*$/, 'the first and the third');
+  assert.throws(compile({ 'C-001': item('*B'), 'C-002': item('*A', forbidden), 'C-003': item('*C', forbidden) }), /^Error: C-002 \S+ and C-003 .*$/, 'the second and the third');
+
+  const one = compile({ 'C-001': { disallowed: { [FN]: [{ function: ['x()', 'y()'], ...inside('*A') }, { function: ['x()', 'y()'], ...inside('*B') }] } } });
+  assert.throws(one, ({ message }) => message.split('\n').length === 2 && message.includes('kanon.C001.1') && message.includes('kanon.C001.2'), 'one rule, two names');
+});
+
+test('the real catalog compiles for PHPStan without a clash in every stack, with no parameters and with all of them', () => {
+  const catalog = loadCatalog(repoRoot);
+  const { phpstan } = loadSpecs(repoRoot);
+  const all = Object.fromEntries(Object.keys(loadSpec(repoRoot).params).map((name) => [name, [`Acme\\${name}`]]));
+  for (const stack of ['laravel', 'symfony', 'php']) {
+    for (const params of [{}, all]) assert.doesNotThrow(() => compileStan(catalog, phpstan, params, stack), stack);
+    assert.deepEqual(compileStan(catalog, phpstan, all, stack).skipped, [], stack);
   }
 });

@@ -23,7 +23,7 @@ export const SECTIONS = {
   disallowedConstants: ['constant'],
   disallowedSuperglobals: ['superglobal'],
   disallowedAttributes: ['attribute'],
-  disallowedControlStructures: ['structure'],
+  disallowedControlStructures: ['controlStructure', 'structure'],
   disallowedEnums: ['enum'],
   disallowedKeywords: ['keyword'],
   disallowedProperties: ['property'],
@@ -40,6 +40,8 @@ function checkItem(id, label, section, item, declared, used) {
   if (!isPlainObject(item)) return [`${id}: ${label} must be an object`];
   const problems = [];
   const key = nameKeyOf(section, item);
+  const keys = SECTIONS[section].filter((k) => item[k] !== undefined);
+  if (keys.length > 1) problems.push(`${id}: ${label} must set only one of ${keys.map((k) => `"${k}"`).join(', ')}, the extension reads one`);
   if (!key) problems.push(`${id}: ${label} needs one of ${SECTIONS[section].map((k) => `"${k}"`).join(', ')}`);
   else if (typeof item[key] !== 'string' && !isStringList(item[key])) problems.push(`${id}: ${label} "${key}" must be a string or a list of strings`);
   for (const forbidden of ['message', 'errorIdentifier']) {
@@ -487,10 +489,86 @@ function proveWithCache({ id, entry }, spec, entrySpec, run, others, cache) {
   return own;
 }
 
+// ---- clashes -----------------------------------------------------------------------------
+//
+// The extension stores its items in an array by key, so of two items with one key only the later one runs. The key
+// functions below follow its DisallowedCall::getKey(), Normalizer and factories (4.15.1).
+
+const CALL_SECTIONS = ['disallowedFunctionCalls', 'disallowedMethodCalls', 'disallowedStaticCalls'];
+const EXCEPT_PARAMS = [
+  ['allowExceptParamsAnywhere', 'disallowParamsAnywhere', 'allowExceptParams', 'disallowParams'],
+  ['allowExceptParamsAnyValue', 'disallowParamsAnyValue'],
+  ['allowExceptParamFlags', 'disallowParamFlags'],
+  ['allowExceptCaseInsensitiveParams', 'disallowCaseInsensitiveParams'],
+];
+
+// In each group the first name that is set counts, and a later group replaces an earlier one at the same index.
+const exceptParams = (item) => Object.assign({}, ...EXCEPT_PARAMS.map((aliases) => {
+  const params = aliases.map((alias) => item[alias]).find((value) => value != null) ?? {};
+  return Object.fromEntries(Object.entries(params).map(([at, param]) => [at, [aliases[0], param]]));
+}));
+
+const stripCall = (name) => name.replace(/\(\)$/, '');
+function normalName(section, name) {
+  let text = name;
+  if (CALL_SECTIONS.includes(section)) text = stripCall(name);
+  if (section === 'disallowedAttributes') text = stripCall(name.replace(/^[#[]+/, '').replace(/\]+$/, ''));
+  if (section === 'disallowedProperties') text = name.replace(/::(?!\$)/, '::$$');
+  return text.replace(/^\\+/, '');
+}
+
+// The names an item bans, and its other fields. A constant or an enum case is named together with its class.
+function splitNames(section, item) {
+  if (section === 'disallowedConstants' || section === 'disallowedEnums') {
+    const { constant, case: enumCase, class: cls, enum: enumClass, ...rest } = item;
+    const owner = cls ?? enumClass;
+    return { names: asList(constant ?? enumCase).map((name) => (owner ? `${owner}::${name}` : name)), rest };
+  }
+  const { [nameKeyOf(section, item)]: names, ...rest } = item;
+  return { names: asList(names), rest };
+}
+
+const sortedJson = (value) => JSON.stringify(value, (_, v) => (isPlainObject(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+
+// Whether two parameter conditions may give the same key. The extension resolves a typeString, a classPattern and a short
+// form such as `[1]`, so with one of those a different text is no proof of a different key, and the answer is yes.
+const writtenOut = (except) => Object.values(except).every(([, param]) => isPlainObject(param) && param.typeString === undefined && param.classPattern === undefined);
+const sameParams = (a, b) => sortedJson(a) === sortedJson(b)
+  || (sortedJson(Object.keys(a).sort()) === sortedJson(Object.keys(b).sort()) && !(writtenOut(a) && writtenOut(b)));
+
+// One line per pair of rows that share a key and are not the same check. Every other field counts, so a difference in one
+// this file does not know stops the command as well.
+function clashLines(rows) {
+  const lines = [];
+  const seen = new Map();
+  for (const { section, ids, item } of rows) {
+    const { message, errorIdentifier, ...fields } = item;
+    const { names, rest } = splitNames(section, fields);
+    const except = exceptParams(item);
+    const row = { section, except, effect: sortedJson({ ...rest, allowExceptParams: except }), label: `${ids.join(', ')} (${errorIdentifier})` };
+    // The extension's callable-parameter rule reads the method items and then the static items as one list.
+    const list = section === 'disallowedStaticCalls' ? 'disallowedMethodCalls' : section;
+    for (const name of names.map((n) => normalName(section, n))) {
+      const key = JSON.stringify([list, name]);
+      const earlier = seen.get(key) ?? [];
+      for (const other of earlier) {
+        if (other.effect === row.effect || (CALL_SECTIONS.includes(section) && !sameParams(other.except, except))) continue;
+        const [where, loss] = other.section === section
+          ? [section, 'PHPStan would keep only the later one']
+          : [`${other.section} and ${section}`, 'for callables passed as arguments PHPStan would drop the disallowedMethodCalls one'];
+        lines.push(`${other.label} and ${row.label} both ban "${name}" in ${where} under different conditions, and ${loss}`);
+      }
+      seen.set(key, [...earlier, row]);
+    }
+  }
+  return lines;
+}
+
 // ---- compile -----------------------------------------------------------------------------
 
 // The items of the active entries in the stack whose PHPStan check is verified. An item identical to one already
-// emitted is dropped, and its ID joins the comment of the one that holds it.
+// emitted is dropped, and its ID joins the comment of the one that holds it. Items that would replace each other in
+// PHPStan are an error.
 export function compileStan(catalog, stanSpec, params, stack, only) {
   const sections = [];
   const emitted = new Map();
@@ -531,6 +609,8 @@ export function compileStan(catalog, stanSpec, params, stack, only) {
       sections.push(row);
     }
   }
+  const clashes = clashLines(sections);
+  if (clashes.length > 0) throw new Error(clashes.join('\n'));
   return {
     neon: renderNeon({ groups: { sections, cores }, level }),
     levelNote: level === undefined ? undefined : `note: ${levelNote(cores)} Set it in your phpstan.neon.`,
