@@ -108,6 +108,7 @@ Each rule in the reference files starts with its ID, a stable code such as `NEST
 | Controllers, pipes, guards, interceptors, exception filters | `references/nestjs-http.md`, then `../node-kanon/references/node-http.md` |
 | TypeORM entities, repositories, transactions, migrations | `references/nestjs-persistence.md`, then `../node-kanon/references/node-persistence.md` |
 | Tests with the Nest testing module, e2e tests | `references/nestjs-testing.md`, then `../node-kanon/references/node-testing.md` |
+| The project's guard test, `test/architectureRules.test.ts` | `../node-kanon/references/guard-rows.md`, then `references/guard-rows.md` |
 | `nest-cli.json`, `tsconfig`, the build, what `nest new` generates | `references/nestjs-tooling.md`, then `../node-kanon/references/node-tooling.md` |
 | Timeouts, retries, shutdown, idempotency | `../node-kanon/references/node-reliability.md` |
 | Security threats, secrets, dependencies | `../node-kanon/references/node-security.md` |

@@ -116,6 +116,7 @@ Each rule in the reference files starts with its ID, a stable code such as `NARC
 | The event loop, timeouts, retries, graceful shutdown, idempotency | `references/node-reliability.md` |
 | The Node.js Security Best Practices threats by CWE id, secrets, dependencies | `references/node-security.md` |
 | Vitest tests, test doubles, test boundaries | `references/node-testing.md` |
+| The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
 | `tsconfig`, ESM, lint and format, pnpm, CI, version pins | `references/node-tooling.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |
