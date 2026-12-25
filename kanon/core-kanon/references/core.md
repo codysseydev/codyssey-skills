@@ -7,9 +7,9 @@ The rules that hold in any language. Each is an entry of the catalog family name
 ## PHP Core
 
 - `PHP-055` A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.
-- `PHP-056` Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.
+- `PHP-056` Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch-all (a `catch` of the language's base exception type, of everything throwable, or with no type) it cannot act on.
 - `PHP-072` In a codebase being migrated, a new capability **MUST** be built as a new slice in a module folder in the target shape; code for it **MUST NOT** be added to legacy service classes, fat controllers, or a model that already carries unrelated responsibilities (no new feature method on the god model).
-- `PHP-073` The module boundaries (ISO-001, ISO-002) **MUST** be enforced by an automated architecture check (PHPArkitect or Deptrac) that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration.
+- `PHP-073` The module boundary rules **MUST** be enforced by an automated architecture check that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration.
 - `PHP-074` In a codebase being migrated, replacing a legacy route or operation with a new slice **SHOULD** sit behind a feature flag that defaults to the legacy path, with one class (or route entry) that decides old or new, so that rolling back is a flag flip.
 - `PHP-075` In a codebase being migrated, once a new slice carries 100% of traffic and is stable, the legacy path, its flag and the code only that path called **MUST** be deleted; a legacy route or method **MUST NOT** be kept alive 'just in case' after its replacement is live.
 - `PHP-071` In a codebase being migrated, legacy code without tests **SHOULD** get characterization tests that pin its current behavior, including odd or buggy cases, before any of it is moved or restructured; the tests **SHOULD** stay green through the move.
