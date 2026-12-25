@@ -34,8 +34,8 @@ POST_MERGE_BODY = (
     "Today it runs only the Codyssey backend (codysseydev/codyssey); PRs in other repos get `not-applied`. Covering this repo needs an owner change "
     "in that repo (entry, scenario folder, stack support), see its README \"Adding a product\"."
 )
-GATE_WORDS = {"lint", "check", "analyse", "analyze", "typecheck", "test", "phpstan", "pint", "arkitect", "rector", "build", "cs"}
-NOT_GATE_WORDS = {"fix", "watch"}
+GATE_WORDS = {"lint", "check", "analyse", "analyze", "typecheck", "test", "phpstan", "pint", "arkitect", "rector", "build", "cs", "knip", "e2e"}
+NOT_GATE_WORDS = {"fix", "watch", "storybook"}
 # Subcommands that are not project scripts, so they never count as an unresolved script.
 BUILTINS = {
     "composer": {"install", "update", "require", "remove", "dump-autoload", "dumpautoload", "validate", "audit",

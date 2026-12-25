@@ -126,6 +126,19 @@ class FreshTest(unittest.TestCase):
         self.assertIn("| cs | `composer cs` |", checks)
         self.assertNotIn("cs-fix", checks)
 
+    def test_knip_and_e2e_are_gates_and_storybook_is_not(self):
+        repo = make_repo({
+            "package.json": json.dumps({"scripts": {"knip": "knip", "e2e": "playwright test", "storybook": "storybook dev -p 6006",
+                                                    "build-storybook": "storybook build"}}),
+            "pnpm-lock.yaml": "",
+        })
+        code, out, _ = run(repo)
+        self.assertEqual(code, 0)
+        checks = section(read(repo), "Checks")
+        self.assertIn("| knip | `pnpm knip` |", checks)
+        self.assertIn("| e2e | `pnpm e2e` |", checks)
+        self.assertNotIn("storybook", checks)
+
     def test_npm_and_nothing_found(self):
         repo = make_repo({"package.json": json.dumps({"scripts": {"test": "jest"}}), "README.md": "x"})
         run(repo)
