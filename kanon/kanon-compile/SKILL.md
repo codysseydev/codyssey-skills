@@ -61,6 +61,21 @@ return static function (Config $config): void {
 };
 ```
 
+## Write only named rules, and check that a file is current
+
+`phparkitect` and `phpstan` (not `deptrac` or `oxlint`, which reject both options with the usage error, exit 2) take two more options:
+
+```
+node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel --params params.json --out kanon-rules.php --only ARCH-014,INT-008,MD-010
+node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel --params params.json --out kanon-rules.php --only ARCH-014,INT-008,MD-010 --check
+```
+
+- `--only <ID,ID>` compiles just those IDs, in the same comma format as `prove --only`. The filter runs before identical rules are merged, so an ID you did not name never appears in a comment, `because` or `message` (ARCH-003 and ARCH-012 compile to the same rules, and `--only ARCH-012` mentions only ARCH-012). The output is sorted by ID, so `--only B,A` and `--only A,B` write the same bytes. `--only ""`, `--only ,` and a repeated `--only` are a usage error (exit 2).
+- Naming a rule means all of it is in the file, or nothing is written. With `--only`, the command prints one line per problem, leaves an existing `--out` file untouched and exits 1 when a named ID is not in the catalog, has no check of that tool, has a check that is not `verified`, is not `active`, is outside the `--stack`, or needs a parameter `--params` does not give (`<ID>: no value for parameter "<name>"`; one missing parameter fails the whole ID, so SYM-100 with `{}` fails although its first rule needs none). It also fails when a named ID compiled to nothing although no parameter is missing, for example a `per` rule over an empty list (`<ID>: compiled to nothing although no parameter is missing`). An empty list is still a value: if another part of the rule compiles, the empty part is simply absent. A named core check (MD-033) is a PHPStan level, not an item: `phpstan --only MD-033` writes only a comment for it and prints the `note:` line, so set the level in your `phpstan.neon`.
+- `--check` compiles in memory, compares the result byte for byte with the `--out` file and writes nothing, with or without `--only`. Exit 0 and `<out> is current: <counts>` when equal. Exit 1 and `<out> is not current: line N differs; running the same command without --check rewrites it` when not, where N is the first line that differs, and exit 1 with `<out> does not exist: running the same command without --check writes it` when the file is missing (it is not created). The compile problems above also exit 1.
+
+The output does not depend on the machine: no timestamps, no absolute paths, no locale-dependent order. A project can therefore commit the generated file and run the `--check` command in CI to catch a file that no longer matches the catalog.
+
 ## Compile PHPStan and Deptrac config
 
 ```
