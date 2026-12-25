@@ -1,16 +1,16 @@
 # Node: guard rows
 
-The Vitest rows that check the rules of this pack that Oxlint cannot express, as text to copy into a project. A row is a pattern, an allowlist, a rule id and a fix over one shared helper.
+The Vitest rows for the rules of this pack that Oxlint does not cover, or covers only in part, as text to copy into a project. A row is a pattern, an allowlist, a rule id and a fix over one shared helper.
 
 ## Where the test goes
 
-A project has one guard test: `test/architectureRules.test.ts`, next to `src/`. Copy the `ts` blocks of this file into it in order, the helper first. In a Nest app, append the blocks of `guard-rows.md` in `nestjs-kanon` after them. The typecheck needs `@types/node`.
+A project has one guard test: `test/architectureRules.test.ts`, next to `src/`. Copy the `ts` blocks of this file into it in order, the helper first. In a Nest app, append the blocks of `guard-rows.md` in `nestjs-kanon` after them. The typecheck needs `@types/node`, and `node` in the `types` of the `tsconfig`.
 
 Then run `vitest run test/architectureRules.test.ts`. If it reports no test files, the `include` of the Vitest config leaves the file out: add the path there.
 
 ## Allowlists
 
-Every allowlist starts empty. TSTEST-004 in `typescript-kanon` sets how it changes: an exception is an entry with a reason beside the row, and the pattern stays as it is. An entry is `{ key: 'src/jobs/import.ts', reason: 'why this file may do it' }`. The key matches exactly and is never a glob. It is the file path, unless the row says otherwise.
+Every allowlist starts empty. TSTEST-004 in `typescript-kanon` sets how it changes: an exception is an entry with a reason beside the row, and the pattern stays as it is. An entry is `{ key: 'src/jobs/import.ts', reason: 'why this file may do it' }`. The key matches exactly and is never a glob. It is the file path, unless the failure prints another one, such as `(key: orders -> billing)`. One entry covers every violation with its key: a second `process.env` in that file, or every deep import between that pair of modules.
 
 A row also fails when:
 
@@ -82,7 +82,7 @@ const rowIds: string[] = [];
 
 function guardRow({ id, files, except = [], pattern, judge, allowlist, fix }: GuardRow): void {
   rowIds.push(id);
-  it(id, () => {
+  it(`${id} finds no violation`, () => {
     const problems: string[] = [];
     const suppressed = new Set<string>();
     const everyMatch = new RegExp(pattern, `${pattern.flags.replace('g', '')}g`);
@@ -105,7 +105,8 @@ function guardRow({ id, files, except = [], pattern, judge, allowlist, fix }: Gu
         }
         const line = text.slice(0, match.index).split('\n').length;
         const violation = `${id} ${file}:${line} ${match[0].replace(/\s+/g, ' ')}`.trim();
-        problems.push(`${violation}\n  Fix: ${fix}`);
+        const entry = key === file ? '' : ` (key: ${key})`;
+        problems.push(`${violation}${entry}\n  Fix: ${fix}`);
       }
     }
     for (const { key, reason } of allowlist) {
@@ -116,18 +117,16 @@ function guardRow({ id, files, except = [], pattern, judge, allowlist, fix }: Gu
         );
       }
     }
-    if (problems.length > 0) expect.fail(problems.join('\n'));
+    expect(problems.join('\n')).toBe('');
   });
 }
 ```
 
-The rows read text, not a syntax tree. In a code file, comments are blanked and a match inside a quoted string is skipped, so a comment or an error message that names a forbidden thing is fine. The text of a template literal counts as code, since `${}` holds code. Every other file is read as plain text, so `files` can name a `package.json`.
+The rows read text, not a syntax tree. In a code file, comments are blanked and a match inside a quoted string is skipped. A comment or an error message may name a forbidden thing, except in the cases of the first limit below. The text of a template literal counts as code, since `${}` holds code. Every other file is read as plain text, so `files` can name a `package.json`.
 
 These limits hold for every row:
 
-- After a quote in a regex literal, such as `/"/g`, code up to the next quote of that kind on the line is not seen.
-- After `/*` inside a character class of a regex literal, such as `/[/*]/`, code up to the next `*/` is not seen.
-- In a template nested in another template, code between two apostrophes on one line is not seen. The same holds for a template after a backtick in a regex literal, and there a comment can be reported as code.
+- The reader can lose its place after a quote or a backtick in a regex literal (`/"/g`), after `//` or `/*` in a character class (`/[/*]/`), and after an apostrophe, `//` or `/*` in JSX text or in a template nested in another template. Code after it can be missed, and a comment or a string after it can be reported as code. Reword the comment or split the expression. Do not add an allowlist entry for it.
 - A specifier that is not one literal is not seen: `import(path)` and `import('./a/' + name)`. Neither is a `require` made by `createRequire` under another name or called at once.
 - A folder or file whose name starts with a dot is not scanned.
 
@@ -152,7 +151,7 @@ guardRow({
 });
 ```
 
-Misses: a path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock('../../billing/charge/x.js')` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/main.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
+Misses: a path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/main.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
 
 ## The environment is read in the config module
 
@@ -161,7 +160,7 @@ Misses: a path alias that points straight at a module (`#billing/charge/x.js`), 
 ```ts
 const ENV_READ = /\bprocess\s*!?(?:\s*\??\.\s*env\b|\s*(?:\?\.\s*)?\[\s*['"`]env['"`])/;
 const ENV_DESTRUCTURED =
-  /\{(?:[^{}]|\{[^{}]*\})*\benv\b(?:[^{}]|\{[^{}]*\})*\}\s*(?:=|from)\s*(?:(?:await\s+import|require)\s*\(\s*)?['"]?(?:node:)?process\b/;
+  /\{(?:[^{}]|\{[^{}]*\}){0,200}\benv\b(?:[^{}]|\{[^{}]*\}){0,200}\}\s*(?:=|from)\s*(?:(?:await\s+import|require)\s*\(\s*)?['"]?(?:node:|globalThis\.)?process\b(?!-)/;
 
 guardRow({
   id: 'NISO-xxx-process-env',
@@ -173,7 +172,7 @@ guardRow({
 });
 ```
 
-Misses: a read through another name, after `const p = process` or `import p from 'node:process'`. `Reflect.get(process, 'env')`, `process[name]` and `(process as NodeJS.Process).env`. It also reports the words `process.env` in the text of a template literal.
+Misses: a read through another name, after `const p = process` or `import p from 'node:process'`. `Reflect.get(process, 'env')`, `process[name]` and `(process as NodeJS.Process).env`. `const { env }: NodeJS.Process = process`, and a destructuring with more than 200 characters on one side of `env`. It also reports the words `process.env` in the text of a template literal, and a test helper that is neither in `tests/` nor named `*.test.*` or `*.spec.*`.
 
 ## The ORM is imported in persistence files
 

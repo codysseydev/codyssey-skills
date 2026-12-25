@@ -1,6 +1,6 @@
 # NestJS: guard rows
 
-The Vitest rows that check the Nest rules Oxlint cannot express, as text to copy into a project.
+The Vitest rows for the Nest rules that Oxlint does not cover, or covers only in part, as text to copy into a project.
 
 ## Where the rows go
 
@@ -8,7 +8,7 @@ The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kan
 
 ## The node rows in a Nest app
 
-The public entry row of the node file holds as written. The module root `index.ts` re-exports the Nest module class and the exported facades. `src/app.module.ts` and the other modules import the module class through it.
+The public entry row of the node file holds as written. The module root `index.ts` re-exports the Nest module class, the exported facades and the event classes. `src/app.module.ts` and the other modules import the module class through it.
 
 The ORM import row of the node file does not list `@nestjs/typeorm`. A Nest module file imports `TypeOrmModule` from it to register its entities, and the `forFeature` row below checks that call.
 
@@ -21,13 +21,13 @@ guardRow({
   id: 'NESTMOD-xxx-global',
   files: SOURCE,
   except: ['src/config/**'],
-  pattern: /@?\bGlobal\s*(?:\(|as\b)/,
+  pattern: /@?\bGlobal\s*\(|(?<!\.)\bGlobal\s+as\b/,
   allowlist: [],
   fix: 'Remove @Global() and import the module in each module that uses its exports.',
 });
 ```
 
-Misses: `global: true` in a dynamic module, which makes a module global without the decorator. `const G = common.Global` and `common['Global']()`.
+Misses: `global: true` in a dynamic module and `isGlobal: true` in the options of a package's module, which make a module global without the decorator. `const G = common.Global` and `common['Global']()`.
 
 ## No forwardRef
 
@@ -43,11 +43,11 @@ guardRow({
 });
 ```
 
-Misses: `common['forwardRef']`. A cycle hidden behind a `ModuleRef` lookup at runtime.
+Misses: `common['forwardRef']`. A cycle hidden behind a `ModuleRef` lookup at runtime. It also reports React's `forwardRef` in a `.tsx` file.
 
 ## An entity is registered by the module that owns it
 
-`TypeOrmModule.forFeature(` registers only entities of its own module: each name in the array is a class that the file declares or imports from the same module. A call outside `src/modules/<module>/`, an argument that is not an array of names, and an import of `TypeOrmModule` under another name are violations too. The allowlist key is `orders -> Invoice`, with every foreign name of the call, or the file path when there is no name to report. The id comes from #286.
+`TypeOrmModule.forFeature(` registers only entities of its own module: each name in the array is a class that the file declares or imports from the same module. A call outside `src/modules/<module>/`, an argument that is not an array of names, and an import of `TypeOrmModule` under another name are violations too. The allowlist key is `orders -> Invoice`, with every foreign name of the call in alphabetical order, or the file path when there is no name to report. The id comes from #286.
 
 ```ts
 /** True when the code declares the class or imports it from the module that owns the file. */
@@ -72,14 +72,14 @@ guardRow({
     if (module === undefined || entities === undefined) return file;
     const names = entities.split(',').map((name) => name.trim());
     const foreign = names.filter((name) => name !== '' && !isOwnEntity(name, match.input, file));
-    return foreign.length === 0 ? null : `${module} -> ${foreign.join(', ')}`;
+    return foreign.length === 0 ? null : `${module} -> ${foreign.sort().join(', ')}`;
   },
   allowlist: [],
   fix: "Write TypeOrmModule.forFeature([Entity]) with this module's own entities, and call the owner's facade for the rest.",
 });
 ```
 
-Misses: a foreign entity that another file of the same module re-exports, or a local subclass of one. `const Db = TypeOrmModule` and `TypeOrmModule['forFeature']`. `dataSource.getRepository(Invoice)` in another module, which registers nothing.
+Misses: a foreign entity that another file of the same module re-exports, or a local subclass of one. `const Db = TypeOrmModule` and `TypeOrmModule['forFeature']`. `dataSource.getRepository(Invoice)` in another module, which registers nothing. It also reports an own entity imported through an alias that points straight at the module (`#orders/persistence/order.entity.js`): import it by a relative path.
 
 ## No barrel inside a module
 
