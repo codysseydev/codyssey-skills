@@ -18,7 +18,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 - Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.
 - `assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.
 - A precondition **MUST NOT** be left as a comment ("caller must ensure"); a guard or a type enforces it.
-- Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch of `Throwable` or `Exception` it cannot act on.
+- Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch-all (a `catch` of the language's base exception type, of everything throwable, or with no type) it cannot act on.
 - An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.
 - A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.
 
@@ -61,10 +61,9 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
   slice in a module folder in the target shape; code for it **MUST NOT** be
   added to legacy service classes, fat controllers, or a model that already
   carries unrelated responsibilities (no new feature method on the god model).
-- The module boundaries (ISO-001, ISO-002) **MUST** be enforced by an automated
-  architecture check (PHPArkitect or Deptrac) that fails the build on a
-  forbidden cross-module import; each permitted exception **MUST** be listed in
-  that check's configuration.
+- The module boundary rules **MUST** be enforced by an automated architecture
+  check that fails the build on a forbidden cross-module import; each permitted
+  exception **MUST** be listed in that check's configuration.
 - In a codebase being migrated, replacing a legacy route or operation with a new
   slice **SHOULD** sit behind a feature flag that defaults to the legacy path,
   with one class (or route entry) that decides old or new, so that rolling back
