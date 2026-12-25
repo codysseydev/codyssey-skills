@@ -46,10 +46,12 @@
 // no .installed-sha and no .install-refused), the scheduled tasks, the session profile or ~/.claude/agents.
 // Kanon files do not touch the scripts a claim uses, so a running lock does not matter.
 //
-// With --project the install writes one stack's set from stack-sets.json (beside this file) to
-// <dir>/.claude/skills/, or with --standards-discovery that skill and its snapshot instead. The stack comes
-// from <dir>/composer.json or <dir>/package.json unless --stack names it. Test files and fixtures are left
-// out. It ignores claim locks, deletes nothing, records no sha and writes nothing outside <dir>.
+// With --project the install writes one stack's set to <dir>/.claude/skills/, or with --standards-discovery
+// that skill and its snapshot instead. It reads playbooks/scripts/stack-sets.json from the commit it
+// installs, so the list and the files always match; the global install reads only the snapshot paths, from
+// the stack-sets.json beside this file. The stack comes from <dir>/composer.json or <dir>/package.json
+// unless --stack names it. Test files and fixtures are left out. It ignores claim locks, deletes nothing,
+// records no sha and writes nothing outside <dir>.
 //
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
 // FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_CLAUDE_AGENTS_DIR (default
@@ -75,7 +77,9 @@ export const KANON_AUDIT_SKILLS = ['kanon-pr-audit', 'kanon-codebase-audit'];
 export const DEFAULT_REF = 'origin/main';
 const INSTALLER_SRC = 'playbooks/scripts/install.mjs';
 
-// The stack sets and the standards-discovery snapshot paths, shared with the stack templates' sync scripts.
+// The stack sets and the standards-discovery snapshot paths, for this installer and the stack templates.
+const SETS_SRC = 'playbooks/scripts/stack-sets.json';
+// The copy beside this script, which the global install reads. --project reads the commit's (stackSetsAt).
 const stackSets = () => JSON.parse(readFileSync(new URL('./stack-sets.json', import.meta.url), 'utf8'));
 
 // The kanon/ folders of a stack, in order and once each: those of the stack it `extends`, then its own.
@@ -144,7 +148,7 @@ export function liveLocks(d) {
 }
 
 // The real path of a path that may not exist yet: the nearest existing ancestor, resolved, plus the rest.
-function realPathOfNearest(path) {
+function realPathOfNearest(path, realpath = realpathSync) {
   const rest = [];
   let cur = path;
   while (!lstatSync(cur, { throwIfNoEntry: false })) {
@@ -153,7 +157,7 @@ function realPathOfNearest(path) {
     rest.unshift(basename(cur));
     cur = parent;
   }
-  return join(realpathSync(cur), ...rest);
+  return join(realpath(cur), ...rest);
 }
 
 const isInside = (root, path) => {
@@ -326,6 +330,14 @@ export function install(d, { source, ref, kanonOnly = false }) {
 
 // ---------- project install ----------
 
+function stackSetsAt(d, source, sha) {
+  try {
+    return JSON.parse(d.git(['-C', source, 'cat-file', 'blob', `${sha}:${SETS_SRC}`]).toString('utf8'));
+  } catch (e) {
+    throw new Error(`cannot read ${SETS_SRC} at ${sha}: ${e?.stderr?.toString().trim() || e.message}`);
+  }
+}
+
 function readManifest(path) {
   if (!existsSync(path)) return null;
   const text = readFileSync(path, 'utf8');
@@ -353,17 +365,19 @@ function detectStack(project, stacks) {
 export function installProject(d, { source, ref, project, stack, standardsDiscovery }) {
   if (!statSync(project, { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`--project is not a directory: ${project}`);
   const skillsDir = join(project, '.claude', 'skills');
-  if (realPathOfNearest(skillsDir) === realPathOfNearest(resolve(d.skillsDir))) {
+  // realpathSync.native gives the letter case on disk, so another spelling of the global folder still matches.
+  const onDisk = (path) => realPathOfNearest(path, realpathSync.native);
+  if (onDisk(skillsDir) === onDisk(resolve(d.skillsDir))) {
     throw new UsageError(`${skillsDir} is the global skills folder; --project takes a project folder`);
   }
-  const sets = stackSets();
+  const sha = resolveSha(d, source, fetchTarget(d, { source, ref }).target);
+  const sets = stackSetsAt(d, source, sha);
   const chosen = standardsDiscovery ? { standardsDiscovery: true } : { stack: stack ?? detectStack(project, sets.stacks) };
   const folders = standardsDiscovery ? sets.standardsDiscovery.skills : setFolders(sets.stacks, chosen.stack);
   const map = [
     ...folders.map((name) => ({ prefix: `kanon/${name}/`, dir: join(skillsDir, name) })),
     ...(standardsDiscovery ? snapshotMap(skillsDir, sets.standardsDiscovery.snapshot) : []),
   ].map((t) => ({ ...t, exclude: sets.exclude, required: true }));
-  const sha = resolveSha(d, source, fetchTarget(d, { source, ref }).target);
   const { entries } = planInstall(d, { source, sha, map, within: realpathSync(project) });
   const changed = writeItems(readBlobs(d, source, entries));
   return { status: 'installed', sha, project, ...chosen, changed, skipped: [], removed: [] };
@@ -385,8 +399,7 @@ export function parseArgs(argv) {
       const dir = val();
       if (!dir) throw new UsageError('--project needs a value');
       o.project = resolve(dir);
-    }
-    else if (f === '--stack') o.stack = val();
+    } else if (f === '--stack') o.stack = val();
     else if (f === '--standards-discovery') o.standardsDiscovery = true;
     else if (f === '--ref') {
       o.ref = val();

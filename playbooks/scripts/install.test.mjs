@@ -948,6 +948,7 @@ function projectFixture() {
     ['kanon/kanon-pr-audit/scripts/findings.mjs', 'findings v1\n'],
     ['kanon/php-kanon/references/tests', 'a file called tests\n'],
     ['kanon/standards-discovery/tests/test_x.py', 'test v1\n'],
+    ['playbooks/scripts/stack-sets.json', readFileSync(SETS_FILE)],
     ...LEFT_OUT.map((path) => [`kanon/${path}`, 'left out\n']),
   ], 'project files');
   return f;
@@ -1126,6 +1127,56 @@ test('--project refuses a .claude or skills folder that leads out of the project
   const { code, stderr } = runProject(f, linked);
   assert.equal(code, 0, stderr);
   assert.deepEqual(folders(real), LARAVEL_SET);
+});
+
+test('--project reads the sets from the commit it installs, fetched first, not from beside the script', () => {
+  const f = projectFixture();
+  git(f.source, 'push', '-q', 'origin', 'main');
+  git(f.seed, 'pull', '-q', 'origin', 'main');
+  const sets = JSON.parse(read(f.seed, 'playbooks/scripts/stack-sets.json'));
+  sets.stacks.laravel.skills.push('kanon-drift');
+  const sha = commit(f.seed, [['playbooks/scripts/stack-sets.json', JSON.stringify(sets)]], 'add a skill to the laravel set');
+  git(f.seed, 'push', '-q', 'origin', 'main');
+  assert.notEqual(git(f.source, 'rev-parse', 'origin/main'), sha, 'the checkout has not seen the commit yet');
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const { code, out, stderr } = f.run('--source', f.source, '--project', dir);
+  assert.equal(code, 0, stderr);
+  assert.equal(out.sha, sha);
+  assert.deepEqual(folders(dir), [...LARAVEL_SET, 'kanon-drift'].sort());
+});
+
+test('--project at a commit without stack-sets.json exits 1, names it and writes nothing', () => {
+  const f = projectFixture();
+  git(f.source, 'rm', '-q', 'playbooks/scripts/stack-sets.json');
+  git(f.source, 'commit', '-q', '-m', 'drop the list');
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  const { code, stderr } = runProject(f, dir);
+  assert.equal(code, 1, stderr);
+  assert.ok(stderr.includes('playbooks/scripts/stack-sets.json') && stderr.includes(git(f.source, 'rev-parse', 'HEAD')), stderr);
+  assert.ok(!existsSync(join(dir, '.claude')), stderr);
+});
+
+test('--project deletes nothing, not even a file the global install removes as moved', () => {
+  const f = projectFixture();
+  const moved = '.claude/skills/laravel-kanon/references/php-core.md';
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON, [moved]: 'mine\n' });
+  const { code, out, stderr } = runProject(f, dir);
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(out.removed, []);
+  assert.equal(read(dir, moved), 'mine\n');
+});
+
+// True where the temp filesystem ignores letter case, as macOS does by default.
+const CASE_INSENSITIVE = existsSync(TMP.toUpperCase());
+
+test('--project refuses the global skills folder spelled in another letter case', { skip: !CASE_INSENSITIVE }, () => {
+  const f = projectFixture();
+  const dir = projectDir(f, { 'composer.json': LARAVEL_JSON });
+  mkdirSync(skillsOf(dir), { recursive: true });
+  const d = { ...depsWith(f, (args, real) => real(args)), skillsDir: skillsOf(dir) };
+  const project = join(dirname(dir), 'APP');
+  assert.throws(() => installer.installProject(d, { source: f.source, ref: 'HEAD', project }), /global skills folder/);
+  assert.deepEqual(readdirSync(skillsOf(dir)), []);
 });
 
 test('--project refuses when its skills folder is the global one', () => {

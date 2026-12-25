@@ -352,9 +352,20 @@ and asks for `--stack laravel|symfony|nextjs`, which also overrides what it woul
 | `nextjs` | `nextjs-kanon`, `kanon-pr-audit`, `nextjs-kanon-audit`, `core-kanon` |
 
 [`playbooks/scripts/stack-sets.json`](playbooks/scripts/stack-sets.json) is the one list of these
-sets that the install script and the stack templates read. The folders must sit next to each
-other, because the skills read and import each other by sibling path. A project copy leaves out
-`tests/` and `fixtures/` folders and `*.test.mjs` files.
+sets, read by the install script, and the stack templates are to read it too. `--project` reads it
+from the commit it installs. The global install reads its snapshot paths from the file beside the
+script. The folders must sit next to each other, because the skills read and import each other by
+sibling path. A project copy leaves out `tests/` and `fixtures/` folders and `*.test.mjs` files.
+
+To compute the same file list from `stack-sets.json`:
+
+- Names under `skills` and `siblings`, and the `snapshot` paths, are folders under `kanon/`.
+- `skills` and `siblings` are both installed to `.claude/skills/<name>/`.
+- An entry may carry `extends`, the name of another stack: that stack's folders come first, then
+  its own, without duplicates. No entry uses it yet.
+- `standardsDiscovery.snapshot` paths go to `.claude/skills/standards-discovery/kanon/<path>/`.
+- `exclude.dirs` matches a folder name anywhere below the listed folder, and `exclude.suffixes`
+  matches the end of a file name. Both apply to project copies, not to the global install.
 
 As in the global install, `--project` fetches the checkout's `origin` and reads files from
 `origin/main`, or from `--ref <ref>` without fetching. It writes nothing outside `<dir>` and does
