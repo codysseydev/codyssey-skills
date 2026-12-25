@@ -381,8 +381,8 @@ node playbooks/scripts/install.mjs --source . --project <client brain folder> --
 
 The copy carries a snapshot of the Kanon in `standards-discovery/kanon/`: the rule catalog and
 the reference files that the catalog's paths point at. The skill refuses a Kanon folder inside the
-repo it reads, so install it in the client's brain folder (your notes for that client), not in the
-client repo it will read.
+repo it reads or inside its work folder, so install it in the client's brain folder (your notes for
+that client), not in the client repo and not in the work folder.
 
 ## License
 
