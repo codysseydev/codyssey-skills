@@ -1,0 +1,19 @@
+{
+  "exclude": { "dirs": ["tests", "fixtures"], "suffixes": [".test.mjs"] },
+  "stacks": {
+    "laravel": { "skills": ["laravel-kanon", "kanon-pr-audit"], "siblings": ["core-kanon", "php-kanon"] },
+    "symfony": { "skills": ["symfony-kanon", "kanon-pr-audit"], "siblings": ["core-kanon", "php-kanon"] },
+    "nextjs": { "skills": ["nextjs-kanon", "kanon-pr-audit", "nextjs-kanon-audit"], "siblings": ["core-kanon"] }
+  },
+  "standardsDiscovery": {
+    "skills": ["standards-discovery"],
+    "snapshot": [
+      "catalog",
+      "core-kanon/references",
+      "laravel-kanon/references",
+      "nextjs-kanon/references",
+      "php-kanon/references",
+      "symfony-kanon/references"
+    ]
+  }
+}
