@@ -8,7 +8,9 @@ The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kan
 
 ## The node rows in a Nest app
 
-The public entry row of the node file holds as written. The module root `index.ts` re-exports the Nest module class, the exported facades and the event classes. `src/app.module.ts` and the other modules import the module class through it.
+The public entry row of the node file holds as written. The module root `index.ts` re-exports the Nest module class and the exported facades. `src/app.module.ts` and the other modules import the module class through it. The event classes and error classes are in `contracts.ts` next to it, and a listener imports the event from there.
+
+Why: Nest reads classes while a file loads, in `@EventsHandler(OrderPlaced)` and in `@Module({ imports: [BillingModule] })`. If two `index` files import each other, Node can reach one of those lines before the class is initialized and throws a `ReferenceError`, so the app stops at startup. The node file explains the cycle, has the row that keeps `contracts.ts` free of `index` imports, and turns on Oxlint `import/no-cycle`, which reports the cycle.
 
 The ORM import row of the node file does not list `@nestjs/typeorm`. A Nest module file imports `TypeOrmModule` from it to register its entities, and the `forFeature` row below checks that call.
 
@@ -39,7 +41,7 @@ guardRow({
   files: SOURCE,
   pattern: /\bforwardRef\b/,
   allowlist: [],
-  fix: 'Break the cycle: publish an event, or move the shared part into a module both import.',
+  fix: "Break the cycle: publish an event and import its class from the other module's contracts.ts, or move the shared part into a module both import.",
 });
 ```
 
@@ -83,7 +85,7 @@ Misses: a foreign entity that another file of the same module re-exports, or a l
 
 ## No barrel inside a module
 
-The only `index` file of a module is its public entry, `src/modules/<module>/index.ts`. A slice or another folder of the module has none. A clean project has no file to match, so the row reads every source file and judges its path. The id comes from #283.
+The only `index` file of a module is its public entry, `src/modules/<module>/index.ts`, next to `contracts.ts`. A slice or another folder of the module has none. A clean project has no file to match, so the row reads every source file and judges its path. The id comes from #283.
 
 ```ts
 guardRow({

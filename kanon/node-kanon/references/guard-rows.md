@@ -132,7 +132,11 @@ These limits hold for every row:
 
 ## A module is imported through its public entry
 
-A file that imports from another module names that module's `index` file, or its folder. The row scans all of `src/` except the entry point, so a re-export through `src/shared/` is a violation too. The allowlist is the list of allowed pairs: its key is `orders -> billing`, or `src/shared/money.ts -> billing` for a file outside `src/modules/`. The id comes from #276.
+A module has two public files at its root. `index.ts` exports what other modules call: the facades, and in a Nest app the module class. `contracts.ts` exports the event classes, error classes, enums, types and any other class that another module names while its files load. A file loads when Node first runs it, so a class named in a decorator argument, in `extends` or in top-level code must be ready by then. `contracts.ts` and the files it exports from import no `index`, facade or module file.
+
+Why two files: this pack uses ES modules. With one public file, a `billing` listener that imports an event of `orders`, while `orders` calls `billing`, makes the two `index` files import each other. Node can then stop at startup with `ReferenceError: Cannot access 'OrderPlaced' before initialization`.
+
+A file that imports from another module names its `index` file, its folder, or its `contracts` file. The row scans all of `src/` except the entry point, so a re-export through `src/shared/` is a violation too. The allowlist is the list of allowed pairs: its key is `orders -> billing`, or `src/shared/money.ts -> billing` for a file outside `src/modules/`. The id comes from #276.
 
 ```ts
 guardRow({
@@ -144,14 +148,52 @@ guardRow({
     const target = moduleOf(match.groups?.specifier ?? '', file);
     const importer = moduleOf(file, file)?.module ?? file;
     if (target === null || target.module === importer) return null;
-    return /^(?:index(?:\.\w+)?)?$/.test(target.inside) ? null : `${importer} -> ${target.module}`;
+    return /^(?:(?:index|contracts)(?:\.\w+)?)?$/.test(target.inside)
+      ? null
+      : `${importer} -> ${target.module}`;
   },
   allowlist: [],
-  fix: "Import from the other module's index file, and export there what this file needs.",
+  fix: "Import from the other module's index or contracts file. Export a facade from index, and from contracts a class or type that other code needs while it loads, such as an event or error class.",
 });
 ```
 
-Misses: a path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/main.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
+Misses: a load-time class, such as an event or error class, that `index.ts` exports: the import is allowed and the cycle comes back. A path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/main.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
+
+## The contracts file imports no entry file
+
+`contracts.ts` and the files it exports from import no `index`, facade or module file. Only files named `src/modules/<module>/contracts.<ext>` are judged, and the row reports an import of the `index` file at the module root (also written as the module folder or `.`), and of a file named `*.facade.*` or `*.module.*` at any depth. The key is the file path. The `.facade` and `.module` suffixes are provisional: no node rule fixes them yet. The row reads every source file and judges the path, because `files: ['src/modules/*/contracts.*']` would fail with "scans no file" in a project that has no contracts file. The id comes from #276.
+
+```ts
+guardRow({
+  id: 'NISO-xxx-contracts-imports',
+  files: SOURCE,
+  pattern: importOf('[^\'"`]+'),
+  judge: (match, file) => {
+    if (!/^src\/modules\/[^/]+\/contracts\.\w+$/.test(file)) return null;
+    const target = moduleOf(match.groups?.specifier ?? '', file);
+    if (target === null) return null;
+    const entry = /^(?:index(?:\.\w+)?|(?:.*\/)?[^/]*\.(?:facade|module)(?:\.\w+)?)?$/;
+    return entry.test(target.inside) ? file : null;
+  },
+  allowlist: [],
+  fix: "Import from the file that declares it, or from the other module's contracts file. Move a class out of an index, facade or module file into its own file first.",
+});
+```
+
+Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A path alias that points straight at a module (`#billing/index.js`).
+
+## Import cycles
+
+A row judges one import at a time, and a cycle only shows in the graph of all imports. The rows above can all pass on an app that stops at startup because of a cycle. The project turns on Oxlint `import/no-cycle`. It also reports a cycle that happens to start today, because the order of the imports decides whether Node crashes. When it reports a cycle, move the class that closes it into its own file, export it from the owning module's `contracts.ts` and import it from there. If two modules need each other's facades, publish an event instead. Oxlint leaves the rule off by default. Add `import` to the `plugins` list of `.oxlintrc.json` and turn the rule on. The `plugins` list replaces the default one, so keep the plugins you already have (Oxlint turns on `typescript`, `unicorn` and `oxc` by default). Naming the rule without the `import` plugin does nothing and prints no warning:
+
+```json
+{
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "rules": { "import/no-cycle": "error" }
+}
+```
+
+Misses: with `verbatimModuleSyntax` on, `import { type X } from '../orders/index.js'` still loads the file, because tsc emits `import {} from '../orders/index.js'`. The rule skips it by default (its option `ignoreTypes` is `true`), so a cycle made of it goes unreported. `export { type X } from` is the same: tsc emits `export {} from`. Write `import type { X }`, as TSTOOL-011 in `typescript-kanon` asks, which tsc erases. Oxlint `typescript/no-import-type-side-effects` is off by default. When it is on it reports `import { type X }`, but not `export { type X } from`. A cycle through `import { type X, Y }` is reported, since `Y` is a value.
 
 ## The environment is read in the config module
 
