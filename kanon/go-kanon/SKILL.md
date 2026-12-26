@@ -68,7 +68,7 @@ were read on 2026-12-25 from the linked pages and from the Go module proxy.
 
 | Slot | Tool | Pin | Pin policy | Source |
 |---|---|---|---|---|
-| Runtime | Go | 1.27.5 | the `go` line in `go.mod` is the minimum, the `toolchain` line names 1.27.5 | https://go.dev/doc/devel/release |
+| Runtime | Go | 1.27.5 | the `go` line in `go.mod` is the minimum (`go 1.27.0`), the `toolchain` line names 1.27.5 (`toolchain go1.27.5`) and stays above the `go` line | https://go.dev/doc/devel/release |
 | HTTP | `net/http` | with Go | with Go | https://pkg.go.dev/net/http |
 | Logging | `log/slog` | with Go | with Go | https://pkg.go.dev/log/slog |
 | Database | MySQL | 8.4.13 | the 8.4 line, one exact patch tag in Docker Compose | https://endoflife.date/mysql |
@@ -89,7 +89,9 @@ golangci-lint 2.15.0 is the first release with a staticcheck that reads the data
 Go changed in 1.27.2. So the floor is 2.15.0 for Go 1.27.2 or newer.
 
 How versions are pinned. The `go` line in `go.mod` is a mandatory minimum, and the
-`toolchain` line names the preferred toolchain (https://go.dev/doc/toolchain). Since
+`toolchain` line names the preferred toolchain (https://go.dev/doc/toolchain). Keep the
+`go` line lower than the `toolchain` line (`go 1.27.0`, `toolchain go1.27.5`): `go mod
+tidy` removes a `toolchain` line that equals the `go` line. Since
 Go 1.24 a `tool` line in a `go.mod` pins a command-line tool, and `tools/go.mod` keeps
 sqlc, goose and govulncheck apart from the product's dependencies
 (https://go.dev/ref/mod#go-mod-file-tool). golangci-lint is the exception: its
