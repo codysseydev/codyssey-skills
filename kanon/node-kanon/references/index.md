@@ -4,7 +4,7 @@ The rule files of `node-kanon`, the id scheme, the format every rule entry follo
 
 ## Source
 
-The pack's rules are written for a Node.js backend that is not tied to one framework. Each rule has its own id and names its origin in a `From:` line: the `laravel-kanon` rule it is the Node form of, or `new`. The rule files hold scope and headings until the rule issues fill them.
+The pack's rules are written for a Node.js backend that is not tied to one framework. Each rule has its own id and names its origin in a `From:` line: the `laravel-kanon` rule it is the Node form of, or `new`. Every rule file holds its rules, and `guard-rows.md` holds the guard-test rows that check them.
 
 ## Layers
 
@@ -75,6 +75,8 @@ The file and folder names of a Node.js backend that follows this pack:
 | `src/main.ts` | the start file of the HTTP server: it reads the config, calls `buildApp`, starts the server and closes the app on a stop signal. A second process has its own, for example `src/worker.ts` or `src/cli.ts`, which closes the app when its work is done |
 | `src/config/` | the typed configuration read from the environment |
 | `src/shared/` | infrastructure that every module may import, such as the event publisher contract, a logger and a clock |
+| `src/modules/<module>/persistence/` | the repositories, entities and table definitions of a module (NPERS-001). A slice may have its own `persistence/` folder for what only it uses |
+| `src/persistence/` | the database connection, a generated client and what no single module owns (NPERS-001) |
 
 ## Id map
 

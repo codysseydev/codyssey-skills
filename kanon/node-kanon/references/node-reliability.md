@@ -144,10 +144,10 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     import { writeSync } from 'node:fs';
-    import { inspect } from 'node:util';
 
     process.on('uncaughtException', (error, origin) => {
-      writeSync(2, `${JSON.stringify({ level: 'fatal', origin, error: inspect(error) })}\n`);
+      // `error.stack` only: inspecting the error would print its own properties, which can hold a request header (NSEC-020).
+      writeSync(2, `${JSON.stringify({ level: 'fatal', origin, stack: error.stack })}\n`);
       process.exit(1);
     });
     ```

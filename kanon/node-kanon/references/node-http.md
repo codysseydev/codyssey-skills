@@ -52,8 +52,21 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     import type { IncomingMessage } from 'node:http';
-    import { json } from 'node:stream/consumers';
     import * as z from 'zod';
+
+    const MAX_BODY_BYTES = 1_048_576;
+
+    // The capped read of NSEC-001: `json(request)` would collect a body of any size.
+    async function readBody(body: AsyncIterable<Buffer>, maxBytes: number): Promise<Buffer> {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of body) {
+        size += chunk.length;
+        if (size > maxBytes) throw new RangeError(`Over ${maxBytes} bytes`);
+        chunks.push(chunk);
+      }
+      return Buffer.concat(chunks);
+    }
 
     const placeOrder = z.object({ sku: z.string(), quantity: z.int().positive() });
     export type PlaceOrder = z.infer<typeof placeOrder>;
@@ -61,8 +74,9 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     export async function readPlaceOrder(
       request: IncomingMessage,
     ): Promise<z.ZodSafeParseResult<PlaceOrder>> {
-      // Throws when the body is not valid JSON; the caller answers 400 (NHTTP-009).
-      const body: unknown = await json(request);
+      // Throws when the body is over the cap (the caller answers 413) or is not valid JSON (400, NHTTP-009).
+      const text = (await readBody(request, MAX_BODY_BYTES)).toString('utf8');
+      const body: unknown = JSON.parse(text);
       return placeOrder.safeParse(body);
     }
     ```
@@ -208,14 +222,15 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```ts
     import type { ServerResponse } from 'node:http';
 
-    type Log = { error(fields: { err: unknown }, message: string): void };
+    type Log = { error(fields: { stack: string | undefined }, message: string): void };
 
     export function answerUnexpected(
       error: unknown,
       response: ServerResponse,
       log: Log,
     ): void {
-      log.error({ err: error }, 'request failed');
+      // The stack only: the error object can carry a request with its Authorization header (NSEC-020).
+      log.error({ stack: error instanceof Error ? error.stack : undefined }, 'request failed');
       response.writeHead(500, { 'content-type': 'application/json' });
       // The body type of NHTTP-009.
       response.end(JSON.stringify({ message: 'Something went wrong.' }));

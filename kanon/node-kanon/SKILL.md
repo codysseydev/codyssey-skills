@@ -67,7 +67,7 @@ were read from `nodejs/Release` `schedule.json` on 2026-12-18.
 - **Tools**: pnpm, Vitest (`node:test` is not used), Oxlint with type-aware rules through
   tsgolint, Vitest guard rows for what Oxlint cannot express, and Prettier.
 - **Module boundaries**: Vitest guard rows, the mechanism of `nextjs-kanon` STRUCT-014
-  and DATA-042, built by #272.
+  and DATA-042, in `references/guard-rows.md`.
   No dependency-cruiser.
 - **Persistence**: ORM-neutral rules with a repository boundary. TypeORM 1.0 is named in
   `nestjs-kanon` only.
@@ -77,8 +77,7 @@ were read from `nodejs/Release` `schedule.json` on 2026-12-18.
 - **HTTP server**: none named. The rules speak of the HTTP edge.
 
 `verbatimModuleSyntax` and the other `tsconfig` flags are not set in this section. They
-are set by NTOOL-001, and the `typescript-kanon` map row for TYPES-016 says #269
-confirms the flags.
+are set by NTOOL-001.
 
 ## Layers below
 
@@ -164,6 +163,5 @@ The Node.js Security Best Practices guide
 
 ## Status
 
-The eight reference files hold their scope and section headings. The rule entries come
-from #275 to #282; until then the files have none. `node-kanon` is audited by the planned
-audit (#289).
+The eight rule files hold the rule entries, and `references/guard-rows.md` holds the guard-test rows
+that check them. `node-kanon` is audited by the planned audit (#289).

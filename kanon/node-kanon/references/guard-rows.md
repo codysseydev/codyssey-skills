@@ -23,14 +23,12 @@ A row also fails when:
 
 ## Rule ids
 
-The `id` of a row is the id of the rule that the row checks. The `NARCH` rules are in `node-architecture.md` and the `NISO` rules are in `node-isolation.md`.
-
-A row whose rule is not written yet has a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail.
+The `id` of a row is the id of the rule that the row checks, such as `NARCH-001`. The rules are in the `node-*.md` files of this pack. A row whose rule is not written yet is not added: it waits for its rule. Two rows with one id fail.
 
 ## The helper
 
 ```ts
-import { globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -80,6 +78,12 @@ function moduleOf(specifier: string, file: string): { module: string; inside: st
   return module === undefined ? null : { module, inside };
 }
 
+/** The regular files that match. A glob such as `Dockerfile*` also matches a folder, and a folder cannot be read. */
+const listFiles = (patterns: string[], exclude: string[] = []): string[] =>
+  globSync(patterns, { cwd: ROOT, exclude })
+    .filter((path) => statSync(join(ROOT, path), { throwIfNoEntry: false })?.isFile() === true)
+    .sort();
+
 const rowIds: string[] = [];
 
 function guardRow({ id, files, except = [], pattern, judge, allowlist, fix }: GuardRow): void {
@@ -91,10 +95,10 @@ function guardRow({ id, files, except = [], pattern, judge, allowlist, fix }: Gu
     if (rowIds.filter((other) => other === id).length > 1) {
       problems.push(`${id} is the id of more than one row. Give each row its own id.`);
     }
-    if (globSync(files, { cwd: ROOT }).length === 0) {
+    if (listFiles(files).length === 0) {
       problems.push(`${id} scans no file: ${files.join(', ')} matches nothing in ${ROOT}`);
     }
-    for (const path of globSync(files, { cwd: ROOT, exclude: except }).sort()) {
+    for (const path of listFiles(files, except)) {
       const file = path.replaceAll('\\', '/');
       const { text, quoted } = readSource(file);
       for (const match of text.matchAll(everyMatch)) {
@@ -130,7 +134,7 @@ These limits hold for every row:
 
 - The reader can lose its place after a quote or a backtick in a regex literal (`/"/g`), after `//` or `/*` in a character class (`/[/*]/`), and after an apostrophe, `//` or `/*` in JSX text or in a template nested in another template. Code after it can be missed, and a comment or a string after it can be reported as code. Reword the comment or split the expression. Do not add an allowlist entry for it.
 - A specifier that is not one literal is not seen: `import(path)` and `import('./a/' + name)`. Neither is a `require` made by `createRequire` under another name or called at once.
-- The rows that read every specifier (NISO-002, NISO-007, NISO-009 and NARCH-011) do not see a specifier with a space in it. They also miss an import that follows a string ending in `from` or `import` with no space between them: `log('comes from',import('./x.js'))`. Prettier adds that space.
+- The rows that read every specifier (NISO-002, NISO-007, NISO-009 and NARCH-011) do not see a specifier with a space in it. They also miss an import that follows a string ending in `from` or `import` with no space between them: `log('comes from',import('./x.ts'))`. Prettier adds that space.
 - The import rows do not see `import.meta.resolve('...')` or `new Worker(new URL('...', import.meta.url))`.
 - A folder or file whose name starts with a dot is not scanned.
 
@@ -209,7 +213,7 @@ guardRow({
 });
 ```
 
-Misses: a type name that is not in the list, such as `repositories` or `entities`, which the persistence rules (#278) settle. A singular name such as `service` or `event`, because it can be a business word. `application`, `domain` and `jobs` for the same reason. It also reports a name that is a business word in this module, such as `events` in a ticket shop, `presentation` or `infrastructure`: add an allowlist entry.
+Misses: a type name that is not in the list, such as `repositories` or `entities`, which belong in `persistence/` (NPERS-001). A singular name such as `service` or `event`, because it can be a business word. `application`, `domain` and `jobs` for the same reason. It also reports a name that is a business word in this module, such as `events` in a ticket shop, `presentation` or `infrastructure`: add an allowlist entry.
 
 ## A module is imported through its public entry
 
@@ -238,7 +242,7 @@ guardRow({
 });
 ```
 
-Misses: a path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/app.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
+Misses: a path alias that points straight at a module (`#billing/charge/x.ts`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/app.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
 
 ## The index file exports facades only
 
@@ -286,7 +290,7 @@ guardRow({
 });
 ```
 
-Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A class or an enum declared in `contracts.ts` instead of its own file. A path alias that points straight at a module (`#billing/index.js`).
+Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A class or an enum declared in `contracts.ts` instead of its own file. A path alias that points straight at a module (`#billing/index.ts`).
 
 ## Shared code imports no module
 
@@ -306,7 +310,7 @@ guardRow({
 });
 ```
 
-Misses: a path alias that points straight at a module (`#billing/index.js`). A domain concept in `src/shared/` that imports nothing. It also reports a specifier with a `modules/<name>` folder that is not under `src/modules/`, such as an npm package.
+Misses: a path alias that points straight at a module (`#billing/index.ts`). A domain concept in `src/shared/` that imports nothing. It also reports a specifier with a `modules/<name>` folder that is not under `src/modules/`, such as an npm package.
 
 ## Import cycles
 
@@ -319,13 +323,13 @@ A row judges one import at a time, and a cycle only shows in the graph of all im
 }
 ```
 
-Misses: with `verbatimModuleSyntax` on, `import { type X } from '../orders/index.js'` still loads the file, because tsc emits `import {} from '../orders/index.js'`. The rule skips it by default (its option `ignoreTypes` is `true`), so a cycle made of it goes unreported. `export { type X } from` is the same: tsc emits `export {} from`. Write `import type { X }`, as TSTOOL-011 in `typescript-kanon` asks, which tsc erases. Oxlint `typescript/no-import-type-side-effects` is off by default. When it is on it reports `import { type X }`, but not `export { type X } from`. A cycle through `import { type X, Y }` is reported, since `Y` is a value. The draft rule NISO-015 closes this gap with that lint rule and a row for the re-export.
+Misses: with `verbatimModuleSyntax` on, `import { type X } from '../orders/index.ts'` still loads the file, because tsc emits `import {} from '../orders/index.ts'`. The rule skips it by default (its option `ignoreTypes` is `true`), so a cycle made of it goes unreported. `export { type X } from` is the same: tsc emits `export {} from`. Write `import type { X }`, as TSTOOL-011 in `typescript-kanon` asks, which tsc erases. Oxlint `typescript/no-import-type-side-effects` is off by default. When it is on it reports `import { type X }`, but not `export { type X } from`. A cycle through `import { type X, Y }` is reported, since `Y` is a value. The draft rule NISO-015 closes this gap with that lint rule and a row for the re-export.
 
 ## A type-only re-export is erased
 
 This row belongs to NISO-015, a draft that the owner has not approved. If the owner rejects the rule, delete this section.
 
-`export { type X } from './x.js'` still loads `x.js`, because tsc keeps `export {} from './x.js'`. The row reports a re-export in which every name has an inline `type`. Oxlint `typescript/no-import-type-side-effects` reports the same form of an import, and the project turns it on: `"typescript/no-import-type-side-effects": "error"`.
+`export { type X } from './x.ts'` still loads `x.ts`, because tsc keeps `export {} from './x.ts'`. The row reports a re-export in which every name has an inline `type`. Oxlint `typescript/no-import-type-side-effects` reports the same form of an import, and the project turns it on: `"typescript/no-import-type-side-effects": "error"`.
 
 ```ts
 const INLINE_TYPE = /type\s+[\w$]+(?:\s+as\s+[\w$]+)?/.source;
@@ -341,7 +345,7 @@ guardRow({
 });
 ```
 
-Misses: `export {} from './x.js'` and a bare `import './x.js'`, which load the file on purpose. A name written as a string, as in `export { type X as 'x' }`.
+Misses: `export {} from './x.ts'` and a bare `import './x.ts'`, which load the file on purpose. A name written as a string, as in `export { type X as 'x' }`.
 
 ## No service location
 
@@ -476,7 +480,7 @@ NPERS-002 in `node-persistence.md`: what the ORM returns stays in `persistence/`
 
 In a Nest app the module files do the wiring: they list the repositories as providers. The row exempts `src/app.module.ts` and a `*.module.*` file at the root of a module. The `.module` suffix is provisional until #283.
 
-The row matches a specifier with a folder named `persistence`: `../persistence/x.js`, `#orders/persistence/x.js`, `#persistence/db.js` or `./persistence`. A file named `persistence.js` is not one.
+The row matches a specifier with a folder named `persistence`: `../persistence/x.ts`, `#orders/persistence/x.ts`, `#persistence/db.ts` or `./persistence`. A file named `persistence.ts` is not one.
 
 ```ts
 guardRow({
@@ -494,7 +498,7 @@ guardRow({
 });
 ```
 
-Misses: a repository in `persistence/` whose inferred return type is a row. An alias that hides the folder (`#db/order.repository.js`), and a folder spelled `Persistence`. A wiring file that passes a row on. `vi.mock` with a string. It also reports a repository test under `src/` that sits outside `persistence/`: put the test in the folder. It also reports an npm package with `persistence` as a segment of the specifier, such as `@acme/persistence`.
+Misses: a repository in `persistence/` whose inferred return type is a row. An alias that hides the folder (`#db/order.repository.ts`), and a folder spelled `Persistence`. A wiring file that passes a row on. `vi.mock` with a string. It also reports a repository test under `src/` that sits outside `persistence/`: put the test in the folder. It also reports an npm package with `persistence` as a segment of the specifier, such as `@acme/persistence`.
 
 ## An uncaught error ends the process
 
@@ -658,6 +662,6 @@ guardRow({
 });
 ```
 
-Misses: `vi.mock`, `vi.doMock`, `vi.importActual` and `vi.importMock` with a string, though `vi.mock(import('...'))` is caught. `import.meta.glob`. An imported name that is a string (`import { 'a-b' as c } from`) or has a non-ASCII letter. A path alias that points straight at a module (`#billing/index.js`), because the path holds no `modules/` segment. A test helper in a folder with another name, such as `__tests__/`. Another module that is loaded by a production file of the tested module or by a helper in the root `test/` folder, because the row does not judge those files. A module that has no test at all.
+Misses: `vi.mock`, `vi.doMock`, `vi.importActual` and `vi.importMock` with a string, though `vi.mock(import('...'))` is caught. `import.meta.glob`. An imported name that is a string (`import { 'a-b' as c } from`) or has a non-ASCII letter. A path alias that points straight at a module (`#billing/index.ts`), because the path holds no `modules/` segment. A test helper in a folder with another name, such as `__tests__/`. Another module that is loaded by a production file of the tested module or by a helper in the root `test/` folder, because the row does not judge those files. A module that has no test at all.
 
 It also reports code that loads no other module in a Vitest run: `import('...').X` in a type and `import type x = require('...')`, which you write as `import type { X } from`. `export { type X } from`, which you write as `export type { X } from`, because tsc keeps the first form with `verbatimModuleSyntax` on. An npm package path that holds `modules/<name>/`. Import text inside a template literal.

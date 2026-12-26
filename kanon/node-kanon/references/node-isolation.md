@@ -16,7 +16,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Bounded Contexts in Domain-Driven Design https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/bounded-contexts-in-domain-driven-design
   - From: ARCH-001
 - `NISO-002` **Another module is imported only through its `index.ts` or `contracts.ts`.** Only `src/app.ts` may import a module's inner files, to wire them (NISO-011). **MUST**.
-  - Why: a module can then rename and move its inner files without a change in any other module. If `orders` imports `../../billing/get-credit-limit/get-credit-limit.handler.js`, a refactoring inside `billing` breaks `orders`.
+  - Why: a module can then rename and move its inner files without a change in any other module. If `orders` imports `../../billing/get-credit-limit/get-credit-limit.handler.ts`, a refactoring inside `billing` breaks `orders`.
   - Check: guard row NISO-002 in `guard-rows.md`.
   - Source: Modular Monolith: Draw and Enforce Module Boundaries https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries
   - From: ISO-001
@@ -42,7 +42,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 ## Public API
 
 - `NISO-007` **`index.ts` exports the module's facades and nothing else.** A facade is a class in `<module>.facade.ts` at the module root, or in `<name>.facade.ts` when a module has more than one. In a Nest app `index.ts` also exports the module class. It exports no handler, repository, domain object, event, error or type: those that another module needs come from `contracts.ts` (NISO-009). A module that nobody calls has no `index.ts`. In a Nest app every module has one, since `src/app.module.ts` imports the module class through it. **MUST**.
-  - Why: the file is the list of what other modules may call. The whole `index.ts` of `billing` is `export { BillingFacade } from './billing.facade.js';`. An event class exported there can bring back the startup crash of NISO-005.
+  - Why: the file is the list of what other modules may call. The whole `index.ts` of `billing` is `export { BillingFacade } from './billing.facade.ts';`. An event class exported there can bring back the startup crash of NISO-005.
   - Check: guard row NISO-007 in `guard-rows.md`: every specifier in `src/modules/<module>/index.*` points at a `*.facade` or `*.module` file at the root of the same module, and the file declares nothing itself.
   - Source: NestJS documentation, Modules https://docs.nestjs.com/modules
   - From: new
@@ -51,8 +51,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/modules/billing/billing.facade.ts
-    import type { CreditLimit } from './contracts.js';
-    import type { GetCreditLimitHandler } from './get-credit-limit/get-credit-limit.handler.js';
+    import type { CreditLimit } from './contracts.ts';
+    import type { GetCreditLimitHandler } from './get-credit-limit/get-credit-limit.handler.ts';
 
     export class BillingFacade {
       readonly #getCreditLimit: Pick<GetCreditLimitHandler, 'handle'>;
@@ -73,9 +73,9 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/modules/orders/contracts.ts
-    export { OrderNotFound } from './order/order-not-found.js';
-    export { OrderStatus } from './order/order-status.js';
-    export { OrderPlaced } from './place-order/order-placed.event.js';
+    export { OrderNotFound } from './order/order-not-found.ts';
+    export { OrderStatus } from './order/order-status.ts';
+    export { OrderPlaced } from './place-order/order-placed.event.ts';
     ```
 
     ```ts
@@ -98,19 +98,19 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/app.ts
-    import type { Config } from './config/config.js';
-    import { InMemoryCreditLimits } from './modules/billing/credit-limit/in-memory-credit-limits.js';
-    import { GetCreditLimitHandler } from './modules/billing/get-credit-limit/get-credit-limit.handler.js';
-    import { BillingFacade } from './modules/billing/index.js';
-    import { InMemoryInvoices } from './modules/billing/invoice/in-memory-invoices.js';
-    import { IssueInvoiceHandler } from './modules/billing/issue-invoice/issue-invoice.handler.js';
-    import { IssueInvoiceListener } from './modules/billing/issue-invoice/issue-invoice.listener.js';
-    import { OrderPlaced } from './modules/orders/contracts.js';
-    import { InMemoryOrders } from './modules/orders/order/in-memory-orders.js';
-    import { PlaceOrderHandler } from './modules/orders/place-order/place-order.handler.js';
-    import { PlaceOrderHttp } from './modules/orders/place-order/place-order.http.js';
-    import { createHttpApp, type HttpApp } from './shared/http-app.js';
-    import { InProcessEvents } from './shared/in-process-events.js';
+    import type { Config } from './config/config.ts';
+    import { InMemoryCreditLimits } from './modules/billing/credit-limit/in-memory-credit-limits.ts';
+    import { GetCreditLimitHandler } from './modules/billing/get-credit-limit/get-credit-limit.handler.ts';
+    import { BillingFacade } from './modules/billing/index.ts';
+    import { InMemoryInvoices } from './modules/billing/invoice/in-memory-invoices.ts';
+    import { IssueInvoiceHandler } from './modules/billing/issue-invoice/issue-invoice.handler.ts';
+    import { IssueInvoiceListener } from './modules/billing/issue-invoice/issue-invoice.listener.ts';
+    import { OrderPlaced } from './modules/orders/contracts.ts';
+    import { InMemoryOrders } from './modules/orders/order/in-memory-orders.ts';
+    import { PlaceOrderHandler } from './modules/orders/place-order/place-order.handler.ts';
+    import { PlaceOrderHttp } from './modules/orders/place-order/place-order.http.ts';
+    import { createHttpApp, type HttpApp } from './shared/http-app.ts';
+    import { InProcessEvents } from './shared/in-process-events.ts';
 
     export function buildApp(config: Config): HttpApp {
       const events = new InProcessEvents();
@@ -132,12 +132,12 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/main.ts
-    import { buildApp } from './app.js';
-    import { readConfig } from './config/config.js';
-    import { startHttpServer } from './shared/http-server.js';
+    import { buildApp } from './app.ts';
+    import { readConfig } from './config/config.ts';
+    import { startHttpServer } from './shared/http-server.ts';
 
     const config = readConfig();
-    // The SIGTERM shutdown is written as NREL-011 says: drain, deadline, exit code.
+    // Left out here: the SIGTERM shutdown that NREL-011 requires.
     startHttpServer(config.port, buildApp(config));
     ```
   - Check: Oxlint `no-restricted-imports` with the package names: `"no-restricted-imports": ["error", "awilix", "inversify", "tsyringe", "typedi"]`. It does not see `require()` or a subpath such as `inversify/lib/x.js`.
@@ -185,7 +185,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 NISO-015 is a draft that the owner has not approved. If the owner rejects it, remove this section, the NISO-015 section of `guard-rows.md`, the sentence that names it in the Import cycles section there, and its row in the id map of `index.md`.
 
 - `NISO-015` **A type-only import or re-export from another file is written `import type` or `export type`.** The inline form alone, `import { type X } from` or `export { type X } from`, still loads the file, since `verbatimModuleSyntax` keeps `import {} from`. TSTOOL-011 asks for `import type`, but its lint rule accepts the inline form. **MUST**.
-  - Why: a load that nobody sees can close an import cycle. `import { type OrderStatus } from '../orders/contracts.js'` loads that file at startup, and `import/no-cycle` skips the import because it names only a type. `import type { OrderStatus }` is erased.
+  - Why: a load that nobody sees can close an import cycle. `import { type OrderStatus } from '../orders/contracts.ts'` loads that file at startup, and `import/no-cycle` skips the import because it names only a type. `import type { OrderStatus }` is erased.
   - Check: Oxlint `typescript/no-import-type-side-effects` for the import form, and guard row NISO-015 in `guard-rows.md` for the re-export form.
   - Source: TypeScript documentation, verbatimModuleSyntax https://www.typescriptlang.org/tsconfig/verbatimModuleSyntax.html
   - From: new

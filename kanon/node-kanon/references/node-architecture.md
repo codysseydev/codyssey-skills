@@ -29,12 +29,12 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/modules/orders/place-order/place-order.handler.ts
-    import type { EventPublisher } from '../../../shared/event-publisher.js';
-    import type { BillingFacade } from '../../billing/index.js';
-    import { OrderNotFound } from '../order/order-not-found.js';
-    import type { Order } from '../order/order.js';
-    import { OrderPlaced } from './order-placed.event.js';
-    import type { PlaceOrderCommand } from './place-order.command.js';
+    import type { EventPublisher } from '../../../shared/event-publisher.ts';
+    import type { BillingFacade } from '../../billing/index.ts';
+    import { OrderNotFound } from '../order/order-not-found.ts';
+    import type { Order } from '../order/order.ts';
+    import { OrderPlaced } from './order-placed.event.ts';
+    import type { PlaceOrderCommand } from './place-order.command.ts';
 
     type Orders = {
       find(key: { orderId: string; customerId: string }): Promise<Order | undefined>;
@@ -85,14 +85,14 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: Laravel Auth::user() Inside the Use Case https://codyssey.dev/courses/laravel-best-practices/laravel-auth-user-inside-the-use-case
   - From: ORCH-021
-- `NARCH-006` **An entry point turns input into a command or query and calls one handler.** This holds for an HTTP entry, an event listener, a queue consumer and a CLI command. The entry point checks input from outside the app with the schema, builds the command, awaits the handler and builds the response. An in-process event is already typed and needs no schema check. An entry point holds no business rule and touches no repository or transaction. Middleware and hooks that run before it hold no business rule either. Authentication and a check of the caller's role are not business rules in this sense. Whether the caller may act on this record is decided by the handler's lookup or the domain code. Two entry points of one use case call the same handler. **MUST**.
+- `NARCH-006` **An entry point turns input into a command or query and calls one handler.** This holds for an HTTP entry, an event listener, a queue consumer and a CLI command. The entry point checks input from outside the app with the schema, builds the command, awaits the handler and builds the response. An in-process event is already typed and needs no schema check. An entry point holds no business rule and touches no repository or transaction. Middleware and hooks that run before it hold no business rule either. Authentication and a check of the caller's role are not business rules in this sense. Whether the caller may act on this record is decided by the handler's lookup when it is a question of ownership (NSEC-017), and by the domain code for any other rule. Two entry points of one use case call the same handler. **MUST**.
   - Why: a second way to start the use case then needs only a new entry point. If the credit check sits in the HTTP entry, an order placed from a queue skips it. In this example the HTTP edge parses the JSON and passes the body and the authenticated customer to `respond`, so a malformed body never reaches the entry. `node-http.md` sets the error body. The mapper names every field of the body, because `Response.json(result)` also sends a field that a later change adds to the result.
 
     ```ts
     // src/modules/orders/place-order/place-order.http.ts
-    import { fromInputError } from '../../../shared/http-errors.js';
-    import type { PlaceOrderHandler, PlaceOrderResult } from './place-order.handler.js';
-    import { placeOrderSchema } from './place-order.schema.js';
+    import { fromInputError } from '../../../shared/http-errors.ts';
+    import type { PlaceOrderHandler, PlaceOrderResult } from './place-order.handler.ts';
+    import { placeOrderSchema } from './place-order.schema.ts';
 
     export class PlaceOrderHttp {
       readonly #placeOrder: Pick<PlaceOrderHandler, 'handle'>;
@@ -129,9 +129,9 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/modules/orders/order/order.ts
-    import { CreditLimitExceeded } from './credit-limit-exceeded.js';
-    import { OrderAlreadyPlaced } from './order-already-placed.js';
-    import { OrderStatus } from './order-status.js';
+    import { CreditLimitExceeded } from './credit-limit-exceeded.ts';
+    import { OrderAlreadyPlaced } from './order-already-placed.ts';
+    import { OrderStatus } from './order-status.ts';
 
     export type OrderState = {
       readonly id: string;
@@ -190,7 +190,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: guard row NARCH-011 in `guard-rows.md`: a file in `src/shared/` or `src/config/` that imports from `src/modules/`. The NISO-002 row does not report this when the import names the module's `index.ts`.
   - Source: Context Mapping in Domain-Driven Design https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/context-mapping-in-domain-driven-design
   - From: ISO-004
-- `NARCH-012` **In a codebase being migrated, a new capability is a slice in `src/modules/`.** This is the Node form of PHP-072 in `core-kanon`. No code for it goes into legacy code, which is what sits outside `src/modules/`, `src/shared/`, `src/config/`, `src/app.ts` and the start files, such as `src/routes/` and `src/services/`. PHP-071, PHP-074 and PHP-075 hold with their own keywords. The switch of PHP-074 sits where `src/app.ts` registers the route. **MUST**.
+- `NARCH-012` **In a codebase being migrated, a new capability is a slice in `src/modules/`.** This is the Node form of PHP-072 in `core-kanon`. No code for it goes into legacy code, which is what sits outside `src/modules/`, `src/shared/`, `src/config/`, `src/persistence/`, `src/app.ts` and the start files, such as `src/routes/` and `src/services/`. PHP-071, PHP-074 and PHP-075 hold with their own keywords. The switch of PHP-074 sits where `src/app.ts` registers the route. **MUST**.
   - Why: a refund added to `src/services/orders.service.ts` makes the class that has to move bigger. As the slice `src/modules/orders/refund-order/` it is already in its final place.
   - Source: The Strangler Fig Pattern https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-strangler-fig-pattern
   - From: PHP-072

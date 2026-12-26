@@ -48,6 +48,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Node.js, Modules: TypeScript https://nodejs.org/api/typescript.html
   - From: new
 - `NTOOL-005` **A relative import names the file that exists, extension included.** Write `../billing/index.ts`, never `../billing/index.js`, `../billing/index` or the folder. `tsconfig.json` has no `paths`. An alias is a `#` entry under `imports` in `package.json` whose target carries the extension, such as `"#modules/*": "./src/modules/*.ts"`. A Nest app that is built first may import `.js`. **MUST**.
+  - The examples of `typescript-kanon` write relative imports without an extension, as in `'./mailer'`, because that pack also covers code that a bundler resolves. In a Node backend the same import is `'./mailer.ts'`.
   - Why: `./total.js` next to `total.ts` passes `tsc`, Oxlint and Vitest, and Node stops with `ERR_MODULE_NOT_FOUND`.
   - Check: guard-test row `NTOOL-005` for a `.js` specifier. `tsc` reports a missing extension (TS2835) and a folder (TS2834). The message of TS2835 suggests `.js`, so do not follow that hint. Review covers `paths`.
   - Source: Node.js, Modules: TypeScript https://nodejs.org/api/typescript.html
@@ -132,7 +133,7 @@ The files below hold the settings that the rules above name, for a new project. 
 }
 ```
 
-`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. It also lists every rule that `guard-rows.md` and the other files of this pack name, with their options and overrides, so a straight copy passes NTOOL-006. A rule that a later entry names is added to it in the same change as the entry. The `node/no-sync` override is off for the entry point, the config folder, scripts and tests, as NREL-001 says, and `unicorn/no-process-exit` is off for the entry point and scripts, as NREL-011 says. `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The first override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
+`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. It also lists every rule that `guard-rows.md` and the other files of this pack name, with their options and overrides, so a straight copy passes NTOOL-006. A rule that a later entry names is added to it in the same change as the entry. The `node/no-sync` override is off for the entry point, the config folder, scripts and tests, as NREL-001 says, and `unicorn/no-process-exit` is off for the entry point and scripts, as NREL-011 says. `no-await-in-loop` reports every `await` in a loop, so a loop that has to run one step after the other, such as a retry (NREL-009) or a poll, carries a disable comment with its reason (TSTOOL-002). `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The first override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
 
 ```json
 {
@@ -181,7 +182,11 @@ The files below hold the settings that the rules above name, for a new project. 
     "preserve-caught-error": "error",
     "node/no-sync": ["error", { "allowAtRootLevel": true }],
     "node/handle-callback-err": "error",
-    "unicorn/no-process-exit": "error"
+    "unicorn/no-process-exit": "error",
+    "no-await-in-loop": "error",
+    "import/no-dynamic-require": ["error", { "esmodule": true }],
+    "unicorn/no-new-buffer": "error",
+    "vitest/no-import-node-test": "error"
   },
   "overrides": [
     {
