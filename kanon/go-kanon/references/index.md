@@ -88,6 +88,14 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOERR-001 | A returned error is not dropped | new |
+| GOERR-002 | Wrap with `%w` what a caller may test for | PHP-057 |
+| GOERR-003 | An expected failure is a named error | DESIGN-012 |
+| GOERR-004 | A broken business rule has an error of its module | MD-032 |
+| GOERR-005 | An outcome of the same flow is a returned value | MD-031 |
+| GOERR-006 | A driver or vendor error stays inside the module | PHP-058 |
+| GOERR-007 | A batch import goes on after a bad row | REL-001 |
+| GOERR-008 | No panic for a failure that can be expected | new |
 
 ### `go-isolation.md`
 
