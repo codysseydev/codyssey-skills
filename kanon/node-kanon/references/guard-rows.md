@@ -250,11 +250,11 @@ Misses: a package that is not in `ORM_PACKAGES`, such as the driver `pg` or an n
 
 ## Tests run on Vitest
 
-No file imports `node:test` or `node:test/reporters`. The row scans `test/` as well as `src/`, this guard test included. The id comes from #281.
+No file imports `node:test` or `node:test/reporters`. The row scans `test/` as well as `src/`, this guard test included. The rule is NTEST-001.
 
 ```ts
 guardRow({
-  id: 'NTEST-xxx-node-test',
+  id: 'NTEST-001',
   files: [...SOURCE, 'test/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
   pattern: importOf('node:test(?:/[^\'"`]*)?'),
   allowlist: [],
@@ -263,3 +263,39 @@ guardRow({
 ```
 
 Misses: a test file outside `src/` and `test/`. `process.getBuiltinModule` under another name, though a direct call is caught.
+
+## A module's tests load no other module
+
+A test file inside a module takes from another module only types and what that module's `contracts` file exports. The row reports every other import, `import()`, `require()` and `export ... from` that points into another module, its `index` file included. `import type` and `typeof import('...')` are fine, because tsc and Vitest erase them. `import { type X } from` is a violation: Vitest keeps the import and loads the file, and so does tsc with `verbatimModuleSyntax` on.
+
+A test file is one under `src/modules/<module>/` that is named `*.test.*` or `*.spec.*` or sits in a `tests/` folder. The row reads every source file and judges the path, because globs for test files would fail with "scans no file" in a project that has none yet. The key is the file path, so an exception covers one test file and not every test of the module. The rule is NTEST-006.
+
+```ts
+const TEST_FILE = /^src\/modules\/[^/]+\/(?:.*\/)?(?:tests\/.*|[^/]*\.(?:test|spec)\.[^/]*)$/;
+// `import type x from` is erased. `import type from` and `import type, { x } from` import a value named `type`.
+const ERASED = String.raw`(?!\s*type\b(?!\s*,|\s+from\s*['"]))`;
+const VALUE_IMPORT = new RegExp(
+  String.raw`(?:(?<!\btypeof\s+)\b(?:import|require)\s*\(\s*` +
+    String.raw`|\bimport\b${ERASED}(?:[\w$\s{},*]*?\bfrom\b)?\s*` +
+    String.raw`|\bexport\b${ERASED}\s*(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?)\s*from\s*)` +
+    String.raw`(['"\x60])(?<specifier>[^'"\x60\s]+)\1`,
+);
+
+guardRow({
+  id: 'NTEST-006',
+  files: SOURCE,
+  pattern: VALUE_IMPORT,
+  judge: (match, file) => {
+    if (!TEST_FILE.test(file)) return null;
+    const target = moduleOf(match.groups?.specifier ?? '', file);
+    if (target === null || target.module === moduleOf(file, file)?.module) return null;
+    return /^contracts(?:\.\w+)?$/.test(target.inside) ? null : file;
+  },
+  allowlist: [],
+  fix: 'Fake the other module and write `import type` for its facade type. Import an event or error class from its contracts file. Move a test that runs two modules to the root test/ folder.',
+});
+```
+
+Misses: `vi.mock`, `vi.doMock`, `vi.importActual` and `vi.importMock` with a string, though `vi.mock(import('...'))` is caught. `import.meta.glob`. An imported name that is a string (`import { 'a-b' as c } from`) or has a non-ASCII letter. A path alias that points straight at a module (`#billing/index.js`), because the path holds no `modules/` segment. A test helper in a folder with another name, such as `__tests__/`. Another module that is loaded by a production file of the tested module or by a helper in the root `test/` folder, because the row does not judge those files. A module that has no test at all.
+
+It also reports code that loads no other module in a Vitest run: `import('...').X` in a type and `import type x = require('...')`, which you write as `import type { X } from`. `export { type X } from`, which you write as `export type { X } from`, because tsc keeps the first form with `verbatimModuleSyntax` on. An npm package path that holds `modules/<name>/`. Import text inside a template literal.

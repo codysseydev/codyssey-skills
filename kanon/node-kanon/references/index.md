@@ -107,6 +107,17 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NTEST-001` | Tests run on Vitest | TEST-001 |
+| `NTEST-002` | An interface the project owns gets a fake, not a mock | new |
+| `NTEST-003` | A fake passes the same tests as the real adapter | new |
+| `NTEST-004` | A test sets the time and the random values, and never calls a third party | TEST-018 |
+| `NTEST-005` | A handler is tested through its command or query | TEST-010 |
+| `NTEST-006` | A module's tests run without the other modules | ISO-018 |
+| `NTEST-007` | Each HTTP endpoint is tested over HTTP | TEST-008 |
+| `NTEST-008` | A protected endpoint has a test for each caller it refuses | TEST-014 |
+| `NTEST-009` | A repository is tested on the production database engine | new |
+| `NTEST-010` | Database tests start from a known state and share no database while they run in parallel | TEST-004 |
+| `NTEST-011` | A behaviour change ships with tests for its failure paths too | TEST-007 |
 
 ### `node-tooling.md`
 
