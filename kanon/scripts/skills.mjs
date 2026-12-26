@@ -6,6 +6,7 @@
 //
 // Plain node, no packages. `check` prints one line per problem and exits 1 if there is any. `--list` also prints
 // every path-shaped word with what it resolved to, or why it was not checked.
+import { isUtf8 } from 'node:buffer';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -343,6 +344,10 @@ function readFrontMatter(lines) {
     const at = i + 1;
     if (/^ *\t/.test(line)) {
       add(at, 'a tab in the indentation');
+      continue;
+    }
+    if (/^ *(?:- +)*- *\t/.test(line)) {
+      add(at, 'a tab after the dash of a list item; use only spaces after the dash');
       continue;
     }
     let indent = line.match(/^ */)[0].length;
@@ -699,13 +704,22 @@ export function checkSkill(text, skill, index) {
   return { problems: problems.sort((a, b) => a.line - b.line), tokens };
 }
 
+// The first line with a byte that is not UTF-8, or 0. Node reads such a byte as U+FFFD, and a YAML parser rejects it.
+function lineNotUtf8(bytes) {
+  if (isUtf8(bytes)) return 0;
+  return bytes.toString('latin1').split('\n').findIndex((line) => !isUtf8(Buffer.from(line, 'latin1'))) + 1;
+}
+
 function checkRepo(root) {
   const index = buildIndex(root);
   const problems = [];
   if (index.skills.length === 0) return { problems: [`${root}: no SKILL.md found`], skills: [], tokens: [] };
   const tokens = [];
   for (const skill of index.skills) {
-    const result = checkSkill(readFileSync(path.join(root, skill.file), 'utf8'), skill, index);
+    const bytes = readFileSync(path.join(root, skill.file));
+    const badLine = lineNotUtf8(bytes);
+    if (badLine > 0) problems.push(`${skill.file}:${badLine}: not valid UTF-8`);
+    const result = checkSkill(bytes.toString('utf8'), skill, index);
     for (const { line, text } of result.problems) problems.push(`${skill.file}:${line}: ${text}`);
     tokens.push(...result.tokens.map((token) => ({ ...token, skill })));
     for (const word of Object.keys(KNOWN_TOKENS[skill.name] ?? {})) {

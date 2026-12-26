@@ -434,6 +434,11 @@ const wrongFrontMatter = [
   { fault: 'a key after an empty list item', line: 6, says: /indented .* fits no/, lines: ['---', NAME, DESCRIPTION, 'allowed-tools:', '  -', '  a: x', '---'] },
   { fault: 'a nested key twice', line: 6, says: /twice/, lines: ['---', NAME, DESCRIPTION, 'metadata:', '  a: x', '  a: z', '---'] },
   { fault: 'a tab in a nested block', line: 6, says: /tab/, lines: ['---', NAME, DESCRIPTION, 'metadata:', '  note: >-', '\tRules.', '    More.', '---'] },
+  { fault: 'a tab after a list dash', line: 5, says: /only spaces after the dash/, lines: ['---', NAME, DESCRIPTION, 'tools:', '  -\tRead', '---'] },
+  { fault: 'a space and a tab after a list dash', line: 5, says: /only spaces after the dash/, lines: ['---', NAME, DESCRIPTION, 'tools:', '- \tRead', '---'] },
+  { fault: 'a tab between a list dash and a key', line: 5, says: /only spaces after the dash/, lines: ['---', NAME, DESCRIPTION, 'hooks:', '  - \ttype: command', '---'] },
+  { fault: 'a tab after the second dash of a line', line: 5, says: /only spaces after the dash/, lines: ['---', NAME, DESCRIPTION, 'pairs:', '  - -\ta', '---'] },
+  { fault: 'a tab after a dash with nothing behind it', line: 5, says: /only spaces after the dash/, lines: ['---', NAME, DESCRIPTION, 'tools:', '  -\t', '---'] },
   { fault: '1,025 characters', line: 3, says: /1,?025/, lines: ['---', NAME, `description: ${'x'.repeat(1025)}`, '---'] },
   { fault: '1,025 characters after folding', line: 3, says: /1,?025/, lines: ['---', NAME, 'description: >-', `  ${'x'.repeat(512)}`, `  ${'y'.repeat(512)}`, '---'] },
   { fault: 'a surrogate escape', line: 3, says: /escape/, lines: ['---', NAME, 'description: "Rules \\ud83d\\ude00"', '---'] },
@@ -476,6 +481,8 @@ const rightDescriptions = {
   'booleans and numbers for other keys': [DESCRIPTION, 'disable-model-invocation: true', 'user-invocable: false', 'version: 1.0'],
   'a nested map': [DESCRIPTION, 'metadata:', '  author: me', '  version: "1.0"', 'license: MIT'],
   'a list': [DESCRIPTION, 'allowed-tools:', '  - Read', '  - Bash(git status:*)', 'license: MIT'],
+  'a tab after a colon': ['description:\t>-', '  Rules.', 'license: \tMIT', 'metadata:\t', '  author:\t"me"\t'],
+  'a tab after a dash in a block': ['description: |', '  Rules:', '  -\tone'],
   'a list that is not indented': [DESCRIPTION, 'allowed-tools:', '- Read', '- Grep', 'license: MIT'],
   'a list on one line': [DESCRIPTION, 'allowed-tools: [Read, Grep, Bash(git status)]', 'argument-hint: [issue-number]'],
   'a nested map with a comment and a list': [
@@ -493,6 +500,28 @@ const rightDescriptions = {
   'an empty value for another key': [DESCRIPTION, 'license:'],
   'comments': ['# About the name', DESCRIPTION, 'metadata:', '  # the owner', '  author: me', '# end'],
 };
+
+for (const [where, needle] of [
+  ['the front matter', '  The Kanon'],
+  ['the body', '# '],
+]) {
+  test(`a byte that is not UTF-8 in ${where} is reported at its line`, (t) => {
+    const before = read(SYMFONY);
+    const line = before.split('\n').findIndex((x) => x.startsWith(needle)) + 1;
+    assert.ok(line > 1);
+    const end = before.split('\n').slice(0, line).join('\n').length;
+    withText(t, SYMFONY, Buffer.concat([Buffer.from(before.slice(0, end)), Buffer.from([0xa0]), Buffer.from(before.slice(end))]));
+    assertOneProblem(check(), SYMFONY, line, 'not valid UTF-8');
+  });
+}
+
+test('U+FEFF before the front matter is reported', (t) => {
+  withText(t, SYMFONY, `\uFEFF${read(SYMFONY)}`);
+  const { status, out } = check();
+  assert.equal(status, 1, out);
+  assert.ok(out.includes(`${SYMFONY}:1: front matter: line 1 must be exactly "---"`), out);
+});
+
 test('front matter', async (t) => {
   const cases = [
     ...wrongFrontMatter,
