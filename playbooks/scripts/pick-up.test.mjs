@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import {
   FACTORY_LABELS, ensureLabels, SKIP_LABELS, parseDependsOn, parseChildren, parseParent, parseBuildsOn, buildsOnVerdict, isStale, evaluateIssue, attemptFromTimeline, cmdList, cmdClaim, makeGh, cmdRelease, parseArgs, UsageError, lockName,
   makeDashboard, resolveDashboardUrl, resolveIngestToken, main, cli, cmdFamily, cmdLint, ownPriority, withPriority, classifyLock, cmdBusy, inspectLock, cmdSweep, cmdAge, OWN_LIMIT_MS, STALE_MS,
+  DEAD_DEP_WORDS, readDeadDepNotice,
 } from './pick-up.mjs';
 
 // Every folder this file makes is removed in one `after`, also when a test fails.
@@ -34,7 +35,7 @@ function issue(number, labels = ['factory'], extra = {}) {
   };
 }
 
-function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', builds = {}, closing = {}, archive = {} } = {}) {
+function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = true, dashboardResult = 'sent', stageResult = 'sent', builds = {}, closing = {}, archive = {} } = {}) {
   const stateDir = makeTmp('pickup-');
   if (armed) writeFileSync(join(stateDir, 'armed'), '');
   const calls = [];
@@ -80,8 +81,16 @@ function fake({ issues = {}, labels = {}, timelines = {}, nowMs = T0, armed = tr
     }),
   };
   const events = [];
-  const dashboard = { post: async (ev) => (events.push(ev), dashboardResult) };
-  return { d: { stateDir, gh, dashboard, now: () => nowMs }, calls, stateDir, events, labelState };
+  const stageEvents = [];
+  const dashboard = {
+    post: async (ev) => (events.push(ev), dashboardResult),
+    postStage: async (ev) => {
+      stageEvents.push(ev);
+      if (stageResult instanceof Error) throw stageResult;
+      return typeof stageResult === 'function' ? stageResult(stageEvents.length) : stageResult;
+    },
+  };
+  return { d: { stateDir, gh, dashboard, now: () => nowMs }, calls, stateDir, events, stageEvents, labelState };
 }
 
 const FACTORY_ONLY = { [R]: [{ name: 'factory', color: '47cbb0', description: '' }] };
@@ -767,7 +776,13 @@ test('makeGh issueState maps the REST issue to a dependency state', () => {
   const cases = [
     [{ state: 'open', state_reason: null }, 'OPEN'],
     [{ state: 'closed', state_reason: 'completed' }, 'CLOSED'],
-    [{ state: 'closed', state_reason: 'not_planned' }, 'CLOSED'],
+    [{ state: 'closed', state_reason: null }, 'CLOSED'],
+    [{ state: 'closed', state_reason: 'reopened' }, 'CLOSED'],
+    [{ state: 'closed' }, 'CLOSED'],
+    [{ state: 'closed', state_reason: 'not_planned' }, 'CLOSED_NOT_PLANNED'],
+    [{ state: 'closed', state_reason: 'duplicate' }, 'CLOSED_DUPLICATE'],
+    [{ state: 'closed', state_reason: 'not_planned', ...pr(null) }, 'CLOSED_UNMERGED'],
+    [{ state: 'closed', state_reason: 'duplicate', ...pr('2026-11-17T01:22:26Z') }, 'MERGED'],
     [{ state: 'open', state_reason: null, ...pr(null) }, 'OPEN'],
     [{ state: 'closed', state_reason: null, ...pr('2026-11-17T01:22:26Z') }, 'MERGED'],
     [{ state: 'closed', state_reason: null, ...pr(null) }, 'CLOSED_UNMERGED'],
@@ -3506,4 +3521,558 @@ test('age runs from the command line and reports a held claim over the limit', (
   const bad = spawnSync(process.execPath, [script, 'age', '--repo', R, '--issue', '7'], { encoding: 'utf8', timeout: 20000, env });
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /usage error/);
+});
+
+// ---------- dead dependencies ----------
+
+const OWNER_NOTICE = (refs = 'o/r#2', extra = {}) => ({ event: 'commented', body: `Blocked on ${refs}.\n\nsome detail`, author_association: 'OWNER', ...extra });
+const unlabeledEv = (name) => ({ event: 'unlabeled', label: { name } });
+const answerEvs = [labeledEv('needs-decision'), { event: 'commented', body: 'Answer: 1', author_association: 'OWNER' }, unlabeledEv('needs-decision')];
+const DEAD_STATES = ['CLOSED_UNMERGED', 'CLOSED_NOT_PLANNED', 'CLOSED_DUPLICATE'];
+const WHY = (n, state) => `dependency o/r#${n} is ${DEAD_DEP_WORDS[state]}`;
+
+test('DEAD_DEP_WORDS names the three dead states', () => {
+  assert.deepEqual(DEAD_DEP_WORDS, {
+    CLOSED_UNMERGED: 'a PR closed without merging',
+    CLOSED_NOT_PLANNED: 'an issue closed as not planned',
+    CLOSED_DUPLICATE: 'an issue closed as a duplicate',
+  });
+});
+
+test('evaluateIssue: each dead state blocks, with its words and no ask without a notice reader', () => {
+  const dep = issue(1, ['factory'], { body: 'Depends on: #2' });
+  for (const s of DEAD_STATES) {
+    assert.deepEqual(evaluateIssue(dep, R, { hasLock: false, depState: () => s }), { eligible: false, reason: WHY(2, s) });
+    for (const answer of [undefined, 'bogus']) {
+      assert.deepEqual(evaluateIssue(dep, R, { hasLock: false, depState: () => s, deadDepNotice: () => answer }), { eligible: false, reason: WHY(2, s) });
+    }
+  }
+});
+
+test('evaluateIssue: the notice state decides a dead dependency', () => {
+  const dep = issue(1, ['factory'], { body: 'Depends on: #2' });
+  for (const s of DEAD_STATES) {
+    for (const notice of ['none', 'asked']) {
+      assert.deepEqual(
+        evaluateIssue(dep, R, { hasLock: false, depState: () => s, deadDepNotice: () => notice }),
+        { eligible: false, reason: WHY(2, s), ask: { refs: [{ ref: 'o/r#2', words: DEAD_DEP_WORDS[s] }], notice } }
+      );
+    }
+    assert.deepEqual(evaluateIssue(dep, R, { hasLock: false, depState: () => s, deadDepNotice: () => 'answered' }), { eligible: true, action: 'plan', builds_on: null });
+  }
+});
+
+test('evaluateIssue: deadDepNotice is asked only for a dead ref, with the issue and the dead refs', () => {
+  const dep = issue(1, ['factory'], { body: 'Depends on: #2, #3, #4' });
+  const seen = [];
+  const deadDepNotice = (i, refs) => (seen.push([i.number, refs.map((r) => `${r.repo}#${r.number}`)]), 'answered');
+  const states = { 2: 'CLOSED', 3: 'CLOSED_DUPLICATE', 4: 'MERGED' };
+  evaluateIssue(dep, R, { hasLock: false, depState: (ref) => states[ref.number], deadDepNotice });
+  assert.deepEqual(seen, [[1, ['o/r#3']]]);
+  seen.length = 0;
+  evaluateIssue(dep, R, { hasLock: false, depState: () => 'MERGED', deadDepNotice });
+  evaluateIssue(dep, R, { hasLock: false, depState: () => 'OPEN', deadDepNotice });
+  assert.deepEqual(seen, []);
+});
+
+test('evaluateIssue: a dead ref behind an open ref is found, and every dead ref is named', () => {
+  const dep = issue(1, ['factory'], { body: 'Depends on: #2, #3, #4, #5' });
+  const states = { 2: 'OPEN', 3: 'CLOSED_NOT_PLANNED', 4: undefined, 5: 'CLOSED_UNMERGED' };
+  const base = { hasLock: false, depState: (ref) => states[ref.number] };
+  const reason = `${WHY(3, 'CLOSED_NOT_PLANNED')}; ${WHY(5, 'CLOSED_UNMERGED')}`;
+  assert.deepEqual(evaluateIssue(dep, R, base), { eligible: false, reason });
+  const asked = evaluateIssue(dep, R, { ...base, deadDepNotice: () => 'none' });
+  assert.equal(asked.reason, reason);
+  assert.deepEqual(asked.ask.refs.map((r) => r.ref), ['o/r#3', 'o/r#5']);
+  // answered: the dead refs stop blocking and the others are judged as before, in line order
+  assert.deepEqual(evaluateIssue(dep, R, { ...base, deadDepNotice: () => 'answered' }), { eligible: false, reason: 'open dependency o/r#2' });
+  states[2] = 'CLOSED';
+  assert.deepEqual(evaluateIssue(dep, R, { ...base, deadDepNotice: () => 'answered' }), { eligible: false, reason: 'dependency o/r#4 unreadable' });
+  states[4] = 'MERGED';
+  assert.equal(evaluateIssue(dep, R, { ...base, deadDepNotice: () => 'answered' }).eligible, true);
+});
+
+test('childrenVerdict: every non-OPEN child state counts as closed, dead ones included', () => {
+  const parent = issue(1, ['factory', 'plan-approved'], { body: 'Children: #2, #3, #4, #5' });
+  const states = { 2: 'CLOSED_UNMERGED', 3: 'CLOSED_NOT_PLANNED', 4: 'CLOSED_DUPLICATE', 5: 'MERGED' };
+  assert.deepEqual(evaluateIssue(parent, R, { hasLock: false, depState: (ref) => states[ref.number] }), { eligible: true, action: 'archive' });
+  states[4] = 'OPEN';
+  assert.deepEqual(evaluateIssue(parent, R, { hasLock: false, depState: (ref) => states[ref.number] }), { eligible: false, reason: 'open child o/r#4' });
+  const closed = issue(1, ['factory', 'plan-approved'], { state: 'CLOSED', body: 'Children: #2, #3' });
+  assert.equal(evaluateIssue(closed, R, { hasLock: false, depState: (ref) => ({ 2: 'CLOSED_DUPLICATE', 3: 'CLOSED_NOT_PLANNED' })[ref.number] }).action, 'archive');
+});
+
+const noticeOf = (events, refs = [{ repo: R, number: 2 }]) => readDeadDepNotice({ timeline: () => events }, R, 1, refs);
+
+test('readDeadDepNotice: none, asked, answered', () => {
+  assert.equal(noticeOf([]), 'none');
+  assert.equal(noticeOf([{ event: 'commented', body: 'hello', author_association: 'OWNER' }, labeledEv('x')]), 'none');
+  assert.equal(noticeOf([OWNER_NOTICE()]), 'asked');
+  assert.equal(noticeOf([OWNER_NOTICE(), labeledEv('needs-decision')]), 'asked');
+  assert.equal(noticeOf([OWNER_NOTICE(), ...answerEvs]), 'answered');
+  assert.equal(noticeOf([OWNER_NOTICE(), labeledEv('needs-decision'), unlabeledEv('factory-failed')]), 'asked');
+  assert.equal(noticeOf([OWNER_NOTICE(), labeledEv('needs-decision'), unlabeledEv('needs-decision'), labeledEv('needs-decision')]), 'answered');
+});
+
+test('readDeadDepNotice: only the cycle after the notice counts, in order', () => {
+  // the label cycle before the notice is another question
+  assert.equal(noticeOf([labeledEv('needs-decision'), unlabeledEv('needs-decision'), OWNER_NOTICE()]), 'asked');
+  // removed without being added after the notice
+  assert.equal(noticeOf([OWNER_NOTICE(), unlabeledEv('needs-decision')]), 'asked');
+  // removed, then added: not answered
+  assert.equal(noticeOf([OWNER_NOTICE(), unlabeledEv('needs-decision'), labeledEv('needs-decision')]), 'asked');
+});
+
+test('readDeadDepNotice: an outsider cannot forge a notice, and the first line must match', () => {
+  for (const author_association of ['NONE', 'CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', undefined]) {
+    assert.equal(noticeOf([OWNER_NOTICE('o/r#2', { author_association }), ...answerEvs]), 'none', String(author_association));
+  }
+  for (const author_association of ['OWNER', 'MEMBER', 'COLLABORATOR']) {
+    assert.equal(noticeOf([OWNER_NOTICE('o/r#2', { author_association }), ...answerEvs]), 'answered', author_association);
+  }
+  const body = (b) => ({ event: 'commented', body: b, author_association: 'OWNER' });
+  for (const b of ['hello\nBlocked on o/r#2.', 'Blocked on o/r#2', 'Blocked on o/r#3.', 'blocked on o/r#2.', 'Blocked on #2.', 'Blocked on o/r#2 and o/r#3.', 'Blocked on o/r#2,o/r#3.', undefined]) {
+    assert.equal(noticeOf([body(b), ...answerEvs]), 'none', String(b));
+  }
+  assert.equal(noticeOf([{ event: 'reviewed', body: 'Blocked on o/r#2.', author_association: 'OWNER' }, ...answerEvs]), 'none');
+});
+
+test('readDeadDepNotice: repo names compare case-insensitively and a notice may name several refs', () => {
+  assert.equal(noticeOf([OWNER_NOTICE('O/R#2'), ...answerEvs]), 'answered');
+  assert.equal(noticeOf([OWNER_NOTICE('o/r#2'), ...answerEvs], [{ repo: 'O/R', number: 2 }]), 'answered');
+  const two = [{ repo: R, number: 2 }, { repo: 'a/b', number: 3 }];
+  assert.equal(noticeOf([OWNER_NOTICE('o/r#2, A/B#3'), ...answerEvs], two), 'answered');
+  // one ref answered, the other never named: ask again
+  assert.equal(noticeOf([OWNER_NOTICE('o/r#2'), ...answerEvs], two), 'none');
+  // one ref never named wins over one merely asked
+  assert.equal(noticeOf([OWNER_NOTICE('o/r#2')], two), 'none');
+  assert.equal(noticeOf([OWNER_NOTICE('o/r#2, a/b#3')], two), 'asked');
+  // a ref asked again later is answered by its own cycle
+  assert.equal(noticeOf([OWNER_NOTICE('o/r#2'), ...answerEvs, OWNER_NOTICE('o/r#2, a/b#3'), ...answerEvs], two), 'answered');
+});
+
+test('readDeadDepNotice: an answer is used up once a run parked on that ref or dropped the issue', () => {
+  const says = (body, extra = {}) => ({ event: 'commented', body, author_association: 'OWNER', ...extra });
+  const answered = [OWNER_NOTICE(), ...answerEvs];
+  for (const body of ['Parked on o/r#2.', 'Parked on O/R#2.', 'Parked on #2.', 'Parked on #2. It waits for the schema.\n\nRun r1.', 'Dropped: the owner chose option 3.\n\nRun r1.']) {
+    assert.equal(noticeOf([...answered, says(body)]), 'none', body);
+    // before the notice, or before the owner answered it, the comment says nothing about this answer
+    assert.equal(noticeOf([says(body), ...answered]), 'answered', body);
+    assert.equal(noticeOf([OWNER_NOTICE(), says(body), ...answerEvs]), 'answered', body);
+    for (const author_association of ['NONE', 'CONTRIBUTOR', undefined]) {
+      assert.equal(noticeOf([...answered, says(body, { author_association })]), 'answered', `${author_association} ${body}`);
+    }
+    // a label cycle with no new notice is another question, a new notice starts over
+    assert.equal(noticeOf([...answered, says(body), ...answerEvs]), 'none', body);
+    assert.equal(noticeOf([...answered, says(body), OWNER_NOTICE()]), 'asked', body);
+    assert.equal(noticeOf([...answered, says(body), ...answered]), 'answered', body);
+  }
+  // another ref, or a comment that only mentions the words
+  for (const body of ['Parked on #3.', 'Parked on #22.', 'Parked on a/b#2.', 'Parked on #2', 'hello\nParked on #2.', 'hello\nDropped: x', 'Not Dropped: x']) {
+    assert.equal(noticeOf([...answered, says(body)]), 'answered', body);
+  }
+  // only the named ref is asked about again, a drop uses up the answer for every ref
+  const two = [{ repo: R, number: 2 }, { repo: 'a/b', number: 3 }];
+  const both = [OWNER_NOTICE('o/r#2, a/b#3'), ...answerEvs];
+  assert.equal(noticeOf([...both, says('Parked on #2.')], [two[0]]), 'none');
+  assert.equal(noticeOf([...both, says('Parked on #2.')], [two[1]]), 'answered');
+  assert.equal(noticeOf([...both, says('Parked on a/b#3.')], [two[1]]), 'none');
+  assert.equal(noticeOf([...both, says('Dropped: x')], [two[1]]), 'none');
+});
+
+test('readDeadDepNotice: an unreadable timeline gives undefined', () => {
+  const refs = [{ repo: R, number: 2 }];
+  assert.equal(readDeadDepNotice({ timeline: () => { throw new Error('gh down'); } }, R, 1, refs), undefined);
+  assert.equal(readDeadDepNotice({ timeline: () => 'oops' }, R, 1, refs), undefined);
+  assert.equal(readDeadDepNotice({ timeline: () => undefined }, R, 1, refs), undefined);
+});
+
+// A fake whose timeline records the comment and label calls as the issue's events, as GitHub does.
+// Comments are from OWNER. flags: failFor (issue numbers whose notice comment throws), timelineFor
+// (issue numbers whose timeline read throws).
+function cycleFake({ stage = 'sent', ...opts } = {}) {
+  const f = fake({ ...opts, stageResult: (n) => {
+    f.calls.push(['postStage']);
+    if (stage instanceof Error) throw stage;
+    return typeof stage === 'function' ? stage(n) : stage;
+  } });
+  const tls = {};
+  const flags = { failFor: new Set(), timelineFor: new Set() };
+  const push = (repo, n, ev) => void (tls[`${repo}#${n}`] ??= []).push(ev);
+  const g = f.d.gh;
+  const { comment, addLabel, removeLabel } = g;
+  g.comment = (repo, n, body) => {
+    if (body.startsWith('Blocked on') && flags.failFor.has(n)) throw new Error('comment boom');
+    comment(repo, n, body);
+    push(repo, n, { event: 'commented', body, author_association: 'OWNER' });
+  };
+  g.addLabel = (repo, n, name) => (addLabel(repo, n, name), push(repo, n, labeledEv(name)));
+  g.removeLabel = (repo, n, name) => (removeLabel(repo, n, name), push(repo, n, unlabeledEv(name)));
+  g.timeline = (repo, n) => {
+    if (flags.timelineFor.has(n)) throw new Error('timeline boom');
+    return [...(tls[`${repo}#${n}`] ?? [])];
+  };
+  const answer = (n, text = 'Answer: 1') => {
+    push(R, n, { event: 'commented', body: text, author_association: 'OWNER' });
+    g.removeLabel(R, n, 'needs-decision');
+  };
+  return { ...f, flags, tls, push, answer };
+}
+
+const tick = (f, runId, extra = {}) => cmdClaim(f.d, { repos: [R], runId, dryRun: false, ...extra });
+const deadIssues = (state = 'CLOSED_NOT_PLANNED') => [
+  issue(2, [], { state }),
+  issue(5, ['factory'], { body: 'Depends on: #2' }),
+  issue(7),
+];
+const blockedComments = (calls) => calls.filter(([n, , , b]) => n === 'comment' && b.startsWith('Blocked on'));
+const needsDecisionAdds = (calls) => calls.filter(([n, , , l]) => n === 'addLabel' && l === 'needs-decision');
+
+const NOTICE_BODY = [
+  'Blocked on o/r#2.',
+  'o/r#2 is an issue closed as not planned, so it did not deliver the work this issue waits for.',
+  [
+    'Options:',
+    '1. Go on without it: the next run takes it off the `Depends on:` line and continues.',
+    '2. Wait for other work: name the issue or PR in the answer, and the next run puts it on the line instead.',
+    '3. Drop this issue: the next run closes it as not planned.',
+  ].join('\n'),
+  'Answer in the factory dashboard, or comment `Answer: <option>` here and then remove `needs-decision`. When that label is not on the issue yet, a later run adds it, and you remove it then. You can also reopen the closed one or edit the `Depends on:` line yourself, then remove `needs-decision`. When the line also names open work, the next run starts once that work is done.',
+  'Run run1.',
+].join('\n\n');
+
+function assertStageContract(ev) {
+  assert.deepEqual(Object.keys(ev).sort(), ['id', 'issue_number', 'occurred_at', 'question', 'repo', 'stage', 'summary', 'waiting_reason']);
+  assert.match(ev.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.equal(ev.stage, 'waiting');
+  assert.equal(ev.waiting_reason, 'question');
+  assert.ok(ev.summary.length >= 1 && ev.summary.length <= 2000 && ev.summary.startsWith('Blocked on '));
+  assert.deepEqual(Object.keys(ev.question).sort(), ['options', 'text']);
+  assert.ok(ev.question.text.length > 0);
+  assert.equal(ev.question.options.length, 3);
+  assert.equal(new Set(ev.question.options).size, 3);
+  for (const o of ev.question.options) assert.ok(o.length >= 1 && o.length <= 500);
+  assert.ok(Number.isInteger(ev.issue_number) && !Number.isNaN(Date.parse(ev.occurred_at)));
+}
+
+test('claim: the full cycle for a dead dependency, ask, stay silent, answer, claim', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues() } });
+  // tick 1: comment, one event, label last; another eligible issue is still claimed
+  const out1 = await tick(f, 'run1');
+  assert.equal(out1.status, 'claimed');
+  assert.equal(out1.issue, 7);
+  assert.deepEqual(out1.skipped, [{ repo: R, issue: 5, reason: `asked the owner: ${WHY(2, 'CLOSED_NOT_PLANNED')}` }]);
+  const posted = blockedComments(f.calls);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(posted[0].slice(1, 3), [R, 5]);
+  assert.equal(posted[0][3], NOTICE_BODY);
+  assert.equal(f.stageEvents.length, 1);
+  const { id, ...rest } = f.stageEvents[0];
+  assertStageContract(f.stageEvents[0]);
+  assert.deepEqual(rest, {
+    repo: R,
+    issue_number: 5,
+    stage: 'waiting',
+    waiting_reason: 'question',
+    summary: 'Blocked on o/r#2. o/r#2 is an issue closed as not planned, so it did not deliver the work this issue waits for.',
+    question: {
+      text: 'o/r#5 waits for work that was not delivered: o/r#2 is an issue closed as not planned. How should the factory go on?',
+      options: [
+        'Go on without it: the next run takes it off the `Depends on:` line and continues.',
+        'Wait for other work: name the issue or PR in the answer, and the next run puts it on the line instead.',
+        'Drop this issue: the next run closes it as not planned.',
+      ],
+    },
+    occurred_at: ISO0,
+  });
+  const order = f.calls.map(([n, , i, x]) => (n === 'createLabel' && i.name === 'needs-decision' ? 'ensure' : n === 'comment' && i === 5 ? 'comment' : n === 'postStage' ? 'event' : n === 'addLabel' && i === 5 && x === 'needs-decision' ? 'label' : undefined)).filter(Boolean);
+  assert.deepEqual(order, ['ensure', 'comment', 'event', 'label']);
+  assert.equal(needsDecisionAdds(f.calls).length, 1);
+
+  // tick 2: the label is on, nothing is sent, nothing is said
+  const before = f.calls.length;
+  const out2 = await tick(f, 'run2');
+  assert.deepEqual(out2.status, 'none');
+  assert.equal('skipped' in out2, false);
+  assert.equal(f.calls.slice(before).filter(([n]) => ['comment', 'postStage', 'addLabel', 'createLabel'].includes(n)).length, 0);
+  assert.equal(f.stageEvents.length, 1);
+
+  // the owner answers in the dashboard: a comment, the label removed; the line is not edited
+  f.answer(5);
+  const out3 = await tick(f, 'run3');
+  assert.equal(out3.status, 'claimed');
+  assert.equal(out3.issue, 5);
+  assert.equal(out3.action, 'plan');
+  assert.equal('skipped' in out3, false);
+  assert.equal(blockedComments(f.calls).length, 1);
+  assert.equal(f.stageEvents.length, 1);
+});
+
+test('claim: a dependency closed as not planned or duplicate does not start the issue', async () => {
+  for (const state of ['CLOSED_NOT_PLANNED', 'CLOSED_DUPLICATE', 'CLOSED_UNMERGED']) {
+    const f = cycleFake({ issues: { [R]: [issue(2, [], { state }), issue(5, ['factory'], { body: 'Depends on: #2' })] } });
+    const out = await tick(f, 'run1');
+    assert.equal(out.status, 'none', state);
+    assert.deepEqual(out.skipped, [{ repo: R, issue: 5, reason: `asked the owner: ${WHY(2, state)}` }]);
+    assert.ok(!f.calls.some(([n, , , l]) => n === 'addLabel' && l === 'factory-running'));
+    assert.equal(existsSync(join(f.stateDir, 'locks', lockName(R, 5))), false);
+    assert.equal(blockedComments(f.calls).length, 1);
+    assertStageContract(f.stageEvents[0]);
+  }
+});
+
+test('claim: a dead ref behind an open ref is asked about, several refs read "them"', async () => {
+  const f = cycleFake({ issues: { [R]: [
+    issue(2, [], { state: 'CLOSED_UNMERGED' }),
+    issue(3, [], { state: 'OPEN' }),
+    issue(4, [], { state: 'CLOSED_DUPLICATE' }),
+    issue(5, ['factory'], { body: 'Depends on: #3, #2, #4' }),
+  ] } });
+  const out = await tick(f, 'run1');
+  assert.equal(out.status, 'none');
+  assert.equal(out.skipped[0].reason, `asked the owner: ${WHY(2, 'CLOSED_UNMERGED')}; ${WHY(4, 'CLOSED_DUPLICATE')}`);
+  const [[, , , body]] = blockedComments(f.calls);
+  assert.ok(body.startsWith('Blocked on o/r#2, o/r#4.\n\no/r#2 is a PR closed without merging, so it did not deliver the work this issue waits for.\no/r#4 is an issue closed as a duplicate, so it did not deliver the work this issue waits for.\n\nOptions:\n1. Go on without them: the next run takes them off the `Depends on:` line and continues.'));
+  assertStageContract(f.stageEvents[0]);
+  assert.equal(f.stageEvents[0].summary.split('. ')[0], 'Blocked on o/r#2, o/r#4');
+  assert.deepEqual(f.stageEvents[0].question.options, [
+    'Go on without them: the next run takes them off the `Depends on:` line and continues.',
+    'Wait for other work: name the issue or PR in the answer, and the next run puts it on the line instead.',
+    'Drop this issue: the next run closes it as not planned.',
+  ]);
+});
+
+test('claim: a failed event leaves the label off, the next tick sends it again without a second comment', async () => {
+  let n = 0;
+  const f = cycleFake({ issues: { [R]: deadIssues() }, stage: () => (++n === 1 ? 'failed: 500' : 'sent') });
+  const out1 = await tick(f, 'run1');
+  assert.equal(out1.status, 'claimed');
+  assert.equal(out1.issue, 7);
+  assert.deepEqual(out1.skipped, [{ repo: R, issue: 5, reason: `could not ask the owner (dashboard failed: 500): ${WHY(2, 'CLOSED_NOT_PLANNED')}` }]);
+  assert.equal(blockedComments(f.calls).length, 1);
+  assert.equal(needsDecisionAdds(f.calls).length, 0);
+  const out2 = await tick(f, 'run2');
+  assert.equal(out2.status, 'none');
+  assert.deepEqual(out2.skipped, [{ repo: R, issue: 5, reason: `asked the owner: ${WHY(2, 'CLOSED_NOT_PLANNED')}` }]);
+  assert.equal(blockedComments(f.calls).length, 1);
+  assert.equal(f.stageEvents.length, 2);
+  assert.equal(needsDecisionAdds(f.calls).length, 1);
+  // each tick makes its own event id
+  assert.notEqual(f.stageEvents[0].id, f.stageEvents[1].id);
+  const out3 = await tick(f, 'run3');
+  assert.equal('skipped' in out3, false);
+  assert.equal(f.stageEvents.length, 2);
+});
+
+test('claim: a throwing event sender is folded into skipped, not thrown', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues() }, stage: new Error('socket hang up') });
+  const out = await tick(f, 'run1');
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.issue, 7);
+  assert.equal(out.skipped[0].reason, `could not ask the owner (socket hang up): ${WHY(2, 'CLOSED_NOT_PLANNED')}`);
+  assert.equal(needsDecisionAdds(f.calls).length, 0);
+});
+
+test('claim: a failing comment for one issue does not stop another ask or the claim', async () => {
+  const f = cycleFake({ issues: { [R]: [
+    issue(2, [], { state: 'CLOSED_NOT_PLANNED' }),
+    issue(5, ['factory'], { body: 'Depends on: #2' }),
+    issue(6, ['factory'], { body: 'Depends on: #2' }),
+    issue(7),
+  ] } });
+  f.flags.failFor.add(5);
+  const out = await tick(f, 'run1');
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.issue, 7);
+  assert.deepEqual(out.skipped, [
+    { repo: R, issue: 5, reason: `could not ask the owner (comment boom): ${WHY(2, 'CLOSED_NOT_PLANNED')}` },
+    { repo: R, issue: 6, reason: `asked the owner: ${WHY(2, 'CLOSED_NOT_PLANNED')}` },
+  ]);
+  assert.deepEqual(f.stageEvents.map((e) => e.issue_number), [6]);
+  assert.deepEqual(needsDecisionAdds(f.calls).map((c) => c[2]), [6]);
+  // the next tick, the comment works: 5 is asked as well
+  f.flags.failFor.clear();
+  const out2 = await tick(f, 'run2');
+  assert.deepEqual(out2.skipped, [{ repo: R, issue: 5, reason: `asked the owner: ${WHY(2, 'CLOSED_NOT_PLANNED')}` }]);
+  assert.deepEqual(f.stageEvents.map((e) => e.issue_number), [6, 5]);
+});
+
+test('claim: an unreadable timeline sends nothing and says nothing', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues() } });
+  f.flags.timelineFor.add(5);
+  const out = await tick(f, 'run1');
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.issue, 7);
+  assert.equal('skipped' in out, false);
+  assert.equal(blockedComments(f.calls).length, 0);
+  assert.equal(f.stageEvents.length, 0);
+  assert.equal(needsDecisionAdds(f.calls).length, 0);
+  // and the issue is not started
+  assert.ok(!f.calls.some(([n, , i, l]) => n === 'addLabel' && i === 5 && l === 'factory-running'));
+  const list = cmdList(f.d, { repos: [R] });
+  assert.deepEqual(list.skipped.filter((x) => x.issue === 5), [{ repo: R, issue: 5, reason: WHY(2, 'CLOSED_NOT_PLANNED') }]);
+  // the timeline reads again later
+  f.flags.timelineFor.clear();
+  const out2 = await tick(f, 'run2');
+  assert.equal(out2.skipped[0].reason.startsWith('asked the owner'), true);
+});
+
+test('claim: a notice forged by an outsider does not count', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues() } });
+  f.push(R, 5, OWNER_NOTICE('o/r#2', { author_association: 'NONE' }));
+  f.push(R, 5, labeledEv('needs-decision'));
+  f.push(R, 5, unlabeledEv('needs-decision'));
+  const out = await tick(f, 'run1');
+  assert.equal(out.issue, 7);
+  assert.equal(out.skipped[0].reason.startsWith('asked the owner'), true);
+  assert.equal(blockedComments(f.calls).length, 1);
+  assert.equal(f.stageEvents.length, 1);
+});
+
+test('claim: a second, different dead ref asks again after the first was answered', async () => {
+  const f = cycleFake({ issues: { [R]: [
+    issue(2, [], { state: 'CLOSED_NOT_PLANNED' }),
+    issue(3, [], { state: 'CLOSED_DUPLICATE' }),
+    issue(5, ['factory'], { body: 'Depends on: #2' }),
+  ] } });
+  await tick(f, 'run1');
+  f.answer(5);
+  // the answer is "go on", the line is still unedited; then another ref on the line dies
+  f.d.gh.getIssue(R, 5).body = 'Depends on: #2, #3';
+  const out = await tick(f, 'run2');
+  assert.equal(out.status, 'none');
+  assert.equal(out.skipped[0].reason, `asked the owner: ${WHY(2, 'CLOSED_NOT_PLANNED')}; ${WHY(3, 'CLOSED_DUPLICATE')}`);
+  assert.equal(blockedComments(f.calls).length, 2);
+  assert.ok(blockedComments(f.calls)[1][3].startsWith('Blocked on o/r#2, o/r#3.'));
+  assert.equal(f.stageEvents.length, 2);
+  // answered again: both refs are covered by the second notice
+  f.answer(5);
+  assert.equal((await tick(f, 'run3')).issue, 5);
+});
+
+test('claim: a ref that dies again after a run parked on it is asked about again', async () => {
+  const f = cycleFake({ issues: { [R]: [issue(2, [], { state: 'CLOSED_NOT_PLANNED' }), issue(5, ['factory'], { body: 'Depends on: #2' })] } });
+  const { gh } = f.d;
+  await tick(f, 'run1');
+  // option 2 names the same ref, which the owner reopened: the run parks on it and releases
+  f.answer(5, 'Answer: 2\n\nWait for #2, I reopened it.');
+  gh.getIssue(R, 2).state = 'OPEN';
+  assert.equal((await tick(f, 'run2')).status, 'none');
+  gh.getIssue(R, 2).state = 'CLOSED_NOT_PLANNED';
+  assert.equal((await tick(f, 'run3')).issue, 5);
+  gh.comment(R, 5, 'Parked on #2.\n\nThe issue waits for it.\n\nRun run3.');
+  assert.equal((await cmdRelease(f.d, { repo: R, issue: 5, runId: 'run3' })).status, 'released');
+  // the ref is dead and the answer is used up: a new question, no claim
+  const again = await tick(f, 'run4');
+  assert.deepEqual(again, { status: 'none', stale: [], skipped: [{ repo: R, issue: 5, reason: `asked the owner: ${WHY(2, 'CLOSED_NOT_PLANNED')}` }] });
+  assert.equal(blockedComments(f.calls).length, 2);
+  assert.equal(f.stageEvents.length, 2);
+  assert.equal(needsDecisionAdds(f.calls).length, 2);
+  // the new answer returns the issue
+  f.answer(5);
+  const out = await tick(f, 'run5');
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.issue, 5);
+  assert.equal(blockedComments(f.calls).length, 2);
+});
+
+test('claim: the owner edits the Depends on line and removes the label, the issue just resumes', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues() } });
+  await tick(f, 'run1');
+  f.d.gh.getIssue(R, 5).body = 'Depends on: none';
+  f.d.gh.removeLabel(R, 5, 'needs-decision');
+  const out = await tick(f, 'run2');
+  assert.equal(out.status, 'claimed');
+  assert.equal(out.issue, 5);
+  assert.equal('skipped' in out, false);
+  assert.equal(blockedComments(f.calls).length, 1);
+  assert.equal(f.stageEvents.length, 1);
+});
+
+test('claim: the owner reopens the dead dependency, the issue waits as for any open one', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues() } });
+  await tick(f, 'run1');
+  f.d.gh.getIssue(R, 2).state = 'OPEN';
+  f.d.gh.removeLabel(R, 5, 'needs-decision');
+  const out = await tick(f, 'run2');
+  assert.equal(out.status, 'none');
+  assert.equal('skipped' in out, false);
+  assert.equal(f.stageEvents.length, 1);
+});
+
+test('list, claim --dry-run and claim --only write and send nothing for a dead dependency', async () => {
+  const quiet = (f, labels = true) => {
+    assert.equal(blockedComments(f.calls).length, 0);
+    assert.equal(f.stageEvents.length, 0);
+    assert.equal(needsDecisionAdds(f.calls).length, 0);
+    if (labels) assert.equal(f.calls.filter(([n]) => n === 'createLabel').length, 0);
+  };
+  const f1 = cycleFake({ issues: { [R]: deadIssues() } });
+  const list = cmdList(f1.d, { repos: [R] });
+  assert.deepEqual(list.skipped, [{ repo: R, issue: 5, reason: WHY(2, 'CLOSED_NOT_PLANNED') }]);
+  assert.equal('ask' in list.skipped[0], false);
+  quiet(f1);
+  const f2 = cycleFake({ issues: { [R]: deadIssues() } });
+  const dry = await tick(f2, 'run1', { dryRun: true });
+  assert.equal(dry.issue, 7);
+  assert.equal('skipped' in dry, false);
+  quiet(f2, false);
+  const f3 = cycleFake({ issues: { [R]: deadIssues() } });
+  const only = await tick(f3, 'run1', { only: { repo: R, issue: 5 } });
+  assert.deepEqual(only, { status: 'none', reason: WHY(2, 'CLOSED_NOT_PLANNED'), stale: [] });
+  quiet(f3);
+});
+
+test('list and claim --only take an answered issue', async () => {
+  const f = cycleFake({ issues: { [R]: deadIssues('CLOSED_DUPLICATE') } });
+  f.push(R, 5, OWNER_NOTICE());
+  for (const ev of answerEvs) f.push(R, 5, ev);
+  assert.deepEqual(cmdList(f.d, { repos: [R] }).candidates.map((c) => c.issue), [5, 7]);
+  const only = await tick(f, 'run1', { only: { repo: R, issue: 5 } });
+  assert.equal(only.status, 'claimed');
+  assert.equal(only.issue, 5);
+  assert.equal(f.stageEvents.length, 0);
+});
+
+test('sender posts a stage event to /api/stage-events with the same headers and success codes', async () => {
+  for (const status of [201, 200]) {
+    const reqs = [];
+    const dash = makeDashboard({
+      env: { FACTORY_INGEST_TOKEN: 'secret', FACTORY_DASHBOARD_URL: 'https://dash.example/' },
+      fetchImpl: async (url, init) => (reqs.push([url, init]), res(status)),
+    });
+    const ev = { id: randomUUID(), repo: R, issue_number: 5, stage: 'waiting' };
+    assert.equal(await dash.postStage(ev), 'sent');
+    const [[url, init]] = reqs;
+    assert.equal(url, 'https://dash.example/api/stage-events');
+    assert.equal(init.method, 'POST');
+    assert.deepEqual(init.headers, { Authorization: 'Bearer secret', 'Content-Type': 'application/json' });
+    assert.deepEqual(JSON.parse(init.body), ev);
+    assert.ok(init.signal instanceof AbortSignal);
+  }
+});
+
+test('sender retries a stage event on 500 with the same body and id, never on 400', async () => {
+  const ev = { id: randomUUID(), repo: R, issue_number: 5, stage: 'waiting' };
+  const bodies = [];
+  const waits = [];
+  const seq = [res(500), res(503), res(201)];
+  const dash = makeDashboard({
+    env: { FACTORY_INGEST_TOKEN: 's' },
+    fetchImpl: async (url, init) => (bodies.push(init.body), seq.shift()),
+    sleep: async (ms) => void waits.push(ms),
+  });
+  assert.equal(await dash.postStage(ev), 'sent');
+  assert.equal(bodies.length, 3);
+  assert.deepEqual(waits, [500, 1000]);
+  assert.deepEqual(new Set(bodies).size, 1);
+  assert.equal(JSON.parse(bodies[0]).id, ev.id);
+  let calls = 0;
+  const bad = makeDashboard({ env: { FACTORY_INGEST_TOKEN: 's' }, fetchImpl: async () => (calls++, res(400)), sleep: async () => { throw new Error('slept'); } });
+  const [r, lines] = await captureStderr(() => bad.postStage(ev));
+  assert.equal(r, 'failed: 400');
+  assert.equal(calls, 1);
+  assert.deepEqual(lines, [`pick-up: dashboard stage event for ${R}#5 failed: 400`]);
+  const noToken = makeDashboard({ env: {}, runSecurity: () => { throw new Error('nope'); }, fetchImpl: async () => res(201) });
+  assert.equal(await captureStderr(() => noToken.postStage(ev)).then(([x]) => x), 'skipped: no token');
 });
