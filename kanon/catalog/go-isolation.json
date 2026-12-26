@@ -1,6 +1,6 @@
 {
   "family": "go-isolation",
-  "title": "Go module isolation",
+  "title": "Go isolation",
   "paths": [
     "**/internal/**/*.go",
     "**/cmd/**/*.go"

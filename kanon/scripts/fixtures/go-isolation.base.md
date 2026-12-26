@@ -4,7 +4,7 @@ paths:
   - '**/cmd/**/*.go'
 ---
 
-# Go module isolation
+# Go isolation
 
 Module boundaries in a Go backend: modules under `internal/`, nested `internal`, consumer-owned interfaces, event packages and wiring in `cmd/`.
 

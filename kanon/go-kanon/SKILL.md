@@ -30,7 +30,7 @@ server, router, SQL interface, logger and test runner, so one skill is enough.
 Rules use RFC-2119 keywords, and they mean it:
 
 - **MUST / MUST NOT**: absolute. Never violate one, never "adapt" it to the project.
-  If a MUST cannot be satisfied (missing package, framework limitation), stop and tell
+  If a MUST cannot be satisfied (missing dependency, library limitation), stop and tell
   the user instead of quietly deviating.
 - **SHOULD / SHOULD NOT**: follow unless there is a concrete, stated reason not to.
   Every deviation gets one sentence of justification in your summary to the user.
@@ -81,7 +81,7 @@ were read on 2026-12-25 from the linked pages and from the Go module proxy.
 | Database in tests | the MySQL service in Docker Compose | 8.4.13 | as the database | https://github.com/codysseydev/symfony-template/blob/HEAD/template/docker-compose.yml |
 | Formatter | gofmt | with Go | with Go | https://go.dev/doc/go1.27 |
 | Linters | golangci-lint | 2.16.0 | the released binary, one exact version, never below 2.15.0 | https://golangci-lint.run/docs/product/changelog/ |
-| Architecture check | depguard, inside golangci-lint | 2.3.0 | the version bundled with the pinned golangci-lint | https://github.com/OpenPeeDeeP/depguard |
+| Architecture check | depguard, inside golangci-lint | 2.3.0 | the version bundled with the pinned golangci-lint | https://github.com/golangci/golangci-lint/blob/v2.16.0/go.mod |
 | Vulnerabilities | govulncheck | 1.11.0 | exact version in a `tool` line of `tools/go.mod` | https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck |
 | Build and packages | the `go` command | with Go | with Go | https://go.dev/ref/mod |
 
@@ -104,6 +104,8 @@ Not used, one line each:
 - ORM (GORM, ent): an ORM brings back the model layer. Queries are SQL files and sqlc.
 - Assert library (testify): the Go wiki advises against one. Tests use `testing` and go-cmp.
 - Mock generator (mockery, gomock): consumer-owned interfaces stay small enough to fake by hand.
+- Third-party router (chi, echo, gin): `net/http` routes methods and path wildcards since Go 1.22, and code written against a framework's types is tied to it.
+- Testcontainers: it needs the Docker socket mounted in the factory's Compose run, so tests use the MySQL service in Docker Compose.
 - Dependency injection container (wire, dig): `main` calls the constructors.
 - Validator struct tags: a parse function at the HTTP edge, which the compiler checks.
 - A second formatter (gofumpt): gofmt is the only one.
@@ -141,7 +143,7 @@ Each rule in the reference files starts with its ID, a stable code such as `GOER
 | Returned errors, wrapping, sentinel and typed errors, panics | `references/go-errors.md` |
 | Modules under `internal/`, nested `internal`, consumer-owned interfaces, event packages, wiring in `cmd/` | `references/go-isolation.md` |
 | Slices, use cases, input structs, the acting user, orchestration | `references/go-usecases.md` |
-| HTTP handlers, middleware, input parsing, error to status mapping, timeouts | `references/go-http.md` |
+| HTTP handlers, middleware, input parsing, error to status mapping, timeouts, authentication at the edge | `references/go-http.md` |
 | sqlc, transactions, migrations, unique indexes, table ownership | `references/go-persistence.md` |
 | Context, goroutines, shared state, outbox workers | `references/go-concurrency.md` |
 | Table tests, fakes, the test database, the fake clock, the race detector | `references/go-testing.md` |
@@ -149,9 +151,11 @@ Each rule in the reference files starts with its ID, a stable code such as `GOER
 
 ## Detection
 
-Routing is by path. A file belongs to the Go module of the nearest `go.mod` above it.
+A repository holds Go when it has a `go.mod` outside `tools/`. Each Go file belongs to
+the Go module of the nearest `go.mod` above it.
 
-- A `go.mod` in `tools/` that only pins tools does not count.
+- A `go.mod` in `tools/` only pins tools, so on its own it does not make a repository a
+  Go repository.
 - A `go.work` file means several Go modules. Each file still follows its nearest
   `go.mod`.
 - A root with both `composer.json` and `go.mod`: stop and ask the user which pack to

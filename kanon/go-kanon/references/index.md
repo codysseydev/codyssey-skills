@@ -37,16 +37,16 @@ Order within a file is prose order. A rule cites another rule by its id. An id t
 Each rule is an entry of its family's catalog file (`kanon/catalog/<family>.json`), and `node kanon/scripts/catalog.mjs generate` writes the rule files from the catalog. The catalog field behind each line is in the right column.
 
 ```
-  - `GOERR-001` **<title>** <rule text> **MUST**.        (`id`, `title`, `rule`, `keyword`)
-    - Condition: <the stack setting the rule assumes>    (`condition`)
-    - Why: <reason, with a neutral example>              (`why`)
-    - Check: <linter, compiler or `go vet` check, or test> (`checks[].coverage`)
-    - Source: <public URL>                               (`sources`)
-    - From: <the Kanon id it is the Go form of> | new     (`from`)
+  - `GOERR-001` **<title>** <rule text with its keyword in bold, such as **MUST**> (`id`, `title`, `rule`, `keyword`)
+    - Condition: <the stack setting the rule assumes>                              (`condition`)
+    - Why: <reason, with a neutral example>                                        (`why`)
+    - Check: <linter, compiler or `go vet` check, or test>                         (`checks[].coverage`)
+    - Source: <public URL>                                                         (`sources`)
+    - From: <the Kanon id it is the Go form of> | new                              (`from`)
 ```
 
 - The id is in a code span, the shape `kanon/kanon-pr-audit/scripts/findings.mjs` (`RULE_LINE`) reads.
-- The keyword ends the rule text: **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** or **MAY**. The first bold keyword in `rule` equals the `keyword` field.
+- The rule text holds its keyword in bold where the sentence needs it: **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** or **MAY**. The first bold keyword in `rule` equals the `keyword` field.
 - Required fields: `id`, `family`, `scope`, `keyword`, `rule`, `status`. The `scope` of a Go rule is `go`. Only `active` entries are printed. `render_notes: true` prints the sub-bullets.
 - Sub-bullets come in the order `Condition`, `Why`, `Check`, `Source`, `From`. `Condition`, `Check` and `Source` appear only where the rule has one.
 - A rule names no HTTP router beyond `net/http`.
