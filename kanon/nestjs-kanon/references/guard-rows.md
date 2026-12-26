@@ -4,7 +4,7 @@ The Vitest rows for the Nest rules that Oxlint does not cover, or covers only in
 
 ## Where the rows go
 
-The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kanon/references/guard-rows.md` into `test/architectureRules.test.ts` first, then append the `ts` blocks of this file in order. The allowlists and the limits of the helper are described there and hold here. A row whose rule is not written yet has an id of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, and two rows with one id fail.
+The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kanon/references/guard-rows.md` into `test/architectureRules.test.ts` first, then append the `ts` blocks of this file in order. The allowlists and the limits of the helper are described there and hold here. Two rows with one id fail.
 
 ## The node rows in a Nest app
 
@@ -106,7 +106,7 @@ Misses: `common['forwardRef']`. A cycle hidden behind a `ModuleRef` lookup at ru
 
 ## An entity is registered by the module that owns it
 
-`TypeOrmModule.forFeature(` registers only entities of its own module: each name in the array is a class that the file declares or imports from the same module. A call outside `src/modules/<module>/`, an argument that is not an array of names, and an import of `TypeOrmModule` under another name are violations too. The allowlist key is `orders -> Invoice`, with every foreign name of the call in alphabetical order, or the file path when there is no name to report. The id comes from #286.
+`TypeOrmModule.forFeature(` registers only entities of its own module: each name in the array is a class that the file declares or imports from the same module. A call outside `src/modules/<module>/`, an argument that is not an array of names, and an import of `TypeOrmModule` under another name are violations too. The allowlist key is `orders -> Invoice`, with every foreign name of the call in alphabetical order, or the file path when there is no name to report.
 
 ```ts
 /** True when the code declares the class or imports it from the module that owns the file. */
@@ -121,7 +121,7 @@ function isOwnEntity(name: string, code: string, file: string): boolean {
 }
 
 guardRow({
-  id: 'NESTPERS-xxx-for-feature',
+  id: 'NESTPERS-002',
   files: SOURCE,
   pattern:
     /\bTypeOrmModule\s+as\b|\bTypeOrmModule\s*\.\s*forFeature\s*\((?:\s*\[(?<entities>[^\]]*)\]\s*[,)])?/,
@@ -139,6 +139,56 @@ guardRow({
 ```
 
 Misses: a foreign entity that another file of the same module re-exports, or a local subclass of one. `const Db = TypeOrmModule` and `TypeOrmModule['forFeature']`. `dataSource.getRepository(Invoice)` in another module, which registers nothing. It also reports an own entity imported through an alias that points straight at the module (`#orders/persistence/order.entity.js`): import it by a relative path.
+
+## TypeORM is injected only in persistence
+
+`@InjectRepository()`, `@InjectDataSource()`, `@InjectEntityManager()` and `getRepositoryToken()` appear only in a `persistence/` folder. The ORM import row of the node file does not see them, since they come from `@nestjs/typeorm`.
+
+```ts
+guardRow({
+  id: 'NESTPERS-004',
+  files: SOURCE,
+  except: [...PERSISTENCE_FILES, 'src/**/tests/**'],
+  pattern:
+    /\bInject(?:Repository|DataSource|EntityManager)\b|\bget(?:Repository|DataSource|EntityManager)Token\b/,
+  allowlist: [],
+  fix: 'Inject the repository contract by its token, and keep the TypeORM repository in the class under persistence/.',
+});
+```
+
+Misses: `@Inject('OrderEntityRepository')`, the string that the token function returns.
+
+## A missing where value is an error
+
+`invalidWhereValuesBehavior` is not set, so TypeORM throws on `null` and `undefined` in a `where`.
+
+```ts
+guardRow({
+  id: 'NESTPERS-005',
+  files: SOURCE,
+  pattern: /\binvalidWhereValuesBehavior\b/,
+  allowlist: [],
+  fix: 'Remove the option. Write IsNull() for null, and refuse undefined before the query.',
+});
+```
+
+Misses: a value that can be missing in the query builder, where TypeORM checks nothing.
+
+## The app does not change the schema when it starts
+
+`synchronize`, `migrationsRun` and `dropSchema` are absent or the literal `false`. The row also reports a call of `dataSource.synchronize()`.
+
+```ts
+guardRow({
+  id: 'NESTPERS-007',
+  files: SOURCE,
+  pattern: /\b(?:synchronize|migrationsRun|dropSchema)\b(?!\s*:\s*false\b)/,
+  allowlist: [],
+  fix: 'Remove the option, and change the schema with a migration that the deploy runs.',
+});
+```
+
+Misses: `runMigrations()` in `src/main.ts`, and an options object that a package or an environment variable builds. It also reports another function or field with one of these names.
 
 ## No barrel inside a module
 
@@ -258,3 +308,23 @@ guardRow({
 ```
 
 Misses: an error class of the project with a status on it. It also reports a class of the project that has one of these names.
+
+## Tests sit in a tests folder
+
+A test file under `src/` is named `*.test.*` and sits in a `tests/` folder. A clean project has no file to match, so the row reads every source file and judges its path.
+
+```ts
+guardRow({
+  id: 'NESTTEST-003',
+  files: SOURCE,
+  pattern: /^/,
+  judge: (_match, file) =>
+    /\.spec\.\w+$/.test(file) || (/\.test\.\w+$/.test(file) && !file.includes('/tests/'))
+      ? file
+      : null,
+  allowlist: [],
+  fix: 'Move the test to tests/ next to the code and name it <file>.test.ts.',
+});
+```
+
+Misses: a test under another name, such as `order.check.ts`, which the `include` list of Vitest does not run. A `.spec.ts` file in the root `test/` folder, which that list skips as well.

@@ -80,9 +80,9 @@ Five folders, five different jobs:
   `node-testing.md`, `node-tooling.md`) hold the rules, and `kanon-pr-audit` checks them.
 - `node-kanon-audit`: a pointer to `kanon-pr-audit`, for people who type `/node-kanon-audit`.
 - `nestjs-kanon`: the NestJS overlay, layer 4 above `node-kanon`. Install it next to `node-kanon`,
-  `typescript-kanon` and `core-kanon`. Three of its six rule files hold their rules (`nestjs-modules.md`,
-  `nestjs-handlers.md`, `nestjs-http.md`). `nestjs-persistence.md`, `nestjs-testing.md` and
-  `nestjs-tooling.md` hold scope and headings only, filled by #286, #287 and #288.
+  `typescript-kanon` and `core-kanon`. Its six rule files (`nestjs-modules.md`, `nestjs-handlers.md`,
+  `nestjs-http.md`, `nestjs-persistence.md`, `nestjs-testing.md`, `nestjs-tooling.md`) hold the
+  rules. `kanon-pr-audit` does not read them yet (#289).
 - `vue-kanon`: the Vue 3 rules, with or without Nuxt, layer 3 above `core-kanon` and
   `typescript-kanon`. It can be loaded alone with `/vue-kanon`. Its seven rule files (`vue-components.md`,
   `vue-reactivity.md`, `vue-state.md`, `vue-routing.md`, `vue-security.md`, `vue-testing.md`,

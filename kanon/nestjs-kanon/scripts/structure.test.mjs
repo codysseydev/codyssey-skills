@@ -16,7 +16,14 @@ const refsDir = path.join(packRoot, 'references');
 const kanonDir = path.join(repoRoot, 'kanon');
 
 // Rule files whose issue is done. A file that is missing here must still be a stub.
-const FILLED = ['nestjs-modules.md', 'nestjs-handlers.md', 'nestjs-http.md'];
+const FILLED = [
+  'nestjs-modules.md',
+  'nestjs-handlers.md',
+  'nestjs-http.md',
+  'nestjs-persistence.md',
+  'nestjs-testing.md',
+  'nestjs-tooling.md',
+];
 
 // Same shape as RULE_LINE in kanon/kanon-pr-audit/scripts/findings.mjs (not exported there).
 const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
@@ -124,7 +131,7 @@ describe('clash lists', () => {
     assert.equal(status['12'], 'overridden (owner decision 2026-12-09)');
     assert.equal(status['40'], 'overridden (owner decision 2026-12-09)');
     for (const n of ['8', '23', '26']) assert.equal(status[n], 'overridden (owner decision 2026-12-19)');
-    assert.equal(status['33'], 'dropped (owner decision 2026-12-19)');
+    assert.equal(status['33'], 'overridden (owner decision 2026-12-27)');
     assert.ok(!/candidate/i.test(upstream.map((r) => r.join(' ')).join('\n')), 'a row still says candidate');
   });
 
