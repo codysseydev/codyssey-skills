@@ -72,8 +72,8 @@ The file and folder names of a Go backend that follows this pack:
 | `internal/<module>/migrations/` | the goose migrations of a module |
 | `sqlc.yaml` | the sqlc config, one entry per module |
 | `tools/go.mod` | the Go module that pins sqlc, goose and govulncheck apart from the product's dependencies |
-| `.golangci.yml` | the project's own lint config |
-| `kanon.golangci.yml` | the generated lint config of the Kanon |
+| `.golangci.yml` | the project's own lint config, run on its own |
+| `kanon.golangci.yml` | the generated lint config of the Kanon: a second complete file that sits beside `go.mod` and is run with `golangci-lint run -c kanon.golangci.yml` |
 
 ## Id map
 

@@ -41,9 +41,9 @@ Rules use RFC-2119 keywords, and they mean it:
 1. Features ship as vertical slices: one file per action, with its test file, inside the
    package of its module.
 2. A use case is a method with a typed input struct and a result plus an error.
-3. Strict module isolation: a module does not import another module, except its event
-   package. It declares an interface for what it needs from another module, and `cmd/`
-   passes the implementation in.
+3. Strict module isolation: a module does not import another module, except that
+   module's event package, and this holds in both directions. It declares an interface
+   for what it needs from another module, and `cmd/` passes the implementation in.
 4. Dependencies are passed to constructor functions that `main` calls, in order. There
    is no package-level state that holds a service.
 
@@ -98,8 +98,10 @@ sqlc, goose and govulncheck apart from the product's dependencies
 maintainers advise against `go tool` and `go install` and recommend the released binary
 (https://golangci-lint.run/docs/welcome/install/local/).
 
-The pins were read from the pages above, not run. golangci-lint, sqlc, goose and
-govulncheck have not been run for this pack, so a pin can still change.
+The pins were read from the pages above on 2026-12-25. On 2026-12-26 golangci-lint
+2.16.0, with its bundled depguard, was run on Go 1.27.5 on macOS over a small test
+module. sqlc, goose and govulncheck have not been run for this pack, so their pins can
+still change.
 
 Not used, one line each:
 
