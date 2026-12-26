@@ -330,6 +330,28 @@ test('tick drops an ineligible issue with the evaluateIssue reason', async () =>
   assert.ok(!names(f.calls).includes('startWrapper'));
 });
 
+test('tick takes a dead dependency the owner answered and drops an unanswered one', async () => {
+  const notice = { event: 'commented', body: `Blocked on ${BACK}#9.\n\ndetail`, author_association: 'OWNER' };
+  const cycle = [{ event: 'labeled', label: { name: 'needs-decision' } }, { event: 'unlabeled', label: { name: 'needs-decision' } }];
+  const dead = (n) => issue(n, ['factory', 'run-now'], { body: 'Depends on: #9' });
+  const f = fake({
+    issues: { [BACK]: [dead(1), dead(2), dead(3), issue(9, ['factory'], { state: 'CLOSED_NOT_PLANNED' })] },
+    timelines: {
+      [`${BACK}#1`]: [...byOwner(), notice, ...cycle],
+      [`${BACK}#2`]: [...byOwner(), notice],
+      [`${BACK}#3`]: [...byOwner(), { ...notice, author_association: 'NONE' }, ...cycle],
+    },
+  });
+  const out = await tick(f.d, { dryRun: true });
+  assert.deepEqual(out.results.map((r) => [r.issue, r.outcome, r.reason]), [
+    [2, 'would_drop', `dependency ${BACK}#9 is an issue closed as not planned`],
+    [3, 'would_drop', `dependency ${BACK}#9 is an issue closed as not planned`],
+    [1, 'would_claim', undefined],
+  ]);
+  const real = await tick(fake({ issues: { [BACK]: [dead(2), issue(9, ['factory'], { state: 'CLOSED_UNMERGED' })] }, timelines: { [`${BACK}#2`]: [...byOwner(), notice] } }).d);
+  assert.deepEqual(real.results.map((r) => [r.outcome, r.reason]), [['dropped', `dependency ${BACK}#9 is a PR closed without merging`]]);
+});
+
 test('tick drops an issue whose own lock exists', async () => {
   const f = fake({ issues: { [BACK]: [issue(1)] } });
   claimLock(f.stateDir, BACK, 1);

@@ -279,7 +279,7 @@ test('#353: the bootstrap and factory-onboard suites pass and leave nothing in T
 // #345: these recipe test files called mkdtempSync and never removed the folders. install.test.mjs
 // already removes its single root in `after`, so it is not listed.
 const RECIPE_TEST_FILES = [
-  'capture-ui', 'dev-server', 'lanes', 'pick-up', 'post-merge', 'run-cost', 'run-now',
+  'capture-ui', 'dev-server', 'kanon-proof', 'lanes', 'pick-up', 'post-merge', 'run-cost', 'run-now',
   'startup-load', 'test-first', 'trial-decision', 'usage-limit',
 ].map((name) => `playbooks/scripts/${name}.test.mjs`);
 

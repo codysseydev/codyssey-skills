@@ -212,6 +212,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
   <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
   for `/factory-run` whether or not it is armed.
+  A lane claim also asks the owner about an issue whose `Depends on:` line names a PR closed
+  without merging, or an issue closed as not planned or as a duplicate: it comments, sends a
+  `waiting` event to the dashboard and adds `needs-decision`.
   `family --repo <owner/name> --issue <n>` prints `{ref, title, state, parent, children,
   invalid}` for one issue (a relative is `{ref, number, title, state, labels}`, or
   `{ref, number, state: "unreadable", error}`). `invalid` holds the tokens on its `Parent:` and
@@ -248,6 +251,11 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - `scripts/lanes.mjs`: the dispatcher's lane table (repos, checkouts, run folders, lane lock check).
   Its test is `scripts/lanes.test.mjs`.
 - `templates/run-now.md`: the prompt template the Run now wrapper fills for a run whose claim is already held. It lives in a subfolder because every top-level `.md` in `playbooks/` must be a playbook: pstack's `check-playbooks.mjs` checks the installed folder and stops a factory run otherwise.
+- `scripts/kanon-proof.mjs`: decides whether a branch needs the full Kanon compile proof
+  (`compile.mjs prove`) and runs it. The proof is needed when a changed path is under `kanon/catalog/`,
+  `kanon/kanon-compile/` or `kanon/scripts/fixtures/`. `--decide` only decides; it exits 1 when the base
+  has changes in those folders that HEAD lacks. It refuses a dirty tree, names every missing tool (PHP 8.5
+  or newer, Composer, npm, the network) and prints one JSON object. Its test is `scripts/kanon-proof.test.mjs`.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.
