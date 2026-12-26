@@ -1,0 +1,44 @@
+{
+  "family": "go-usecases",
+  "title": "Go slices and use cases",
+  "paths": [
+    "**/internal/**/*.go"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Features in a Go backend: slices, the shape of a use case, input structs, the acting user and orchestration.",
+    "Severity: each entry holds one keyword in bold. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the golangci-lint linter, compiler error, `go vet` check or test for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Slices",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Use case shape",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Input structs",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "The acting user",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Orchestration",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}

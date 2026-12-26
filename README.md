@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`), a NestJS overlay on `node-kanon` (`nestjs-kanon`), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js or Node.js project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), the Go rules (`go-kanon`, skeleton only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -56,6 +56,11 @@ Five folders, five different jobs:
 - `symfony-kanon`: the Kanon's Symfony rules, on top of the `php-core.md` and `reliability.md`
   files it reads from `php-kanon`'s `references/` folder, so install it next to `php-kanon`.
   `kanon-pr-audit` audits its code too.
+- `go-kanon`: the Go backend rules, layer 2 above `core-kanon`. It can be loaded alone with
+  `/go-kanon`. The nine rule files (`go-language.md`, `go-errors.md`, `go-isolation.md`,
+  `go-usecases.md`, `go-http.md`, `go-persistence.md`, `go-concurrency.md`, `go-testing.md`,
+  `go-tooling.md`) are generated from the catalog and hold headings only until the later rule
+  stages. `kanon-pr-audit` does not audit Go yet.
 - `nextjs-kanon`: the Kanon for the Next.js frontend of a product with its own API. Its
   `SKILL.md` holds the fixed core stack, how each add-on and the Cloudflare overlay is
   detected, and the known clashes with upstream skills. `references/index.md` holds the id
@@ -75,6 +80,12 @@ Five folders, five different jobs:
   `typescript-kanon` and `core-kanon`. Its six rule files (`nestjs-modules.md`,
   `nestjs-handlers.md`, `nestjs-http.md`, `nestjs-persistence.md`, `nestjs-testing.md`,
   `nestjs-tooling.md`) hold scope and headings only, filled by #283, #284, #285, #286, #287 and #288.
+- `vue-kanon`: the Vue 3 rules, with or without Nuxt, layer 3 above `core-kanon` and
+  `typescript-kanon`. It can be loaded alone with `/vue-kanon`. Its seven rule files (`vue-components.md`,
+  `vue-reactivity.md`, `vue-state.md`, `vue-routing.md`, `vue-security.md`, `vue-testing.md`,
+  `vue-tooling.md`) are generated from the catalog and hold scope and headings only. #388, #389,
+  #390, #391, #392, #393 and #394 add the entries to the catalog; a rule shows in its file once
+  its entry is `active`. `kanon-pr-audit` does not know Vue yet (#399).
 - `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app
   against `nextjs-kanon`: it routes each changed file by the rule files' `paths:` globs, runs
   one subagent per rule file, takes each finding's severity from the rule's keyword, and
@@ -127,6 +138,8 @@ node kanon/scripts/catalog.mjs check --base origin/main
 
 Commit the catalog and the regenerated references together. The check fails when a
 generated reference was edited by hand, so edit the catalog and regenerate instead.
+
+After you edit a `SKILL.md`, or rename or remove a file one points to, run `node kanon/scripts/skills.mjs check`.
 
 ## general/
 
@@ -204,6 +217,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
   <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
   for `/factory-run` whether or not it is armed.
+  A lane claim also asks the owner about an issue whose `Depends on:` line names a PR closed
+  without merging, or an issue closed as not planned or as a duplicate: it comments, sends a
+  `waiting` event to the dashboard and adds `needs-decision`.
   `family --repo <owner/name> --issue <n>` prints `{ref, title, state, parent, children,
   invalid}` for one issue (a relative is `{ref, number, title, state, labels}`, or
   `{ref, number, state: "unreadable", error}`). `invalid` holds the tokens on its `Parent:` and
@@ -240,6 +256,11 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
 - `scripts/lanes.mjs`: the dispatcher's lane table (repos, checkouts, run folders, lane lock check).
   Its test is `scripts/lanes.test.mjs`.
 - `templates/run-now.md`: the prompt template the Run now wrapper fills for a run whose claim is already held. It lives in a subfolder because every top-level `.md` in `playbooks/` must be a playbook: pstack's `check-playbooks.mjs` checks the installed folder and stops a factory run otherwise.
+- `scripts/kanon-proof.mjs`: decides whether a branch needs the full Kanon compile proof
+  (`compile.mjs prove`) and runs it. The proof is needed when a changed path is under `kanon/catalog/`,
+  `kanon/kanon-compile/` or `kanon/scripts/fixtures/`. `--decide` only decides; it exits 1 when the base
+  has changes in those folders that HEAD lacks. It refuses a dirty tree, names every missing tool (PHP 8.5
+  or newer, Composer, npm, the network) and prints one JSON object. Its test is `scripts/kanon-proof.test.mjs`.
 - `scripts/send-stage.mjs`: the fallback for reporting a stage to the factory dashboard
   when the `report_stage` MCP tool is not registered. Set `FACTORY_DASHBOARD_REPO` to the
   dashboard checkout.
@@ -267,12 +288,15 @@ Install `typescript-kanon` next to `core-kanon`. `node-kanon` and, once #273 lan
 files from its `references/` folder.
 Install `node-kanon` next to `core-kanon` and `typescript-kanon`.
 Install `nestjs-kanon` next to `node-kanon`, `typescript-kanon` and `core-kanon`.
+Install `go-kanon` next to `core-kanon`, whose `references/` it reads.
+Install `vue-kanon` next to `core-kanon` and `typescript-kanon`, because it reads files from their
+`references/` folders.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
 `laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`node-kanon`, `nestjs-kanon`, `typescript-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
+`node-kanon`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
 run the install script from a checkout of this repo:
 
 ```
@@ -381,7 +405,8 @@ node playbooks/scripts/install.mjs --source . --project <client brain folder> --
 ```
 
 The copy carries a snapshot of the Kanon in `standards-discovery/kanon/`: the rule catalog and
-the reference files that the catalog's paths point at. The skill refuses a Kanon folder inside the
+the reference files that the catalog's paths point at, except those of `vue-kanon`, which hold no
+rule yet. The skill refuses a Kanon folder inside the
 repo it reads or inside its work folder, so install it in the client's brain folder (your notes for
 that client), not in the client repo and not in the work folder.
 

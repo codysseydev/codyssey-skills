@@ -16,6 +16,8 @@
 // HttpKernel MapRequestPayload and MapQueryString   the attribute names the examples of SYM-059, SYM-060,
 // SYM-061, SYM-039 and SYM-069 carry. MapRequestPayload, MapQueryString and CurrentUser extend ValueResolver.
 // FrameworkBundle AbstractController      the non-readonly parent a readonly controller cannot extend.
+// FrameworkBundle KernelTestCase          SYM-111, SYM-116 (the parent of the test classes; it extends the PHPUnit TestCase in
+//   laravel.php).
 
 namespace Psr\Container {
     interface ContainerInterface
@@ -163,6 +165,12 @@ namespace Symfony\Bundle\FrameworkBundle\Controller {
             return [];
         }
     }
+}
+
+namespace Symfony\Bundle\FrameworkBundle\Test {
+    use PHPUnit\Framework\TestCase;
+
+    abstract class KernelTestCase extends TestCase {}
 }
 
 namespace Symfony\Component\Validator {

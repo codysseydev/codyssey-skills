@@ -1096,6 +1096,72 @@ test('tests_allow, real Deptrac: without tests_allow the same test is flagged (t
   assert.ok(files['Billing/IssueInvoice/Tests/IssueInvoiceTest.php'] > 0);
 });
 
+const ARKITECT_MISSING = existsSync(path.join(here, '..', 'vendor', 'bin', 'phparkitect')) ? false : 'PHPArkitect is not installed (run composer install --working-dir=kanon/kanon-compile), so the real-run proofs are skipped';
+
+// The classes that real PHPArkitect flags with an entry's own spec and proof_params. `classes` maps a class to its constructor dependencies.
+function arkitectFlagged(id, classes) {
+  const entrySpec = loadSpec(repoRoot).entries[id];
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-test-arkitect-'));
+  try {
+    mkdirSync(path.join(dir, 'src'));
+    Object.entries(classes).forEach(([fqcn, dependencies], i) => {
+      const at = fqcn.lastIndexOf('\\');
+      const params = dependencies.map((name, n) => `private \\${name} $d${n}`).join(', ');
+      writeFileSync(path.join(dir, 'src', `C${i}.php`), `<?php\n\nnamespace ${fqcn.slice(0, at)};\n\nfinal readonly class ${fqcn.slice(at + 1)}\n{\n    public function __construct(${params}) {}\n}\n`);
+    });
+    const config = path.join(dir, 'config.php');
+    writeFileSync(config, renderProofConfig({ rules: expandEntry(entrySpec, entrySpec.proof_params ?? {}).rules, because: id }));
+    const run = runPhparkitect(config);
+    const parsed = parseRun(run);
+    assert.equal(parsed.crashed, undefined, parsed.crashed);
+    assert.equal(parsed.parsed, true);
+    assert.equal(parsed.census, Object.keys(classes).length, 'every class was analysed');
+    return Object.entries(JSON.parse(run.stdout).details).filter(([, list]) => list.some(({ error }) => / \[rule \d+\]$/.test(error))).map(([fqcn]) => fqcn).sort();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('SYM-101, real PHPArkitect: only a module\'s tests may import another module\'s factory and the listed entity, and nothing else', { skip: ARKITECT_MISSING }, () => {
+  assert.deepEqual(arkitectFlagged('SYM-101', {
+    'Billing\\IssueInvoice\\Tests\\IssueInvoiceTest': ['Orders\\Order\\Tests\\OrderFactory', 'Orders\\Order\\Order'],
+    'Billing\\IssueInvoice\\Tests\\HandlerTest': ['Orders\\PlaceOrder\\PlaceOrderCommandHandler'],
+    'Billing\\IssueInvoice\\UsesEntity': ['Orders\\Order\\Order'],
+    'Billing\\IssueInvoice\\UsesEvent': ['Orders\\PlaceOrder\\OrderPlaced'],
+    'Billing\\IssueInvoice\\UsesFactory': ['Orders\\Order\\Tests\\OrderFactory'],
+  }), ['Billing\\IssueInvoice\\Tests\\HandlerTest', 'Billing\\IssueInvoice\\UsesEntity', 'Billing\\IssueInvoice\\UsesFactory']);
+});
+
+test('SYM-103, real PHPArkitect: a module\'s test may use another module\'s factory and entity, a production class may not', { skip: ARKITECT_MISSING }, () => {
+  assert.deepEqual(arkitectFlagged('SYM-103', {
+    'Billing\\IssueInvoice\\Tests\\IssueInvoiceTest': ['Orders\\Order\\Tests\\OrderFactory', 'Orders\\Order\\Order'],
+    'Billing\\IssueInvoice\\UsesEntity': ['Orders\\Order\\Order'],
+    'Billing\\IssueInvoice\\UsesFactory': ['Orders\\Order\\Tests\\OrderFactory'],
+  }), ['Billing\\IssueInvoice\\UsesEntity', 'Billing\\IssueInvoice\\UsesFactory']);
+});
+
+test('SYM-020, real PHPArkitect: MailerInterface is flagged in a handler and a message, not in a listener, a console command or a test class', { skip: ARKITECT_MISSING }, () => {
+  const mailer = ['Symfony\\Component\\Mailer\\MailerInterface'];
+  assert.deepEqual(arkitectFlagged('SYM-020', {
+    'Billing\\IssueInvoice\\InvoiceIssuedMailListener': mailer,
+    'Billing\\IssueInvoice\\IssueInvoiceCommand': mailer,
+    'Billing\\IssueInvoice\\IssueInvoiceCommandHandler': mailer,
+    'Billing\\IssueInvoice\\StockDigestConsoleCommand': mailer,
+    'Billing\\IssueInvoice\\Tests\\RecordingMailer': mailer,
+  }), ['Billing\\IssueInvoice\\IssueInvoiceCommand', 'Billing\\IssueInvoice\\IssueInvoiceCommandHandler']);
+});
+
+test('SYM-076, real PHPArkitect: the DBAL Connection is flagged in a handler, not in a repository, a test or a listed read-model namespace', { skip: ARKITECT_MISSING }, () => {
+  const connection = ['Doctrine\\DBAL\\Connection'];
+  assert.deepEqual(arkitectFlagged('SYM-076', {
+    'Commerce\\CountOrderLines\\CountOrderLinesQueryHandler': connection,
+    'Commerce\\CountOrderLines\\Tests\\CountOrderLinesTest': connection,
+    'Commerce\\Order\\OrderRepository': connection,
+    'Reporting\\Sales\\SalesByMonth': connection,
+    'Tests\\Commerce\\CountOrderLinesTest': connection,
+  }), ['Commerce\\CountOrderLines\\CountOrderLinesQueryHandler']);
+});
+
 test('yaml render: a layer defined twice is refused', () => {
   const model = expandLayers({ from: ['A'], to: ['B'] }, {});
   assert.throws(() => renderDeptrac([{ ids: ['X-001'], ...model }, { ids: ['X-002'], ...model }]), /"From" is defined twice/);

@@ -221,18 +221,41 @@
       "id": "ARCH-014",
       "family": "architecture",
       "keyword": "MUST NOT",
+      "paths": [
+        "**/*Manager.php",
+        "**/*Processor*.php",
+        "**/*Helper*.php",
+        "**/*Util.php",
+        "**/*Utils.php",
+        "**/*Registry*.php",
+        "**/*Resolver*.php",
+        "**/*Transformer*.php",
+        "**/*Ingest*.php",
+        "**/*Upsert*.php",
+        "**/*Outcome*.php",
+        "**/*Service.php",
+        "**/Services/**",
+        "**/Helpers/**",
+        "**/Utils/**",
+        "**/Managers/**"
+      ],
       "signals": [
-        "Manager",
-        "Processor",
-        "Helper",
-        "Util",
-        "Registry",
-        "Resolver",
-        "Transformer",
-        "Ingest",
-        "Upsert",
-        "Outcome",
-        "Service"
+        "Manager\n",
+        "Processor\n",
+        "Helper\n",
+        "Util\n",
+        "Registry\n",
+        "Resolver\n",
+        "Transformer\n",
+        "Ingest\n",
+        "Upsert\n",
+        "Outcome\n",
+        "Service\n",
+        "Ingest(",
+        "Upsert(",
+        "Outcome(",
+        "function upsert",
+        "function ingest"
       ]
     },
     {
@@ -1015,9 +1038,12 @@
         "**/*ResourceServiceProvider.php"
       ],
       "signals": [
-        "boot()",
         "Gate::policy(",
-        "use Filament\\Resources\\Resource;"
+        "use Filament\\Resources\\Resource;",
+        "function getPages(",
+        "discoverResources(",
+        "->resources(",
+        "Filament::registerResources("
       ]
     },
     {
@@ -1075,7 +1101,8 @@
       "family": "filament",
       "keyword": "MUST",
       "signals": [
-        "->using()"
+        "->using()",
+        "use Filament\\"
       ]
     },
     {
@@ -1111,10 +1138,14 @@
       "id": "FIL-010",
       "family": "filament",
       "keyword": "MUST",
+      "paths": [
+        "**/*Policy.php",
+        "**/Policies/**"
+      ],
       "signals": [
-        "Admin $admin",
-        "User",
-        "mixed"
+        "function viewAny(",
+        "Policy\n",
+        "Policy extends "
       ]
     },
     {
@@ -1130,8 +1161,14 @@
       "id": "FIL-012",
       "family": "filament",
       "keyword": "MUST",
+      "paths": [
+        "**/*Widget.php"
+      ],
       "signals": [
-        "$pollingInterval = null"
+        "$pollingInterval",
+        "StatsOverviewWidget",
+        "ChartWidget",
+        "TableWidget"
       ]
     },
     {
@@ -1240,7 +1277,8 @@
         "Route::model(",
         "Route::bind(",
         "getRouteKeyName(",
-        "resolveRouteBinding("
+        "resolveRouteBinding(",
+        "function mount("
       ]
     },
     {
@@ -1308,9 +1346,25 @@
       "family": "http-api",
       "keyword": "MUST",
       "signals": [
-        "date_format:Y-m-d",
-        "$request->date()",
-        "date"
+        "date_format:",
+        "'date|",
+        "\"date|",
+        "|date'",
+        "|date\"",
+        "|date|",
+        "Rule::date(",
+        "$request->date(",
+        "$this->date(",
+        "::parse($request",
+        "createFromFormat(",
+        "['date'",
+        ", 'date'",
+        "        'date',",
+        "[\"date\"",
+        ", \"date\"",
+        "=> 'date'",
+        "=> \"date\"",
+        "Validate('date'"
       ]
     },
     {
@@ -1318,9 +1372,35 @@
       "family": "http-api",
       "keyword": "MUST",
       "signals": [
-        "Rule::enum()",
-        "orderBy()",
-        "where()"
+        "Rule::enum(",
+        "orderBy($",
+        "orderByDesc($",
+        "orderByRaw(",
+        "where($",
+        "orWhere($",
+        "whereIn($",
+        "whereNull($",
+        "whereNotNull($",
+        "whereBetween($",
+        "whereDate($",
+        "whereColumn($",
+        "where([",
+        "whereRaw($",
+        "whereRaw(\"",
+        "whereRaw(\n",
+        "latest($",
+        "oldest($",
+        "reorder($",
+        "orderBy(\n",
+        "where(\n",
+        "orderBy(\"",
+        "where(\"",
+        "orderBy(request",
+        "allowedSorts(",
+        "allowedFilters(",
+        "'sort'",
+        "sort_by",
+        "'order_by'"
       ]
     },
     {
@@ -1339,9 +1419,29 @@
       "family": "http-api",
       "keyword": "MUST NOT",
       "signals": [
-        "validated()",
-        "create()",
-        "update()"
+        "validated(",
+        "create($",
+        "update($",
+        "fill($",
+        "forceFill($",
+        "forceCreate($",
+        "updateOrCreate($",
+        "firstOrCreate($",
+        "updateOrInsert($",
+        "insert($",
+        "upsert($",
+        "create([...$",
+        "update([...$",
+        "fill([...$",
+        "create([\n            ...$",
+        "update([\n            ...$",
+        "create(\n",
+        "update(\n",
+        "fill(\n",
+        "create(array_merge",
+        "update(array_merge",
+        "create(Arr::",
+        "update(Arr::"
       ]
     },
     {
@@ -1407,11 +1507,16 @@
       "family": "http-api",
       "keyword": "MUST",
       "signals": [
-        "data",
-        "meta",
-        "links",
-        "message",
-        "errors"
+        "JsonResource",
+        "ResourceCollection",
+        "response(",
+        "Response::json(",
+        "JsonResponse",
+        "toResponse(",
+        "jsonSerialize(",
+        "->additional(",
+        "$exceptions->render(",
+        "$exceptions->respond("
       ]
     },
     {
@@ -1449,7 +1554,11 @@
       "family": "http-api",
       "keyword": "MUST",
       "signals": [
-        "#[Response]"
+        "Scribe\\Attributes\\Response",
+        "#[Response(",
+        "#[ResponseFromApiResource(",
+        "#[ResponseFromFile(",
+        "@response"
       ]
     },
     {
@@ -1457,7 +1566,11 @@
       "family": "http-api",
       "keyword": "MUST",
       "signals": [
-        "#[UrlParam]"
+        "#[UrlParam(",
+        "#[Endpoint(",
+        "Scribe\\Attributes\\UrlParam",
+        "@urlParam",
+        "$request->route("
       ]
     },
     {
@@ -1482,11 +1595,13 @@
         "**/*Webhook*Listener.php",
         "**/*Webhook*Processor.php",
         "**/*Webhook*Profile.php",
-        "**/*Webhook*Config.php"
+        "**/*Webhook*Config.php",
+        "**/*Webhook*Call.php",
+        "**/*Webhook.php"
       ],
       "signals": [
         "markProcessed()",
-        "markFailed($error)"
+        "markFailed("
       ]
     },
     {
@@ -1678,7 +1793,8 @@
       "family": "integrations",
       "keyword": "SHOULD",
       "paths": [
-        "**/*Gateway.php"
+        "**/*Gateway.php",
+        "**/*Notifier.php"
       ],
       "signals": [
         "Gateway\n"
@@ -1700,7 +1816,13 @@
         "$request->getContent()",
         "createDtoFromResponse(",
         "$this->payload['",
-        "Call->payload['"
+        "Call->payload['",
+        "->getBody()",
+        "json_decode($body",
+        "json_decode($payload",
+        "public array $payload",
+        "protected array $payload",
+        "readonly array $payload"
       ]
     },
     {
@@ -1739,8 +1861,22 @@
       "id": "INT-006",
       "family": "integrations",
       "keyword": "MUST",
+      "paths": [
+        "**/*Gateway.php",
+        "**/*Connector.php",
+        "**/*Client.php",
+        "**/Integrations/**",
+        "**/Gateways/**",
+        "**/Gateway/**",
+        "**/*Adapter.php"
+      ],
       "signals": [
-        "final readonly"
+        "createDtoFromResponse(",
+        "use Saloon\\",
+        "fromArray(",
+        "fromResponse(",
+        "Connector $",
+        "Client $"
       ]
     },
     {
@@ -1780,8 +1916,16 @@
       "id": "INT-008",
       "family": "integrations",
       "keyword": "MUST",
+      "paths": [
+        "**/*Gateway.php",
+        "**/Gateways/**"
+      ],
       "signals": [
-        "final readonly"
+        "Gateway\n",
+        "Gateway,",
+        "Gateway implements",
+        "Gateway extends",
+        "Connector $"
       ]
     },
     {
@@ -1800,14 +1944,11 @@
       "family": "integrations",
       "keyword": "MUST NOT",
       "signals": [
-        "Request",
-        "$body",
+        "use Saloon\\",
+        "function resolveEndpoint(",
         "HasJsonBody",
         "defaultBody()",
-        "array $payload",
-        "MockClient",
-        "MockResponse",
-        "$connector->withMockClient()"
+        "MockClient"
       ]
     },
     {
@@ -1923,7 +2064,8 @@
         "interface Slack",
         "interface Google",
         "StripeClient $",
-        "StripeGateway $"
+        "StripeGateway $",
+        "Notifier $"
       ]
     },
     {
@@ -3327,8 +3469,12 @@
       "id": "PERS-001",
       "family": "persistence",
       "keyword": "MUST",
+      "paths": [
+        "**/migrations/**",
+        "**/Migrations/**"
+      ],
       "signals": [
-        "down()",
+        "function down(",
         "extends Migration"
       ]
     },
@@ -3375,11 +3521,19 @@
       "id": "PERS-006",
       "family": "persistence",
       "keyword": "MUST",
+      "paths": [
+        "**/factories/**"
+      ],
       "signals": [
-        "final class",
+        "extends Factory",
         "definition(): array",
-        "->state(...)",
-        "extends Factory"
+        "function definition(",
+        "protected $model =",
+        "$this->state(",
+        "extends Model",
+        "extends Authenticatable",
+        "extends Pivot",
+        "Model\n"
       ]
     },
     {
@@ -5511,8 +5665,11 @@
       "family": "testing",
       "keyword": "MAY",
       "signals": [
-        "handle()",
-        "$this->app->call([$job, 'handle'])"
+        "ob->handle(",
+        ")->handle(",
+        "]->handle(",
+        "\n            ->handle(",
+        "\n                ->handle("
       ]
     },
     {
@@ -5532,12 +5689,19 @@
       "id": "TEST-009",
       "family": "testing",
       "keyword": "MUST",
+      "paths": [
+        "**/*Request.php",
+        "**/Requests/**"
+      ],
       "signals": [
-        "required",
-        "email",
-        "max",
-        "unique",
-        "confirmed"
+        "extends FormRequest",
+        "assertJsonValidationErrors",
+        "assertJsonValidationErrorFor(",
+        "assertSessionHasErrors",
+        "assertInvalid(",
+        "assertHasErrors",
+        "assertUnprocessable(",
+        "assertStatus(422"
       ]
     },
     {

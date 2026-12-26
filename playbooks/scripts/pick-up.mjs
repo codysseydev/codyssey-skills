@@ -83,6 +83,30 @@
 // (`closing PRs unreadable`, the next tick reads again). A closed parent (a `Children:` line) is
 // exempt: no PR closes a parent, so it keeps the Children: rule below.
 //
+// Dead dependencies: gh.issueState gives CLOSED_UNMERGED for a PR closed without merging,
+// CLOSED_NOT_PLANNED and CLOSED_DUPLICATE for an issue closed with state_reason not_planned or duplicate;
+// any other closed issue is CLOSED, and a PR merged is MERGED. Those three are dead: they did not deliver
+// the work the issue waits for (DEAD_DEP_WORDS names them). evaluateIssue reads every `Depends on:` ref, so an
+// open one does not hide a dead one. A dead ref blocks the issue, and the reason names every dead ref
+// (`dependency o/r#2 is a PR closed without merging`, joined with "; "), until the owner answered.
+// The notice: claim (a lane claim only; list, --dry-run and --only send and write nothing) comments
+// `Blocked on <ref>[, <ref>...].` (first line, refs as owner/name#n), POSTs a stage event (stage waiting,
+// waiting_reason question, three options) to <dashboard>/api/stage-events with the /api/runs bearer
+// token, timeout and retry policy, and only then adds needs-decision. The dashboard's inbox and Slack
+// alert come from that event; the comment alone does not reach the owner.
+// readDeadDepNotice reads the state from the issue timeline and counts only comments of an OWNER, MEMBER
+// or COLLABORATOR. A notice is a comment with that `Blocked on` first line. Per dead ref: `answered` when a
+// notice naming it is followed by needs-decision added and then removed (the dashboard's Answer button
+// does that and never edits the `Depends on:` line), `asked` when a notice names it but that cycle did not
+// happen, else `none`. A comment after the answer that starts `Parked on <that ref>.` or `Dropped:` shows
+// that a run acted on the answer and uses it up: the ref is `none` again until a new notice. All answered
+// -> the dead refs no longer block; any `none` -> claim comments, sends and labels; else `asked` -> claim
+// sends the event and labels again with no second comment (the event or label failed last tick).
+// An unreadable timeline blocks the issue with no message; the next tick reads again. A failure for one
+// issue never stops the others or the claim. Every such issue goes in claim's `skipped` array
+// ({repo, issue, reason}): `asked the owner: <reason>` or `could not ask the owner (<error>): <reason>`.
+// `skipped` is on any result of a lane claim when it is not empty.
+//
 // Child issues: an issue body may carry `Parent: owner/name#n` (a child) and `Children: #a, #b` (a
 // parent whose plan was split). An unparseable or multi-ref `Parent:` line makes an issue not
 // eligible, open or closed. A plan-approved issue with a `Children:` line is never implemented: while
@@ -135,6 +159,12 @@ export const SKIP_LABELS = [
 ];
 export const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const DONE_DEP_STATES = new Set(['CLOSED', 'MERGED']);
+// A dependency that closed without delivering the work, and how the owner's question names it.
+export const DEAD_DEP_WORDS = {
+  CLOSED_UNMERGED: 'a PR closed without merging',
+  CLOSED_NOT_PLANNED: 'an issue closed as not planned',
+  CLOSED_DUPLICATE: 'an issue closed as a duplicate',
+};
 export const STALE_MS = 4 * 60 * 60 * 1000;
 export const OWN_LIMIT_MS = 3.5 * 60 * 60 * 1000;
 export const RESUME_AFTER_MS = 60 * 1000;
@@ -351,7 +381,8 @@ export function byPickUpOrder(a, b) {
 // Returns {eligible: true, action} or {eligible: false, reason}.
 // issue: {number, title, state: 'OPEN'|'CLOSED', labels, body, author: {login}, authorAssociation}
 // A missing authorAssociation fails closed.
-// hasLock: boolean. depState: (ref) => 'OPEN' | 'CLOSED' | 'MERGED' | 'CLOSED_UNMERGED' | undefined.
+// hasLock: boolean. depState: (ref) => 'OPEN' | 'CLOSED' | 'MERGED' | 'CLOSED_UNMERGED' |
+// 'CLOSED_NOT_PLANNED' | 'CLOSED_DUPLICATE' | undefined.
 // buildsOn: (ref) => buildsOnVerdict result; it is called only for an open plan or implement issue with
 // a `Builds on:` line. An eligible result carries `builds_on` (see the header) for that path.
 // closingPrMerged (optional): (issue) => true | false | undefined. true when a PR that closed the
@@ -363,7 +394,11 @@ export function byPickUpOrder(a, b) {
 // open old-flow archive PR (head branch factory/<n>-archive) exists. It is asked only for a CLOSED
 // issue with `needs-pr-read`; true lifts that one skip label, so the issue reaches the closed-issue
 // logic below. Absent or false keeps the skip.
-export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closingPrMerged, closedByMergedPr }) {
+// deadDepNotice (optional): (issue, deadRefs) => 'none' | 'asked' | 'answered' | undefined, asked only
+// when a `Depends on:` ref is dead (CLOSED_UNMERGED, CLOSED_NOT_PLANNED, CLOSED_DUPLICATE; see
+// DEAD_DEP_WORDS). 'answered': the dead refs no longer block. Anything else: not eligible, the reason
+// names every dead ref; 'none' and 'asked' add `ask` ({refs: [{ref, words}], notice}) for claim.
+export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closingPrMerged, closedByMergedPr, deadDepNotice }) {
   const labels = labelNames(issue);
   if (!labels.includes('factory')) return { eligible: false, reason: 'missing label factory' };
   const assoc = issue.authorAssociation;
@@ -396,13 +431,24 @@ export function evaluateIssue(issue, repo, { hasLock, depState, buildsOn, closin
   }
   const { refs, invalid } = parseDependsOn(issue.body, repo);
   if (invalid.length) return { eligible: false, reason: `unparseable Depends on: ${invalid.join(' ')}` };
+  // Every ref is read first, so an open dependency does not hide a dead one.
+  const dead = [];
+  let waiting; // the first open or unreadable ref
   for (const ref of refs) {
     const s = depState(ref);
-    const name = `${ref.repo}#${ref.number}`;
     if (DONE_DEP_STATES.has(s)) continue;
-    if (s === 'OPEN') return { eligible: false, reason: `open dependency ${name}` };
-    if (s === 'CLOSED_UNMERGED') return { eligible: false, reason: `dependency ${name} is a PR closed without merging` };
-    return { eligible: false, reason: `dependency ${name} unreadable` };
+    if (DEAD_DEP_WORDS[s]) dead.push({ ...ref, ref: refName(ref), words: DEAD_DEP_WORDS[s] });
+    else waiting ??= { name: refName(ref), open: s === 'OPEN' };
+  }
+  const notice = dead.length ? deadDepNotice?.(issue, dead) : undefined;
+  if (dead.length && notice !== 'answered') {
+    const reason = dead.map((x) => `dependency ${x.ref} is ${x.words}`).join('; ');
+    return notice === 'none' || notice === 'asked'
+      ? { eligible: false, reason, ask: { refs: dead.map(({ ref, words }) => ({ ref, words })), notice } }
+      : { eligible: false, reason };
+  }
+  if (waiting) {
+    return { eligible: false, reason: waiting.open ? `open dependency ${waiting.name}` : `dependency ${waiting.name} unreadable` };
   }
   if (children?.present) return childrenVerdict(children, depState);
   const builds = parseBuildsOn(issue.body, repo);
@@ -448,6 +494,61 @@ function childrenVerdict({ refs, invalid }, depState) {
 // Issue timeline events -> attempt number. Removals of factory-failed do not count.
 export function attemptFromTimeline(events) {
   return 1 + events.filter((e) => e.event === 'labeled' && e.label?.name === FAILED).length;
+}
+
+// The first line of a trusted author's comment, undefined for any other event.
+function trustedFirstLine(e) {
+  if (e.event !== 'commented' || typeof e.body !== 'string' || !TRUSTED_ASSOCIATIONS.includes(e.author_association)) return undefined;
+  return e.body.split('\n')[0].trim();
+}
+
+// A notice's first line is `Blocked on <ref>[, <ref>...].` (refs as owner/name#n). Returns the refs it
+// names as rowKeys, or undefined for any other event.
+const NOTICE_RE = /^Blocked on ([\w.-]+\/[\w.-]+#\d+(?:, [\w.-]+\/[\w.-]+#\d+)*)\.$/;
+function noticeRefs(e) {
+  const m = NOTICE_RE.exec(trustedFirstLine(e) ?? '');
+  return m && m[1].split(', ').map((t) => {
+    const [r, n] = t.split('#');
+    return rowKey(r, Number(n));
+  });
+}
+
+// True when the comment shows that a run acted on the owner's answer about the ref `key`: it starts
+// `Dropped:`, or `Parked on <that ref>.` (owner/name#n, or #n in the issue's own repo).
+const PARKED_RE = /^Parked on ([\w.-]+\/[\w.-]+)?#(\d+)\.(?:\s|$)/;
+function usesUpAnswer(e, key, repo) {
+  const line = trustedFirstLine(e) ?? '';
+  if (line.startsWith('Dropped:')) return true;
+  const m = PARKED_RE.exec(line);
+  return Boolean(m) && rowKey(m[1] ?? repo, Number(m[2])) === key;
+}
+
+// What the issue timeline says about the owner question for the dead `Depends on:` refs ({repo, number}):
+// 'answered' when every ref has an answer no run used up, 'none' when some ref needs a (new) notice,
+// else 'asked' (see Dead dependencies in the header). A timeline that cannot be read gives undefined:
+// blocked, no message, the next tick reads again.
+export function readDeadDepNotice(gh, repo, number, refs) {
+  let events;
+  try {
+    events = gh.timeline(repo, number);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(events)) return undefined;
+  const isLabel = (e, kind) => e.event === kind && e.label?.name === 'needs-decision';
+  const states = refs.map((ref) => {
+    const key = rowKey(ref.repo, ref.number);
+    let state = 'none'; // none -> asked -> labeled -> answered -> none
+    for (const e of events) {
+      if (state === 'none' && noticeRefs(e)?.includes(key)) state = 'asked';
+      else if (state === 'asked' && isLabel(e, 'labeled')) state = 'labeled';
+      else if (state === 'labeled' && isLabel(e, 'unlabeled')) state = 'answered';
+      else if (state === 'answered' && usesUpAnswer(e, key, repo)) state = 'none';
+    }
+    return state === 'labeled' ? 'asked' : state;
+  });
+  if (states.every((s) => s === 'answered')) return 'answered';
+  return states.includes('none') ? 'none' : 'asked';
 }
 
 // ---------- boundary (gh + filesystem + clock) ----------
@@ -512,7 +613,10 @@ export function makeGh(run = defaultRun) {
       const i = JSON.parse(run(['api', `repos/${repo}/issues/${n}`]));
       if (i.state === 'open') return 'OPEN';
       if (i.state !== 'closed') throw new Error(`unknown state ${i.state} for ${repo}#${n}`);
-      if (!i.pull_request) return 'CLOSED';
+      if (!i.pull_request) {
+        if (i.state_reason === 'not_planned') return 'CLOSED_NOT_PLANNED';
+        return i.state_reason === 'duplicate' ? 'CLOSED_DUPLICATE' : 'CLOSED';
+      }
       return i.pull_request.merged_at ? 'MERGED' : 'CLOSED_UNMERGED';
     },
     // One GraphQL read of a `Builds on:` ref: raw facts for buildsOnVerdict. A failed read throws.
@@ -597,7 +701,8 @@ const shortError = (e) => {
 };
 
 // post(event) resolves to the `dashboard` field value and writes one stderr line on anything but "sent".
-// event: {event, run_id, repo, issue_number, action?, attempt?, occurred_at}.
+// event: {event, run_id, repo, issue_number, action?, attempt?, occurred_at}. postStage(event) does the
+// same for a stage event posted to /api/stage-events (body: see askFor).
 export function makeDashboard({
   env = process.env, fetchImpl = globalThis.fetch, sleep = defaultSleep, runSecurity = defaultSecurity,
   timeoutMs = POST_TIMEOUT_MS, retryWaitsMs = RETRY_WAITS_MS,
@@ -611,38 +716,41 @@ export function makeDashboard({
     }
     return token;
   };
-  return {
-    async post(ev) {
-      const fail = (result) => {
-        console.error(`pick-up: dashboard ${ev.event} for ${ev.repo}#${ev.issue_number} ${result}`);
-        return result;
-      };
-      const url = resolveDashboardUrl(env);
-      if (!url) return fail('skipped: bad url');
-      const bearer = getToken();
-      if (!bearer) return fail('skipped: no token');
-      const body = JSON.stringify(ev);
-      let result = 'failed: unknown';
-      for (let attempt = 0; attempt <= retryWaitsMs.length; attempt++) {
-        let retry = true;
-        try {
-          const res = await fetchImpl(`${url}/api/runs`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
-            body,
-            signal: AbortSignal.timeout(timeoutMs),
-          });
-          if (res.status === 200 || res.status === 201) return 'sent';
-          result = `failed: ${res.status}`;
-          retry = res.status >= 500;
-        } catch (e) {
-          result = `failed: ${shortError(e)}`;
-        }
-        if (!retry || attempt === retryWaitsMs.length) break;
-        await sleep(retryWaitsMs[attempt]);
+  // One sender for both endpoints. `what` names the event in the stderr line.
+  const send = async (path, what, ev) => {
+    const fail = (result) => {
+      console.error(`pick-up: dashboard ${what} for ${ev.repo}#${ev.issue_number} ${result}`);
+      return result;
+    };
+    const url = resolveDashboardUrl(env);
+    if (!url) return fail('skipped: bad url');
+    const bearer = getToken();
+    if (!bearer) return fail('skipped: no token');
+    const body = JSON.stringify(ev);
+    let result = 'failed: unknown';
+    for (let attempt = 0; attempt <= retryWaitsMs.length; attempt++) {
+      let retry = true;
+      try {
+        const res = await fetchImpl(`${url}${path}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+          body,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (res.status === 200 || res.status === 201) return 'sent';
+        result = `failed: ${res.status}`;
+        retry = res.status >= 500;
+      } catch (e) {
+        result = `failed: ${shortError(e)}`;
       }
-      return fail(result);
-    },
+      if (!retry || attempt === retryWaitsMs.length) break;
+      await sleep(retryWaitsMs[attempt]);
+    }
+    return fail(result);
+  };
+  return {
+    post: async (ev) => send('/api/runs', ev.event, ev),
+    postStage: async (ev) => send('/api/stage-events', 'stage event', ev),
   };
 }
 
@@ -876,8 +984,68 @@ function evaluateRows(d, rows) {
       buildsOn,
       closingPrMerged: (issue) => closingPrMerged(issue, r.repo),
       closedByMergedPr: (issue) => closedByMergedPr(issue, r.repo),
+      deadDepNotice: (issue, refs) => readDeadDepNotice(d.gh, r.repo, issue.number, refs),
     }),
   }));
+}
+
+const ASK_OPTIONS = (many) => [
+  `Go on without ${many ? 'them' : 'it'}: the next run takes ${many ? 'them' : 'it'} off the \`Depends on:\` line and continues.`,
+  'Wait for other work: name the issue or PR in the answer, and the next run puts it on the line instead.',
+  'Drop this issue: the next run closes it as not planned.',
+];
+
+// The owner question for an issue whose `Depends on:` refs are dead: {comment, event}. The comment
+// starts with the notice line readDeadDepNotice looks for. The event is the dashboard's stage event
+// (strict contract: id, repo, issue_number, stage, waiting_reason, summary, question, occurred_at).
+function askFor(d, e, runId) {
+  const refs = e.result.ask.refs;
+  const names = refs.map((r) => r.ref).join(', ');
+  const sentences = refs.map((r) => `${r.ref} is ${r.words}, so it did not deliver the work this issue waits for.`);
+  const options = ASK_OPTIONS(refs.length > 1);
+  const comment = [
+    `Blocked on ${names}.`,
+    sentences.join('\n'),
+    `Options:\n${options.map((o, i) => `${i + 1}. ${o}`).join('\n')}`,
+    'Answer in the factory dashboard, or comment `Answer: <option>` here and then remove `needs-decision`. When that label is not on the issue yet, a later run adds it, and you remove it then. You can also reopen the closed one or edit the `Depends on:` line yourself, then remove `needs-decision`. When the line also names open work, the next run starts once that work is done.',
+    `Run ${runId}.`,
+  ].join('\n\n');
+  const event = {
+    id: randomUUID(),
+    repo: e.repo,
+    issue_number: e.issue.number,
+    stage: 'waiting',
+    waiting_reason: 'question',
+    summary: `Blocked on ${names}. ${sentences.join(' ')}`.slice(0, 2000),
+    question: {
+      text: `${e.repo}#${e.issue.number} waits for work that was not delivered: ${refs.map((r) => `${r.ref} is ${r.words}`).join('; ')}. How should the factory go on?`.slice(0, 2000),
+      options,
+    },
+    occurred_at: iso(d),
+  };
+  return { comment, event };
+}
+
+// Asks the owner about every evaluated issue that has result.ask (see Dead dependencies in the header).
+// Returns the `skipped` entries.
+async function askOwners(d, evaluated, runId) {
+  const out = [];
+  for (const e of evaluated) {
+    if (!e.result.ask) continue;
+    const base = { repo: e.repo, issue: e.issue.number };
+    try {
+      const { comment, event } = askFor(d, e, runId);
+      ensureLabels(d.gh, e.repo);
+      if (e.result.ask.notice === 'none') d.gh.comment(e.repo, e.issue.number, comment);
+      const sent = await d.dashboard.postStage(event);
+      if (sent !== 'sent') throw new Error(`dashboard ${sent}`);
+      d.gh.addLabel(e.repo, e.issue.number, 'needs-decision');
+      out.push({ ...base, reason: `asked the owner: ${e.result.reason}` });
+    } catch (err) {
+      out.push({ ...base, reason: `could not ask the owner (${shortError(err)}): ${e.result.reason}` });
+    }
+  }
+  return out;
 }
 
 // The stale locks of the given repos, read-only: [{lock, repo, issue, run_id, claimed_at, age_minutes,
@@ -1256,7 +1424,7 @@ export async function cmdClaim(d, { repos, runId, only, dryRun, handStarted = Bo
 
   // An issue whose timeline cannot be read is skipped before its lock, so it stays eligible for
   // the next tick and does not hold back the issues after it.
-  const skipped = [];
+  const skipped = only || dryRun ? [] : await askOwners(d, evaluated, runId);
   const withSkipped = (out) => withDropped(skipped.length ? { ...out, skipped } : out);
   mkdirSync(locksDir(d), { recursive: true });
   for (const e of eligible) {

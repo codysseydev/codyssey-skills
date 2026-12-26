@@ -591,8 +591,7 @@
             ]
           }
         ]
-      },
-      "draft": "The bad example does not parse as PHP."
+      }
     },
     "SYM-048": {
       "draft": "Needs a custom PHPStan rule."
@@ -758,17 +757,24 @@
       "disallowed": {
         "disallowedMethodCalls": [
           {
-            "method": "Doctrine\\ORM\\EntityManagerInterface::persist()",
+            "method": "Doctrine\\Persistence\\ObjectManager::persist()",
             "allowExceptInInstanceOf": [
               "*Test"
             ]
           }
         ]
-      },
-      "draft": "The bad example trips nothing."
+      }
     },
     "SYM-116": {
       "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "PHPUnit\\Framework\\Assert::assertEquals()",
+            "disallowInInstanceOf": [
+              "*Test"
+            ]
+          }
+        ],
         "disallowedStaticCalls": [
           {
             "method": "PHPUnit\\Framework\\Assert::assertEquals()",
@@ -777,8 +783,7 @@
             ]
           }
         ]
-      },
-      "draft": "The bad example trips nothing."
+      }
     },
     "TEST-001": {
       "draft": "Needs a custom PHPStan rule. The missing #[Test] attribute needs a rule, and a ban on it() and test() alone covers half the coverage text."

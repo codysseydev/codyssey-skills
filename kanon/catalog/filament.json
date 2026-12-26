@@ -22,9 +22,12 @@
               "**/*ResourceServiceProvider.php"
             ],
             "signals": [
-              "boot()",
               "Gate::policy(",
-              "use Filament\\Resources\\Resource;"
+              "use Filament\\Resources\\Resource;",
+              "function getPages(",
+              "discoverResources(",
+              "->resources(",
+              "Filament::registerResources("
             ]
           },
           "status": "active"
@@ -121,7 +124,8 @@
           "rule": "Pages and actions **MUST** dispatch the command (from `->using()` closures or page hooks), never mutate state inline in the page/action class.",
           "detect": {
             "signals": [
-              "->using()"
+              "->using()",
+              "use Filament\\"
             ]
           },
           "status": "active"
@@ -197,10 +201,14 @@
           "keyword": "MUST",
           "rule": "Every policy method **MUST** type its first argument against the panel's own principal model (`Admin $admin`), never the customer app's `User` and never `mixed`.",
           "detect": {
+            "paths": [
+              "**/*Policy.php",
+              "**/Policies/**"
+            ],
             "signals": [
-              "Admin $admin",
-              "User",
-              "mixed"
+              "function viewAny(",
+              "Policy\n",
+              "Policy extends "
             ]
           },
           "checks": [
@@ -253,8 +261,14 @@
             "live data is explicitly required and justified"
           ],
           "detect": {
+            "paths": [
+              "**/*Widget.php"
+            ],
             "signals": [
-              "$pollingInterval = null"
+              "$pollingInterval",
+              "StatsOverviewWidget",
+              "ChartWidget",
+              "TableWidget"
             ]
           },
           "checks": [
