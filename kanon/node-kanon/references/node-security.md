@@ -44,8 +44,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: a named test, "refuses a body over the limit". It sends one with `Content-Length` and one chunked, and asserts that the use case did not run. It accepts a 413 or a closed connection, because the socket can close before the client reads the 413.
   - Source: Node.js Security Best Practices https://nodejs.org/en/learn/getting-started/security-best-practices
   - From: new
-- `NSEC-002` **The time limits of the HTTP server stay on.** The edge limits how long a client may take to send its headers and its whole request: `headersTimeout` and `requestTimeout` of `http.Server` are never 0. A `clientError` listener always closes the socket. **MUST**.
-  - Why: a client that sends its request a few bytes at a time holds a connection until the server ends it (CWE-400). Node's defaults are 60 seconds for the headers and 300 seconds for the request. A framework can pass its own value, 0 included, so read both from the server that runs, not from the Node docs. A `clientError` listener replaces Node's own handling. If it does not close the socket, `headersTimeout` no longer ends the connection. `socket.end()` alone closes only the server's side, and a client that never closes its own side keeps the socket open. So the listener calls `destroy()`:
+- `NSEC-002` **The time limits of the HTTP server stay on.** The edge limits how long a client may take to send its headers and its whole request: `headersTimeout` and `requestTimeout` of `http.Server` are never 0. When a framework creates the server, the code sets both itself, above 0. With a plain `http.createServer`, Node's defaults are enough. A `clientError` listener always closes the socket. **MUST**.
+  - Why: a client that sends its request a few bytes at a time holds a connection until the server ends it (CWE-400). Node's defaults are 60 seconds for the headers and 300 seconds for the request. A framework can create the server with 0: one documents 0 as its default for `requestTimeout`. A `clientError` listener replaces Node's own handling. If it does not close the socket, `headersTimeout` no longer ends the connection. `socket.end()` alone closes only the server's side, and a client that never closes its own side keeps the socket open. So the listener calls `destroy()`:
 
     ```ts
     import { createServer } from 'node:http';
@@ -107,8 +107,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: Node.js crypto.timingSafeEqual https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b
   - From: new
-- `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the one the OWASP sheet gives. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required. Never `createHash` or `createHmac`. **MUST**.
-  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Most versions of bcrypt read only 72 bytes. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
+- `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or a setting that Why lists as its equal. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required. Never `createHash` or `createHmac`. **MUST**.
+  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet rates other settings as equal. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
 
     ```ts
     import { randomBytes, scrypt } from 'node:crypto';
@@ -158,7 +158,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: most prototype pollution goes through this property. `delete` removes it and `throw` makes every use of it throw, for dependencies as well (CWE-1321). Node ignores a flag that comes after the script path. A write through `constructor.prototype` still works, so NSEC-012 still applies.
   - Source: Node.js command-line options https://nodejs.org/api/cli.html#--disable-protomode
   - From: new
-- `NSEC-015` **Input never chooses the file that is loaded or run.** The argument of `import()`, `require()`, `new Worker()` and `fork`, and the program of `spawn` or `execFile`, is a literal or an entry of a fixed table. The `PATH` the process starts with has no `.` and no empty entry. **MUST**.
+- `NSEC-015` **Input never chooses the file that is loaded or run.** The argument of `import()`, `require()`, `new Worker()` and `fork`, and the program of `spawn` or `execFile`, is never built from input. It is a literal, an entry of a fixed table or a value from `src/config/`. The `PATH` the process starts with has no `.` and no empty entry. **MUST**.
   - Why: a name such as `../../uploads/x` leaves the folder, and a `data:` URL runs the code it holds (CWE-470). With `.` or an empty entry in `PATH`, a program name can run a file from the working directory (CWE-427). A fixed table lets input pick a key and nothing else:
 
     ```ts
@@ -172,8 +172,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: Oxlint `import/no-dynamic-require` with `{ "esmodule": true }`. It is off by default and needs `import` in the `plugins` list. It reports every specifier that is not a literal, also one that does not come from input. It does not see `spawn`, `execFile`, `fork` or `new Worker()`.
   - Source: Node.js Security Best Practices https://nodejs.org/en/learn/getting-started/security-best-practices
   - From: new
-- `NSEC-016` **Input is never part of an SQL or shell string.** SQL gets values as bound parameters, and a sort column or a table name comes from a fixed list. A program starts with `execFile` or `spawn` and an argument array, without `shell: true`. An argument from input goes after `--` where the program supports it. `exec` runs only a constant string. **MUST**.
-  - Why: a quote in the value ends the SQL string, and a `;` in the value starts a second shell command, so input becomes code (CWE-89, CWE-78). In a diff, look for the raw helper of an ORM, such as `sql.raw` or `$queryRawUnsafe`. Without a shell, an argument that starts with `-` is still read as an option, unless `--` comes before it.
+- `NSEC-016` **Input is never part of an SQL or shell string.** SQL gets values as bound parameters, and a sort column or a table name comes from a fixed list. A program starts with `execFile` or `spawn` and an argument array, without `shell: true`. An argument from input must not be read as an option: a pattern that refuses a leading `-` checks it first, or it follows the end-of-options marker of the program, `--` for most. `exec` runs only a constant string. **MUST**.
+  - Why: a quote in the value ends the SQL string, and a `;` in the value starts a second shell command, so input becomes code (CWE-89, CWE-78). In a diff, look for the raw helper of an ORM, such as `sql.raw` or `$queryRawUnsafe`. Without a shell, an argument that starts with `-` is still read as an option. `git log` reads what follows `--` as a path, so there a revision goes after `--end-of-options`.
 
     ```ts
     import { execFile } from 'node:child_process';
@@ -190,8 +190,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: Node.js child_process.execFile https://nodejs.org/api/child_process.html#child_processexecfilefile-args-options-callback
   - From: new
-- `NSEC-017` **An owned record is looked up by its id and its owner together.** The actor id comes from the authenticated principal, and the owner condition is part of the query. Loading by id and then comparing is not enough. A missing row and a row of someone else give the same answer. **MUST**.
-  - Why: a user who changes an id in the URL otherwise reads the record of someone else (CWE-639), and a different answer for each case tells which ids exist. This is AUTH-002 in a Node.js backend: one repository method takes both ids.
+- `NSEC-017` **An owned record is looked up by its id and its owner together.** The actor id comes from the authenticated principal, and the owner condition is part of the query, or of a row-level security policy that the database enforces on it. Loading by id and then comparing is not enough. A missing row and a row of someone else give the same answer. **MUST**.
+  - Why: a user who changes an id in the URL otherwise reads the record of someone else (CWE-639), and a different answer for each case tells which ids exist. This is AUTH-002 in a Node.js backend. Without such a policy, one repository method takes both ids:
 
     ```ts
     type Order = { id: string; memberId: string; total: number };
@@ -202,7 +202,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: CWE-639, Authorization Bypass Through User-Controlled Key https://cwe.mitre.org/data/definitions/639.html
   - From: AUTH-002
-- `NSEC-018` **The production process may run with Node's permission model.** Whether to use it is optional. A project that uses it starts with `node --permission` and `--allow-net`, and names the folders of `--allow-fs-read` and `--allow-fs-write`, never `*`. It gives `--allow-child-process` only to a process that starts programs. **MAY**.
+- `NSEC-018` **The production process may run with Node's permission model.** Whether to use it is optional, and the next sentences hold for a project that does. It starts with `node --permission` and `--allow-net`, and names the folders of `--allow-fs-read` and `--allow-fs-write`, never `*`. It gives `--allow-child-process` only to a process that starts programs. **MAY**.
   - Why: a path bug or a careless dependency reaches fewer files (CWE-250). It is a limit on mistakes, not a sandbox, and it replaces no other rule here. A program that is not Node runs without the limits. The model is stable, but a server cannot listen without `--allow-net`. That flag is still in development (Stability 1.1) and prints an `ExperimentalWarning`, so this rule is not a SHOULD yet.
   - Source: Node.js permissions https://nodejs.org/api/permissions.html
   - From: new
@@ -243,7 +243,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Dependencies
 
-- `NSEC-021` **The supply-chain defaults of pnpm stay on.** Six settings are never set in `pnpm-workspace.yaml`, in a `PNPM_CONFIG_*` variable or as a pnpm flag, in CI either: `dangerouslyAllowAllBuilds: true`, `strictDepBuilds: false`, `blockExoticSubdeps: false`, `trustLockfile: true`, `minimumReleaseAge: 0` and `minimumReleaseAgeStrict: false`. An install script is allowed one package at a time in `allowBuilds` (TSTOOL-006), with a comment beside the entry that says why it must run code at install. **MUST**.
+- `NSEC-021` **The supply-chain defaults of pnpm stay on.** Six settings are never set in `pnpm-workspace.yaml`, in a `PNPM_CONFIG_*` variable or as a pnpm flag, in CI either: `dangerouslyAllowAllBuilds: true`, `strictDepBuilds: false`, `blockExoticSubdeps: false`, `trustLockfile: true`, `minimumReleaseAge: 0` and `minimumReleaseAgeStrict: false`. An install script is allowed one package at a time in `allowBuilds` (TSTOOL-006). **MUST**.
   - Why: Node trusts the code it is asked to run, so a malicious package can do everything the process can (CWE-1357). These six settings turn off checks: on install scripts nobody approved, on a dependency of a dependency that comes from a git or tarball URL, on the entries of the lockfile, and on the age of a version. With `minimumReleaseAgeStrict: false`, pnpm installs a version that is too new when no older one fits, also when `minimumReleaseAge` is set. The committed lockfile and the frozen install are rules of `node-tooling.md`.
   - Check: the guard row `NSEC-021`. It does not read CI workflow files.
   - Source: pnpm, Mitigating supply chain attacks https://pnpm.io/supply-chain-security
@@ -265,7 +265,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `httpValidation: 'relaxed'`: Node still refuses a request with both `Content-Length` and `Transfer-Encoding` (NSEC-007).
 - `===` on a value that is not secret, such as a status, a record id or a public key id (NSEC-008).
 - `createHash` for a checksum, an `ETag` or the stored digest of a random token of at least 128 bits (NSEC-009).
-- A process-wide setting through its documented API, set in `src/main.ts`, such as `EventEmitter.defaultMaxListeners` or `setGlobalDispatcher` of undici (NSEC-011).
+- A process-wide setting through its documented API, made once, while the process starts, such as `EventEmitter.defaultMaxListeners` or `setGlobalDispatcher` of undici (NSEC-011).
 - An instrumentation package that patches modules through its own hook, or a test that stubs a global and restores it (NSEC-011).
 - The output of `z.record` that is iterated with `Object.entries`, or read after `Object.hasOwn` (NSEC-012).
 - A typed table read or written with a key that a schema has narrowed to a fixed set, as in TSDESIGN-010 (NSEC-012, NSEC-013).
