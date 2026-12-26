@@ -1116,6 +1116,7 @@ test('spec check: each PHPStan and Deptrac problem exits 1 and names the ID', (t
     ['proof_params gap', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{modules}'] }) } } }, /proof_params has no value for parameter "modules"/],
     ['narrowing context without a probe', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ disallowInMethods: ['A::b'] }) } } }, /disallowedFunctionCalls item 1 "disallowInMethods" is not supported, prove has no probe for it: use "disallowInInstanceOf"/],
     ['an alias of it', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowExceptInFunctions: ['a'] }) } } }, /disallowedFunctionCalls item 1 "allowExceptInFunctions" is not supported, prove has no probe for it: use "disallowInInstanceOf"/],
+    ['definedIn narrows the ban without a probe', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ definedIn: ['vendor/x'] }) } } }, /S-001: disallowedFunctionCalls item 1 "definedIn" is not supported, prove has no probe for it: name what it bans in "function"/],
     ['misspelled key', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceof: ['A'] }) } } }, /disallowedFunctionCalls item 1 "allowInInstanceof" is not a key the extension knows in this section/],
     ['key of another section', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInUse: true }) } } }, /disallowedFunctionCalls item 1 "allowInUse" is not a key the extension knows in this section/],
     ['an ID without the tool', 'D-001', { phpstan: { entries: { ...good.phpstan.entries, 'D-001': { draft: 'x' } } } }, /no PHPStan check/],
@@ -1140,7 +1141,7 @@ test('spec check: a rejected PHPStan key gives one problem line, and the keys pr
     const phpstan = { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: 'x()', ...item }] } } } };
     return checkAll({ shared, phpstan, deptrac: { entries: {} } }, loadCatalog(makeRoot(t, entries, shared, { phpstan }))).filter((p) => p.startsWith('S-001:'));
   };
-  for (const key of ['disallowInMethods', 'disallowInFunctions', 'allowExceptInMethods', 'allowExceptInFunctions', 'disallowIn', 'allowExceptIn', 'disallowInClassWithAttributes', 'allowInInstanceof', 'allowInUse', 'noSuchKey']) {
+  for (const key of ['disallowInMethods', 'disallowInFunctions', 'allowExceptInMethods', 'allowExceptInFunctions', 'disallowIn', 'allowExceptIn', 'disallowInClassWithAttributes', 'definedIn', 'allowInInstanceof', 'allowInUse', 'noSuchKey']) {
     assert.equal(problemsOf({ [key]: ['A'] }).filter((p) => p.includes(`"${key}"`)).length, 1, key);
     assert.equal(problemsOf({ [key]: ['A'] }).length, 1, key);
   }
@@ -1150,8 +1151,8 @@ test('spec check: a rejected PHPStan key gives one problem line, and the keys pr
   assert.equal(problemsOf({ errorIdentifier: 'e' }).length, 1);
 });
 
-test('the real phpstan.json has no spec problems', () => {
-  assert.deepEqual(checkAll(loadSpecs(repoRoot), loadCatalog(repoRoot)).filter((p) => /disallowed-calls|is not supported|not a key the extension knows/.test(p)), []);
+test('the real specs and catalog have no problems', () => {
+  assert.deepEqual(checkAll(loadSpecs(repoRoot), loadCatalog(repoRoot)), []);
 });
 
 // The extension's own key list per section, read from the installed extension.neon.

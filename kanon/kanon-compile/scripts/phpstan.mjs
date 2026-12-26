@@ -83,6 +83,7 @@ function checkItem(id, label, section, item, declared, used) {
   // A key that narrows where the ban applies must be one prove writes a probe for, or it is compiled and never tried.
   for (const k of Object.keys(item)) {
     if (k !== 'probe' && !STAN_KEYS[section].has(k)) problems.push(`${id}: ${label} "${k}" is not a key the extension knows in this section`);
+    else if (k === 'definedIn') problems.push(`${id}: ${label} "${k}" is not supported, prove has no probe for it: name what it bans in "${key ?? SECTIONS[section][0]}"`);
     else if (/^(disallowIn|allowExceptIn)/.test(k) && !CONTEXT_KEYS.includes(k)) problems.push(`${id}: ${label} "${k}" is not supported, prove has no probe for it: use "${CONTEXT_KEYS[0]}"`);
   }
   for (const forbidden of ['message', 'errorIdentifier']) {
