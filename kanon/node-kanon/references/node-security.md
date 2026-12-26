@@ -114,7 +114,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Node.js crypto.timingSafeEqual https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b
   - From: new
 - `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or another setting that its sheet accepts and Why lists. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required, with that reason in a comment. A stored PIN or short code counts as a password, unless it expires and allows only a few attempts. Never `createHash` or `createHmac`. **MUST**.
-  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. Without options, `scrypt` runs below the minimum, with `N: 2 ** 14`, `r: 8` and `p: 1`. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB. The stored value carries the cost beside the salt and the key, so a later cost increase leaves older rows verifiable, and the verify step reads the cost back, compares with `timingSafeEqual` (NSEC-008) and returns `false` for a malformed value, which it checks before calling `scrypt`. It catches nothing: an operational failure, such as a memory limit, is not a wrong password and reaches the caller. Node uses `ERR_CRYPTO_INVALID_SCRYPT_PARAMS` both for a bad `N` and for a `maxmem` that is too low, and takes `0` for `N`, `r` or `p` as the default, so the code validates the parameters itself.
+  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. Without options, `scrypt` runs below the minimum, with `N: 2 ** 14`, `r: 8` and `p: 1`. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB. The stored value carries the cost beside the salt and the key, so a later cost increase leaves older rows verifiable, and the verify step reads the cost back, compares with `timingSafeEqual` (NSEC-008) and returns `false` for a malformed stored value without calling `scrypt`. `MAX_N_TIMES_R` (1 GiB of memory) and `MAX_P` bound what a corrupt row can make one call allocate and run. They are a choice of this pack, not an OWASP number, and all five settings above stay inside them. The check also rejects extra parts and an empty salt. The code catches nothing: an operational failure, such as a memory limit, is not a wrong password and reaches the caller. Node uses `ERR_CRYPTO_INVALID_SCRYPT_PARAMS` both for a bad `N` and for a `maxmem` that is too low, and takes `0` for `N`, `r` or `p` as the default, so the code validates the parameters itself. Each call holds a thread of Node's pool and 128 MiB, so the login route limits its attempts: 32 logins together added about 400 MB in a test, and an unrelated `fs.stat` waited 2.1 s.
 
     ```ts
     import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
@@ -124,9 +124,11 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     const derive = promisify<string, Buffer, number, ScryptOptions, Buffer>(scrypt);
     const KEY_LENGTH = 64;
     const CURRENT = { N: 2 ** 17, r: 8, p: 1 };
+    const MAX_N_TIMES_R = 2 ** 23;
+    const MAX_P = 16;
 
-    function maxmem(cost: { N: number; r: number }): number {
-      return 256 * cost.N * cost.r;
+    function maxmem(cost: { N: number; r: number; p: number }): number {
+      return 256 * cost.r * (cost.N + cost.p);
     }
 
     export async function hashPassword(password: string): Promise<string> {
@@ -143,12 +145,15 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     }
 
     export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-      const [scheme, n, r, p, salt, key] = stored.split('$');
+      const [scheme, n, r, p, salt, key, ...rest] = stored.split('$');
       const cost = { N: Number(n), r: Number(r), p: Number(p) };
+      const saltBytes = Buffer.from(salt ?? '', 'base64');
       const expected = Buffer.from(key ?? '', 'base64');
       const valid =
         scheme === 'scrypt' &&
-        salt !== undefined &&
+        rest.length === 0 &&
+        saltBytes.length > 0 &&
+        expected.length === KEY_LENGTH &&
         Number.isSafeInteger(cost.N) &&
         cost.N >= 2 &&
         (cost.N & (cost.N - 1)) === 0 &&
@@ -156,14 +161,12 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
         cost.r >= 1 &&
         Number.isSafeInteger(cost.p) &&
         cost.p >= 1 &&
-        expected.length === KEY_LENGTH;
+        cost.p <= MAX_P &&
+        cost.N * cost.r <= MAX_N_TIMES_R;
       if (!valid) {
         return false;
       }
-      const actual = await derive(password, Buffer.from(salt, 'base64'), KEY_LENGTH, {
-        ...cost,
-        maxmem: maxmem(cost),
-      });
+      const actual = await derive(password, saltBytes, KEY_LENGTH, { ...cost, maxmem: maxmem(cost) });
       return timingSafeEqual(actual, expected);
     }
     ```
