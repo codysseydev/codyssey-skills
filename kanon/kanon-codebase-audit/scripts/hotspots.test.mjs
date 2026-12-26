@@ -1696,6 +1696,7 @@ test('detect data (#488): each violation still reaches the narrowed rule', () =>
     ['detect signal HTTP-004', 'app/Livewire/ShowInvoice.php', 'final class ShowInvoice extends Component\n{\n    public function mount(Invoice $invoice): void\n    {\n        $this->invoice = $invoice;\n    }\n}'],
     ['detect signal INT-016', 'app/Billing/Listeners/NotifyTeam.php', 'final class NotifyTeam\n{\n    public function __construct(private PagerNotifier $pager) {}\n}'],
     ['detect paths INT-003', 'app/Billing/PagerNotifier.php', 'final class PagerNotifier\n{\n    public function send(string $text): void {}\n}'],
+    ['detect signal INT-004', 'app/Billing/Events/ChargeEvent.php', 'abstract class ChargeEvent\n{\n    public function __construct(protected array $payload) {}\n}'],
     ['detect signal INT-004', 'app/Billing/Events/PaymentReceived.php', 'final class PaymentReceived\n{\n    public function __construct(public array $payload) {}\n}'],
     ['detect paths INT-006', 'app/Billing/StripeAdapter.php', 'final class StripeAdapter\n{\n    public function charge(array $payload): array\n    {\n        return $this->http->send($payload);\n    }\n}'],
   ];
