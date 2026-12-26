@@ -137,7 +137,14 @@ A rule entry may carry a `condition` in the catalog (`kanon/catalog/<family>.jso
 
 ### Route each changed file
 
-Each changed file goes to every applicable rule file whose `paths:` globs match it. `core.md` has no `paths:` frontmatter: it takes every file that `types-and-tests.md`, `ui-a11y-seo.md` or `design-principles.md` takes, the union of their globs (`family-routes.json` of `kanon-codebase-audit` keeps the same union). Match with git pathspecs, one call per applicable rule file, the globs copied from its frontmatter. For `design-principles.md`:
+Each changed file goes to every applicable rule file whose `paths:` globs match it. `core.md` has no `paths:` frontmatter: it takes every file that `types-and-tests.md`, `ui-a11y-seo.md` or `design-principles.md` takes, the union of their globs (`family-routes.json` of `kanon-codebase-audit` keeps the same union; the script prints it as the `core.md:` line). Match with git pathspecs, one call per applicable rule file. Do not copy the globs by hand: Next.js takes the App Router folder at `app/` or at `src/app/`, and the script adds the `src/app/` form of the globs when the app keeps it there. Run it once (`<skill>` is the kanon-pr-audit folder), from the repo root, with every applicable rule file (`<head>` is `HEAD`; with uncommitted changes in scope pass `--worktree` in place of `--head <head>`):
+
+```bash
+cd "$(git rev-parse --show-toplevel)"
+node <skill>/scripts/app-router.mjs --repo "$PWD" --head <head> <rule-file.md>...
+```
+
+The first line it prints is the App Router line (see the header notes). Each other line is `<rule file>: <pathspecs>`, quoted for the shell: paste the pathspecs after `--` in the calls below, with `<ignores>` after them (the script does not print it). The script finds the folder from the whole tree at `<head>` (or the working tree), never from the changed files. It also prints a `core.md:` line when `types-and-tests.md`, `ui-a11y-seo.md` and `design-principles.md` are all given. Exit 2 means bad input: fix what the message names. The block below is only the example for `design-principles.md` on an app with a root `app/` or with neither folder; on an app with `src/app/` use the line the script printed, which has the extra `src/app/` pathspecs:
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
@@ -147,7 +154,7 @@ git ls-files --others --exclude-standard -- ':(top,glob)src/**' ':(top,glob)app/
 
 With uncommitted changes in scope, the first call uses the two-dot form (`git diff --name-only --diff-filter=d <base> -- <pathspecs>`), so a tracked file with uncommitted edits is routed too; the second call runs only when untracked files are in scope.
 
-The pathspecs match the way the globs are meant: every glob starts at the repo root, `*` stays inside one folder, and `**/` matches zero or more folders, dot folders included (`**/*.tsx` matches the root file `page.tsx` and `.storybook/preview.tsx`; `app/**` does not match `src/app/page.tsx`). No glob is matched by eye.
+The pathspecs match the way the globs are meant: every glob starts at the repo root, `*` stays inside one folder, and `**/` matches zero or more folders, dot folders included (`**/*.tsx` matches the root file `page.tsx` and `.storybook/preview.tsx`). Git does not match `app/**` to `src/app/page.tsx`; the script adds the `src/app/` pathspec next to every `app/` one when the app has `src/app/` and no root `app/`. With both folders Next.js ignores `src/app/`, so nothing is added. No glob is matched by eye.
 
 - A changed file that no applicable rule file matches goes to the header as "Unreviewed".
 - An applicable rule file with no routed file gets no auditor and goes to the header as "Applicable, not audited".
@@ -165,6 +172,9 @@ Fill this block for every Next.js auditor and place it after the contract and be
 Framework context (Next.js). This block is context only. Your rule file is the only
 rule source.
 Stack facts: Cache Components <on|off>, React Compiler <on|off>.
+App Router folder: <app/ | src/app/ | none>. `app/` in your rule file means this folder.
+When it is `src/app/`, a rule that sets `src/` against `app/` (STRUCT-012: nothing in
+`src/` imports `app/`) means `src/` outside `src/app/`. Cite the real paths.
 Not applied (condition): <id (setting found)>, ... | none. Report nothing under these
 entries, or under the part the condition names.
 Follow every carve-out in your rule file: its "What is NOT a violation" section, any
@@ -184,6 +194,7 @@ table, verbatim>
 
 Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one line each:
 
+- `App Router folder: ...`, the first line the script printed, verbatim (it holds backticks, so pass it in single quotes)
 - `Add-ons: <file (package or script found)>, ... | none. Overlay: Cloudflare (<what was found>) | none`
 - `Checked, not applied: <add-on file or overlay (what is missing)>, ... | none`
 - `Scope: committed changes | committed, uncommitted and untracked changes` (and `uncommitted changes excluded` when left out)
