@@ -1,0 +1,125 @@
+# Go Kanon: index
+
+The rule files of `go-kanon`, the id scheme, the format every rule entry follows, the names rules may cite and the id map.
+
+## Source
+
+The pack's rules are written for a Go backend that uses the standard library for HTTP, logging and tests. Each rule has its own id and names its origin in a `From:` line: the Kanon rule it is the Go form of (from `core-kanon`, `laravel-kanon`, `symfony-kanon`, `php-kanon` or a Next.js family), or `new`. The rule files hold their section headings until rules are written.
+
+## Layers
+
+`go-kanon` is layer 2. It sits above `core-kanon` (layer 1). There is no layer above it.
+
+A rule of a lower layer is cited by its id and never restated here. Where a lower rule needs a Go form, the entry that cites it adds one line saying what the rule means in Go. `PHP-056` is the first case: in Go it covers `recover` only, and a dropped returned error gets its own rule in `go-errors.md`.
+
+## Files and id prefixes
+
+Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. The prefixes match `^[A-Z]+$` and collide with no prefix of the Kanon catalog (`kanon/catalog/families.json`), `nextjs-kanon`, `typescript-kanon` (`TS`, `TSTEST`, `TSDESIGN`, `TSTOOL`), `node-kanon` or `nestjs-kanon`. `GOMOD`, `GOSEC` and `GOARCH` are not used: they read as `go.mod`, as the name of a linter and as a Go environment variable.
+
+| file | family | prefix | holds |
+|---|---|---|---|
+| `go-language.md` | `go-language` | `GOLANG` | names, doc comments, zero values, receivers, when an interface is allowed, no package-level state, no `init` work |
+| `go-errors.md` | `go-errors` | `GOERR` | returned errors, wrapping, sentinel and typed errors, translation at a boundary, panics |
+| `go-isolation.md` | `go-isolation` | `GOISO` | modules under `internal/`, nested `internal`, consumer-owned interfaces, event packages, wiring in `cmd/` |
+| `go-usecases.md` | `go-usecases` | `GOCASE` | slices, use case shape, input structs, the acting user, orchestration |
+| `go-http.md` | `go-http` | `GOHTTP` | thin HTTP handlers, middleware, input parsing, error to status mapping, timeouts, authentication at the edge |
+| `go-persistence.md` | `go-persistence` | `GOPERS` | sqlc, transactions, migrations, unique indexes, table ownership |
+| `go-concurrency.md` | `go-concurrency` | `GOCONC` | context as first parameter, goroutine lifetime, shared state, outbox workers |
+| `go-testing.md` | `go-testing` | `GOTEST` | table tests, fakes, test database, fake clock, race detector |
+| `go-tooling.md` | `go-tooling` | `GOTOOL` | pins, gates, suppressions, secrets in configuration, vulnerability check |
+
+Four prefixes end with an existing prefix: `GOISO` and `ISO`, `GOHTTP` and `HTTP`, `GOPERS` and `PERS`, `GOTEST` and `TEST`. A match on an id prefix therefore includes the hyphen, for example `GOTEST-`, never `GOTEST` alone.
+
+Order within a file is prose order. A rule cites another rule by its id. An id that is reserved and never used stays reserved and is never reused for another rule.
+
+## Entry format
+
+Each rule is an entry of its family's catalog file (`kanon/catalog/<family>.json`), and `node kanon/scripts/catalog.mjs generate` writes the rule files from the catalog. The catalog field behind each line is in the right column.
+
+```
+  - `GOERR-001` **<title>** <rule text> **MUST**.        (`id`, `title`, `rule`, `keyword`)
+    - Condition: <the stack setting the rule assumes>    (`condition`)
+    - Why: <reason, with a neutral example>              (`why`)
+    - Check: <linter, compiler or `go vet` check, or test> (`checks[].coverage`)
+    - Source: <public URL>                               (`sources`)
+    - From: <the Kanon id it is the Go form of> | new     (`from`)
+```
+
+- The id is in a code span, the shape `kanon/kanon-pr-audit/scripts/findings.mjs` (`RULE_LINE`) reads.
+- The keyword ends the rule text: **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** or **MAY**. The first bold keyword in `rule` equals the `keyword` field.
+- Required fields: `id`, `family`, `scope`, `keyword`, `rule`, `status`. The `scope` of a Go rule is `go`. Only `active` entries are printed. `render_notes: true` prints the sub-bullets.
+- Sub-bullets come in the order `Condition`, `Why`, `Check`, `Source`, `From`. `Condition`, `Check` and `Source` appear only where the rule has one.
+- A rule names no HTTP router beyond `net/http`.
+- The example above is indented inside its fence. `findings.mjs` `parseRules` reads every `*.md` file in a rules folder, this one included, without tracking fences, and registers any line that starts with a dash and a code-span id as a rule. No line of this file may start that way, so the id map rows are table rows.
+
+## Source policy
+
+A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A public documentation page cites its URL: go.dev, pkg.go.dev, google.github.io/styleguide/go, the documentation of a tool in the fixed stack, or codyssey.dev. A draft or a scheduled item that is not live yet is not cited.
+
+Text is paraphrased and cited, never copied.
+
+## Names rules may cite
+
+The file and folder names of a Go backend that follows this pack:
+
+| name | what it is |
+|---|---|
+| `cmd/api/main.go` | the entry point: reads configuration, wires the modules, starts and stops the server |
+| `internal/<module>/` | a module folder: its public package, imported by `cmd/`, with use cases, HTTP routes and tests |
+| `internal/<module>/internal/` | the private parts of a module, such as generated sqlc code |
+| `internal/<module>/<module>events/` | the event types of a module: a package that imports no other module, and the only package of a module that another module may import |
+| `internal/<module>/queries/` | the SQL queries of a module, read by sqlc |
+| `internal/<module>/migrations/` | the goose migrations of a module |
+| `sqlc.yaml` | the sqlc config, one entry per module |
+| `tools/go.mod` | the Go module that pins sqlc, goose and govulncheck apart from the product's dependencies |
+| `.golangci.yml` | the project's own lint config |
+| `kanon.golangci.yml` | the generated lint config of the Kanon |
+
+## Id map
+
+One section per file. The rows come from the rule stages.
+
+### `go-language.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-errors.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-isolation.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-usecases.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-http.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-persistence.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-concurrency.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-testing.md`
+
+| id | title | From |
+|---|---|---|
+
+### `go-tooling.md`
+
+| id | title | From |
+|---|---|---|

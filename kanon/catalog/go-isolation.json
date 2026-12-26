@@ -1,0 +1,45 @@
+{
+  "family": "go-isolation",
+  "title": "Go module isolation",
+  "paths": [
+    "**/internal/**/*.go",
+    "**/cmd/**/*.go"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Module boundaries in a Go backend: modules under `internal/`, nested `internal`, consumer-owned interfaces, event packages and wiring in `cmd/`.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the golangci-lint linter, compiler error, `go vet` check or test for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Modules under internal",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Nested internal",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Consumer-owned interfaces",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Event packages",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Wiring in cmd",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}

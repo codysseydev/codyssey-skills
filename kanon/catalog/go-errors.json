@@ -1,0 +1,44 @@
+{
+  "family": "go-errors",
+  "title": "Go errors",
+  "paths": [
+    "**/*.go"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Errors in Go code: returned errors, wrapping, sentinel and typed errors, translation at a boundary and panics.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the golangci-lint linter, compiler error, `go vet` check or test for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Returned errors",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Wrapping",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Sentinel and typed errors",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Translation at a boundary",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Panics",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}

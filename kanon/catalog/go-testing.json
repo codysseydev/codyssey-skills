@@ -1,0 +1,45 @@
+{
+  "family": "go-testing",
+  "title": "Go testing",
+  "paths": [
+    "**/*_test.go",
+    "**/testdata/**"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Tests in a Go backend: table tests, fakes, the test database, the fake clock and the race detector.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the golangci-lint linter, compiler error, `go vet` check or test for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Table tests",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Fakes",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "The test database",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "The fake clock",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "The race detector",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}

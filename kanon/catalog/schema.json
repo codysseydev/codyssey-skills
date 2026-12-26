@@ -52,7 +52,7 @@
         "id": { "type": "string", "pattern": "^[A-Z]+-[0-9]{3}$" },
         "family": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
         "scope": {
-          "enum": ["language-agnostic", "php-core", "laravel", "symfony", "filament", "nextjs"]
+          "enum": ["language-agnostic", "php-core", "laravel", "symfony", "filament", "go", "nextjs"]
         },
         "keyword": { "enum": ["MUST", "MUST NOT", "SHOULD", "SHOULD NOT", "MAY"] },
         "title": { "$ref": "#/$defs/line" },
