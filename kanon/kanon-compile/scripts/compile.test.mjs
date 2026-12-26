@@ -34,7 +34,7 @@ import {
   writeStatuses,
 } from './compile.mjs';
 import { classRegex, compileDeptrac, deptracBin, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac, runDeptrac } from './deptrac.mjs';
-import { batchByDeclaredClass, compileStan, declaredNames, emittedItem, expandStanEntry, judgeStan, parseStan, phpstanBin, probeFiles, probesFor, proveStanEntry, renderStanProofConfig, resultFor, runPhpstan, stanTag, unitsOf, SECTIONS, STAN_KEYS } from './phpstan.mjs';
+import { batchByDeclaredClass, compileStan, declaredNames, emittedItem, expandStanEntry, judgeStan, parseStan, phpstanBin, probeFiles, probesFor, proveStanEntry, renderStanProofConfig, resultFor, runPhpstan, stanTag, unitsOf, RULE_ARGUMENTS, RULES_FILE, SECTIONS, STAN_KEYS } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -2874,4 +2874,310 @@ test('the real catalog compiles for PHPStan without a clash in every stack, with
     for (const params of [{}, all]) assert.doesNotThrow(() => compileStan(catalog, phpstan, params, stack), stack);
     assert.deepEqual(compileStan(catalog, phpstan, all, stack).skipped, [], stack);
   }
+});
+
+// ---- the rule classes of rules/phpstan-rules.php -------------------------------------------------
+
+test('RULE_ARGUMENTS holds exactly the constructor arguments of the rule classes', { skip: PHPSTAN_MISSING }, () => {
+  const php = String.raw`
+    require 'phar://' . $argv[1] . '/vendor/autoload.php';
+    require $argv[2];
+    $found = [];
+    foreach (get_declared_classes() as $name) {
+        $class = new ReflectionClass($name);
+        if (! str_starts_with($name, 'Kanon\\PHPStan\\') || $class->isAbstract()) continue;
+        foreach (array_slice($class->getConstructor()->getParameters(), 0, 2) as $i => $p) {
+            if ($p->getName() !== ['identifier', 'message'][$i]) throw new Exception($name);
+        }
+        $arguments = [];
+        foreach (array_slice($class->getConstructor()->getParameters(), 2) as $p) {
+            $arguments[$p->getName()] = [['string' => 'string', 'bool' => 'boolean', 'array' => 'list'][$p->getType()->getName()], ! $p->isOptional()];
+        }
+        $found[$class->getShortName()] = (object) $arguments;
+    }
+    echo json_encode($found);`;
+  const phar = path.join(here, '..', 'vendor', 'phpstan', 'phpstan', 'phpstan.phar');
+  const run = spawnSync('php', ['-r', php, '--', phar, RULES_FILE], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), RULE_ARGUMENTS);
+});
+
+test('spec check: each problem of a rules item is named', (t) => {
+  const shared = { params: { events: 'Events.' }, entries: {} };
+  const problemsOf = (spec) => {
+    const phpstan = { entries: { 'S-001': spec } };
+    return checkAll({ shared, phpstan, deptrac: { entries: {} } }, loadCatalog(makeRoot(t, [entry('S-001', 'PHPStan')], shared, { phpstan })));
+  };
+  const only = { rule: 'ConstructorOnlyRule', classes: ['*Event'] };
+  assert.deepEqual(problemsOf({ rules: [only, { rule: 'ForbiddenTraitRule' }] }), []);
+  assert.deepEqual(problemsOf({ rules: [{ ...only, classes: ['{events}'] }], proof_params: { events: ['X'] } }), []);
+  const cases = [
+    [{ rules: [] }, /^S-001: "rules" must be a non-empty list$/],
+    [{ rules: ['x'] }, /^S-001: rules item 1 must be an object$/],
+    [{ rules: [only, { rule: 'NoRule' }] }, /^S-001: rules item 2 names the unknown rule class "NoRule"$/],
+    [{ rules: [{ rule: 'toString' }] }, /^S-001: rules item 1 names the unknown rule class "toString"$/],
+    [{ rules: [{ rule: 'ConstructorOnlyRule' }] }, /^S-001: rules item 1 needs "classes"$/],
+    [{ rules: [{ ...only, message: 'm' }] }, /^S-001: rules item 1 "message" is not an argument of ConstructorOnlyRule$/],
+    [{ rules: [{ ...only, classes: ['A', 'B'] }] }, /^S-001: rules item 1 "classes" must be a list of one string$/],
+    [{ rules: [{ rule: 'EnumRule', demand: 1 }] }, /^S-001: rules item 1 "demand" must be a string$/],
+    [{ rules: [{ ...only, classes: ['{nope}'] }] }, /undeclared parameter "nope"/],
+    [{ rules: [{ ...only, classes: ['{events}'] }] }, /proof_params has no value for parameter "events"/],
+    [{ rules: [{ rule: 'EnumRule', demand: '{events}' }], proof_params: { events: ['X'] } }, /rules item 1 "demand" must not hold a \{param\}/],
+    [{ rules: [only], disallowed: { disallowedFunctionCalls: [{ function: 'x()' }] } }, /"rules" is a kind of check of its own/],
+  ];
+  for (const [spec, pattern] of cases) assert.ok(problemsOf(spec).some((p) => pattern.test(p)), `${pattern}: ${problemsOf(spec).join(' | ')}`);
+});
+
+const TRAIT = { rules: [{ rule: 'ForbiddenTraitRule' }] };
+function rulesRoot(t) {
+  const entries = [
+    entry('X-001', 'PHPStan', { rule: 'Ban x().', checks: VERIFIED('PHPStan') }),
+    entry('X-002', 'PHPStan', { rule: "No trait, it's 100% banned.", checks: VERIFIED('PHPStan') }),
+    entry('X-003', 'PHPStan', { rule: 'Events only.', checks: VERIFIED('PHPStan') }),
+  ];
+  const phpstan = { entries: {
+    'X-001': { disallowed: { disallowedFunctionCalls: [{ function: 'x()' }] } },
+    'X-002': TRAIT,
+    'X-003': { rules: [{ rule: 'ConstructorOnlyRule', classes: ['{events}'] }], proof_params: { events: ['E'] } },
+  } };
+  const root = makeRoot(t, entries, { params: { events: 'Events.' }, entries: {} }, { phpstan });
+  writeFileSync(path.join(root, 'params.json'), '{}');
+  const out = path.join(root, 'kanon-phpstan.neon');
+  const compile = (...more) => cli('phpstan', '--root', root, '--stack', 'laravel', '--params', path.join(root, 'params.json'), '--out', out, ...more);
+  return { root, out, classes: path.join(root, 'kanon-phpstan-rules.php'), compile };
+}
+
+test('phpstan: the rule classes are a second file, written and included only when a compiled check needs them', (t) => {
+  const { root, out, classes, compile } = rulesRoot(t);
+  assert.equal(compile('--only', 'X-001').code, 0);
+  assert.equal(existsSync(classes), false);
+  assert.doesNotMatch(readFileSync(out, 'utf8'), /includes:|services:/);
+
+  const run = compile();
+  assert.equal(run.code, 0, run.out + run.err);
+  assert.match(run.out, /^X-003: skipped, no value for parameter "events"$/m);
+  assert.match(run.out, /-rules\.php: the rule classes of .*\nwrote .*kanon-phpstan\.neon: 2 item\(s\) from 2 check\(s\)\n$/);
+  assert.deepEqual(readFileSync(classes), readFileSync(RULES_FILE));
+  const neon = readFileSync(out, 'utf8');
+  assert.match(neon, /^includes:\n    - 'kanon-phpstan-rules\.php'$/m);
+  assert.ok(neon.includes("            message: 'X-002: No trait, it''s 100%% banned.'\n"), neon);
+  assert.ok(neon.includes("        class: 'Kanon\\PHPStan\\ForbiddenTraitRule'\n"), neon);
+
+  writeFileSync(path.join(root, 'params.json'), '{"events":["*Event","*Placed"]}');
+  assert.equal(compile('--only', 'X-003').code, 0);
+  assert.match(readFileSync(out, 'utf8'), /classes:\n +- '\*Event'\n +- '\*Placed'\n/);
+});
+
+test('phpstan --check compares the neon and the rule classes', (t) => {
+  const { out, classes, compile } = rulesRoot(t);
+  const missing = compile('--check');
+  assert.equal(missing.code, 1);
+  assert.equal(existsSync(out) || existsSync(classes), false);
+  assert.equal(compile().code, 0);
+  assert.equal(compile('--check').code, 0);
+  writeFileSync(classes, `${readFileSync(classes, 'utf8')}// edited\n`);
+  const stale = compile('--check');
+  assert.equal(stale.code, 1);
+  assert.match(stale.out, /kanon-phpstan-rules\.php is not current/);
+  assert.match(stale.out, /kanon-phpstan\.neon is current/);
+  rmSync(classes);
+  assert.match(compile('--check').out, /kanon-phpstan-rules\.php does not exist/);
+  assert.equal(compile('--check').code, 1);
+  // A list without a custom rule does not ask for the file.
+  assert.equal(compile('--only', 'X-001').code, 0);
+  assert.equal(compile('--only', 'X-001', '--check').code, 0);
+});
+
+// Compiles every check of the stack, includes the neon as a project does, and runs PHPStan on the files. A line of a file
+// ends with the tags PHPStan must report on it, `// = MD-002.1 MD-002.2`, and every other line must stay silent.
+function assertFindings(t, stack, params, files) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-rules-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'params.json'), JSON.stringify(params));
+  const compiled = cli('phpstan', '--stack', stack, '--params', path.join(dir, 'params.json'), '--out', path.join(dir, 'kanon.neon'));
+  assert.equal(compiled.code, 0, compiled.out + compiled.err);
+  const stubs = path.join(here, '..', 'stubs');
+  const scan = readdirSync(stubs).map((f) => `        - ${path.join(stubs, f)}`).join('\n');
+  writeFileSync(path.join(dir, 'phpstan.neon'), `includes:\n    - ${EXTENSION_NEON}\n    - kanon.neon\nparameters:\n    level: 0\n    phpVersion: 80500\n    tmpDir: ${path.join(dir, 'cache')}\n    scanFiles:\n${scan}\n`);
+  const want = [];
+  for (const [name, text] of Object.entries(files)) {
+    writeFileSync(path.join(dir, name), text);
+    text.split('\n').forEach((line, i) => {
+      for (const tag of (/ \/\/ = (.*)$/.exec(line)?.[1] ?? '').split(' ').filter(Boolean)) {
+        const [id, n] = tag.split('.');
+        want.push(`${name}:${i + 1} ${stanTag(id, n)}`);
+      }
+    });
+  }
+  const run = runPhpstan(path.join(dir, 'phpstan.neon'), Object.keys(files).map((name) => path.join(dir, name)));
+  const report = JSON.parse(run.stdout);
+  assert.deepEqual(report.errors, []);
+  const have = [];
+  for (const [file, { messages }] of Object.entries(report.files)) {
+    for (const { line, identifier, message } of messages) {
+      assert.doesNotMatch(identifier ?? '', /^phpstan\./, message);
+      // A finding in a trait is filed as "<file> (in context of class X)".
+      if (identifier?.startsWith('kanon.')) have.push(`${path.basename(file.replace(/ \(in context of .*$/, ''))}:${line} ${identifier}`);
+    }
+  }
+  assert.deepEqual(have.sort(), want.sort());
+}
+
+test('real PHPStan: the Laravel rule classes report the planted violations and nothing else', { skip: PHPSTAN_MISSING }, (t) => {
+  const files = {
+    'Framework.php': String.raw`<?php
+namespace Illuminate\Database\Eloquent\Relations;
+class Pivot extends \Illuminate\Database\Eloquent\Model { protected $guarded = []; } // = MD-002.2
+`,
+    'Models.php': String.raw`<?php
+namespace App\Orders;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Pivot;
+final class Order extends Model { protected $table = 'orders'; protected $hidden = ['a']; protected function casts(): array { return ['a' => 'int']; } }
+final class OrderPivot extends Pivot {}
+abstract class BaseModel extends Model { protected $guarded = []; } // = MD-002.2
+final class Child extends BaseModel {}
+final class Admin extends BaseModel { protected $fillable = ['a']; protected $casts = ['a' => 'int']; } // = MD-002.1 MD-001.1
+final class Eager extends Model { protected $with = ['lines']; } // = PERF-003.1
+final class Promoted extends Model { public function __construct(protected $with = ['lines']) {} } // = PERF-003.1
+final class NotAModel { protected array $fillable = []; protected array $casts = []; protected array $with = []; protected array $guarded = []; }
+trait HasDefaults { protected $fillable = ['x']; } // = MD-012.1 MD-002.1
+final class UsesTrait extends Model { use HasDefaults; }
+$anonymous = new class extends Model { protected $casts = []; }; // = MD-001.1
+`,
+    'Core.php': String.raw`<?php
+namespace App\Core {
+interface Shared { public static function getInstance(): self; } // = PHP-002.1
+final class Lookalike { public function getInstance(): self { return $this; } public static function instance(): self { return new self; } }
+final class Singleton { public static function GetInstance(): self { return new self; } } // = PHP-002.1
+enum Good: string { case A = 'a'; case B_2 = 'b'; const Lower = 'x'; }
+enum GoodInt: int { case ONE = 1; }
+enum Menum: string { case A = 'a'; }
+enum StatusEnum: string { case OPEN = 'open'; } // = MD-017.3
+enum Status { case OPEN; } // = MD-017.1
+enum State: string { case Open = 'open'; case CLOSED = 'closed'; } // = MD-017.2
+}
+namespace App\Other { trait Shared {} } // = MD-012.1
+`,
+    'Http.php': String.raw`<?php
+namespace App\Orders;
+use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Foundation\Http\FormRequest;
+#[\Attribute] final class RouteParameter { public function __construct(public string $name) {} }
+final class OrderResource {}
+final class OkRequest extends FormRequest { public function authorize(): bool { return true; } }
+final class NoAuthorizeRequest extends FormRequest { public function rules(): array { return []; } } // = AUTH-005.1
+abstract class ApiRequest extends FormRequest { public function authorize(): bool { return true; } }
+final class InheritsRequest extends ApiRequest {} // = AUTH-005.1
+trait Allows { public function authorize(): bool { return true; } } // = MD-012.1
+final class TraitRequest extends FormRequest { use Allows; } // = AUTH-005.1
+final class PlainRequest {}
+final class ShowOrderController {
+    public function __construct(private Order $order) {}
+    public static function middleware(): array { return []; }
+    public function __invoke(int $id, OkRequest $request, #[CurrentUser] Admin $admin): OrderResource { return new OrderResource(); }
+    private function load(Order $order): array { return [$order]; }
+    protected function data(): array { return []; }
+}
+final class OrderController {
+    public function show(Order $order): OrderResource { return new OrderResource(); } // = HTTP-004.1
+    public function edit(?Order $order, #[RouteParameter('x')] Admin $x): ?array { return null; } // = HTTP-004.1 HTTP-004.1 HTTP-018.1
+    public function store(Order|int $order): OrderResource|array { return []; } // = HTTP-004.1 HTTP-018.1
+    /** @return array<string, int> */
+    public function documented() { return []; } // = HTTP-018.1
+    public function untyped($order) { return $order; }
+    public function all(): iterable { return []; }
+}
+final class OrderPresenter { public function show(Order $order): array { return []; } }
+`,
+    'Saloon.php': String.raw`<?php
+namespace App\Integrations;
+use Saloon\Http\Request;
+abstract class Base extends Request { public function resolveEndpoint(): string { return '/'; } }
+final class Promotes extends Base { public function __construct(private readonly array $body) {} } // = INT-010.1
+final class Declares extends Base { protected array $body = []; }
+final class Takes extends Base { public function __construct(array $body, private readonly int $amount) {} }
+final class NotSaloon { public function __construct(private readonly array $body) {} }
+`,
+    'Events.php': String.raw`<?php
+namespace App\Orders\Events;
+use App\Orders\Order;
+final readonly class OrderPlaced { public function __construct(public int $orderId, public \DateTimeImmutable $at) {} }
+final readonly class CartPlaced { public function __construct(public ?Order $order) {} } // = MD-022.1
+final readonly class BigPlaced {
+    public function __construct(public int $id) {}
+    public static function from(int $id): self { return new self($id); } // = MD-023.1
+    private function big(): bool { return true; } // = MD-023.1
+}
+enum StatusPlaced: string { case A = 'a'; public function label(): string { return 'x'; } }
+interface MarksPlaced { public function mark(): int; }
+final class OrderPlacedListener { public function handle(OrderPlaced $event, Order $order): void {} }
+`,
+  };
+  assertFindings(t, 'laravel', { event_class_names: ['*Placed'] }, files);
+});
+
+test('real PHPStan: the Symfony rule classes report the planted violations and nothing else', { skip: PHPSTAN_MISSING }, (t) => {
+  const files = {
+    'Handlers.php': String.raw`<?php
+namespace Orders;
+use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+final class Cmd {}
+final class Qry {}
+final class Res {}
+const COMMAND_BUS = 'command.bus';
+final class Buses { public const QUERY = 'query.bus'; }
+#[AsMessageHandler(bus: 'command.bus')] final class OkCommandHandler { public function __construct(private Res $r) {} public function __invoke(Cmd $c): void {} private function x(): int { return 1; } }
+#[AsMessageHandler(bus: Buses::QUERY)] final class OkQueryHandler { public function __invoke(Qry $q): Res { return new Res(); } }
+#[AsMessageHandler(bus: 'query.bus')] final class UnionQueryHandler { public function __invoke(Qry $q): Res|Cmd { return new Res(); } }
+#[AsMessageHandler('query.bus')] final class ArrayQueryHandler { public function __invoke(Qry $q): array { return []; } } // = SYM-017.1
+#[AsMessageHandler(bus: Buses::QUERY)] final class NullableQueryHandler { public function __invoke(Qry $q): ?Res { return null; } } // = SYM-017.1
+#[AsMessageHandler(bus: 'query.bus')] final class UntypedQueryHandler { public function __invoke(Qry $q) { return new Res(); } } // = SYM-017.1
+#[AsMessageHandler(bus: 'query.bus')] final class ObjectQueryHandler { public function __invoke(Qry $q): object { return new Res(); } } // = SYM-017.1
+#[AsMessageHandler(bus: COMMAND_BUS)] final class IntCommandHandler { public function __invoke(Cmd $c): int { return 1; } } // = SYM-017.2
+#[AsMessageHandler(bus: 'command.bus')] final class UntypedCommandHandler { public function __invoke(Cmd $c) {} } // = SYM-017.2
+#[AsMessageHandler] final class NoBusHandler { public function __invoke(Cmd $c): int { return 1; } }
+final class OnInvokeHandler { #[AsMessageHandler(bus: 'command.bus')] public function __invoke(Cmd $c): int { return 1; } } // = SYM-017.2
+final class OnMethodHandler { #[AsMessageHandler(bus: 'command.bus')] public function handle(Cmd $c): void {} } // = SYM-016.1
+#[AsMessageHandler(bus: 'event.bus')] final class OrderListener { public function __invoke(Cmd $c): void {} public function other(): void {} }
+final class TwoEventsListener { #[AsMessageHandler(bus: 'event.bus')] public function a(Cmd $c): void {} #[AsMessageHandler(bus: 'event.bus')] public function b(Qry $q): void {} }
+abstract class Base { public function helper(): void {} public function __invoke(Cmd $c): array { return []; } }
+#[AsMessageHandler(bus: 'command.bus')] final class InheritCommandHandler extends Base {} // = SYM-016.1 SYM-017.2
+trait Flushes { public function flush(bool $force): void {} }
+#[AsMessageHandler(bus: 'command.bus')] final class BatchCommandHandler { use Flushes; public function __invoke(Cmd $c): void {} } // = SYM-016.1
+#[AsMessageHandler(bus: 'command.bus')] final class EmptyCommandHandler {} // = SYM-016.1
+final class NoHandler { public function a(): void {} public function b(): array { return []; } }
+`,
+    'Routes.php': String.raw`<?php
+namespace Orders;
+use Symfony\Component\Routing\Attribute\Route;
+final class Names { public const SHOW = 'orders.order.show'; }
+#[Route('/a', name: 'orders.order.show')] final class ShowController { public function __invoke(): void {} }
+#[Route('/a', 'home')] final class HomeController { public function __invoke(): void {} }
+#[Route('/a', name: Names::SHOW)] final class ConstantController { public function __invoke(): void {} }
+#[Route('/a')] final class NoNameController { public function __invoke(): void {} } // = SYM-034.1
+#[Route('/a', name: 'orders.show')] final class TwoSegmentsController { public function __invoke(): void {} } // = SYM-034.1
+#[Route('/a', name: 'a.b.c')] #[Route('/b', name: 'a.b.c.d')] final class TwoRoutesController { public function __invoke(): void {} } // = SYM-034.1
+#[Route('/a', name: 'orders.')] final class PrefixController {
+    #[Route('/b', name: 'order.show')] public function b(): void {}
+    #[Route('/c')] public function c(): void {} // = SYM-034.1
+    #[Route('/d', name: 'show')] public function d(): void {} // = SYM-034.1
+}
+#[Route('/a')] final class PathPrefixController { #[Route('/b', name: 'orders.order.list')] public function b(): void {} }
+abstract class ThingRoutes { #[Route('/b', name: 'thing.show')] public function b(): void {} }
+#[Route('/a', name: 'orders.')] final class OrderThingController extends ThingRoutes {}
+#[Route('/a', name: 'orders.x.')] final class LongThingController extends ThingRoutes {} // = SYM-034.1
+final class PlainController { public function name(): string { return 'x'; } }
+`,
+    'Events.php': String.raw`<?php
+namespace Doctrine\ORM\Mapping { #[\Attribute] final class Entity {} }
+namespace Orders {
+use Doctrine\ORM\Mapping as ORM;
+#[ORM\Entity] class SeatPlaced { private int $id = 1; public function id(): int { return $this->id; } }
+final readonly class OrderPlaced { public function __construct(public int $id) {} }
+final readonly class CartPlaced { public function __construct(public int $id) {} public function big(): bool { return true; } } // = SYM-023.1
+}
+`,
+  };
+  assertFindings(t, 'symfony', { event_class_names: ['*Placed'] }, files);
 });
