@@ -1,7 +1,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,7 @@ cpSync(repoRoot, root, { recursive: true, filter: (from) => from === repoRoot ||
 
 const SYMFONY = 'kanon/symfony-kanon/SKILL.md';
 const NESTJS = 'kanon/nestjs-kanon/SKILL.md';
+const COMPILE = 'kanon/kanon-compile/SKILL.md';
 
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8');
 
@@ -91,6 +92,12 @@ test('a root without a skill is a problem, not a pass', (t) => {
   assert.equal(status, 1, out);
   assert.equal(lines.length, 1, out);
   assert.match(out, /no SKILL\.md/);
+});
+
+test('a root that cannot be read does not pass', () => {
+  const { status, out } = run('check', '--root', path.join(scratch, 'nowhere'));
+  assert.equal(status, 1, out);
+  assert.match(out, /nowhere/);
 });
 
 for (const args of [[], ['list'], ['check', '--nope'], ['check', '--root']]) {
@@ -204,6 +211,101 @@ test('a path to a sibling in the same row does not stand in for the skill\'s own
   assertOneProblem(check(), NESTJS, lineOf(read(NESTJS), '../node-kanon/references/guard-rows.md'), '`references/guard-rows.md`');
 });
 
+const linesWith = (rel, text) => read(rel).split('\n').flatMap((line, i) => (line.includes(text) ? [`${rel}:${i + 1}`] : []));
+const placesIn = (lines) => [...new Set(lines.map((line) => line.split(': ')[0]))];
+
+for (const [renamed, to, text] of [
+  ['kanon/kanon-compile/phpstan.json', 'kanon/kanon-compile/static-analysis.json', '`phpstan.json`'],
+  ['kanon/kanon-compile/stubs', 'kanon/kanon-compile/declarations', '`stubs/'],
+]) {
+  test(`renaming ${renamed} is reported at every line that names it`, (t) => {
+    withMove(t, renamed, path.join(root, to));
+    const { status, out, lines } = check();
+    const expected = linesWith(COMPILE, text);
+    assert.ok(expected.length > 0);
+    assert.equal(status, 1, out);
+    assert.deepEqual(placesIn(lines), expected);
+  });
+}
+
+test('renaming a skill folder is reported at every line that has a path into it', (t) => {
+  withMove(t, 'kanon/php-kanon', path.join(root, 'kanon/plain-php-rules'));
+  const { status, out, lines } = check();
+  assert.equal(status, 1, out);
+  const found = placesIn(lines);
+  const expected = readdirSync(path.join(root, 'kanon'))
+    .map((name) => `kanon/${name}/SKILL.md`)
+    .filter((rel) => existsSync(path.join(root, rel)))
+    .flatMap((rel) => linesWith(rel, 'php-kanon/references'));
+  assert.ok(expected.some((place) => place.startsWith('kanon/standards-discovery/')));
+  assert.deepEqual(expected.filter((place) => !found.includes(place)), []);
+});
+
+test('a wrong path in a folder only this skill has is reported', (t) => {
+  const before = read(COMPILE);
+  withText(t, COMPILE, `${before}\nRead \`stubs/missing/\`.\n`);
+  assertOneProblem(check(), COMPILE, before.split('\n').length + 1, '`stubs/missing/`');
+});
+
+test('a file of another project or of the run is not reported', (t) => {
+  const text = [
+    'Keep the PRs whose name matches `^factory/(<issue>(-a[0-9]+|-archive)?|precondition-<issue>(-[0-9]+)?)$`.',
+    'Read `git show <head-sha>:bootstrap/app.php` and `git show <head-sha>:scripts/build.mjs`.',
+    'Write `<scratch>/coverage.md` and `<work>/notes.md`, then present `coverage.md` and `notes.md`.',
+    'Laravel: `bootstrap/app.php`, `bootstrap/cache/`. Any project: `CONTRIBUTING.md`, `CHANGELOG.md`, `postcss.config.mjs`.',
+  ].join('\n\n');
+  withText(t, SYMFONY, `${read(SYMFONY)}\n${text}\n`);
+  const { status, out } = check();
+  assert.equal(status, 0, out);
+});
+
+test('a bare name that only another run folder has is still reported', (t) => {
+  const before = read(SYMFONY);
+  withText(t, SYMFONY, `${before}\nRun \`<checkout>/tools/build.mjs\`, then \`build.mjs\`.\n`);
+  assertOneProblem(check(), SYMFONY, before.split('\n').length + 1, '`build.mjs`');
+});
+
+test('a new skill for another framework passes without an exception', (t) => {
+  const dir = path.join(root, 'kanon', 'example-ui-kanon');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(path.join(dir, 'references', 'add-ons'), { recursive: true });
+  for (const name of ['components.md', 'state.md', 'tooling.md', 'add-ons/pinia.md']) writeFileSync(path.join(dir, 'references', name), '# Rules\n');
+  writeFileSync(
+    path.join(dir, 'SKILL.md'),
+    `---
+name: example-ui-kanon
+description: >-
+  The Kanon for Vue 3: components, composables and state. Load this BEFORE writing a
+  Vue app when the user invokes /example-ui-kanon.
+license: MIT
+---
+
+# Vue rules
+
+Do not read the project's README.md, CLAUDE.md or \`eslint.config.mjs\` as a rule source.
+Read the language-agnostic rules in \`../core-kanon/references/core.md\` first.
+
+| You are writing | Read |
+|---|---|
+| A component in \`src/components/\` | \`references/components.md\` |
+| A composable, \`src/composables/useX.ts\` | \`references/state.md\` |
+| Routes, \`src/router/index.ts\` | \`references/components.md\`, section Routing |
+| \`vite.config.ts\`, \`package.json\`, \`tsconfig.app.json\` | \`references/tooling.md\` |
+| A store | \`references/add-ons/pinia.md\`, when \`pinia\` is a dependency |
+
+- **Stack**: \`vue\` 3, \`vue-router\`, \`@vue/test-utils\`, \`@vitejs/plugin-vue\`, \`unplugin-vue-router/vite\`.
+- The files in \`add-ons/\` apply only when their package is installed.
+
+\`\`\`bash
+pnpm add -D vitest @vue/test-utils
+pnpm exec eslint --config eslint.config.mjs src/
+\`\`\`
+`
+  );
+  const { status, out } = check();
+  assert.equal(status, 0, out);
+});
+
 test('an exception that matches no token any more is reported', (t) => {
   withText(t, NESTJS, read(NESTJS).replaceAll('`structure.md`', 'the structure file'));
   const { status, out, lines } = check();
@@ -293,6 +395,7 @@ const wrongFrontMatter = [
   { fault: 'a colon and a space in a plain value', line: 3, says: /": "/, lines: ['---', NAME, 'description: Rules: all of them.', '---'] },
   { fault: 'a space and a hash in a plain value', line: 3, says: /" #"/, lines: ['---', NAME, 'description: Rules #1.', '---'] },
   { fault: 'a plain value that starts with an indicator', line: 3, says: /starts with/, lines: ['---', NAME, 'description: `php-core.md` rules', '---'] },
+  { fault: 'a number with a comma for a description', line: 3, says: /not as text/, lines: ['---', NAME, 'description: 1,000', '---'] },
   { fault: 'a date for a description', line: 3, says: /not as text/, lines: ['---', NAME, 'description: 2026-12-26', '---'] },
   { fault: 'a tab in the indentation', line: 4, says: /tab/, lines: ['---', NAME, 'description: >-', '\tRules.', '---'] },
   { fault: 'a key twice', line: 4, says: /twice/, lines: ['---', NAME, DESCRIPTION, 'description: More.', '---'] },
@@ -306,6 +409,13 @@ const wrongFrontMatter = [
   { fault: 'a folded line indented more than the first', line: 5, says: /indented/, lines: ['---', NAME, 'description: >-', '  Rules.', '    More.', '---'] },
   { fault: 'a block line indented less than the first', line: 5, says: /indented/, lines: ['---', NAME, 'description: |', '    Rules.', '  More.', '---'] },
   { fault: 'a list', line: 3, says: /cannot read/, lines: ['---', NAME, '- one', DESCRIPTION, '---'] },
+  { fault: 'a boolean for a description', line: 3, says: /not as text/, lines: ['---', NAME, 'description: true', '---'] },
+  { fault: 'a list for a description', line: 3, says: /starts with/, lines: ['---', NAME, 'description: [Rules]', '---'] },
+  { fault: 'lines nested under a description', line: 3, says: /no value/, lines: ['---', NAME, 'description:', '  text: Rules.', '---'] },
+  { fault: 'a plain value of another key that YAML rejects', line: 4, says: /": "/, lines: ['---', NAME, DESCRIPTION, 'license: MIT: all of it', '---'] },
+  { fault: 'another key twice', line: 5, says: /twice/, lines: ['---', NAME, DESCRIPTION, 'version: 1.0', 'version: 1.1', '---'] },
+  { fault: 'an indented line under a key that has a value', line: 5, says: /indented/, lines: ['---', NAME, DESCRIPTION, 'license: MIT', '  text: more', '---'] },
+  { fault: 'a tab under another key', line: 5, says: /tab/, lines: ['---', NAME, DESCRIPTION, 'metadata:', '\tauthor: me', '---'] },
   { fault: '1,025 characters', line: 3, says: /1,?025/, lines: ['---', NAME, `description: ${'x'.repeat(1025)}`, '---'] },
   { fault: '1,025 characters after folding', line: 3, says: /1,?025/, lines: ['---', NAME, 'description: >-', `  ${'x'.repeat(512)}`, `  ${'y'.repeat(512)}`, '---'] },
 ];
@@ -318,6 +428,13 @@ const rightDescriptions = {
   'double quotes': ['description: "Say \\"kanon\\": one #1"'],
   'a literal block': ['description: |', '  Rules:', '', '    more #1'],
   'a colon without a space': ['description: Run a:b and c#d.'],
+  'booleans and numbers for other keys': [DESCRIPTION, 'disable-model-invocation: true', 'user-invocable: false', 'version: 1.0'],
+  'a nested map': [DESCRIPTION, 'metadata:', '  author: me', '  version: "1.0"', 'license: MIT'],
+  'a list': [DESCRIPTION, 'allowed-tools:', '  - Read', '  - Bash(git status:*)', 'license: MIT'],
+  'a list that is not indented': [DESCRIPTION, 'allowed-tools:', '- Read', '- Grep', 'license: MIT'],
+  'a list on one line': [DESCRIPTION, 'allowed-tools: [Read, Grep, Bash(git status)]', 'argument-hint: [issue-number]'],
+  'an empty value for another key': [DESCRIPTION, 'license:'],
+  'comments': ['# About the name', DESCRIPTION, 'metadata:', '  # the owner', '  author: me', '# end'],
 };
 test('front matter', async (t) => {
   const cases = [

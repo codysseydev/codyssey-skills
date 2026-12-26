@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Skill files: checks the front matter of every SKILL.md in the repo and that every path in it leads to a file.
+// Skill files: checks the front matter of every SKILL.md in the repo and that every path it can place leads to a file.
 // An agent reads SKILL.md to learn which file to open, so a wrong path means that file is never read.
 //
 //   node kanon/scripts/skills.mjs check [--root <dir>] [--list]
@@ -15,6 +15,7 @@ const { posix } = path;
 // https://agentskills.io/specification
 const NAME_MAX = 64;
 const DESCRIPTION_MAX = 1024;
+const REQUIRED = ['name', 'description'];
 
 const NOT_WALKED = new Set(['.git', 'node_modules', 'vendor', '.claude']);
 
@@ -36,24 +37,30 @@ const KNOWN_EXTENSION =
   /\.(?:md|mjs|cjs|js|jsx|mts|ts|tsx|py|sh|php|neon|json|jsonc|jsonl|ya?ml|toml|css|html|txt|csv|lock|tsbuildinfo)$/i;
 // A file of this kind that is not found is a problem wherever the path starts.
 const MUST_EXIST = /\.(?:md|mjs|py)$/i;
+const RULE_FOLDER = /(?:^|\/)references(?:\/|$)/;
+// Laravel projects have a folder of the same name, so in a path this word alone does not mean the skill.
+const BOOTSTRAP = 'bootstrap';
 
 // Files every project has. All other exceptions go in KNOWN_TOKENS.
 const ANY_PROJECT = {
   'AGENTS.md': "the project's instructions",
   'CLAUDE.md': "the project's instructions",
+  'CHANGELOG.md': "the project's changelog",
+  'CONTRIBUTING.md': "the project's guide for contributors",
+  'README.md': "the project's readme",
 };
 
 // Words that are right although the check cannot find their file: skill, then the exact word, then why. A path in
-// place of the reason (`file(...)`) is for a file of this repo whose skill the text does not name; it must exist.
+// place of the reason (`file(...)`) is for a file or folder of this repo, which must exist. It is needed when the text
+// does not name the skill that holds the file, and for a short name such as `phpstan.json`: once that file is renamed,
+// nothing else tells the name from a file of the project.
 const file = (at) => ({ file: at });
 const INSTALL_REFUSED = 'the installer writes it when it is refused';
 const INSTALLED_SHA = 'the installer writes it into the installed skill';
 const KNOWN_TOKENS = {
-  'api-test': {
-    'bootstrap/app.php': 'a file of the Laravel project',
-  },
   bootstrap: {
     'Contexts.md': 'the end of `Architecture/Bounded Contexts.md`, a note in the brain',
+    'examples/sample-product/': file('factory/event-model/examples/sample-product'),
     'Log.md': 'the end of `Ideas/Build Log.md`, a note in the brain',
     'index.md': "a file of the product's .ai/rules/",
     'j01.py': file('factory/event-model/examples/sample-product/j01.py'),
@@ -62,6 +69,7 @@ const KNOWN_TOKENS = {
     'scripts/new-repo.py': 'a script of the stack template',
     'scripts/sync-rules.py': 'a script of the product',
     'sync-rules.py': 'a script of the product',
+    'wb_state.json': file('factory/event-model/examples/sample-product/wb_state.json'),
   },
   'brief-to-backlog': {
     '.claude/skills/vault-structure/scripts/check-structure.py': 'a skill of the brain',
@@ -71,6 +79,10 @@ const KNOWN_TOKENS = {
   },
   'brief-writer': {
     'Product/Brief.md': 'a note in the brain',
+  },
+  'event-model': {
+    'examples/sample-product/': file('factory/event-model/examples/sample-product'),
+    'wb_state.json': file('factory/event-model/examples/sample-product/wb_state.json'),
   },
   'factory-onboard': {
     'scripts/lib/sizeBudget.ts': 'a file of the onboarded project',
@@ -99,7 +111,6 @@ const KNOWN_TOKENS = {
     'pick-up.mjs': file('playbooks/scripts/pick-up.mjs'),
   },
   'factory-run': {
-    '^factory/<issue>': 'a pattern for branch names',
     '~/.agents/playbooks/.install-refused': INSTALL_REFUSED,
     'check-policy.py': file('kanon/standards-discovery/scripts/check-policy.py'),
     'install.mjs': file('playbooks/scripts/install.mjs'),
@@ -108,20 +119,28 @@ const KNOWN_TOKENS = {
   'kanon-codebase-audit': {
     '<skill>/.installed-sha': INSTALLED_SHA,
     '~/.agents/playbooks/.install-refused': INSTALL_REFUSED,
-    'bootstrap/': 'a folder of the Laravel project, not the bootstrap skill',
+    'family-routes.json': file('kanon/kanon-codebase-audit/references/family-routes.json'),
     'findings.mjs': file('kanon/kanon-pr-audit/scripts/findings.mjs'),
     'install.mjs': file('playbooks/scripts/install.mjs'),
+  },
+  'kanon-compile': {
+    'deptrac.json': file('kanon/kanon-compile/deptrac.json'),
+    'oxlint.json': file('kanon/kanon-compile/oxlint.json'),
+    'phparkitect.json': file('kanon/kanon-compile/phparkitect.json'),
+    'phpstan.json': file('kanon/kanon-compile/phpstan.json'),
+    'stubs/*.php': file('kanon/kanon-compile/stubs'),
   },
   'kanon-drift': {
     'drift.md': 'the report the script writes',
   },
   'kanon-explain': {
     'explanations.md': 'the report the script writes',
+    'families.json': file('kanon/catalog/families.json'),
+    'schema.json': file('kanon/catalog/schema.json'),
   },
   'kanon-pr-audit': {
     '<skill>/.installed-sha': INSTALLED_SHA,
     '~/.agents/playbooks/.install-refused': INSTALL_REFUSED,
-    'bootstrap/': 'a folder of the Laravel project, not the bootstrap skill',
     'install.mjs': file('playbooks/scripts/install.mjs'),
   },
   'nestjs-kanon': {
@@ -129,7 +148,15 @@ const KNOWN_TOKENS = {
     'plugins/nestjs/skills/nestjs-feature/references/structure.md': 'a file of nestjs/agent-skills',
     'structure.md': 'a file of nestjs/agent-skills',
   },
+  'nextjs-kanon': {
+    'add-ons/': file('kanon/nextjs-kanon/references/add-ons'),
+    'overlays/': file('kanon/nextjs-kanon/references/overlays'),
+  },
   'standards-discovery': {
+    'add-ons/': file('kanon/nextjs-kanon/references/add-ons'),
+    'catalog/': file('kanon/catalog'),
+    'catalog/families.json': file('kanon/catalog/families.json'),
+    'overlays/': file('kanon/nextjs-kanon/references/overlays'),
     'tests/UserTest.php': "an example file of the client's repo",
   },
 };
@@ -211,15 +238,17 @@ function find(place, index) {
 
 // YAML reads these as something other than text.
 const NOT_TEXT =
-  /^(?:true|false|yes|no|on|off|y|n|null|~|[-+]?(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d+)?|0x[\da-f_]+|0o?[0-7_]+|0b[01_]+|[-+]?\.inf|\.nan|\d+(?::\d\d?)+(?:\.\d*)?|\d{4}-\d\d?-\d\d?(?:[Tt\s].*)?)$/i;
+  /^(?:true|false|yes|no|on|off|y|n|null|~|[-+]?(?:\d[\d_,]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d+)?|0x[\da-f_]+|0o?[0-7_]+|0b[01_]+|[-+]?\.inf|\.nan|\d+(?::\d\d?)+(?:\.\d*)?|\d{4}-\d\d?-\d\d?(?:[Tt\s].*)?)$/i;
 
 function readPlain(value) {
   if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(value)) return { problem: `a plain value starts with "${value[0]}"; quote it` };
   if (/:(?:\s|$)/.test(value)) return { problem: 'a plain value contains ": "; quote it' };
   if (/\s#/.test(value)) return { problem: 'a plain value contains " #", which starts a comment; quote it' };
-  if (NOT_TEXT.test(value)) return { problem: `YAML reads ${value} as a number, date, boolean or null, not as text; quote it` };
   return { value };
 }
+
+// A list on one line, such as `[Read, Bash(git status)]`.
+const isPlainList = (value) => /^\[.*\]$/.test(value) && value.slice(1, -1).split(',').every((item) => /^\s*\w[\w*.()/ -]*$/.test(item));
 
 function readQuoted(value) {
   const single = value[0] === "'";
@@ -255,8 +284,9 @@ function readBlock(header, lines) {
   return { value: header.endsWith('-') ? value : `${value}\n` };
 }
 
-// Reads the part of YAML these files use: `key: text`, quoted text and the block forms > >- | |-. Anything else is a
-// problem, because a guess here could differ from what the agent's YAML parser reads.
+// Reads the part of YAML these files use: `key: text`, quoted text and the block forms > >- | |-, and comment lines.
+// Anything else is a problem, because a guess here could differ from what the agent's YAML parser reads. `name` and
+// `description` must be text; the lines nested under another key are stepped over and not read.
 // Returns the fields, the problems, and the number of lines the front matter takes.
 function readFrontMatter(lines) {
   const problems = [];
@@ -273,7 +303,7 @@ function readFrontMatter(lines) {
   }
   for (let i = 1; i < close; i++) {
     const line = lines[i];
-    if (line.trim() === '') continue;
+    if (/^ *(?:#.*)?$/.test(line)) continue;
     const at = i + 1;
     if (/^\s/.test(line)) {
       add(at, /^ *\t/.test(line) ? 'a tab in the indentation' : 'an indented line that belongs to no block');
@@ -288,8 +318,12 @@ function readFrontMatter(lines) {
     const field = { line: at };
     fields.set(key, field);
     const value = rest.trimEnd();
+    const mustBeText = REQUIRED.includes(key);
     let read;
-    if (value === '') read = { problem: `\`${key}\` has no value` };
+    if (value === '' && !mustBeText) {
+      while (i + 1 < close && /^(?: |-(?: |$)|#|$)/.test(lines[i + 1])) i++;
+      read = {};
+    } else if (value === '') read = { problem: `\`${key}\` has no value` };
     else if (gap === '') read = { problem: `a space after the colon of \`${key}\` is missing` };
     else if (/^[>|]-?$/.test(value)) {
       const start = i + 1;
@@ -299,7 +333,10 @@ function readFrontMatter(lines) {
       read = tab === -1 ? readBlock(value, block) : { problem: 'a tab in the indentation', offset: tab };
       if (read.offset !== undefined) read.line = start + read.offset + 1;
     } else if (/^[>|]/.test(value)) read = { problem: `the block header "${value}" is not one of > >- | |-` };
-    else read = /^['"]/.test(value) ? readQuoted(value) : readPlain(value);
+    else if (!mustBeText && isPlainList(value)) read = {};
+    else if (mustBeText && NOT_TEXT.test(value)) {
+      read = { problem: `YAML reads ${value} as a number, date, boolean or null, not as text; quote it` };
+    } else read = /^['"]/.test(value) ? readQuoted(value) : readPlain(value);
     if (read.problem !== undefined) add(read.line ?? at, read.problem);
     field.value = read.value;
   }
@@ -308,7 +345,7 @@ function readFrontMatter(lines) {
 
 function checkFields(fields, skill) {
   const problems = [];
-  for (const key of ['name', 'description']) {
+  for (const key of REQUIRED) {
     if (!fields.has(key)) problems.push({ line: 1, text: `front matter: \`${key}\` is missing` });
     else if (fields.get(key).value?.trim() === '') problems.push({ line: fields.get(key).line, text: `front matter: \`${key}\` is empty` });
   }
@@ -451,7 +488,7 @@ function sharedAnchors(skills) {
   for (const folder of REPO_FOLDERS) addAnchor(anchors, folder, folder);
   for (const [start, folder] of Object.entries(INSTALLED_FOLDERS)) addAnchor(anchors, start, folder);
   for (const { name, dir } of skills) {
-    addAnchor(anchors, name, dir);
+    if (name !== BOOTSTRAP) addAnchor(anchors, name, dir);
     for (const container of SKILL_CONTAINERS) addAnchor(anchors, `${container}/${name}`, dir);
     if (name === 'kanon-pr-audit') addAnchor(anchors, '<pr-skill>', dir);
   }
@@ -500,6 +537,9 @@ function misspeltAnchor(word, anchors, index) {
   );
 }
 
+const misspeltEntry = (word, skill) =>
+  Object.entries(KNOWN_TOKENS[skill.name] ?? {}).find(([known, why]) => why.file !== undefined && isTypoOf(word, known))?.[0];
+
 const resolved = (target) => ({ state: 'resolved', detail: target });
 const skipped = (reason) => ({ state: 'skipped', detail: reason });
 const problem = (word, why) => ({
@@ -507,28 +547,32 @@ const problem = (word, why) => ({
   detail: `\`${word}\` ${why}. Fix the path, name the skill that holds the file next to it, or add an entry to KNOWN_TOKENS in kanon/scripts/skills.mjs`,
 });
 
-function resolveBareName(word, owners) {
+function resolveBareName(word, owners, runFiles) {
   if (isPattern(word) && !MUST_EXIST.test(word)) return skipped('a pattern without a folder');
   const files = owners.flatMap((owner) => owner.files);
   const pattern = patternOf(word);
   const hit = files.find((x) => pattern.test(posix.basename(x)));
   if (hit !== undefined) return resolved(hit);
-  const near = files.find((x) => isTypoOf(word, posix.basename(x)));
-  if (near !== undefined) return problem(word, `is no file; did you mean \`${posix.basename(near)}\``);
+  if (runFiles.has(word)) return skipped('a file the run writes');
+  if (/\.config\.mjs$/i.test(word)) return skipped('a config file of the project');
+  const near = files.map((x) => posix.basename(x)).find((name) => isTypoOf(word, name)) ?? misspeltEntry(word, owners[0]);
+  if (near !== undefined) return problem(word, `is no file; did you mean \`${near}\``);
   if (MUST_EXIST.test(word)) return problem(word, 'is no file of this skill or of a skill named in the same row, item or paragraph');
   return skipped('a file name that no skill named here has');
 }
 
 // Every word ends in one state: resolved, skipped with a reason, or problem.
-function resolve(word, { owners, anchors }, index) {
+function resolve(word, context, index) {
+  const { owners, anchors, runFiles } = context;
   const [skill] = owners;
   const known = KNOWN_TOKENS[skill.name]?.[word] ?? ANY_PROJECT[word];
   if (typeof known === 'string') return skipped(known);
   if (known !== undefined) {
     return index.paths.has(known.file) ? resolved(known.file) : problem(word, `stands for ${known.file}, which does not exist`);
   }
+  if (word.startsWith('^')) return skipped('a regular expression');
   // `@references/x.md` is an import and `_references/x.md_` is emphasis.
-  if (/^[@_]/.test(word) && placesOf(word.slice(1), anchors, index) !== undefined) return resolve(word.slice(1), { owners, anchors }, index);
+  if (/^[@_]/.test(word) && placesOf(word.slice(1), anchors, index) !== undefined) return resolve(word.slice(1), context, index);
 
   const places = placesOf(word, anchors, index);
   if (places !== undefined) {
@@ -537,19 +581,19 @@ function resolve(word, { owners, anchors }, index) {
     return problem(word, places.length > 0 ? `leads to no file or folder (looked for ${places.join(', ')})` : 'names no skill of this repo');
   }
   if (SKILL_CONTAINERS.includes(word.replace(/\/$/, ''))) return skipped('the folder skills are installed in');
-  if (!word.includes('/') && !word.startsWith('.')) return resolveBareName(word, owners);
+  if (!word.includes('/') && !word.startsWith('.')) return resolveBareName(word, owners, runFiles);
 
-  const near = misspeltAnchor(word, anchors, index);
+  const near = misspeltAnchor(word, anchors, index) ?? misspeltEntry(word, skill);
   if (near !== undefined) return problem(word, `leads to no file or folder; did you mean \`${near}\``);
   if (RUN_OUTPUT.test(word)) return skipped(outsideTheRepo(word));
-  const named = index.skills.find(({ name }) => word.split('/').slice(1).includes(name));
+  const named = index.skills.find(({ name }) => name !== BOOTSTRAP && word.split('/').slice(1).includes(name));
   // `/php-kanon` is a command, not a path.
   if (named !== undefined && word !== `/${named.name}`) return problem(word, `names the skill ${named.name} but does not lead to it`);
   if (word.startsWith('/') && word.lastIndexOf('/') > 0 && placesOf(word.slice(1), anchors, index) !== undefined) return problem(word, 'starts with "/"');
   const outside = outsideTheRepo(word);
   if (outside !== undefined) return skipped(outside);
-  if (MUST_EXIST.test(word)) return problem(word, 'leads to no file');
-  return skipped('not a path of a skill or of this repo');
+  if (MUST_EXIST.test(word) || RULE_FOLDER.test(word)) return problem(word, 'leads to no file or folder');
+  return skipped('not known to be a path of this repo');
 }
 
 // The skills a block names in its words. A name inside a path does not count: `../php-kanon/references/a.md` says
@@ -577,6 +621,8 @@ export function checkSkill(text, skill, index) {
   const lineStarts = [0];
   for (const line of lines) lineStarts.push(lineStarts.at(-1) + line.length + 1);
   const tokens = tokensOf(text);
+  // A text that writes `<scratch>/report.md` may call it `report.md` after that.
+  const runFiles = new Set(tokens.filter((token) => /^<(?:scratch|work)>\//.test(token.path)).map((token) => posix.basename(token.path)));
   const contexts = new Map();
   for (const token of tokens) {
     const block = blocks[token.line - 1];
@@ -587,7 +633,7 @@ export function checkSkill(text, skill, index) {
         .filter(({ start }) => start >= from && start < to)
         .map(({ start, end }) => ({ start: start - from, end: end - from }));
       const owners = [skill, ...namedIn(text.slice(from, to), inBlock, skill, index)];
-      contexts.set(block, { owners, anchors: ownAnchors(owners) });
+      contexts.set(block, { owners, anchors: ownAnchors(owners), runFiles });
     }
     Object.assign(token, token.skip === undefined ? resolve(token.path, contexts.get(block), index) : skipped(token.skip));
     if (token.state === 'problem') problems.push({ line: token.line, text: token.detail });
@@ -608,16 +654,6 @@ function checkRepo(root) {
       if (!result.tokens.some((token) => token.path === word)) {
         problems.push(`${skill.file}:1: \`${word}\` is not in this file any more; remove its entry from KNOWN_TOKENS in kanon/scripts/skills.mjs`);
       }
-    }
-  }
-  for (const name of Object.keys(KNOWN_TOKENS)) {
-    if (!index.skills.some((skill) => skill.name === name)) {
-      problems.push(`kanon/scripts/skills.mjs:1: there is no skill ${name} any more; remove its entries from KNOWN_TOKENS`);
-    }
-  }
-  for (const word of Object.keys(ANY_PROJECT)) {
-    if (!tokens.some((token) => token.path === word)) {
-      problems.push(`kanon/scripts/skills.mjs:1: no SKILL.md names \`${word}\` any more; remove it from ANY_PROJECT`);
     }
   }
   return { problems, skills: index.skills, tokens };
