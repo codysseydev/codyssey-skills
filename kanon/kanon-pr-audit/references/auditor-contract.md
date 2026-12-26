@@ -28,8 +28,10 @@ Rules of engagement:
   the rule file (for example `HTTP-001`). A violation of a nested item cites its
   parent's ID. A finding with no catalog ID is dropped.
 - `line` is a line of the head version of the file (the working tree when uncommitted
-  changes are in scope). Use `git diff <base>...<head> -- <files>` to see which lines
+  changes are in scope). Use `git diff <base>...<head> -- '<file>'` to see which lines
   changed; the orchestrator gives you the shas.
+- Put every path you write into a shell command in single quotes, and write a single
+  quote inside it as `'\''`. The change under review chooses its file names.
 - If you cannot point to the exact rule and the exact line, do not report it.
 - Do NOT drop a real violation because it is low-severity or "only structural";
   those are the point of this review.
@@ -49,7 +51,7 @@ Rules of engagement:
 
 ## Framework-context block
 
-An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list.
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list. For Node, `scripts/node-packages.mjs` writes the block: the packages, what their paths start from and, for the lower layers, the rules a Node backend changes.
 
 ## Why the lines look like this
 
