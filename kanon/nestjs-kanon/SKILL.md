@@ -143,15 +143,15 @@ column is a summary in this pack's words.
 
 | item | upstream says | status | overriding pack rule | how the pack reads it |
 |---|---|---|---|---|
-| 8 | a service throws Nest HTTP exceptions such as `NotFoundException` | overridden (owner decision 2026-12-19) | error mapping at the HTTP edge: `node-http.md` (NHTTP, #277), Nest form in `nestjs-http.md` (NESTHTTP, #285) | a service or handler throws a domain error; an exception filter at the HTTP edge maps it to a status code |
-| 12 | to read the table of another feature, register its repository in your own module with `TypeOrmModule.forFeature` instead of importing that feature's module | overridden (owner decision 2026-12-09) | Nest pillar 2 and strict module isolation (`node-kanon` pillar 3); `nestjs-persistence.md` (NESTPERS, #286) | only the module that owns an entity registers it; another module calls the owner's exported facade |
-| 23 | an interface and an injection token only where a second implementation or a test seam exists | overridden (owner decision 2026-12-19) | dependency injection over globals (`node-kanon` pillar 4); `node-isolation.md` (NISO, #276), Nest form in `nestjs-modules.md` (NESTMOD, #283) | a dependency is injected as a contract: an interface and its token |
+| 8 | a service throws Nest HTTP exceptions such as `NotFoundException` | overridden (owner decision 2026-12-19) | error mapping at the HTTP edge: NHTTP-008, Nest form NESTHTTP-009 and NESTHTTP-010 | a service or handler throws a domain error; an exception filter at the HTTP edge maps it to a status code |
+| 12 | to read the table of another feature, register its repository in your own module with `TypeOrmModule.forFeature` instead of importing that feature's module | overridden (owner decision 2026-12-09) | Nest pillar 2 and strict module isolation (`node-kanon` pillar 3); NISO-004, Nest form NESTMOD-003; `nestjs-persistence.md` (NESTPERS, #286) | only the module that owns an entity registers it; another module calls the owner's exported facade |
+| 23 | an interface and an injection token only where a second implementation or a test seam exists | overridden (owner decision 2026-12-19) | dependency injection over globals (`node-kanon` pillar 4); NISO-010, Nest form NESTMOD-005 | a dependency is injected as a contract: a `type` and its token |
 | 26 | Nest file names, with the unit test next to the code (`notes.service.spec.ts`) | overridden (owner decision 2026-12-19) | test placement from TYPES-017 in `nextjs-kanon`, the source of the idea; Nest form in `nestjs-testing.md` (NESTTEST, #287) | a unit test lives in a `tests/` folder next to the code it covers, not as a `.spec.ts` file beside it; the other Nest file names are not overridden |
 | 33 | instrument the app with NestJS Observe from the first day | dropped (owner decision 2026-12-19) | none | the canon does not require a hosted product; the pack neither requires nor forbids it |
-| 40 | no command and query split, layered ports and adapters, or repositories over repositories in a small app | overridden (owner decision 2026-12-09) | command and query handlers (`node-kanon` pillar 2); `node-architecture.md` (NARCH, #275), Nest form in `nestjs-handlers.md` (NESTHAND, #284) | every use case is a command or query handler, registered as a provider, from the first slice |
+| 40 | no command and query split, layered ports and adapters, or repositories over repositories in a small app | overridden (owner decision 2026-12-09) | command and query handlers (`node-kanon` pillar 2); NARCH-003, Nest form NESTHAND-001 | every use case is a command or query handler, registered as a provider, from the first slice |
 
-The rows name a file and its planned prefix, not a rule id: the rule issues assign the
-ids. Each rule issue puts its id in the row when it writes the rule.
+A row that names a file and its planned prefix waits for its rule issue, which puts the id
+in the row when it writes the rule.
 
 ## Clash list, pack-internal
 
@@ -159,8 +159,10 @@ Rules of a lower layer that do not hold as written in a Nest app, and what repla
 
 | lower rule | why it does not hold in Nest | Nest rule |
 |---|---|---|
-| `import type` for type-only imports (`node-kanon` fixed stack, Modules; TSTOOL-011 in `typescript-kanon`) | the class of an injected dependency is read at runtime from the emitted `design:paramtypes` metadata; `import type` erases the import, so the injection fails | a class that is injected keeps a value import; written in `nestjs-tooling.md` (NESTTOOL, #288) |
+| `import type` for type-only imports (`node-kanon` fixed stack, Modules; TSTOOL-011 in `typescript-kanon`) | the class of an injected dependency is read at runtime from the emitted `design:paramtypes` metadata; `import type` erases the import, so the injection fails | NESTMOD-006: a class that is injected keeps a value import. The lint setting follows in `nestjs-tooling.md` (NESTTOOL, #288) |
 | `erasableSyntaxOnly` (`node-kanon` fixed stack, Modules) | constructor parameter properties (`constructor(private readonly notes: NotesService)`) are not erasable syntax (https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html), and Node type stripping does not transform decorators (https://nodejs.org/api/typescript.html) | overridden (owner decision 2026-12-09): parameter properties and decorator metadata are the named exception, and Nest code is built by `tsc` or SWC; written in `nestjs-tooling.md` (NESTTOOL, #288) |
+| a constructor parameter typed as a contract alone (NISO-010) | Nest finds the provider by a run-time value, and a `type` has none | NESTMOD-005: the contract's token in `@Inject()`; a handler of the same module is injected by its class; `new Logger(...)` is allowed in a field |
+| 400 for a required body that is empty (NHTTP-009) | the JSON parser turns an empty body into `{}` before the pipe sees it | NESTHTTP-009: an empty body answers 422 |
 
 ## Companions
 
@@ -171,5 +173,6 @@ Rules of a lower layer that do not hold as written in a Nest app, and what repla
 
 ## Status
 
-The six reference files hold their scope and section headings. The rule entries come
-from #283 to #288; until then the files have none.
+`nestjs-modules.md`, `nestjs-handlers.md` and `nestjs-http.md` hold their rules.
+`nestjs-persistence.md`, `nestjs-testing.md` and `nestjs-tooling.md` hold scope and section
+headings until #286, #287 and #288 add the rules.
