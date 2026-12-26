@@ -40,7 +40,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 - `NTOOL-003` **The package is an ES module.** `package.json` sets `"type": "module"`, and the code uses `import` and `export`, never `require` or `module.exports`. **MUST**.
   - Why: `module.exports = { total }` in a `.ts` file passes `tsc` and Vitest and stops Node with a `ReferenceError`.
-  - Check: Oxlint `import/no-commonjs` reports `module.exports` and a top-level `require`. Oxlint `typescript/no-require-imports` reports a `require(...)` call anywhere, also inside a function or an `if`. Neither rule reports `require.resolve` or `createRequire`. With `verbatimModuleSyntax` on, `tsc` reports a missing `"type": "module"` (TS1287 on an export, TS1295 on an import of a value).
+  - Check: Oxlint `import/no-commonjs` reports `module.exports` and a top-level `require`. Oxlint `typescript/no-require-imports` reports a `require(...)` call anywhere, also inside a function or an `if`. Neither rule reports `require.resolve` or `createRequire`. With `verbatimModuleSyntax` on, `tsc` reports a missing `"type": "module"` (TS1287 on `export const`, TS1295 on most other imports and exports).
   - Source: Node.js, Modules: Packages, "type" https://nodejs.org/api/packages.html#type
   - From: new
 - `NTOOL-004` **Node runs the source.** The app starts with `node src/main.ts`, and with `node --watch src/main.ts` in development. There is no build step, and no `tsx`, `ts-node` or `nodemon`. A package that ends up copied under `node_modules`, published to npm or deployed with `pnpm deploy`, is built, because Node strips no types there. `nestjs-kanon` differs: Node cannot run decorators, so a Nest app is built first. **SHOULD**.
@@ -55,9 +55,9 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Lint and format
 
-- `NTOOL-006` **`.oxlintrc.json` turns on every Oxlint rule the canon names.** The `correctness` category is an error. A rule that `correctness` lacks is listed under `rules` when a `Check:` line or `guard-rows.md` names it, in this pack or in `typescript-kanon`. `plugins` lists `typescript`, `unicorn`, `oxc`, `import` and `vitest`, because the list replaces Oxlint's default, and `node` only when a rule needs it. `options.denyWarnings` makes a warning fail the run (TSTOOL-002). ESLint is not installed. **MUST**.
+- `NTOOL-006` **`.oxlintrc.json` turns on every Oxlint rule the canon names.** `oxlint --print-config` lists every Oxlint rule that a `Check:` line or `guard-rows.md` names, in this pack or in `typescript-kanon`, as `deny`, with the options and overrides given there. The `correctness` category is an error, and any other rule, and any rule with an option, goes under `rules`. `plugins` lists `typescript`, `unicorn`, `oxc`, `import`, `node` and `vitest`, because the list replaces Oxlint's default. `options.denyWarnings` makes a warning fail the run (TSTOOL-002). ESLint is not installed. **MUST**.
   - Why: Oxlint skips a rule whose plugin is not listed and prints nothing. With `unicorn` missing, `unicorn/no-array-sort` under `rules` lets `return names.sort()` pass with exit 0.
-  - Check: No gate checks this. In review, run `oxlint --print-config`. It lists the configured rules, and a rule whose plugin is missing is absent. A type-aware rule is listed even when `typeAware` is off.
+  - Check: no gate checks this. Review compares the output of `oxlint --print-config`. A rule whose plugin is missing is absent, and a type-aware rule is listed even when `typeAware` is off.
   - Source: Oxlint, Plugins https://oxc.rs/docs/guide/usage/linter/plugins.html
   - From: new
 - `NTOOL-007` **Type-aware linting is on wherever Oxlint runs.** `.oxlintrc.json` sets `options.typeAware` to `true`, so the editor, the local run and CI agree, and `oxlint-tsgolint` is a dev dependency. **MUST**.
@@ -132,12 +132,12 @@ The files below hold the settings that the rules above name, for a new project. 
 }
 ```
 
-`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on. The rules named in `guard-rows.md` and in the other files of this pack are added to it. `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
+`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. The rules named in `guard-rows.md` and in the other files of this pack are added to it with their options and overrides. `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
 
 ```json
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc", "import", "vitest"],
+  "plugins": ["typescript", "unicorn", "oxc", "import", "node", "vitest"],
   "categories": { "correctness": "error" },
   "options": {
     "typeAware": true,
@@ -158,8 +158,8 @@ The files below hold the settings that the rules above name, for a new project. 
         "toBeFalsy": "Assert the exact value."
       }
     ],
-    "unicorn/no-array-sort": "error",
-    "unicorn/no-array-reverse": "error",
+    "unicorn/no-array-sort": ["error", { "allowExpressionStatement": false }],
+    "unicorn/no-array-reverse": ["error", { "allowExpressionStatement": false }],
     "import/no-commonjs": "error",
     "typescript/no-require-imports": "error"
   },
