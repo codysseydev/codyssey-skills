@@ -252,11 +252,11 @@ guardRow({
 });
 ```
 
-Misses: a package that is not in `DATABASE_PACKAGES`, such as the drivers `mssql` and `mariadb`, `@prisma/adapter-pg` or an npm alias. A generated client imported by a relative path, and an ORM type that a persistence file re-exports: the next row reports both when the imported file sits in `persistence/`. A migration or a tool config outside `src/`, which the row does not scan.
+Misses: a package that is not in `DATABASE_PACKAGES`, such as the drivers `mssql` and `mariadb`, `@prisma/adapter-pg` or an npm alias. A generated client imported by a relative path, and an ORM type that a persistence file re-exports: the next row reports both when the imported file sits in `persistence/`. A migration or a tool config outside `src/`, which the row does not scan. A handler file placed inside `persistence/`. A database handle passed in under a hand-written type. It also reports a test or test helper under `src/` that imports a driver outside the folder, and a database options type imported in `src/config/`.
 
 ## Persistence files are imported by the wiring only
 
-NPERS-002 in `node-persistence.md`: what the ORM returns stays in `persistence/`. A file outside the folder imports nothing from it, types included, because an imported entity or row type is how the ORM leaks. The entry point `src/main.ts` is exempt: it builds the repositories and passes them to the handlers. A persistence file may import another one. The `index.ts` of a module is not exempt, so a module cannot export its entities.
+NPERS-002 in `node-persistence.md`: what the ORM returns stays in `persistence/`. A file outside the folder imports nothing from it, types included, because an imported entity or row type is how the ORM leaks. The file that wires the app is exempt: it builds the repositories and passes them to the handlers. The row lists both `src/app.ts` and `src/main.ts` until #276 settles which one wires the app. Then the other is removed. The entry file of a second process, such as `src/worker.ts`, calls the wiring file and is not exempt. A persistence file may import another one. The `index.ts` of a module is not exempt, so a module cannot export its entities.
 
 In a Nest app the module files do the wiring: they list the repositories as providers. The row exempts `src/app.module.ts` and a `*.module.*` file at the root of a module. The `.module` suffix is provisional until #283.
 
@@ -266,14 +266,20 @@ The row matches a specifier with a folder named `persistence`: `../persistence/x
 guardRow({
   id: 'NPERS-002',
   files: SOURCE,
-  except: [...PERSISTENCE_FILES, 'src/main.ts', 'src/app.module.ts', 'src/modules/*/*.module.*'],
+  except: [
+    ...PERSISTENCE_FILES,
+    'src/app.ts',
+    'src/main.ts',
+    'src/app.module.ts',
+    'src/modules/*/*.module.*',
+  ],
   pattern: importOf('(?:[^\'"`]*[/#@~])?persistence(?:/[^\'"`]*)?'),
   allowlist: [],
-  fix: 'Import the repository contract, and build the class from persistence/ in src/main.ts (in a Nest app, in the module file).',
+  fix: 'Import the repository contract, and build the class from persistence/ in the file that wires the app (in a Nest app, the module file).',
 });
 ```
 
-Misses: a repository in `persistence/` whose inferred return type is a row. An alias that hides the folder (`#db/order.repository.js`). `src/main.ts` or a Nest module file that passes a row on. `vi.mock` with a string. It also reports a repository test under `src/` that sits outside `persistence/`: put the test in the folder. It also reports an npm package with `persistence` as a segment of the specifier, such as `@acme/persistence`.
+Misses: a repository in `persistence/` whose inferred return type is a row. An alias that hides the folder (`#db/order.repository.js`), and a folder spelled `Persistence`. A wiring file that passes a row on. `vi.mock` with a string. It also reports a repository test under `src/` that sits outside `persistence/`: put the test in the folder. It also reports an npm package with `persistence` as a segment of the specifier, such as `@acme/persistence`.
 
 ## Tests run on Vitest
 
