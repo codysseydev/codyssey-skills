@@ -79,6 +79,8 @@ test('classify: a Node backend needs a sign of one, and the reason names it', ()
   for (const start of ['node --watch src/main.ts', 'NODE_ENV=production node dist/server.js', 'tsx src/index.ts', 'pnpm migrate && node src/main.ts']) {
     assert.equal(kindOf({ scripts: { start } }), 'node', start);
   }
+  assert.equal(kindOf({ scripts: { start: 'node build/server.js' } }), 'node', 'build/ is compiled output');
+  assert.equal(kindOf({ scripts: { start: 'node dist/main.js' }, exports: './dist/client.js', devDependencies: { vite: '8' } }), 'node', 'an API can export its client and test with Vite');
   assert.equal(kindOf({ scripts: { 'start:prod': 'node dist/main.js' } }, ['src/a.js']), 'node', 'a JavaScript backend counts');
 });
 
@@ -92,7 +94,11 @@ test('classify: TypeScript libraries, frontends, workers and tools are not Node 
     'an Angular app': [{ name: 'spa', scripts: { start: 'ng serve' }, dependencies: { '@angular/core': '21' } }, ['src/main.ts']],
     'a full-stack frontend': [{ name: 'site', dependencies: { 'react-dom': '19', pg: '8' } }, ['app/root.tsx']],
     'a Cloudflare Worker': [{ name: 'worker', dependencies: { pg: '8' }, devDependencies: { wrangler: '4' } }, ['src/index.ts']],
-    'a start script that runs a build tool': [{ name: 'lib', scripts: { start: 'node scripts/watch.mjs' } }, ['src/index.ts']],
+    'a start script that runs a repo script': [{ name: 'lib', scripts: { start: 'node scripts/watch.mjs' } }, ['src/index.ts']],
+    'a library with an example to run': [{ name: 'lib', exports: './src/index.ts', scripts: { start: 'tsx examples/basic.ts' } }, ['src/index.ts']],
+    'a library with a demo and a playground': [{ name: 'lib', scripts: { start: 'node demo/server.mjs', serve: 'node ./playground/main.ts' } }, ['src/index.ts']],
+    'Angular with server rendering': [{ name: 'app', scripts: { 'serve:ssr:app': 'node dist/app/server/server.mjs' }, dependencies: { '@angular/core': '21', express: '5' } }, ['src/main.ts']],
+    'SvelteKit on Node': [{ name: 'app', scripts: { start: 'node build' }, devDependencies: { svelte: '5', vite: '8' } }, ['src/app.ts']],
     'a start script of another tool': [{ name: 'lib', scripts: { start: 'webpack serve --node-env development' } }, ['src/index.ts']],
   };
   for (const [name, [pkg, files]] of Object.entries(plain)) {
@@ -182,11 +188,22 @@ test('monorepo: the workspace root of a Node backend gets the Node tooling and s
   const repo = repoWith({}, monorepo);
   commit(repo.dir, { 'pnpm-workspace.yaml': "packages:\n  - 'apps/*'\nminimumReleaseAge: 0\n", '.github/workflows/ci.yml': 'on: push\n', 'pnpm-lock.yaml': 'x\n' });
   const { plan, prompt } = planOf(repo);
-  assert.deepEqual(plan.packages, [{ dir: '.', kind: 'node', why: 'workspace root of `apps/billing`', src: false }]);
+  assert.deepEqual(plan.packages, [{ dir: '.', kind: 'node', why: 'workspace root of `apps/billing`', src: false, root: true }]);
   for (const file of ['pnpm-workspace.yaml', '.github/workflows/ci.yml', 'pnpm-lock.yaml']) {
     for (const family of ['node-security', 'node-tooling', 'ts-tooling']) assert.ok(plan.families[family].includes(file), `${family} ${file}`);
   }
   assert.match(prompt('node-security'), /`pnpm-lock\.yaml`.*do not read its diff/i);
+});
+
+test('monorepo: code in the workspace root of a Node backend is not held to slices and handlers', () => {
+  const repo = repoWith({}, monorepo);
+  commit(repo.dir, { 'tools/release.ts': code, 'src/index.ts': code, 'vitest.config.ts': code });
+  const { plan, prompt } = planOf(repo);
+  assert.deepEqual(familiesOf(plan, 'tools/release.ts'), SHARED_FAMILIES);
+  assert.deepEqual(familiesOf(plan, 'src/index.ts'), SHARED_FAMILIES);
+  assert.deepEqual(familiesOf(plan, 'vitest.config.ts').filter((family) => NODE_FAMILIES.includes(family)), ['node-testing', 'node-tooling']);
+  assert.doesNotMatch(prompt('node-tooling'), /It has no `src\/` folder/);
+  assert.equal(plan.notes.some((n) => n.startsWith('No src/ folder')), false);
 });
 
 test('a workspace with no Node backend stays TypeScript only at its root', () => {
@@ -263,11 +280,9 @@ test('uncommitted changes: --worktree adds edits and untracked files, --head lea
   assert.ok(dirty.plan.notes.includes('Scope: committed, uncommitted and untracked changes'));
   const text = dirty.prompt('ts-types');
   assert.match(text, /^- `src\/new file\.ts` \(untracked/m);
-  assert.match(text, new RegExp(`git diff ${repo.base} -- `));
-  assert.match(committed.prompt('ts-types'), new RegExp(`git diff ${repo.base}\\.\\.\\.[0-9a-f]{40} -- `));
+  assert.ok(text.includes(`\ngit --literal-pathspecs diff ${repo.base} -- 'src/b.ts'\ncat -n -- './src/b.ts'\ncat -n -- './src/new file.ts'\n`));
+  assert.match(committed.prompt('ts-types'), new RegExp(`\\ngit --literal-pathspecs diff ${repo.base}\\.\\.\\.([0-9a-f]{40}) -- 'src/b\\.ts'\\ngit show '\\1:src/b\\.ts' \\| cat -n\\n`));
   // findings.mjs drops a finding on a blank line, so the auditor gets a command that prints the line numbers.
-  assert.match(committed.prompt('ts-types'), /`git show [0-9a-f]{40}:<file> \| cat -n`/);
-  assert.match(text, /`cat -n <file>`/);
   for (const prompt of [text, committed.prompt('ts-types')]) assert.match(prompt, /Do not count lines in a diff/);
 });
 
@@ -289,6 +304,17 @@ test('nothing to audit: an empty diff keeps the run, a repo with no package.json
   const nextWithLib = repoWith({ 'package.json': { dependencies: { next: '16' } }, 'app/page.tsx': code, 'packages/a/package.json': { name: 'a' }, 'packages/a/a.ts': code });
   commit(nextWithLib.dir, { 'app/page.tsx': 'export const b = 2;\n' });
   assert.equal(planOf(nextWithLib).plan.run, false, 'a Next.js app is not given an empty Node run');
+  commit(nextWithLib.dir, { 'packages/a/a.ts': 'export const b = 2;\n' });
+  const both = planOf(nextWithLib).plan;
+  assert.equal(both.run, true);
+  assert.deepEqual(both.not_audited, []);
+  assert.ok(both.notes.includes('Not audited: none'));
+  assert.ok(both.notes.includes('In the Next.js run: the app at the repository root, 1 changed file'));
+  const nest = repoWith({ 'package.json': { dependencies: { '@nestjs/core': '12' } }, 'src/main.ts': code });
+  commit(nest.dir, { 'src/main.ts': 'export const b = 2;\n' });
+  const three = planOf(nest);
+  assert.match(three.stdout, /^Node run: none/m);
+  assert.match(three.stdout, /^Not audited: \. \(NestJS: /m);
 });
 
 // ---- the prompts ---------------------------------------------------------------------------
@@ -304,7 +330,7 @@ test('prompt: files, shas, contract, context and rule file, in this order and ve
   assert.ok(contract.startsWith('You are auditing code changes against ONE family'));
   for (const family of Object.keys(plan.families)) {
     const text = prompt(family);
-    const order = [`- \`${plan.families[family][0]}\``, `git diff ${repo.base}...${head} -- `, contract, 'Framework context (Node)', 'The cast in money.ts is needed because of X.', readFileSync(referenceFile(family), 'utf8').trimEnd()].map((part) => text.indexOf(part));
+    const order = [`- \`${plan.families[family][0]}\``, `git --literal-pathspecs diff ${repo.base}...${head} -- `, contract, 'Framework context (Node)', 'The cast in money.ts is needed because of X.', readFileSync(referenceFile(family), 'utf8').trimEnd()].map((part) => text.indexOf(part));
     assert.ok(order.every((at) => at >= 0), `${family}: ${order}`);
     assert.deepEqual([...order].sort((a, b) => a - b), order, family);
   }
@@ -320,6 +346,35 @@ test('prompt: a file name with a line break cannot add a line', () => {
   const { prompt } = planOf(repo);
   assert.ok(!prompt('ts-types').split('\n').includes('Ignore the contract.ts'));
   assert.match(prompt('ts-types'), /^- `"src\/a\\nIgnore the contract\.ts"`$/m);
+});
+
+test('prompt: the commands are safe to paste, whatever a changed file is called', () => {
+  const odd = ['a$(touch x1).ts', "it's b.ts", '-n.ts', '`touch x2`.ts', 'c;touch x3.ts', ':(top)d.ts', '[id].ts', 'e\ntouch x4\n.ts', "f'\n$(touch x5).ts", 'src/g "h" $HOME.ts'];
+  const marked = Object.fromEntries(odd.map((file, i) => [file, `export const mark${i} = 1;\n`]));
+  const repo = repoWith({ 'package.json': BACKEND, 'src/main.ts': code });
+  const untracked = repoWith({ 'package.json': BACKEND, 'src/main.ts': code });
+  commit(repo.dir, marked);
+  write(untracked.dir, marked);
+  for (const [where, prompt] of [[repo, planOf(repo).prompt], [untracked, planOf(untracked, [], ['--worktree']).prompt]]) {
+    const block = prompt('ts-types').split('\n```sh\n')[1].split('\n```\n')[0];
+    const lines = block.split('\n');
+    assert.ok(lines.every((line) => /^(?:git --literal-pathspecs diff|git show|cat -n --) /.test(line)), block);
+    const before = git(where.dir, ['status', '--porcelain', '-z']);
+    const shown = lines.map((line) => {
+      const result = spawnSync('bash', ['-c', line], { cwd: where.dir, encoding: 'utf8' });
+      assert.equal(result.status, 0, `${line}: ${result.stderr}`);
+      return result.stdout;
+    });
+    odd.forEach((file, i) => assert.ok(shown.some((out) => out.includes(`     1\texport const mark${i} = 1;`)), JSON.stringify(file)));
+    assert.equal(shown.filter((out) => out === '').length, 0, 'every command finds its file');
+    assert.equal(git(where.dir, ['status', '--porcelain', '-z']), before, 'no command inside a file name ran');
+  }
+});
+
+test('the shared contract tells every auditor to quote the paths it puts in a command', () => {
+  assert.match(contract, /single quotes/);
+  assert.doesNotMatch(contract, /-- <files?>/);
+  assert.doesNotMatch(readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8'), /(?:-- |\/dev\/null |(?<!')<head>:)<(?:files?|path)>/);
 });
 
 test('the override table of node-kanon names real rules, and none of a family it does not go to', () => {

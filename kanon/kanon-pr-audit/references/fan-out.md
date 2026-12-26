@@ -5,7 +5,7 @@ One auditor per applicable family, all spawned in parallel (single message, mult
 Give each auditor these parts. This is the prompt order:
 
 1. the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read);
-2. the base and head shas, and the instruction to read `git diff <base>...<head> -- <files>` (or `git diff <base> -- <files>` when uncommitted changes are in scope) to see which lines changed. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
+2. the base and head shas, and the instruction to read `git diff <base>...<head> -- '<file>'` (or `git diff <base> -- '<file>'` when uncommitted changes are in scope) to see which lines changed. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
 3. the contract in `auditor-contract.md`, verbatim;
 4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it;
 5. the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief.
@@ -60,7 +60,7 @@ A repo whose `composer.json` requires neither `laravel/framework` nor `symfony/f
 
 A repo whose root `package.json` has `next` as a dependency and which has no `composer.json` (SKILL.md step 2 asks the user when it has both). One auditor per rule file. The family name is the file name without `.md`.
 
-Run every `git` and `gh` command of the audit from the repo root. Open each shell call with `cd "$(git rev-parse --show-toplevel)"`, because a `cd` does not carry to the next call, and from a subfolder `git ls-files --others` lists only that subfolder and `git diff <base> -- <file>` with the root-relative names that `--name-only` prints shows nothing.
+Run every `git` and `gh` command of the audit from the repo root. Open each shell call with `cd "$(git rev-parse --show-toplevel)"`, and put every path in single quotes, with a single quote inside it written as `'\''`, because the change under review chooses its file names. The `cd` is needed because it does not carry to the next call, and from a subfolder `git ls-files --others` lists only that subfolder and `git diff <base> -- '<file>'` with the root-relative names that `--name-only` prints shows nothing.
 
 ### Scope
 
@@ -85,7 +85,7 @@ git status --porcelain
 - **A dirty tree**: `git diff --name-only --diff-filter=d <base> -- <ignores>` (two dots) lists committed and working-tree changes together, and `git ls-files --others --exclude-standard -- <ignores>` adds untracked files, which it does not list. When a PR is named, leave uncommitted and untracked changes out (they are not part of the PR) and say so in the `Scope` note.
 - **A named base**: `<base>` is `git merge-base HEAD <named>`, so the two-dot diff never shows the named base's own later changes reversed.
 - **A named PR**: run `gh pr view <n> --json headRefOid,baseRefName,body`. If `git rev-parse HEAD` is not `headRefOid`, stop and tell the user: "PR #<n> is not checked out. Run `gh pr checkout <n>` first." Detection and every auditor read files at the audited head, so the audit never runs against another checkout. The base is `git merge-base HEAD origin/<baseRefName>`; if that ref is missing, stop and tell the user to run `git fetch origin <baseRefName>`. Keep the PR `body`: every auditor gets it as a source of written justifications.
-- **Hunks per file**: `<file>` is a path from the repo root. Auditors read `git diff <base>...HEAD -- <file>` (committed changes only), `git diff <base> -- <file>` (uncommitted changes in scope) or, for an untracked file, which is all added lines, `git diff --no-index /dev/null <file>` (exit 1 means it printed a diff).
+- **Hunks per file**: `<file>` is a path from the repo root. Auditors read `git diff <base>...HEAD -- '<file>'` (committed changes only), `git diff <base> -- '<file>'` (uncommitted changes in scope) or, for an untracked file, which is all added lines, `git diff --no-index -- /dev/null '<file>'` (exit 1 means it printed a diff).
 - **An empty diff**, after the ignores, is handled as SKILL.md step 1 says: `--families none` and an empty input file.
 
 ### Rule files
@@ -128,7 +128,7 @@ The Next.js `--note` lines (below) name the add-ons and overlay that applied, ea
 
 ### Stack facts and conditions
 
-Read two stack facts from `next.config.*` at the audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path relative to the current folder, which is the repo root only because the call opens with the `cd`; `git show <head>:<path>` reads it, or the working-tree file when uncommitted changes are in scope):
+Read two stack facts from `next.config.*` at the audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path relative to the current folder, which is the repo root only because the call opens with the `cd`; `git show '<head>:<path>'` reads it, or the working-tree file when uncommitted changes are in scope):
 
 - **Cache Components** is on only when `cacheComponents` is set to `true`; otherwise off.
 - **React Compiler** is on only when `reactCompiler` is set (to `true` or an options object); otherwise off.
@@ -224,13 +224,13 @@ Each changed file belongs to the nearest folder above it that has a `package.jso
 
 The signs of a Node backend, each named in the header when it decides:
 
-- a `start` or `serve` script (`start:prod` too) that runs Node on something outside `scripts/`, `tools/` and `build/`;
+- a `start` or `serve` script (`start:prod` too) that runs Node on something that is not a repo script, an example, a demo or a playground;
 - a server, queue or database package in `dependencies`, such as `fastify`, `bullmq` or `pg` (the list is in the script);
 - `src/main.ts`, `src/server.ts` or `src/worker.ts`.
 
-The last two do not count for a package that is a library (its `package.json` has `exports`, `types`, `files` or `peerDependencies`, for example) or that is built for another runtime (`react-dom`, `vite`, `wrangler`, an `index.html`). So a TypeScript library that wraps a database driver is not held to slices and handlers. `--node <package folder>` makes such a package a Node backend.
+None of them counts for a frontend (`react-dom`, `svelte`, `@angular/core` and the like), also when a Node server renders its pages. The last two do not count for a package that is a library (its `package.json` has `exports`, `types`, `files` or `peerDependencies`, for example) or that is built for another runtime (`vite`, `wrangler`, an `index.html`). So a TypeScript library that wraps a database driver is not held to slices and handlers. `--node <package folder>` makes such a package a Node backend.
 
-The root of a workspace (`workspaces`, or a `pnpm-workspace.yaml`) with a Node backend below it counts as a Node backend too, for its lockfile, CI and config files.
+The root of a workspace (`workspaces`, or a `pnpm-workspace.yaml`) with a Node backend below it counts as a Node backend too, for its lockfile, CI and config files: the `src/` globs of the `node-*` families are left out there.
 
 ### Routes
 
@@ -256,7 +256,7 @@ Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `bu
 
 ### Spawn
 
-The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`: the changed files, the shas, the contract verbatim, the framework context, the PR description when there is one, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 13 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
+The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`: the changed files, the shas, the commands that show each file with its path quoted for the shell, the contract verbatim, the framework context, the PR description when there is one, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 13 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
 
 ```
 Read <scratch>/node/prompts/<family>.md from the first line to the last, in parts if it

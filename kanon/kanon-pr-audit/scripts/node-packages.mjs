@@ -33,14 +33,16 @@ const BACKEND_PACKAGES = [
   'bullmq', 'pg-boss', 'amqplib', 'kafkajs',
   'pg', 'postgres', 'mysql2', 'mssql', 'better-sqlite3', 'mongodb', 'mongoose', 'ioredis', 'redis', 'typeorm', 'sequelize', 'knex', '@prisma/client',
 ];
-// Code for a browser or for a runtime that is not Node, whatever else the package lists.
-const OTHER_RUNTIMES = ['react-dom', 'preact', 'svelte', 'solid-js', '@angular/core', 'astro', 'vite', 'wrangler'];
+// A frontend stays one when a Node server renders its pages, so these also outweigh a `start` script.
+const FRONTENDS = ['react-dom', 'preact', 'svelte', 'solid-js', '@angular/core', 'astro'];
+// A backend can have these for its tests or for a second entry point, so a `start` script outweighs them.
+const OTHER_RUNTIMES = ['vite', 'wrangler'];
 // What a package that others import declares. `main` is left out: `npm init` writes it into every package.json.
 const LIBRARY_KEYS = ['exports', 'module', 'types', 'typings', 'files', 'publishConfig', 'peerDependencies'];
 const START_FILES = ['src/main.ts', 'src/server.ts', 'src/worker.ts'];
 const START_SCRIPT = /^(?:start|serve)(?::|$)/;
 const RUNS_NODE = /(?:^|[\s;&|])((?:node|nodemon|tsx|ts-node)\s[^;&|]*)/;
-const RUNS_TOOLING = /(?:^|[\s/])(?:scripts|tools|build|node_modules)\//;
+const RUNS_TOOLING = /[\s/](?:scripts|tools|examples?|demos?|playground|node_modules)(?:[\s/]|$)/;
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const has = (pkg, key, name) => isObject(pkg[key]) && Object.hasOwn(pkg[key], name);
@@ -65,9 +67,10 @@ export function classify(pkg, files) {
   for (const name of ['nuxt', 'vue']) if (lists(pkg, name)) return { kind: 'vue', why: `it lists \`${name}\`` };
   if (nest) return { kind: 'nestjs', why: 'it lists `@nestjs/core`' };
 
+  const frontend = FRONTENDS.find((name) => lists(pkg, name));
   const start = startCommand(pkg);
-  if (start !== null) return { kind: 'node', why: `the \`${start.name}\` script runs \`${start.command}\`` };
-  const other = OTHER_RUNTIMES.find((name) => lists(pkg, name)) ?? (files.includes('index.html') ? 'index.html' : undefined);
+  if (start !== null && frontend === undefined) return { kind: 'node', why: `the \`${start.name}\` script runs \`${start.command}\`` };
+  const other = frontend ?? OTHER_RUNTIMES.find((name) => lists(pkg, name)) ?? (files.includes('index.html') ? 'index.html' : undefined);
   const library = LIBRARY_KEYS.find((key) => pkg[key] !== undefined);
   const backend = BACKEND_PACKAGES.find((name) => has(pkg, 'dependencies', name));
   if (other === undefined && library === undefined) {
@@ -76,7 +79,8 @@ export function classify(pkg, files) {
     if (file !== undefined) return { kind: 'node', why: `it has \`${file}\`` };
   }
   if (!files.some(isTypeScript)) return { kind: 'other', why: 'no sign of a Node backend and no TypeScript file' };
-  const but = backend === undefined ? '' : `, so \`${backend}\` in dependencies does not count`;
+  const signs = [start && `the \`${start.name}\` script`, backend && `\`${backend}\` in dependencies`].filter(Boolean);
+  const but = signs.length === 0 ? '' : `, so ${signs.join(' and ')} ${signs.length === 1 ? 'does' : 'do'} not count`;
   if (other !== undefined) return { kind: 'typescript', why: `it has \`${other}\`${but}` };
   if (library !== undefined) return { kind: 'typescript', why: `a library: package.json has \`${library}\`${but}` };
   return { kind: 'typescript', why: 'no server, queue or database package in dependencies, no `start` script that runs Node, no start file in `src/`' };
@@ -133,12 +137,17 @@ function readSkillFile(file, skill) {
 
 // The globs of every family that audits a package of this kind, from the package folder. `src` says whether the package
 // has a src/ folder; without one, what a rule file says about src/ is read from the package folder, for code files.
-export function routesFor(kind, src) {
+// `root` marks the workspace root of a backend: its config, lockfile and CI count, its code does not.
+export function routesFor(kind, src, root = false) {
   const routes = Object.fromEntries(SHARED_FAMILIES.map((family) => [family, SHARED_ROUTES[family]]));
   if (kind !== 'node') return routes;
   for (const family of NODE_FAMILIES) {
     const file = referenceFile(family);
     const globs = [...frontmatterPaths(readSkillFile(file, 'node-kanon'), file), ...(EXTRA_ROUTES[family] ?? [])];
+    if (root) {
+      routes[family] = globs.filter((glob) => !glob.startsWith('src/'));
+      continue;
+    }
     const moved = src ? [] : globs.filter((glob) => glob.startsWith('src/')).map((glob) => (glob === 'src/**' ? CODE : glob.slice(4)));
     routes[family] = [...new Set([...globs, ...moved])];
   }
@@ -212,7 +221,7 @@ export function planAudit({ files, changed, read, forced = [], scope }) {
     if (found.kind !== 'typescript' && found.kind !== 'other') continue;
     if (manifests.get(found.dir).workspaces === undefined && !owned.get(found.dir).includes('pnpm-workspace.yaml')) continue;
     const below = backends.find((dir) => found.dir === '.' || dir.startsWith(`${found.dir}/`));
-    if (below !== undefined) Object.assign(found, { kind: 'node', why: `workspace root of \`${below}\`` });
+    if (below !== undefined) Object.assign(found, { kind: 'node', why: `workspace root of \`${below}\``, root: true });
   }
 
   const families = Object.fromEntries(FRAMEWORK_FAMILIES.node.map((family) => [family, []]));
@@ -239,7 +248,7 @@ export function planAudit({ files, changed, read, forced = [], scope }) {
       continue;
     }
     if (!matchers.has(dir)) {
-      const routes = found.kind === 'other' ? {} : routesFor(found.kind, found.src);
+      const routes = found.kind === 'other' ? {} : routesFor(found.kind, found.src, found.root);
       matchers.set(dir, Object.entries(routes).map(([family, globs]) => [family, globs.map(globToRegExp)]));
     }
     const hits = matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(inPackage)));
@@ -249,7 +258,8 @@ export function planAudit({ files, changed, read, forced = [], scope }) {
 
   const covered = [...touched.keys()].sort().map((dir) => packages.get(dir));
   const audited = covered.filter((p) => !NOT_AUDITED[p.kind]);
-  const notAudited = covered.filter((p) => NOT_AUDITED[p.kind]).map(({ dir, kind }) => ({ dir, kind, files: touched.get(dir) }));
+  const nextRun = packages.get('.')?.kind === 'nextjs' ? (touched.get('.') ?? []) : [];
+  const notAudited = covered.filter((p) => NOT_AUDITED[p.kind] && !(p.dir === '.' && p.kind === 'nextjs')).map(({ dir, kind }) => ({ dir, kind, files: touched.get(dir) }));
   const idle = covered.some((p) => p.kind === 'node') ? NODE_FAMILIES.filter((family) => families[family].length === 0) : [];
   for (const family of Object.keys(families)) if (families[family].length === 0) delete families[family];
   const isRun = Object.keys(families).length > 0
@@ -263,10 +273,11 @@ export function planAudit({ files, changed, read, forced = [], scope }) {
     `Scope: ${scope}`,
     `Unreviewed (no rule file covers them): ${list(unreviewed)}`,
   ];
+  if (nextRun.length > 0) notes.push(`In the Next.js run: the app at the repository root, ${count(nextRun.length)}`);
   if (outside.length > 0) notes.push(`Outside every package (no package.json above them): ${list(outside)}`);
   if (generated.length > 0) notes.push(`Generated, skipped: ${list(generated)}`);
   if (unreadable.length > 0) notes.push(`Unreadable package.json, passed over: ${list(unreadable)}`);
-  const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.why.startsWith('workspace root'));
+  const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
   if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${list(flat.map((p) => p.dir))}`);
   if (idle.length > 0) notes.push(`Applicable, not audited (no files routed): ${list(idle)}`);
   return { run: isRun, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, notes: notes.map(proseText) };
@@ -297,7 +308,7 @@ function contextBlock(family, packages) {
     '',
     'Packages your files are in. A path in your rule file starts at the package folder: in the package',
     '`apps/api`, `src/modules/` means `apps/api/src/modules/`. Cite every file from the repository root.',
-    ...packages.map((p) => `- ${nameSpan(p.dir)}: ${KIND_NAMES[p.kind]}, ${proseText(p.why)}${p.kind === 'node' && !p.src ? '. It has no `src/` folder: read `src/` in your rule file as the package folder' : ''}`),
+    ...packages.map((p) => `- ${nameSpan(p.dir)}: ${KIND_NAMES[p.kind]}, ${proseText(p.why)}${p.kind === 'node' && !p.src && !p.root ? '. It has no `src/` folder: read `src/` in your rule file as the package folder' : ''}`),
     '',
     'In a workspace, a file that a rule wants at the project root (the lockfile, `pnpm-workspace.yaml`, `.nvmrc`,',
     'lint and format config, CI workflows, the guard test) may sit in the workspace root. Look there before you',
@@ -319,8 +330,23 @@ function contextBlock(family, packages) {
   return lines.join('\n');
 }
 
+// One argument of a shell command. A name with a control character is written with bash's $'...', so it stays on its line.
+function shellWord(text) {
+  if (!/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(text)) return quote(text);
+  const escaped = text.replace(/[\\'\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => [...Buffer.from(c)].map((byte) => `\\${byte.toString(8).padStart(3, '0')}`).join(''));
+  return `$'${escaped}'`;
+}
+
+// The commands that show a file, ready to paste: a pull request chooses its file names, so none is left for the auditor to quote.
+function commandsFor(file, { base, head, untracked }) {
+  if (path.posix.basename(file) === 'pnpm-lock.yaml') return [];
+  const numbered = head === null ? `cat -n -- ${shellWord(`./${file}`)}` : `git show ${shellWord(`${head}:${file}`)} | cat -n`;
+  if (untracked.has(file)) return [numbered];
+  return [`git --literal-pathspecs diff ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
+}
+
 export function buildPrompt({ family, files, packages, repo, base, head, untracked, prBody }) {
-  const range = head === null ? base : `${base}...${head}`;
+  const commands = files.flatMap((file) => commandsFor(file, { base, head, untracked }));
   const suffix = (file) => {
     if (untracked.has(file)) return ' (untracked, every line is new)';
     if (path.posix.basename(file) === 'pnpm-lock.yaml') return ' (changed; do not read its diff, it can run to thousands of lines)';
@@ -331,8 +357,15 @@ export function buildPrompt({ family, files, packages, repo, base, head, untrack
     `Changed files for your rule file, \`${family}.md\`:\n\n${files.map((file) => `- ${nameSpan(file)}${suffix(file)}`).join('\n')}`,
     [
       `Base: ${base}. Head: ${head ?? 'the working tree, uncommitted changes included'}.`,
-      `See the changed lines of a file with \`git diff ${range} -- <file>\`${untracked.size > 0 ? ', and of an untracked one with `git diff --no-index /dev/null <file>`' : ''}.`,
-      `Take the line numbers of your findings from \`${head === null ? 'cat -n <file>' : `git show ${head}:<file> | cat -n`}\`. Do not count lines in a diff: a finding that cites a blank line is dropped.`,
+      ...(commands.length === 0 ? [] : [
+        `These commands show the changed lines of each file${untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers. Copy them as they are:`,
+        '',
+        '```sh',
+        ...commands,
+        '```',
+        '',
+      ]),
+      'Take the line numbers of your findings from the `cat -n` output. Do not count lines in a diff: a finding that cites a blank line is dropped.',
       'You may read other files of the repository to judge a changed line.',
     ].join('\n'),
     contractText(),

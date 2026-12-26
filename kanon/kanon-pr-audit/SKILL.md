@@ -57,7 +57,7 @@ If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that.
 
 Read the root `composer.json` and the root `package.json`, at `<head-sha>` (`git show <head-sha>:composer.json`, `git show <head-sha>:package.json`; the working-tree files when uncommitted changes are in scope). `next` as a key of `dependencies`, `devDependencies` or `optionalDependencies` in `package.json` means Next.js; `peerDependencies` alone does not count.
 
-- No root `composer.json` and no `next`: run the Node plan below. When it prints `Node run: none`, stop, say it is not a Composer-based PHP repo, a Next.js app or a repo with a Node or TypeScript package, and audit nothing. Otherwise the framework is `node`.
+- No root `composer.json` and no `next`: run the Node plan below. When it prints `Node run: none`, stop and audit nothing: when its `Not audited:` line names packages, say what they are and why they are not audited; otherwise say it is not a Composer-based PHP repo, a Next.js app or a repo with a Node or TypeScript package. Otherwise the framework is `node`.
 - No root `composer.json`, `next` and `@nestjs/core` both present in the root `package.json`: stop and ask the user whether to audit it as a Next.js app. NestJS code cannot be audited yet.
 - No root `composer.json`, `next` present: run the Node plan below too, because a monorepo can hold a Next.js app at the root and other packages below it. The framework is `nextjs`, with the family `core` and the 18 families of `nextjs-kanon` (seven core rule files, ten add-ons and the Cloudflare overlay; the add-ons and the overlay apply only when detected, see `references/fan-out.md`).
 - A root `composer.json` and `next` present: stop and ask the user which framework to audit (the PHP one or `nextjs`), whatever the `composer.json` requires. Do not audit both.
@@ -79,7 +79,7 @@ With uncommitted changes in scope pass `--worktree` in place of `--head <head-sh
 
 - `Node run: none`: there is no Node audit.
 - `Node run: yes`: the framework is `node`, with the family `core`, the four families of `typescript-kanon` and, for a package that is a Node backend, the eight of `node-kanon`.
-- The `Packages:` line says for each package whether it was taken as a Node backend or as TypeScript only, and why. When the user says that a package marked TypeScript only is a backend, run the script again with `--node <package folder>`.
+- The `Packages:` line says for each package whether it was taken as a Node backend or as TypeScript only, and why. When the user says that a package marked TypeScript only is a backend, run the script again with `--node '<package folder>'`.
 - The `Not audited:` line names the packages this audit has no rules for: a NestJS or Vue package, and a Next.js app that is not at the repo root. Tell the user. When it names a package that lists both `next` and `@nestjs/core`, ask the user what it is.
 
 **Next.js and Node in one repo** are two runs with a findings file each, because a findings file holds one framework: do steps 4 and 5 once per framework, with the outputs in `<scratch>/nextjs/` and `<scratch>/node/`, and present both reports. Beside a Next.js app, a Node plan with `--families none` is not a run of its own.
