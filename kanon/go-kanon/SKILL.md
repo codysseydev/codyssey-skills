@@ -90,8 +90,9 @@ Go changed in 1.27.2. So the floor is 2.15.0 for Go 1.27.2 or newer.
 
 How versions are pinned. The `go` line in `go.mod` is a mandatory minimum, and the
 `toolchain` line names the preferred toolchain (https://go.dev/doc/toolchain). Keep the
-`go` line lower than the `toolchain` line (`go 1.27.0`, `toolchain go1.27.5`): `go mod
-tidy` removes a `toolchain` line that equals the `go` line. Since
+`go` line lower than the `toolchain` line (`go 1.27.0`, `toolchain go1.27.5`): a
+`toolchain` line that equals the `go` line is implied, and `go get` deletes it
+(https://go.dev/doc/toolchain). Since
 Go 1.24 a `tool` line in a `go.mod` pins a command-line tool, and `tools/go.mod` keeps
 sqlc, goose and govulncheck apart from the product's dependencies
 (https://go.dev/ref/mod#go-mod-file-tool). golangci-lint is the exception: its
