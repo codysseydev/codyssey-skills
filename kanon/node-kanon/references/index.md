@@ -64,10 +64,17 @@ The file and folder names of a Node.js backend that follows this pack:
 |---|---|
 | `src/modules/<module>/` | a module folder |
 | `src/modules/<module>/<slice>/` | one vertical slice of a module, one use case |
+| `<slice>.command.ts`, `<slice>.query.ts`, `<slice>.handler.ts`, `<slice>.schema.ts`, `tests/` | the files of a slice: its command or query, its handler, its input schema and its tests |
+| `<slice>.http.ts`, `<slice>.consumer.ts`, `<slice>.cli.ts`, `<slice>.listener.ts` | the entry files of a slice: HTTP, a queue, the command line and an event |
+| `<event>.event.ts` | a domain event class, in the slice that raises it, or in the concept folder when the domain code creates it or two slices raise it |
+| `src/modules/<module>/<concept>/` | code that several slices of a module share, named for the domain concept |
 | `src/modules/<module>/index.ts` | the public API of a module: the facades, and in a Nest app the module class |
+| `src/modules/<module>/<module>.facade.ts` | a facade of a module, `<name>.facade.ts` when the module has more than one |
 | `src/modules/<module>/contracts.ts` | the second public file of a module: the event classes, error classes, enums, types and any other class that another module names while its files load (in a decorator argument, in `extends` or in top-level code) |
-| `src/main.ts` | the entry point that builds the app and starts it |
+| `src/app.ts` | the composition root: `buildApp(config)` builds the app and returns it. In a Nest app this is `src/app.module.ts` |
+| `src/main.ts` | the start file of the HTTP server: it reads the config, calls `buildApp`, starts the server and closes the app on a stop signal. A second process has its own, for example `src/worker.ts` or `src/cli.ts`, which closes the app when its work is done |
 | `src/config/` | the typed configuration read from the environment |
+| `src/shared/` | infrastructure that every module may import, such as the event publisher contract, a logger and a clock |
 
 ## Id map
 
@@ -77,11 +84,38 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NARCH-001` | One use case, one folder | ARCH-005 |
+| `NARCH-002` | Folders are named for the business, not for a file type or a layer | ARCH-006 |
+| `NARCH-003` | A handler has one public method, `handle` | ORCH-019 |
+| `NARCH-004` | A command changes state, a query only reads | new |
+| `NARCH-005` | A command or query is plain typed data, the acting user included | ORCH-021 |
+| `NARCH-006` | An entry point turns input into a command or query and calls one handler | ORCH-047 |
+| `NARCH-007` | The entry point calls its handler directly, not through a bus | new |
+| `NARCH-008` | A handler coordinates and holds no business rule | ORCH-001 |
+| `NARCH-009` | A domain event is a past-tense fact that carries ids and plain values | MD-022 |
+| `NARCH-010` | The handler publishes the event, after the change is committed | ORCH-026 |
+| `NARCH-011` | `src/shared/` holds infrastructure and imports no module | ISO-004 |
+| `NARCH-012` | In a codebase being migrated, a new capability is a slice in `src/modules/` | PHP-072 |
 
 ### `node-isolation.md`
 
 | id | title | From |
 |---|---|---|
+| `NISO-001` | A module is one business capability | ARCH-001 |
+| `NISO-002` | Another module is imported only through its `index.ts` or `contracts.ts` | ISO-001 |
+| `NISO-003` | Ask through a facade, tell through an event | ISO-002 |
+| `NISO-004` | Each module owns its tables | ISO-006 |
+| `NISO-005` | No import cycle in `src/` at run time | new |
+| `NISO-006` | The guard test enforces the boundary and lists every exception | PHP-073 |
+| `NISO-007` | `index.ts` exports the module's facades and nothing else | new |
+| `NISO-008` | A facade speaks in plain data | ORCH-020 |
+| `NISO-009` | `contracts.ts` exports the classes and types that other modules name | new |
+| `NISO-010` | Dependencies come through the constructor, typed as contracts | ORCH-009 |
+| `NISO-011` | `src/app.ts` wires the app by hand | new |
+| `NISO-012` | No service location | PHP-001 |
+| `NISO-013` | No shared instance and no mutable state at module level | PHP-002 |
+| `NISO-014` | `process.env` is read only in `src/config/` | PERS-007 |
+| `NISO-015` | A type-only import or re-export from another file is written `import type` or `export type` (draft) | new |
 
 ### `node-http.md`
 
