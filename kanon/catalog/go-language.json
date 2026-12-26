@@ -21,7 +21,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Names come from the business.",
-          "rule": "A package, a type, a function and a parameter **MUST** be named in the words of the business: a package for the capability it holds, such as `booking`, and a parameter for the value that is passed. No `Manager`, `Processor`, `Helper` or `Util` stands where a domain term exists. One type per module, the one that holds its use cases, is named `Service`. This departs from ARCH-014, which bans a generic `Service`: in Go the caller always reads the package name with it, so `booking.Service` names the capability.",
+          "rule": "A package, a type, a function and a parameter **MUST** be named in the words of the business: a package for the capability it holds, such as `booking`, and a parameter for the value that is passed. No `Manager`, `Processor`, `Helper` or `Util` stands where a domain term exists. One type per module, the one that holds its use cases, may be named `Service`: the caller always reads the package name with it, so `booking.Service` names the capability.",
           "why": "a reader who knows the hotel finds the code, and a call reads as a sentence: `bookings.Cancel(ctx, in)`. Wrong: `type BookingManager struct {`, and `func (m *BookingManager) Process(memberID int64)` when callers pass the id of any user. Right: `type Service struct {` in `internal/booking/booking.go`, with `func (s *Service) Cancel(ctx context.Context, in CancelInput) error`, where the input has a field `UserID`.",
           "checks": [
             {
@@ -138,7 +138,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A closed set of values is a named type with constants.",
-          "rule": "A closed set of values, such as the states of a booking, **MUST** be a named type with one constant per value, and each constant has its value written out. Code uses the constant, never the bare value. No value that is stored or sent comes from `iota`. A type whose values a user reads has a `Label` or `String` method.",
+          "rule": "A closed set of values, such as the states of a booking, **MUST** be a named type with one constant per value, and each constant has its value written out. Code uses the constant, never the bare value. No value that is stored or sent comes from `iota`. An event carries the value as text, `string(StatusConfirmed)`, because its package imports no module (GOISO-019). A type whose values a user reads has a `Label` or `String` method.",
           "why": "Go converts a bare text to the named type without a word, so a typing mistake compiles and the comparison is always false. With `iota`, a constant added in the middle gives new meanings to the numbers that are already in the database. Wrong: `if b.status == \"confirmd\" {`. Right: `type Status string`, `const ( StatusHeld Status = \"held\"; StatusConfirmed Status = \"confirmed\" )` and `if b.status == StatusConfirmed {`.",
           "checks": [
             {
@@ -220,7 +220,7 @@
           "keyword": "MUST",
           "title": "A value type protects its fields.",
           "rule": "A type whose values follow a rule, such as an amount or a stay, **MUST** keep its fields unexported, have no setters, and check the rules between its fields in its constructor. An input struct, a response struct and an event are plain data and keep exported fields.",
-          "why": "a check at the HTTP edge does not run for an import, a worker or a subcommand, but all of them go through the constructor. Wrong: `type Stay struct { CheckIn, CheckOut time.Time }`. Right: `type Stay struct { checkIn, checkOut time.Time }` and `func NewStay(checkIn, checkOut time.Time) (Stay, error) { if !checkOut.After(checkIn) { return Stay{}, ErrStayEmpty }; return Stay{checkIn: checkIn, checkOut: checkOut}, nil }`.",
+          "why": "a check at the HTTP edge does not run for an import, a worker or a subcommand, while the constructor checks every value that is built with it. Another package can still write the zero value, `Stay{}`, which no constructor has checked. Wrong: `type Stay struct { CheckIn, CheckOut time.Time }`. Right: `type Stay struct { checkIn, checkOut time.Time }` and `func NewStay(checkIn, checkOut time.Time) (Stay, error) { if !checkOut.After(checkIn) { return Stay{}, ErrStayEmpty }; return Stay{checkIn: checkIn, checkOut: checkOut}, nil }`.",
           "checks": [
             {
               "tool": "review",
@@ -241,11 +241,11 @@
           "keyword": "SHOULD",
           "title": "A constructor returns a finished value or an error.",
           "rule": "A constructor whose arguments can be wrong **SHOULD** check them once and return `(T, error)`; one that cannot fail, such as `NewService(db *sql.DB) *Service`, returns the value alone. Either way the value needs no further step, and code does not start with an empty struct and fill it field by field.",
-          "why": "whoever holds the value then knows that it is valid, and no method checks it again. A field that is added later is left empty in every place that fills the struct by hand. Wrong: `var b Booking; b.roomID = roomID; b.status = StatusHeld`. Right: `b, err := NewBooking(roomID, stay)`.",
+          "why": "a value that the constructor returned is valid, so its methods do not repeat the check. Go still allows the zero value, which no constructor has checked. A field that is added later is left empty in every place that fills the struct by hand. Wrong: `var b Booking; b.roomID = roomID; b.status = StatusHeld`. Right: `b, err := NewBooking(roomID, stay)`.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether a value exists anywhere in a state that its own constructor would refuse.",
+              "coverage": "no deterministic check: the reviewer asks whether code outside the constructor builds or fills the type.",
               "status": "draft"
             }
           ],

@@ -51,7 +51,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Wrap with `%w` what a caller may test for.",
-          "rule": "An error that comes from another package or through an interface, and that a caller may test for, **MUST** be wrapped: `fmt.Errorf` with the verb `%w` and a few words that say what failed. A cancelled or timed-out context is such an error. An error that no caller has a use for follows GOERR-006.",
+          "rule": "An error that comes from another package or through an interface, and that a caller may test for, **MUST** be wrapped: `fmt.Errorf` with the verb `%w` and a few words that say what failed. The end of the context that the caller passed in, cancelled or timed out, is such an error. An error that no caller has a use for follows GOERR-006.",
           "why": "the text says which step failed, and `%w` keeps the error inside, so `errors.Is` still finds it. With `%v` the text is the same but `errors.Is(err, context.Canceled)` is false, and the HTTP layer takes a request that the client gave up for a server fault. Wrong: `if err := s.rooms.Hold(ctx, roomID); err != nil { return err }`. Right: `if err := s.rooms.Hold(ctx, roomID); err != nil { return fmt.Errorf(\"hold room %d: %w\", roomID, err) }`.",
           "checks": [
             {
@@ -90,7 +90,7 @@
           "keyword": "SHOULD",
           "title": "An expected failure is a named error.",
           "rule": "A failure that a caller is expected to handle **SHOULD** be a named error: a package-level variable whose name starts with `Err` (`err` when the package keeps it to itself), or an error type when the caller needs its data. Code recognizes it with `errors.Is`, or with `errors.AsType` for a type (`errors.As` before Go 1.26), never with `==`, a type assertion or its text.",
-          "why": "a wrapped error is not equal to the error inside it, so `==` stops matching as soon as somebody adds `%w` in between, and a text changes with the next typo that is fixed. `go fix` rewrites `errors.As` to `errors.AsType`. Wrong: `if err == ErrRoomTaken {` and `if strings.Contains(err.Error(), \"room is taken\") {`. Right: `var ErrRoomTaken = errors.New(\"room is taken\")`, `if errors.Is(err, ErrRoomTaken) {` and `if limit, ok := errors.AsType[*LimitError](err); ok {`.",
+          "why": "a wrapped error is not equal to the error inside it, so `==` stops matching as soon as somebody adds `%w` in between, and a text changes with the next typo that is fixed. `go fix` rewrites the common form of `errors.As`, a `var` that is used only inside the `if`, to `errors.AsType`. Wrong: `if err == ErrRoomTaken {` and `if strings.Contains(err.Error(), \"room is taken\") {`. Right: `var ErrRoomTaken = errors.New(\"room is taken\")`, `if errors.Is(err, ErrRoomTaken) {` and `if limit, ok := errors.AsType[*LimitError](err); ok {`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -154,8 +154,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A driver or vendor error stays inside the module.",
-          "rule": "A module **MUST** turn an error of a driver, vendor or library into an error of its own before it leaves the module: a named error for a case that a caller acts on, and for the rest a new error that keeps the text with `%v`. A cancelled or timed-out context goes on with `%w` (GOERR-002). Code outside the module tests no driver or vendor error.",
-          "why": "a wrapped driver error is part of what the module promises: once a caller tests for `sql.ErrNoRows`, the module cannot change its storage alone. The cost is that no code can look inside the new error, so its text has to say which step failed. Wrong: `if err != nil { return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, err) }`. Right: `switch { case errors.Is(err, sql.ErrNoRows): return Booking{}, ErrBookingNotFound; case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded): return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, err); case err != nil: return Booking{}, fmt.Errorf(\"find booking %d: %v\", id, err) }`.",
+          "rule": "A module **MUST** turn an error of a driver, vendor or library into an error of its own before it leaves the module: a named error for a case that a caller acts on, and for the rest a new error that keeps the text with `%v`. When the context that the caller passed in has ended, its `ctx.Err()` goes on with `%w` (GOERR-002). The module asks that context and does not test the error: a timeout of an `http.Client`, or of a context that the module derives itself, is a failure of that call and gets `%v`. Code outside the module tests no driver or vendor error.",
+          "why": "a wrapped driver error is part of what the module promises: once a caller tests for `sql.ErrNoRows`, the module cannot change its storage alone. The cost is that no code can look inside the new error, so its text has to say which step failed. Wrong: `if err != nil { return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, err) }`. Right: `switch { case errors.Is(err, sql.ErrNoRows): return Booking{}, ErrBookingNotFound; case err != nil && ctx.Err() != nil: return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, ctx.Err()); case err != nil: return Booking{}, fmt.Errorf(\"find booking %d: %v\", id, err) }`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -164,13 +164,14 @@
             },
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks, at each point where an error leaves the module, whether `errors.Is` or `errors.AsType` can still find a driver or vendor error in it.",
+              "coverage": "no deterministic check: the reviewer asks, at each point where an error leaves the module, whether `errors.Is` or `errors.AsType` can still find a driver or vendor error in it, and whether the context that is asked is the one the caller passed in.",
               "status": "draft"
             }
           ],
           "sources": [
             "The Go Blog, Working with Errors in Go 1.13 https://go.dev/blog/go1.13-errors#whether-to-wrap",
-            "Package database/sql, ErrNoRows https://pkg.go.dev/database/sql#ErrNoRows"
+            "Package database/sql, ErrNoRows https://pkg.go.dev/database/sql#ErrNoRows",
+            "Package net/http, Client.Timeout https://pkg.go.dev/net/http#Client"
           ],
           "from": "PHP-058",
           "status": "candidate"
@@ -206,7 +207,7 @@
           "scope": "go",
           "keyword": "SHOULD NOT",
           "title": "No panic for a failure that can be expected.",
-          "rule": "Code **SHOULD NOT** panic for a failure that can be expected, such as bad input or a service that is down: it returns an error. `recover` stands only at the edge of one request or one job, where it ends that piece of work as failed and keeps the panic value and the stack. The `net/http` server already does this for a request. In Go, PHP-056 covers `recover` only: it takes no type, so it is always the catch-all that rule forbids elsewhere.",
+          "rule": "Code **SHOULD NOT** panic for a failure that can be expected, such as bad input or a service that is down: it returns an error. `recover` stands only at the edge of one request or one job, where it ends that piece of work as failed and keeps the panic value and the stack. The `net/http` server already does this for a request, but not for a goroutine that a handler starts: a panic there ends the process. In Go, PHP-056 covers `recover` only: it takes no type, so it is always the catch-all that rule forbids elsewhere.",
           "why": "a panic that nobody recovers ends the whole process, with every other request in it, and the function signature does not warn the caller. Wrong: `if err != nil { panic(err) }`. Right, for the failure: `if err != nil { return Day{}, fmt.Errorf(\"%w: check-in %q: %v\", ErrDayInvalid, s, err) }`. Right, in a worker, in the function that runs one job: `defer func() { if p := recover(); p != nil { err = fmt.Errorf(\"job %d panicked: %v\\n%s\", job.ID, p, debug.Stack()) } }()`.",
           "checks": [
             {

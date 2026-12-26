@@ -395,7 +395,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "An event is plain data in a package of its own.",
-          "rule": "An event **MUST** be a struct of ids, basic types and types of the standard library such as `time.Time`, with no methods. It sits in `internal/<module>/<module>events`, a package that imports no module, not even its own.",
+          "rule": "An event **MUST** be a struct of ids, basic types and types of the standard library such as `time.Time`, with no methods. A status travels as text, `string(StatusConfirmed)`. The event sits in `internal/<module>/<module>events`, a package that imports no module, not even its own.",
           "why": "another module imports this package, so each type in it is one that both have to agree on. Because it imports nothing, two modules can hear each other's events without an import cycle. Wrong: `type Confirmed struct { Booking booking.Booking }`. Right: `type Confirmed struct { BookingID int64; RoomID int64; ConfirmedAt time.Time }` in `internal/booking/bookingevents/events.go`.",
           "checks": [
             {
@@ -464,7 +464,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A subcommand calls a use case.",
-          "rule": "A program or subcommand under `cmd/` **MUST** call a use case of the module that owns the work. It reads its arguments, the clock and the environment, and it holds no business rule and no query.",
+          "rule": "A subcommand, a program under `cmd/` that does one piece of work and ends, such as `cmd/release-holds`, **MUST** call a use case of the module that owns the work. It reads its arguments, the clock and the environment, and it holds no business rule and no query.",
           "why": "the same work can then run from a worker or an HTTP request, and its test needs no process. Wrong, in `cmd/release-holds/main.go`: `db.ExecContext(ctx, \"DELETE FROM holds WHERE ends_at < ?\", time.Now())`. Right: `released, err := bookings.ReleaseHolds(ctx, booking.ReleaseHoldsInput{Now: time.Now()})`.",
           "checks": [
             {
