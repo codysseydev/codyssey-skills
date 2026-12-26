@@ -10,7 +10,9 @@ Give each auditor these parts. This is the prompt order:
 4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it;
 5. the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief.
 
-Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`. They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
+For `node` a script puts these parts together: see the Node section.
+
+Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`; for Node in `typescript-kanon/references/` (the four `ts-*.md` files) and `node-kanon/references/` (the eight `node-*.md` files). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
 
 **The core layer.** `core.md` holds the active catalog entries of scope `language-agnostic`, each under its own ID (`PHP-055`, `DESIGN-011`), and the other reference files do not carry them. Every framework gets a `core` auditor, in the framework's table below, and `core` is a family of every framework in `--families`. A rule in `core.md` is worded in the terms of the language it came from; the auditor reads it for the principle and cites the ID.
 
@@ -203,6 +205,71 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 - `Unreviewed (no applicable rule file matches): <files> | none`
 - `Applicable, not audited (no files routed): <rule files> | none`
 
+## Node
+
+A repo with no root `composer.json` and at least one package that is a Node backend or TypeScript code. `scripts/node-packages.mjs` (SKILL.md step 2) does the scope, the routing and the prompts, so nothing here is matched or copied by hand. This section says what it decides.
+
+### Packages
+
+Each changed file belongs to the nearest folder above it that has a `package.json`. A `package.json` with no name, scripts or dependencies, such as `{"type": "commonjs"}`, marks no package. The first row that matches decides, on the keys of `dependencies`, `devDependencies` and `optionalDependencies`:
+
+| The package | Is taken as | Gets |
+|---|---|---|
+| lists `next` | Next.js | nothing here; the Next.js audit reads the app at the repo root |
+| lists `nuxt` or `vue` | Vue | nothing: this audit does not know Vue yet |
+| lists `@nestjs/core` | NestJS | nothing: the rule files of `nestjs-kanon` hold no rules yet |
+| shows a sign of a Node backend | Node backend | `core`, the four `ts-*` families, the eight `node-*` families |
+| holds a TypeScript file | TypeScript only | `core` and the four `ts-*` families |
+| anything else | not audited | nothing |
+
+The signs of a Node backend, each named in the header when it decides:
+
+- a `start` or `serve` script (`start:prod` too) that runs Node on something outside `scripts/`, `tools/` and `build/`;
+- a server, queue or database package in `dependencies`, such as `fastify`, `bullmq` or `pg` (the list is in the script);
+- `src/main.ts`, `src/server.ts` or `src/worker.ts`.
+
+The last two do not count for a package that is a library (its `package.json` has `exports`, `types`, `files` or `peerDependencies`, for example) or that is built for another runtime (`react-dom`, `vite`, `wrangler`, an `index.html`). So a TypeScript library that wraps a database driver is not held to slices and handlers. `--node <package folder>` makes such a package a Node backend.
+
+The root of a workspace (`workspaces`, or a `pnpm-workspace.yaml`) with a Node backend below it counts as a Node backend too, for its lockfile, CI and config files.
+
+### Routes
+
+The globs are read from the package folder, so `src/**` means `apps/api/src/**` for the package `apps/api`. A `node-*` family takes the `paths:` of its rule file. Four of them get more files, because a rule is about files its `paths:` does not name: `node-architecture` and `node-isolation` the guard test, `node-persistence` and `node-testing` every code file under `src/`. `core.md` and the `ts-*.md` files have no `paths:`; their globs are in the script. In a package with no `src/` folder the `src/` globs start at the package folder, for code files.
+
+Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. Deleted files are not routed. A code file whose first five lines say that it is generated and must not be edited is listed as "Generated, skipped".
+
+| Auditor | Reference | Mostly covers |
+|---|---|---|
+| Core | `core.md` (in `core-kanon`) | every code file, `package.json`, CI workflows |
+| Types | `ts-types.md` (in `typescript-kanon`) | every TypeScript file, `tsconfig*.json` |
+| Tests | `ts-tests.md` (in `typescript-kanon`) | every TypeScript file, for tests and for changes that need one |
+| Design | `ts-design.md` (in `typescript-kanon`) | every TypeScript file |
+| Tooling | `ts-tooling.md` (in `typescript-kanon`) | `package.json`, the lockfile, config files, CI, scripts, imports |
+| Node architecture | `node-architecture.md` (in `node-kanon`) | slices, handlers, entry files, events |
+| Node isolation | `node-isolation.md` (in `node-kanon`) | imports between modules, `index.ts` and `contracts.ts`, the composition root, the guard test |
+| Node HTTP | `node-http.md` (in `node-kanon`) | the HTTP edge, input schemas, mappers, error mapping |
+| Node persistence | `node-persistence.md` (in `node-kanon`) | repositories, queries, transactions, migrations |
+| Node reliability | `node-reliability.md` (in `node-kanon`) | synchronous calls, promises, timeouts, retries, shutdown |
+| Node security | `node-security.md` (in `node-kanon`) | input, secrets, process flags, dependencies, CI |
+| Node testing | `node-testing.md` (in `node-kanon`) | tests, and code that ships with none |
+| Node tooling | `node-tooling.md` (in `node-kanon`) | `tsconfig`, ESM, lint, format, pnpm, version pins |
+
+### Spawn
+
+The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`: the changed files, the shas, the contract verbatim, the framework context, the PR description when there is one, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 13 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
+
+```
+Read <scratch>/node/prompts/<family>.md from the first line to the last, in parts if it
+does not fit in one read. It is your whole brief. Do what it says and return only the
+JSON lines it asks for.
+```
+
+The framework context names the packages the files are in and what their paths start from. An auditor of `core` or a `ts-*` family also gets the pack-internal clash list of `node-kanon`'s `SKILL.md`: the rules of these layers that read differently in a Node backend, and the ones that a Node rule reports, so that one problem is not reported under two ids.
+
+### Header notes
+
+The last line the script prints holds `--families` and one `--note` per header fact, quoted for the shell. Paste it into the `findings.mjs` call as it is.
+
 ## Conditional families
 
 - Filament: skip unless the diff touches Filament code.
@@ -212,4 +279,4 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 
 ## Collecting the output
 
-Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line. Pass it to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder.
+Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line. Pass it to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder, without `index.md`. For Node pass it twice more: `typescript-kanon/references` and `node-kanon/references`.

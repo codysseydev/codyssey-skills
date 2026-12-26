@@ -49,7 +49,7 @@ Rules of engagement:
 
 ## Framework-context block
 
-An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list.
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list. For Node, `scripts/node-packages.mjs` writes the block: the packages, what their paths start from and, for the lower layers, the rules a Node backend changes.
 
 ## Why the lines look like this
 

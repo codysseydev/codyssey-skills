@@ -68,7 +68,10 @@ export function buildExplanations(findingsFile, catalog) {
   }
   for (const id of [...groups.keys()].sort(byteOrder)) {
     if (!catalog.has(id)) {
-      throw new Error(`rule ${id} is not in the catalog: the catalog copy may be stale, refresh it and run again`);
+      const why = findingsFile.run.framework === 'node'
+        ? 'the rules of typescript-kanon and node-kanon are not catalog entries yet, so they cannot be explained'
+        : 'the catalog copy may be stale, refresh it and run again';
+      throw new Error(`rule ${id} is not in the catalog: ${why}`);
     }
   }
   const severities = new Map();
