@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -299,4 +299,38 @@ test('#345: each recipe test file passes and leaves nothing in TMPDIR', () => {
   // A run that skipped its file would exit 0 with nothing leaked, so require a count of tests that ran.
   // The explicit tap reporter above fixes the format of this line, whatever the default reporter is.
   for (const r of runs) assert.match(r.stderr, /^# pass [1-9]/m, `${r.file} ran no tests:\n${r.stderr.split('\n').slice(-30).join('\n')}`);
+});
+
+// Background git maintenance goes on after `git commit` and `git push` have returned. It breaks the next
+// commit and writes into a folder that a test is removing.
+const GITCONFIG = join(REPO_ROOT, 'tests', 'gitconfig');
+
+test('tests/gitconfig keeps git from starting maintenance on a commit and on the receiving side of a push', () => {
+  const root = join(SCRATCH, 'gitconfig');
+  const trace = join(root, 'trace');
+  mkdirSync(trace, { recursive: true });
+  const env = { ...PLAIN_ENV, GIT_CONFIG_GLOBAL: GITCONFIG, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE2_EVENT: trace };
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  };
+  git('init', '-q', '--bare', '-b', 'main', 'origin.git');
+  git('init', '-q', '-b', 'main', 'work');
+  git('-C', 'work', 'commit', '-q', '--allow-empty', '-m', 'c1');
+  git('-C', 'work', 'push', '-q', join(root, 'origin.git'), 'main');
+  const events = readdirSync(trace).flatMap((name) => readFileSync(join(trace, name), 'utf8').split('\n').filter(Boolean).map(JSON.parse));
+  const started = events.filter((e) => e.event === 'child_start').map((e) => e.argv.join(' '));
+  assert.ok(events.some((e) => e.event === 'cmd_name' && e.name === 'receive-pack'), 'the trace covers the receiving side');
+  assert.deepEqual(started.filter((c) => /^git (maintenance|gc)\b/.test(c)), []);
+});
+
+test('every test file that runs git switches background maintenance off', () => {
+  const r = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '*.test.mjs', '*/tests/*.py'], { cwd: REPO_ROOT, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const runsGit = r.stdout.split('\n').filter(Boolean).filter((file) => /(['"])git\1,/.test(readFileSync(join(REPO_ROOT, file), 'utf8')));
+  assert.ok(runsGit.includes('kanon/scripts/catalog.test.mjs') && runsGit.includes('factory/bootstrap/tests/test_bootstrap.py'), `found only ${runsGit.join(', ')}`);
+  // install.test.mjs sets it in each clone; the discovery tests take their environment from fixture_support.py.
+  const off = /GIT_CONFIG_GLOBAL\b.*gitconfig|maintenance\.auto=false|import fixture_support\b/i;
+  const without = runsGit.filter((file) => !off.test(readFileSync(join(REPO_ROOT, file), 'utf8')));
+  assert.deepEqual(without, [], `set GIT_CONFIG_GLOBAL to tests/gitconfig in: ${without.join(', ')}`);
 });

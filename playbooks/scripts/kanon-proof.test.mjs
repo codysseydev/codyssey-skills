@@ -20,8 +20,9 @@ after(() => {
   for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
 });
 
+// No background git maintenance in the test repositories, see tests/gitconfig.
 const GIT_ENV = {
-  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: fileURLToPath(new URL('../../tests/gitconfig', import.meta.url)), GIT_CONFIG_NOSYSTEM: '1',
   GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
 };
 

@@ -2,6 +2,8 @@ import importlib.util, json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "write-playbook.py")
+# No background git maintenance in the test repositories, see tests/gitconfig.
+os.environ["GIT_CONFIG_GLOBAL"] = os.path.join(HERE, "..", "..", "..", "tests", "gitconfig")
 SECTIONS = ["Checks", "Review", "Scaffolding", "Local setup", "Cleanup", "Notes", "Post-merge"]
 
 RECIPE = """version: 1

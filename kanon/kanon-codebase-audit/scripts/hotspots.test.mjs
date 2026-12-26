@@ -13,6 +13,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
 const realDetect = path.join(here, '..', 'references', 'detect.json');
 const realRoutes = path.join(here, '..', 'references', 'family-routes.json');
+// No background git maintenance in the test repositories, see tests/gitconfig.
+const gitconfig = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'hotspots-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
@@ -25,7 +27,7 @@ const fresh = (name) => {
 
 // ---- fixture repos -----------------------------------------------------------------------
 const git = (dir, args, date) => {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: '/dev/null' };
   if (date) Object.assign(env, { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
   const result = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env, encoding: 'utf8' });
   assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
@@ -1466,7 +1468,7 @@ test('recency tie-break: a commit with an empty committer time keeps its commit 
   const tree = git(dir, ['write-tree']).trim();
   const parent = git(dir, ['rev-parse', 'HEAD']).trim();
   const body = `tree ${tree}\nparent ${parent}\nauthor t <t@example.invalid> 1735732800 +0000\ncommitter t <t@example.invalid> -5 +0000\n\nbad date\n`;
-  const made = spawnSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '--literally', '-w', '--stdin'], { input: body, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } });
+  const made = spawnSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '--literally', '-w', '--stdin'], { input: body, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: '/dev/null' } });
   assert.equal(made.status, 0, made.stderr);
   git(dir, ['update-ref', 'refs/heads/main', made.stdout.trim()]);
   git(dir, ['reset', '-q', '--hard']);

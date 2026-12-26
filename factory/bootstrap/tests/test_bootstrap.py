@@ -2,6 +2,8 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "bootstrap.py")
+# No background git maintenance in the test repositories, see tests/gitconfig.
+os.environ["GIT_CONFIG_GLOBAL"] = os.path.join(HERE, "..", "..", "..", "tests", "gitconfig")
 
 FAKE_BRAIN = '''
 import argparse, os, subprocess

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   checkRunState, deployFromCheckRuns, countParents, redact, shaMatches, validRepo, parseArgs, UsageError, cmdFacts, cmdRevert, makeDeps, main,
 } from './post-merge.mjs';
@@ -20,9 +21,11 @@ after(() => {
 });
 
 // Commits made by the helpers and by the script under test need an identity and no signing.
+// No background git maintenance in the test repositories, see tests/gitconfig.
 Object.assign(process.env, {
   GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.test', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.test',
   GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false',
+  GIT_CONFIG_GLOBAL: fileURLToPath(new URL('../../tests/gitconfig', import.meta.url)),
 });
 
 const R = 'o/r';
