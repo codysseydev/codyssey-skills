@@ -49,15 +49,18 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     import { createServer } from 'node:http';
+    import type { Server } from 'node:http';
 
-    export const server = createServer();
-
-    server.on('clientError', (_error, socket) => {
-      if (socket.writable) {
-        socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
-      }
-      socket.destroy();
-    });
+    export function createHttpServer(): Server {
+      const server = createServer();
+      server.on('clientError', (_error, socket) => {
+        if (socket.writable) {
+          socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+        }
+        socket.destroy();
+      });
+      return server;
+    }
     ```
   - Source: Node.js HTTP, class http.Server https://nodejs.org/api/http.html#class-httpserver
   - From: new
@@ -66,11 +69,14 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     import { createServer } from 'node:net';
+    import type { Server } from 'node:net';
 
-    export const echo = createServer((socket) => {
-      socket.on('error', () => socket.destroy());
-      socket.pipe(socket);
-    });
+    export function createEchoServer(): Server {
+      return createServer((socket) => {
+        socket.on('error', () => socket.destroy());
+        socket.pipe(socket);
+      });
+    }
     ```
   - Source: Node.js Security Best Practices https://nodejs.org/en/learn/getting-started/security-best-practices
   - From: new
