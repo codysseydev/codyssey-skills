@@ -1,0 +1,348 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildIndex, checkSkill } from './skills.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..', '..');
+const script = path.join(here, 'skills.mjs');
+const NOT_COPIED = new Set(['.git', 'node_modules', 'vendor', '.claude']);
+
+const scratch = mkdtempSync(path.join(tmpdir(), 'kanon-skills-'));
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
+// One copy for the whole file: every test puts back what it changed.
+const root = path.join(scratch, 'repo');
+cpSync(repoRoot, root, { recursive: true, filter: (from) => from === repoRoot || !NOT_COPIED.has(path.basename(from)) });
+
+const SYMFONY = 'kanon/symfony-kanon/SKILL.md';
+const NESTJS = 'kanon/nestjs-kanon/SKILL.md';
+
+const read = (rel) => readFileSync(path.join(root, rel), 'utf8');
+
+function run(...args) {
+  const r = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  const out = r.stdout + r.stderr;
+  return { status: r.status, out, lines: out.split('\n').filter(Boolean) };
+}
+const check = (...args) => run('check', '--root', root, ...args);
+
+function withText(t, rel, text) {
+  const before = read(rel);
+  t.after(() => writeFileSync(path.join(root, rel), before));
+  writeFileSync(path.join(root, rel), text);
+}
+
+function withMove(t, from, to) {
+  renameSync(path.join(root, from), to);
+  t.after(() => renameSync(to, path.join(root, from)));
+}
+
+const lineOf = (text, needle) => {
+  const lines = text.split('\n');
+  const at = lines.findIndex((line) => line.includes(needle));
+  assert.notEqual(at, -1, `"${needle}" is in the file`);
+  return at + 1;
+};
+
+// Exactly one problem, at that line, and it names the token.
+function assertOneProblem({ status, out, lines }, rel, line, token) {
+  assert.equal(status, 1, out);
+  assert.equal(lines.length, 1, out);
+  assert.ok(lines[0].startsWith(`${rel}:${line}: `), `expected ${rel}:${line}, got ${lines[0]}`);
+  assert.ok(lines[0].includes(token), `expected ${token} in ${lines[0]}`);
+}
+
+function countSkillFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => !NOT_COPIED.has(entry.name))
+    .map((entry) => (entry.isDirectory() ? countSkillFiles(path.join(dir, entry.name)) : Number(entry.name === 'SKILL.md')))
+    .reduce((sum, count) => sum + count, 0);
+}
+
+// ---- the repo ----------------------------------------------------------------------------
+
+test('the repo passes and every SKILL.md is counted', () => {
+  const { status, out, lines } = run('check');
+  assert.equal(status, 0, out);
+  assert.equal(lines.length, 1, out);
+  const [, skills, paths] = out.match(/(\d+) skills?, (\d+) paths? checked/);
+  assert.equal(Number(skills), countSkillFiles(repoRoot));
+  assert.ok(Number(paths) > 0);
+});
+
+test('--list shows every token with its target or the reason it was skipped', () => {
+  const { status, out } = check('--list');
+  assert.equal(status, 0, out);
+  const line = lineOf(read(SYMFONY), 'references/departures.md');
+  assert.ok(out.includes(`${SYMFONY}:${line}: resolved references/departures.md -> kanon/symfony-kanon/references/departures.md\n`), out);
+  assert.match(out, /kanon\/symfony-kanon\/SKILL\.md:\d+: skipped composer\.json: \S+/);
+});
+
+test('a root without a skill is a problem, not a pass', (t) => {
+  const empty = path.join(scratch, 'empty');
+  mkdirSync(empty);
+  t.after(() => rmSync(empty, { recursive: true }));
+  const { status, out, lines } = run('check', '--root', empty);
+  assert.equal(status, 1, out);
+  assert.equal(lines.length, 1, out);
+  assert.match(out, /no SKILL\.md/);
+});
+
+for (const args of [[], ['list'], ['check', '--nope'], ['check', '--root']]) {
+  test(`bad usage exits 2: ${JSON.stringify(args)}`, () => {
+    const { status, out } = run(...args);
+    assert.equal(status, 2, out);
+    assert.match(out, /usage/);
+  });
+}
+
+// ---- one wrong path per form --------------------------------------------------------------
+
+// Each `text` is added to the end of symfony-kanon's SKILL.md, all in one run. `token` is the path the problem must
+// name, and `at` is how many lines below the first line of its text it starts.
+const wrongPaths = [
+  { form: 'table cell', at: 2, token: 'references/missing.md', text: '| Writing | Read |\n|---|---|\n| Tests | `references/missing.md` |' },
+  { form: 'table cell without outer pipes', at: 3, token: 'references/php-core.md', text: 'Writing | Read\n---|---\nTests | the `php-kanon` skill\nCode | `references/php-core.md`' },
+  { form: 'prose', at: 1, token: 'references/missing.md', text: 'Some words first,\nthen read references/missing.md.' },
+  { form: 'bold prose', at: 0, token: 'references/missing.md', text: 'Read **references/missing.md** first.' },
+  { form: 'emphasis', at: 0, token: 'references/missing.md', text: 'Read _references/missing.md_ first.' },
+  { form: 'list item', at: 1, token: 'references/missing.md', text: '- one\n- `references/missing.md`' },
+  { form: 'code span', at: 0, token: 'references/missing.md', text: 'Read `references/missing.md`.' },
+  { form: 'code span wrapped over a line break', at: 1, token: 'references/missing.md', text: 'Run `cat\nreferences/missing.md` first.' },
+  { form: 'placeholder wrapped over a line break', at: 0, token: '<skill dir>/scripts/missing.py', text: 'Run `python3 <skill\ndir>/scripts/missing.py`.' },
+  { form: 'fenced block', at: 1, token: 'scripts/missing.mjs', text: '```bash\nnode scripts/missing.mjs\n```' },
+  { form: '--opt=path', at: 0, token: 'kanon/missing', text: 'Pass `--working-dir=kanon/missing`.' },
+  { form: 'path with a line number', at: 0, token: 'references/missing.md', text: 'See references/missing.md:12.' },
+  { form: 'path with an anchor', at: 0, token: 'references/missing.md', text: 'See references/missing.md#writes.' },
+  { form: 'relative link', at: 0, token: 'references/missing.md', text: 'Read [the rules](references/missing.md#writes).' },
+  { form: 'relative link with ./', at: 0, token: 'references/missing.md', text: 'Read [the rules](./references/missing.md "Rules").' },
+  { form: 'reference definition', at: 2, token: 'references/missing.md', text: 'Read [the rules][r].\n\n[r]: references/missing.md' },
+  { form: 'HTML attribute', at: 0, token: 'references/missing.md', text: '<a href="references/missing.md">the rules</a>' },
+  { form: '../sibling/', at: 0, token: '../php-kanon/references/missing.md', text: 'Read `../php-kanon/references/missing.md`.' },
+  { form: '../ out of the repo', at: 0, token: '../../../php-core.md', text: 'Read `../../../php-core.md`.' },
+  { form: 'folder', at: 0, token: 'references/missing/', text: 'Read every file in `references/missing/`.' },
+  { form: 'folder of a sibling', at: 0, token: '../missing-kanon/references/', text: 'Read `../missing-kanon/references/`.' },
+  { form: 'file named as a folder', at: 0, token: 'references/symfony.md/', text: 'Read `references/symfony.md/`.' },
+  { form: 'bare name', at: 0, token: 'missing.md', text: 'Read `missing.md`.' },
+  { form: 'bare name one letter off', at: 0, token: 'departurs.md', text: 'Read `departurs.md`.' },
+  { form: '<skill>/', at: 0, token: '<skill>/scripts/missing.json', text: 'Read `<skill>/scripts/missing.json`.' },
+  { form: '<skills>/', at: 0, token: '<skills>/php-kanon/missing', text: 'Read `<skills>/php-kanon/missing`.' },
+  { form: '<skills>/ with an unknown skill', at: 0, token: '<skills>/missing-kanon/references', text: 'Read `<skills>/missing-kanon/references`.' },
+  { form: '<skill dir>/', at: 0, token: '<skill dir>/references/missing.json', text: 'Read `<skill dir>/references/missing.json`.' },
+  { form: '<pr-skill>/', at: 0, token: '<pr-skill>/scripts/missing.json', text: 'Read `<pr-skill>/scripts/missing.json`.' },
+  { form: 'misspelt placeholder', at: 0, token: '<skils>/php-kanon/references', text: 'Read `<skils>/php-kanon/references`.' },
+  { form: '.claude/skills/', at: 0, token: '.claude/skills/php-kanon/missing/', text: 'Read `.claude/skills/php-kanon/missing/`.' },
+  { form: '~/.claude/skills/', at: 0, token: '~/.claude/skills/missing-kanon/references/', text: 'Read `~/.claude/skills/missing-kanon/references/`.' },
+  { form: '~/.agents/playbooks/', at: 0, token: '~/.agents/playbooks/scripts/missing.json', text: 'Read `~/.agents/playbooks/scripts/missing.json`.' },
+  { form: '~/.claude/scheduled-tasks/', at: 0, token: '~/.claude/scheduled-tasks/missing/', text: 'Read `~/.claude/scheduled-tasks/missing/`.' },
+  { form: 'kanon/', at: 0, token: 'kanon/catalog/missing.json', text: 'Read `kanon/catalog/missing.json`.' },
+  { form: 'cross-skill without ../', at: 0, token: 'php-kanon/references/missing.json', text: 'Read `php-kanon/references/missing.json`.' },
+  { form: 'a Kanon folder the install does not copy', at: 0, token: 'standards-discovery/kanon/scripts/catalog.mjs', text: 'Run `standards-discovery/kanon/scripts/catalog.mjs`.' },
+  { form: 'template with no match', at: 0, token: 'references/<family>.json', text: 'Read `references/<family>.json`.' },
+  { form: 'glob with no match', at: 0, token: 'references/*.yml', text: 'Read `references/*.yml`.' },
+  { form: 'braces, which are not expanded', at: 0, token: 'references/{symfony,departures}.md', text: 'Read `references/{symfony,departures}.md`.' },
+  { form: 'wrong case in the file', at: 0, token: 'references/Symfony.md', text: 'Read `references/Symfony.md`.' },
+  { form: 'wrong case in the folder', at: 0, token: 'References/symfony.md', text: 'Read `References/symfony.md`.' },
+  { form: 'typo in the first segment', at: 0, token: 'refrences/symfony.md', text: 'Read `refrences/symfony.md`.' },
+  { form: 'typo in a folder', at: 0, token: 'refrences/', text: 'Read `refrences/`.' },
+  { form: 'leading slash', at: 0, token: '/references/symfony.md', text: 'Read `/references/symfony.md`.' },
+  { form: 'file only in a sibling nobody names', at: 0, token: 'references/php-core.md', text: 'Read `references/php-core.md`.' },
+  { form: 'sibling named in the next list item only', at: 0, token: 'php-core.md', text: '- `php-core.md`\n- the `php-kanon` skill' },
+  { form: 'sibling whose name is only part of a longer name', at: 0, token: 'references/php-core.md', text: 'The php-kanon-audit skill: `references/php-core.md`.' },
+];
+
+test('a wrong path is reported in every form', async (t) => {
+  let text = read(SYMFONY);
+  const expected = wrongPaths.map(({ form, text: added, token, at }) => {
+    text += '\n';
+    const line = text.split('\n').length + at;
+    text += `${added}\n`;
+    return { form, start: `${SYMFONY}:${line}: \`${token}\` ` };
+  });
+  withText(t, SYMFONY, text);
+  const { status, out, lines } = check();
+  assert.equal(status, 1, out);
+  for (const { form, start } of expected) {
+    await t.test(form, () => assert.equal(lines.filter((line) => line.startsWith(start)).length, 1, `${start}\n${out}`));
+  }
+  assert.equal(lines.length, expected.length, out);
+});
+
+test('a wrong path in the front matter is reported', (t) => {
+  const before = read(SYMFONY);
+  withText(t, SYMFONY, before.replace('`php-core.md`', '`php-cores.md`'));
+  const result = check();
+  assertOneProblem(result, SYMFONY, lineOf(before, '`php-core.md`'), '`php-cores.md`');
+  assert.match(result.out, /fix the path.*name the skill.*KNOWN_TOKENS in kanon\/scripts\/skills\.mjs/i, 'it says what the author can do');
+});
+
+test('right paths in the same forms pass', (t) => {
+  const text = [
+    'Read [the rules](./references/symfony.md#writes), **references/departures.md**<br>and _references/symfony.md_.',
+    '',
+    '- The `php-kanon` skill: `php-core.md`, `references/reliability.md:12`, and `<skills>/php-kanon/references/<family>.md`.',
+    '- `kanon/catalog/*.json`, `standards-discovery/kanon/catalog/families.json`, `../php-kanon/`, `<skill\ndir>/references/`.',
+    '- `<scratch>/report.md`, `~/notes/x.md`, `.ai/rules/x.md`, `<base>:.ai/kanon.yml`, `@nestjs/core`, https://example.com/x.md',
+  ].join('\n');
+  withText(t, SYMFONY, `${read(SYMFONY)}\n${text}\n`);
+  const { status, out } = check();
+  assert.equal(status, 0, out);
+});
+
+test('a file deleted from references/ is reported at the row that points to it', (t) => {
+  withMove(t, 'kanon/symfony-kanon/references/departures.md', path.join(scratch, 'departures.md'));
+  assertOneProblem(check(), SYMFONY, lineOf(read(SYMFONY), 'references/departures.md'), '`references/departures.md`');
+});
+
+test('a path to a sibling in the same row does not stand in for the skill\'s own file', (t) => {
+  withMove(t, 'kanon/nestjs-kanon/references/guard-rows.md', path.join(scratch, 'guard-rows.md'));
+  assertOneProblem(check(), NESTJS, lineOf(read(NESTJS), '../node-kanon/references/guard-rows.md'), '`references/guard-rows.md`');
+});
+
+test('an exception that matches no token any more is reported', (t) => {
+  withText(t, NESTJS, read(NESTJS).replaceAll('`structure.md`', 'the structure file'));
+  const { status, out, lines } = check();
+  assert.equal(status, 1, out);
+  assert.equal(lines.length, 1, out);
+  assert.match(out, /^kanon\/nestjs-kanon\/SKILL\.md:1: .*`structure\.md`.*KNOWN_TOKENS/);
+});
+
+// ---- the sweep ----------------------------------------------------------------------------
+
+// One character added, dropped or in the wrong case. The dot stays: without it a bare name is no path any more.
+function typos(part) {
+  const middle = Math.floor(part.length / 2);
+  const at = part[middle] === '.' ? middle - 1 : middle;
+  return [
+    `${part.slice(0, at)}q${part.slice(at)}`,
+    part.slice(0, at) + part.slice(at + 1),
+    part.replace(/[a-z]/i, (c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())),
+  ].filter((typo) => typo !== part && /[^.]/.test(typo));
+}
+
+// Every misspelling of a path: one typo in one part of it.
+function misspellings(source) {
+  return [...source.matchAll(/<[^<>]+>|[^/<>*]+/g)].flatMap(({ 0: part, index }) => {
+    const placeholder = part.startsWith('<');
+    // A template segment such as `<family>` stands for any name, so only a leading placeholder can be misspelt.
+    if (placeholder && index > 0) return [];
+    const wrong = placeholder ? typos(part.slice(1, -1)).map((typo) => `<${typo}>`) : typos(part);
+    return wrong.map((typo) => source.slice(0, index) + typo + source.slice(index + part.length));
+  });
+}
+
+test('a typo in any part of any resolved path is reported at that path', () => {
+  const index = buildIndex(root);
+  const missed = [];
+  let swept = 0;
+  for (const skill of index.skills) {
+    const text = read(skill.file);
+    const paths = checkSkill(text, skill, index)
+      .tokens.filter((token) => token.state === 'resolved')
+      .map((token) => ({ ...token, wrong: misspellings(text.slice(token.start, token.end)) }));
+    // One round misspells every path of the skill once, each in its next way. Paths do not affect each other.
+    for (let round = 0; paths.some(({ wrong }) => round < wrong.length); round++) {
+      let changed = '';
+      let at = 0;
+      const planted = [];
+      for (const { start, end, line, wrong } of paths.filter((x) => round < x.wrong.length)) {
+        changed += text.slice(at, start);
+        planted.push({ start: changed.length, line, wrong: wrong[round] });
+        changed += wrong[round];
+        at = end;
+      }
+      changed += text.slice(at);
+      const found = new Set(
+        checkSkill(changed, skill, index)
+          .tokens.filter((token) => token.state === 'problem')
+          .map((token) => `${token.start}:${token.line}`)
+      );
+      swept += planted.length;
+      missed.push(...planted.filter((x) => !found.has(`${x.start}:${x.line}`)).map((x) => `${skill.file}:${x.line}: ${x.wrong}`));
+    }
+  }
+  assert.ok(swept > 1000, `only ${swept} misspellings were tried`);
+  assert.deepEqual(missed, []);
+});
+
+// ---- front matter ---------------------------------------------------------------------------
+
+const NAME = 'name: NAME';
+// Each case is a skill of its own in the copy, all in one run. NAME stands for the name of its folder.
+const DESCRIPTION = 'description: Rules.';
+
+const wrongFrontMatter = [
+  { fault: 'nothing before the text', line: 1, says: /---/, lines: ['# Title'] },
+  { fault: 'a blank line before it', line: 1, says: /---/, lines: ['', '---', NAME, DESCRIPTION, '---'] },
+  { fault: 'never closed', line: 1, says: /not closed/, lines: ['---', NAME, DESCRIPTION] },
+  { fault: 'no name', line: 1, says: /`name` is missing/, lines: ['---', DESCRIPTION, '---'] },
+  { fault: 'no description', line: 1, says: /`description` is missing/, lines: ['---', NAME, '---'] },
+  { fault: 'a name that is not the folder', line: 2, says: /folder/, lines: ['---', 'name: another', DESCRIPTION, '---'] },
+  { fault: 'an upper-case name', line: 2, says: /lowercase/, lines: ['---', 'name: Front-Matter', DESCRIPTION, '---'] },
+  { fault: 'a double hyphen in the name', line: 2, says: /hyphen/, lines: ['---', 'name: front--matter', DESCRIPTION, '---'] },
+  { fault: 'a hyphen at the end of the name', line: 2, says: /hyphen/, lines: ['---', 'name: front-matter-', DESCRIPTION, '---'] },
+  { fault: 'a number for a name', line: 2, says: /not as text/, lines: ['---', 'name: 123', DESCRIPTION, '---'] },
+  { fault: 'an empty value', line: 3, says: /no value/, lines: ['---', NAME, 'description:', '---'] },
+  { fault: 'an empty quoted description', line: 3, says: /empty/, lines: ['---', NAME, 'description: ""', '---'] },
+  { fault: 'an empty block', line: 3, says: /empty/, lines: ['---', NAME, 'description: >-', '---'] },
+  { fault: 'a colon and a space in a plain value', line: 3, says: /": "/, lines: ['---', NAME, 'description: Rules: all of them.', '---'] },
+  { fault: 'a space and a hash in a plain value', line: 3, says: /" #"/, lines: ['---', NAME, 'description: Rules #1.', '---'] },
+  { fault: 'a plain value that starts with an indicator', line: 3, says: /starts with/, lines: ['---', NAME, 'description: `php-core.md` rules', '---'] },
+  { fault: 'a date for a description', line: 3, says: /not as text/, lines: ['---', NAME, 'description: 2026-12-26', '---'] },
+  { fault: 'a tab in the indentation', line: 4, says: /tab/, lines: ['---', NAME, 'description: >-', '\tRules.', '---'] },
+  { fault: 'a key twice', line: 4, says: /twice/, lines: ['---', NAME, DESCRIPTION, 'description: More.', '---'] },
+  { fault: 'no space after the colon', line: 3, says: /space after the colon/, lines: ['---', NAME, 'description:Rules.', '---'] },
+  { fault: 'an unclosed double quote', line: 3, says: /quote/, lines: ['---', NAME, 'description: "Rules.', '---'] },
+  { fault: 'an unclosed single quote', line: 3, says: /quote/, lines: ['---', NAME, "description: 'It''s", '---'] },
+  { fault: 'text after a closing quote', line: 3, says: /quote/, lines: ['---', NAME, 'description: "Rules" more', '---'] },
+  { fault: 'an escape JSON does not have', line: 3, says: /escape/, lines: ['---', NAME, 'description: "Rules\\e"', '---'] },
+  { fault: 'a plain value on two lines', line: 4, says: /indented/, lines: ['---', NAME, DESCRIPTION, '  More.', '---'] },
+  { fault: 'a block header with a number', line: 3, says: /block/, lines: ['---', NAME, 'description: >2', '  Rules.', '---'] },
+  { fault: 'a folded line indented more than the first', line: 5, says: /indented/, lines: ['---', NAME, 'description: >-', '  Rules.', '    More.', '---'] },
+  { fault: 'a block line indented less than the first', line: 5, says: /indented/, lines: ['---', NAME, 'description: |', '    Rules.', '  More.', '---'] },
+  { fault: 'a list', line: 3, says: /cannot read/, lines: ['---', NAME, '- one', DESCRIPTION, '---'] },
+  { fault: '1,025 characters', line: 3, says: /1,?025/, lines: ['---', NAME, `description: ${'x'.repeat(1025)}`, '---'] },
+  { fault: '1,025 characters after folding', line: 3, says: /1,?025/, lines: ['---', NAME, 'description: >-', `  ${'x'.repeat(512)}`, `  ${'y'.repeat(512)}`, '---'] },
+];
+
+const rightDescriptions = {
+  '1,024 characters': [`description: ${'x'.repeat(1024)}`],
+  '1,024 characters after folding': ['description: >-', `  ${'x'.repeat(511)}`, `  ${'y'.repeat(512)}`],
+  '1,024 characters outside the basic plane': [`description: ${'\u{1F600}'.repeat(1024)}`],
+  'single quotes': ["description: 'It''s: one #1'"],
+  'double quotes': ['description: "Say \\"kanon\\": one #1"'],
+  'a literal block': ['description: |', '  Rules:', '', '    more #1'],
+  'a colon without a space': ['description: Run a:b and c#d.'],
+};
+test('front matter', async (t) => {
+  const cases = [
+    ...wrongFrontMatter,
+    ...Object.entries(rightDescriptions).map(([what, lines]) => ({ right: what, lines: ['---', NAME, ...lines, '---'] })),
+    { right: 'a name of 64 characters', folder: 'n'.repeat(64), lines: ['---', NAME, DESCRIPTION, '---'] },
+    { fault: 'a name of 65 characters', folder: 'n'.repeat(65), line: 2, says: /65/, lines: ['---', NAME, DESCRIPTION, '---'] },
+  ].map((x, i) => ({ folder: `front-matter-${i}`, ...x }));
+  for (const { folder, lines } of cases) {
+    const dir = path.join(root, 'general', folder);
+    mkdirSync(dir);
+    t.after(() => rmSync(dir, { recursive: true }));
+    writeFileSync(path.join(dir, 'SKILL.md'), `${lines.join('\n').replaceAll(NAME, `name: ${folder}`)}\n\n# Title\n`);
+  }
+  const { status, out, lines: found } = check();
+  assert.equal(status, 1, out);
+  assert.ok(found.every((x) => x.startsWith('general/')), out);
+  for (const { fault, right, folder, line, says } of cases) {
+    const here = found.filter((x) => x.startsWith(`general/${folder}/SKILL.md:`));
+    if (right !== undefined) await t.test(`right: ${right}`, () => assert.deepEqual(here, []));
+    else {
+      await t.test(`fault: ${fault}`, () => {
+        const hits = here.filter((x) => x.startsWith(`general/${folder}/SKILL.md:${line}: front matter: `) && says.test(x));
+        assert.equal(hits.length, 1, here.join('\n'));
+      });
+    }
+  }
+});
