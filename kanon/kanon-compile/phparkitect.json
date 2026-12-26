@@ -401,7 +401,7 @@
       "rules": [
         {
           "that": [{"HaveAttribute": ["Doctrine\\ORM\\Mapping\\Entity"]}],
-          "should": [{"NotDependsOnTheseNamespaces": [["Doctrine\\ORM\\EntityManagerInterface", "*Repository"]]}]
+          "should": [{"NotDependsOnTheseNamespaces": [["Doctrine\\ORM\\EntityManagerInterface"]]}]
         }
       ]
     },

@@ -3229,13 +3229,13 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Classes with #[ORM\\Entity] must not depend on EntityManagerInterface or a *Repository.",
+              "coverage": "Classes with #[ORM\\Entity] must not depend on EntityManagerInterface. A *Repository dependency is not checked: PHPArkitect cannot tell the repositoryClass argument of #[ORM\\Entity], which the rule allows, from a repository used in the entity's code.",
               "status": "verified"
             }
           ],
           "examples": {
             "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function setStatus(SubscriptionStatus $status): void\n    {\n        $this->status = $status;\n    }\n\n    /** @return list<self> */\n    public static function findActive(EntityManagerInterface $entityManager): array // a finder on the entity\n    {\n        return $entityManager->getRepository(self::class)->findBy(['status' => SubscriptionStatus::Active]);\n    }\n}",
-            "good": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
+            "good": "#[ORM\\Entity(repositoryClass: SubscriptionRepository::class)]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
