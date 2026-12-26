@@ -23,11 +23,47 @@ export const SECTIONS = {
   disallowedConstants: ['constant'],
   disallowedSuperglobals: ['superglobal'],
   disallowedAttributes: ['attribute'],
-  disallowedControlStructures: ['controlStructure', 'structure'],
+  disallowedControlStructures: ['controlStructure', 'structure', 'keyword'],
   disallowedEnums: ['enum'],
-  disallowedKeywords: ['keyword'],
+  disallowedKeywords: ['controlStructure', 'structure', 'keyword'],
   disallowedProperties: ['property'],
 };
+
+// The keys the extension accepts in an item of each section. They are stated here and not read from the installed
+// extension.neon because `check` runs without PHP or vendor/; a test holds them equal to its parametersSchema.
+const SHARED_KEYS = [
+  'message', 'errorIdentifier', 'errorTip', 'allowIn', 'allowExceptIn', 'disallowIn', 'allowInInstanceOf', 'allowExceptInInstanceOf', 'disallowInInstanceOf',
+  'allowInClassWithAttributes', 'allowExceptInClassWithAttributes', 'disallowInClassWithAttributes',
+  'allowInFunctionsWithAttributes', 'allowInMethodsWithAttributes', 'allowExceptInFunctionsWithAttributes', 'allowExceptInMethodsWithAttributes',
+  'disallowInFunctionsWithAttributes', 'disallowInMethodsWithAttributes',
+  'allowInClassWithMethodAttributes', 'allowExceptInClassWithMethodAttributes', 'disallowInClassWithMethodAttributes',
+];
+const IN_FUNCTION_KEYS = ['allowInFunctions', 'allowInMethods', 'allowExceptInFunctions', 'allowExceptInMethods', 'disallowInFunctions', 'disallowInMethods'];
+const TYPE_KEYS = [
+  'exclude', 'excludeWithAttribute', 'allowInUse', 'allowInParamTypes', 'allowExceptInParamTypes', 'disallowInParamTypes',
+  'allowInReturnType', 'allowExceptInReturnType', 'disallowInReturnType',
+];
+const PARAM_KEYS = [
+  'allowParamsInAllowed', 'allowParamsInAllowedAnyValue', 'allowParamFlagsInAllowed', 'allowParamsAnywhere', 'allowParamsAnywhereAnyValue', 'allowParamFlagsAnywhere',
+  'allowExceptParamsInAllowed', 'allowExceptParamFlagsInAllowed', 'disallowParamFlagsInAllowed', 'disallowParamsInAllowed',
+  'allowExceptParamsAnywhere', 'disallowParamsAnywhere', 'allowExceptParams', 'disallowParams', 'allowExceptParamsAnyValue', 'disallowParamsAnyValue',
+  'allowExceptParamFlags', 'disallowParamFlags', 'allowExceptCaseInsensitiveParams', 'disallowCaseInsensitiveParams',
+];
+const OTHER_KEYS = {
+  disallowedNamespaces: TYPE_KEYS,
+  disallowedClasses: TYPE_KEYS,
+  disallowedMethodCalls: ['exclude', 'definedIn', ...IN_FUNCTION_KEYS, ...PARAM_KEYS],
+  disallowedStaticCalls: ['exclude', 'definedIn', ...IN_FUNCTION_KEYS, ...PARAM_KEYS],
+  disallowedFunctionCalls: ['exclude', 'definedIn', ...IN_FUNCTION_KEYS, ...PARAM_KEYS],
+  disallowedConstants: ['class', ...IN_FUNCTION_KEYS],
+  disallowedEnums: ['case', ...IN_FUNCTION_KEYS],
+  disallowedAttributes: ['exclude', ...IN_FUNCTION_KEYS, ...PARAM_KEYS],
+  disallowedSuperglobals: IN_FUNCTION_KEYS,
+  disallowedControlStructures: IN_FUNCTION_KEYS,
+  disallowedKeywords: IN_FUNCTION_KEYS,
+  disallowedProperties: IN_FUNCTION_KEYS,
+};
+export const STAN_KEYS = Object.fromEntries(Object.entries(SECTIONS).map(([section, names]) => [section, new Set([...names, ...SHARED_KEYS, ...OTHER_KEYS[section]])]));
 
 // Per-item error tag: `kanon.<ID without the hyphen>.<n>`. PHPStan identifiers refuse a hyphen.
 export const stanTag = (id, n) => `kanon.${id.replace(/-/g, '')}.${n}`;
@@ -44,6 +80,11 @@ function checkItem(id, label, section, item, declared, used) {
   if (keys.length > 1) problems.push(`${id}: ${label} must set only one of ${keys.map((k) => `"${k}"`).join(', ')}, the extension reads one`);
   if (!key) problems.push(`${id}: ${label} needs one of ${SECTIONS[section].map((k) => `"${k}"`).join(', ')}`);
   else if (typeof item[key] !== 'string' && !isStringList(item[key])) problems.push(`${id}: ${label} "${key}" must be a string or a list of strings`);
+  // A key that narrows where the ban applies must be one prove writes a probe for, or it is compiled and never tried.
+  for (const k of Object.keys(item)) {
+    if (k !== 'probe' && !STAN_KEYS[section].has(k)) problems.push(`${id}: ${label} "${k}" is not a key the extension knows in this section`);
+    else if (/^(disallowIn|allowExceptIn)/.test(k) && !CONTEXT_KEYS.includes(k)) problems.push(`${id}: ${label} "${k}" is not supported, prove has no probe for it: use "${CONTEXT_KEYS[0]}"`);
+  }
   for (const forbidden of ['message', 'errorIdentifier']) {
     if (item[forbidden] !== undefined) problems.push(`${id}: ${label} must not set "${forbidden}", the emitter does`);
   }

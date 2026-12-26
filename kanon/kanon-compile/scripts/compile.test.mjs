@@ -34,7 +34,7 @@ import {
   writeStatuses,
 } from './compile.mjs';
 import { classRegex, compileDeptrac, deptracBin, expandLayers, judgeDeptrac, parseDeptrac, proveDeptracEntry, renderDeptrac, runDeptrac } from './deptrac.mjs';
-import { batchByDeclaredClass, compileStan, declaredNames, emittedItem, expandStanEntry, judgeStan, parseStan, phpstanBin, probeFiles, probesFor, proveStanEntry, renderStanProofConfig, resultFor, runPhpstan, stanTag, unitsOf } from './phpstan.mjs';
+import { batchByDeclaredClass, compileStan, declaredNames, emittedItem, expandStanEntry, judgeStan, parseStan, phpstanBin, probeFiles, probesFor, proveStanEntry, renderStanProofConfig, resultFor, runPhpstan, stanTag, unitsOf, SECTIONS, STAN_KEYS } from './phpstan.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -1114,6 +1114,10 @@ test('spec check: each PHPStan and Deptrac problem exits 1 and names the ID', (t
     ['two name keys', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ method: 'y()' }) } } }, /disallowedFunctionCalls item 1 must set only one of "function", "method"/],
     ['undeclared param', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{nope}'] }) } } }, /undeclared parameter "nope"/],
     ['proof_params gap', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceOf: ['{modules}'] }) } } }, /proof_params has no value for parameter "modules"/],
+    ['narrowing context without a probe', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ disallowInMethods: ['A::b'] }) } } }, /disallowedFunctionCalls item 1 "disallowInMethods" is not supported, prove has no probe for it: use "disallowInInstanceOf"/],
+    ['an alias of it', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowExceptInFunctions: ['a'] }) } } }, /disallowedFunctionCalls item 1 "allowExceptInFunctions" is not supported, prove has no probe for it: use "disallowInInstanceOf"/],
+    ['misspelled key', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInInstanceof: ['A'] }) } } }, /disallowedFunctionCalls item 1 "allowInInstanceof" is not a key the extension knows in this section/],
+    ['key of another section', 'S-001', { phpstan: { entries: { ...good.phpstan.entries, 'S-001': ban({ allowInUse: true }) } } }, /disallowedFunctionCalls item 1 "allowInUse" is not a key the extension knows in this section/],
     ['an ID without the tool', 'D-001', { phpstan: { entries: { ...good.phpstan.entries, 'D-001': { draft: 'x' } } } }, /no PHPStan check/],
     ['deptrac per undeclared', 'D-001', { deptrac: { entries: { ...good.deptrac.entries, 'D-001': { layers: { per: 'apps' } } } } }, /layers\.per names undeclared parameter "apps"/],
     ['deptrac no key', 'D-002', { deptrac: { entries: { 'D-001': good.deptrac.entries['D-001'] } } }, /no key in kanon\/kanon-compile\/deptrac\.json/],
@@ -1127,6 +1131,42 @@ test('spec check: each PHPStan and Deptrac problem exits 1 and names the ID', (t
     assert.equal(run.code, 1, name);
     assert.match(run.out, new RegExp(`^${id}: `, 'm'), name);
   }
+});
+
+test('spec check: a rejected PHPStan key gives one problem line, and the keys prove can handle or that keep the ban give none', (t) => {
+  const entries = [entry('S-001', 'PHPStan')];
+  const shared = { params: {}, entries: {} };
+  const problemsOf = (item) => {
+    const phpstan = { entries: { 'S-001': { disallowed: { disallowedFunctionCalls: [{ function: 'x()', ...item }] } } } };
+    return checkAll({ shared, phpstan, deptrac: { entries: {} } }, loadCatalog(makeRoot(t, entries, shared, { phpstan }))).filter((p) => p.startsWith('S-001:'));
+  };
+  for (const key of ['disallowInMethods', 'disallowInFunctions', 'allowExceptInMethods', 'allowExceptInFunctions', 'disallowIn', 'allowExceptIn', 'disallowInClassWithAttributes', 'allowInInstanceof', 'allowInUse', 'noSuchKey']) {
+    assert.equal(problemsOf({ [key]: ['A'] }).filter((p) => p.includes(`"${key}"`)).length, 1, key);
+    assert.equal(problemsOf({ [key]: ['A'] }).length, 1, key);
+  }
+  const accepted = ['allowIn', 'allowInInstanceOf', 'allowInMethods', 'allowInFunctions', 'allowInClassWithAttributes', 'disallowInInstanceOf', 'allowExceptInInstanceOf', 'allowExceptParamsInAllowed', 'disallowParams', 'allowParamsAnywhere', 'probe'];
+  for (const key of accepted) assert.deepEqual(problemsOf({ [key]: key === 'probe' ? ['1'] : ['A'] }), [], key);
+  assert.equal(problemsOf({ message: 'm' }).length, 1);
+  assert.equal(problemsOf({ errorIdentifier: 'e' }).length, 1);
+});
+
+test('the real phpstan.json has no spec problems', () => {
+  assert.deepEqual(checkAll(loadSpecs(repoRoot), loadCatalog(repoRoot)).filter((p) => /disallowed-calls|is not supported|not a key the extension knows/.test(p)), []);
+});
+
+// The extension's own key list per section, read from the installed extension.neon.
+const EXTENSION_NEON = path.join(here, '..', 'vendor', 'spaze', 'phpstan-disallowed-calls', 'extension.neon');
+test('STAN_KEYS holds exactly the keys the installed extension knows in each section', { skip: existsSync(EXTENSION_NEON) ? false : 'spaze/phpstan-disallowed-calls is not installed (run composer install --working-dir=kanon/kanon-compile)' }, () => {
+  const found = {};
+  let section = null;
+  for (const line of readFileSync(EXTENSION_NEON, 'utf8').split('\n')) {
+    const open = /^\t(\w+): listOf\($/.exec(line);
+    if (open) found[(section = open[1])] = [];
+    else if (/^\t\w/.test(line)) section = null;
+    else if (section && /^\t\t\t\??\w+:/.test(line)) found[section].push(/^\t\t\t\??(\w+):/.exec(line)[1]);
+  }
+  assert.deepEqual(Object.keys(found).sort(), Object.keys(SECTIONS).sort());
+  for (const [name, keys] of Object.entries(found)) assert.deepEqual([...STAN_KEYS[name]].sort(), keys.sort(), name);
 });
 
 const stanReport = (files) => JSON.stringify({
