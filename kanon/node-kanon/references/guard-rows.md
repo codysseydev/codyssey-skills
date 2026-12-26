@@ -218,10 +218,10 @@ Misses: a read through another name, after `const p = process` or `import p from
 
 ## The ORM is imported in persistence files
 
-An ORM or query-builder package, or a subpath such as `drizzle-orm/pg-core`, is imported only in persistence files. No rule of the pack fixes the names in `PERSISTENCE_FILES` yet. The persistence rules (#278) settle them and fill the id. With these names the row reports a migration, a data source or a generated client that lives in another folder under `src/`.
+NPERS-001 in `node-persistence.md` sets the folder names. An ORM, a query builder, a database driver or a subpath of one, such as `drizzle-orm/pg-core`, is imported only under a `persistence/` folder. The row accepts any folder of that name under `src/`, one inside a slice included. A file name such as `order.repository.ts` or `order.entity.ts` allows nothing. The repository contract has such a name and sits outside the folder, so an ORM type in it is a violation. The row also reports a migration, a data source or a generated client in another folder under `src/`. Move it into `persistence/`.
 
 ```ts
-const ORM_PACKAGES = [
+const DATABASE_PACKAGES = [
   'typeorm',
   'drizzle-orm',
   '@prisma/client',
@@ -233,20 +233,47 @@ const ORM_PACKAGES = [
   'sequelize-typescript',
   'mongoose',
   '@mikro-orm/(?:core|decorators|sql|knex|postgresql|mysql|mariadb|sqlite|libsql|mssql|mongodb)',
+  'pg',
+  'postgres',
+  'mysql2',
+  'better-sqlite3',
+  'node:sqlite',
+  'mongodb',
 ];
-const PERSISTENCE_FILES = ['src/**/persistence/**', 'src/**/*.repository.*', 'src/**/*.entity.*'];
+const PERSISTENCE_FILES = ['src/**/persistence/**'];
 
 guardRow({
-  id: 'NPERS-xxx-orm-import',
+  id: 'NPERS-001',
   files: SOURCE,
   except: PERSISTENCE_FILES,
-  pattern: importOf(`(?:${ORM_PACKAGES.join('|')})(?:/[^'"\`]*)?`),
+  pattern: importOf(`(?:${DATABASE_PACKAGES.join('|')})(?:/[^'"\`]*)?`),
   allowlist: [],
-  fix: 'Move the query into a persistence file and call its repository from here.',
+  fix: 'Move the query into a persistence/ folder and call its repository contract from here.',
 });
 ```
 
-Misses: a package that is not in `ORM_PACKAGES`, such as the driver `pg` or an npm alias. A generated client imported by a relative path. An ORM type that a persistence file re-exports.
+Misses: a package that is not in `DATABASE_PACKAGES`, such as the drivers `mssql` and `mariadb`, `@prisma/adapter-pg` or an npm alias. A generated client imported by a relative path, and an ORM type that a persistence file re-exports: the next row reports both when the imported file sits in `persistence/`. A migration or a tool config outside `src/`, which the row does not scan.
+
+## Persistence files are imported by the wiring only
+
+NPERS-002 in `node-persistence.md`: what the ORM returns stays in `persistence/`. A file outside the folder imports nothing from it, types included, because an imported entity or row type is how the ORM leaks. The entry point `src/main.ts` is exempt: it builds the repositories and passes them to the handlers. A persistence file may import another one. The `index.ts` of a module is not exempt, so a module cannot export its entities.
+
+In a Nest app the module files do the wiring: they list the repositories as providers. The row exempts `src/app.module.ts` and a `*.module.*` file at the root of a module. The `.module` suffix is provisional until #283.
+
+The row matches a specifier with a folder named `persistence`: `../persistence/x.js`, `#orders/persistence/x.js`, `#persistence/db.js` or `./persistence`. A file named `persistence.js` is not one.
+
+```ts
+guardRow({
+  id: 'NPERS-002',
+  files: SOURCE,
+  except: [...PERSISTENCE_FILES, 'src/main.ts', 'src/app.module.ts', 'src/modules/*/*.module.*'],
+  pattern: importOf('(?:[^\'"`]*[/#@~])?persistence(?:/[^\'"`]*)?'),
+  allowlist: [],
+  fix: 'Import the repository contract, and build the class from persistence/ in src/main.ts (in a Nest app, in the module file).',
+});
+```
+
+Misses: a repository in `persistence/` whose inferred return type is a row. An alias that hides the folder (`#db/order.repository.js`). `src/main.ts` or a Nest module file that passes a row on. `vi.mock` with a string. It also reports a repository test under `src/` that sits outside `persistence/`: put the test in the folder. It also reports an npm package with `persistence` as a segment of the specifier, such as `@acme/persistence`.
 
 ## Tests run on Vitest
 

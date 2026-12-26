@@ -92,6 +92,19 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NPERS-001` | Handlers and domain code reach the database through a repository contract | new |
+| `NPERS-002` | A repository returns domain objects or plain read types, never what the ORM returned | new |
+| `NPERS-003` | No query runs once per item of a list | MD-010 |
+| `NPERS-004` | The database filters, sorts, limits and counts | PERF-001 |
+| `NPERS-005` | A list query has a limit and a unique order | new |
+| `NPERS-006` | A read query names the columns it uses | PERF-005 |
+| `NPERS-007` | A command that runs more than one write statement runs them in one transaction, opened by its handler | MD-036 |
+| `NPERS-008` | Every query of a transaction runs on that transaction's connection, and is awaited inside it | new |
+| `NPERS-009` | A transaction holds only database work of its own module | MD-042 |
+| `NPERS-010` | The schema changes only through committed migration files | new |
+| `NPERS-011` | An applied migration is never edited; the fix is a new migration | new |
+| `NPERS-012` | A schema change works with the code that is already running | PERS-012 |
+| `NPERS-013` | A migration file changes the tables of one module | PERS-004 |
 
 ### `node-reliability.md`
 
