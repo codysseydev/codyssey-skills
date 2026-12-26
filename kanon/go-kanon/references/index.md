@@ -83,6 +83,28 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOLANG-001 | Names come from the business | ARCH-002, ARCH-013, ARCH-014, ARCH-015 |
+| GOLANG-002 | The docs hold a glossary | ARCH-004 |
+| GOLANG-003 | A constructor names its source, a call names its arguments | DESIGN-009, DESIGN-019 |
+| GOLANG-004 | No comment repeats the code | ORCH-017 |
+| GOLANG-005 | Packages and exported names have a doc comment | new |
+| GOLANG-006 | A closed set of values is a named type with constants | MD-017, MD-018, MD-020 |
+| GOLANG-007 | A number with a meaning has a name | PHP-048 |
+| GOLANG-008 | A `switch` over a closed set has no `default` | PHP-060 |
+| GOLANG-009 | A map from kind to function replaces an `if` chain | DESIGN-015 |
+| GOLANG-010 | A value type protects its fields | MD-024, MD-026 |
+| GOLANG-011 | A constructor returns a finished value or an error | MD-025, MD-027 |
+| GOLANG-012 | A slice or map is copied at a boundary | PHP-007 |
+| GOLANG-013 | Money is an `int64` of minor units | MD-035 |
+| GOLANG-014 | An amount carries its currency | MD-041 |
+| GOLANG-015 | A type without a constructor works as its zero value | new |
+| GOLANG-016 | A type answers questions about its own data | MD-028, PHP-006 |
+| GOLANG-017 | One kind of receiver and one short name per type | new |
+| GOLANG-018 | No interface without a consumer that needs one | SYM-003 |
+| GOLANG-019 | A type that does nothing replaces nil checks | PHP-004 |
+| GOLANG-020 | No stand-in for payments or authorization | PHP-062 |
+| GOLANG-021 | No package-level variable holds a service | PHP-001, PHP-002, ORCH-009 |
+| GOLANG-022 | A service keeps nothing between calls | PHP-061 |
 
 ### `go-errors.md`
 

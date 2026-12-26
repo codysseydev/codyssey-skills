@@ -14,43 +14,496 @@
       "heading": "Names",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-001",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Names come from the business.",
+          "rule": "A package, a type, a function and a parameter **MUST** be named in the words of the business: a package for the capability it holds, such as `booking`, and a parameter for the value that is passed. No `Manager`, `Processor`, `Helper` or `Util` stands where a domain term exists. One type per module, the one that holds its use cases, is named `Service`. This departs from ARCH-014, which bans a generic `Service`: in Go the caller always reads the package name with it, so `booking.Service` names the capability.",
+          "why": "a reader who knows the hotel finds the code, and a call reads as a sentence: `bookings.Cancel(ctx, in)`. Wrong: `type BookingManager struct {`, and `func (m *BookingManager) Process(memberID int64)` when callers pass the id of any user. Right: `type Service struct {` in `internal/booking/booking.go`, with `func (s *Service) Cancel(ctx context.Context, in CancelInput) error`, where the input has a field `UserID`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the business uses each new name, and whether each parameter name is true for every caller.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Effective Go, Package names https://go.dev/doc/effective_go#package-names",
+            "Google Go Style Best Practices, Util packages https://google.github.io/styleguide/go/best-practices#util-packages",
+            "Google Go Style Best Practices, Test double and helper packages (declares `creditcard.Service`) https://google.github.io/styleguide/go/best-practices#test-double-and-helper-packages"
+          ],
+          "from": "ARCH-002, ARCH-013, ARCH-014, ARCH-015",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-002",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "The docs hold a glossary.",
+          "rule": "A repository **SHOULD** keep a glossary of its domain terms in the docs, and a change that brings a new term adds it there.",
+          "why": "two words for one thing, or one word for two, turn into two types that nobody dares to merge. Wrong: the types `Stay` and `Reservation` for the same nights, with no word about either in the docs. Right: one type `Stay` and one row in `docs/glossary.md`: `| Stay | the nights from check-in to check-out | booking |`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each new domain term of the change is in the glossary.",
+              "status": "draft"
+            }
+          ],
+          "from": "ARCH-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-003",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A constructor names its source, a call names its arguments.",
+          "rule": "A function that builds a value from another shape **SHOULD** say in its name what it builds from, such as `ParseAmount` or `NewStayFromRow`. A function that would have a `bool` parameter, or two or more parameters of the same basic type, takes a struct with named fields instead.",
+          "why": "the compiler accepts two `int64` ids in the wrong order, and a bare `true` says nothing at the call. Wrong: `rooms.Assign(41, 7, true)`. Right: `rooms.Assign(AssignInput{GuestID: 41, RoomID: 7, LateArrival: true})`. Wrong: `func Build(s string) (Amount, error)`. Right: `func ParseAmount(s string) (Amount, error)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a call passes a bare `true` or `false`, or two arguments of the same basic type.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Google Go Style Best Practices, Option structure https://google.github.io/styleguide/go/best-practices#option-structure"
+          ],
+          "from": "DESIGN-009, DESIGN-019",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Doc comments",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-004",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No comment repeats the code.",
+          "rule": "A comment **MUST NOT** say what the next line does, and comments do not number the steps of a function. A short comment that gives a reason, such as a workaround or an order that matters, may stay, and so may a doc comment on a package or a name.",
+          "why": "a comment that repeats the code gets out of date with the first edit and then says something false. Wrong: `attempts++ // add one to attempts`. Right: `attempts++ // the gateway counts the first call too`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks of each comment what a reader would not know without it.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-017",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-005",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "Packages and exported names have a doc comment.",
+          "rule": "A package and every exported name **SHOULD** have a doc comment: full sentences, the first of which starts with the name (an article may come before it). A package comment starts with `Package` and the package name and stands in one file. For a program under `cmd/` it starts with the name of the program.",
+          "why": "`go doc` and the editor show the comment at the call, where the code itself is not in view. Wrong: `// holds a room`, above `func (s *Service) Hold(roomID int64) error`. Right: `// Hold keeps a room free until the guest pays or the hold ends.` above the same line, and `// Package booking takes, changes and cancels bookings.` above `package booking`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: no linter of this pack looks for doc comments. The reviewer asks whether each new package and exported name has one, and whether it says more than the name.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Doc Comments https://go.dev/wiki/CodeReviewComments#doc-comments",
+            "Google Go Style Decisions, Doc comments https://google.github.io/styleguide/go/decisions#doc-comments",
+            "Go Doc Comments, Packages https://go.dev/doc/comment#package"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Values and constants",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-006",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A closed set of values is a named type with constants.",
+          "rule": "A closed set of values, such as the states of a booking, **MUST** be a named type with one constant per value, and each constant has its value written out. Code uses the constant, never the bare value. No value that is stored or sent comes from `iota`. A type whose values a user reads has a `Label` or `String` method.",
+          "why": "Go converts a bare text to the named type without a word, so a typing mistake compiles and the comparison is always false. With `iota`, a constant added in the middle gives new meanings to the numbers that are already in the database. Wrong: `if b.status == \"confirmd\" {`. Right: `type Status string`, `const ( StatusHeld Status = \"held\"; StatusConfirmed Status = \"confirmed\" )` and `if b.status == StatusConfirmed {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a value of a closed set is written as a bare text or number, and whether a stored value comes from `iota`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Programming Language Specification, Iota https://go.dev/ref/spec#Iota"
+          ],
+          "from": "MD-017, MD-018, MD-020",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-007",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A number with a meaning has a name.",
+          "rule": "A number with a meaning in the domain, such as a limit, a page size or a waiting time, **SHOULD** be a named constant.",
+          "why": "the name says why the number is there, and a change is made in one place. Wrong: `if nights > 28 {`. Right: `const maxNights = 28` and `if nights > maxNights {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what each bare number in a condition or a calculation stands for.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-048",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-008",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A `switch` over a closed set has no `default`.",
+          "rule": "A `switch` over the constants of a closed set **MUST NOT** have a `default` arm: it lists every constant. A value outside the set is handled after the `switch`.",
+          "why": "a constant that is added later falls into `default` and gets an answer that nobody chose for it. The code after the `switch` still catches a bad value from the database. Wrong: `switch s { case StatusCancelled: return false, nil; default: return true, nil }`. Right: `switch s { case StatusHeld, StatusConfirmed: return true, nil; case StatusCancelled: return false, nil }`, followed by `return false, fmt.Errorf(\"status %q: %w\", s, ErrStatusUnknown)`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "exhaustive with `check: [switch]` and `default-signifies-exhaustive: false` reports a `switch` that leaves out a constant, with or without a `default` arm. No linter of this pack reports a `default` arm beside a full list of constants, so the reviewer looks for that.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "golangci-lint, exhaustive https://golangci-lint.run/docs/linters/configuration/#exhaustive"
+          ],
+          "from": "PHP-060",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-009",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A map from kind to function replaces an `if` chain.",
+          "rule": "Code that picks what to do by a kind **SHOULD** look the function up in a map, or use a `switch` that lists every kind (GOLANG-008), instead of a chain of `if` and `else if`. The map is built in a constructor or a function, never in a package-level variable (GOLANG-021), and a kind that is not in the map is an error.",
+          "why": "a new kind is then one new line, and a kind without an entry cannot pass as another one. The check is needed because a call of the missing function panics. Wrong: `if n.Channel == ChannelMail { return s.sendMail(n) } else if n.Channel == ChannelSMS { return s.sendSMS(n) }`. Right: `send, ok := s.senders[n.Channel]; if !ok { return fmt.Errorf(\"channel %q: %w\", n.Channel, ErrChannelUnknown) }; return send(n)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether an `if` chain compares one value with several constants, and whether a lookup handles a missing key.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Programming Language Specification, Calls https://go.dev/ref/spec#Calls"
+          ],
+          "from": "DESIGN-015",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-010",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A value type protects its fields.",
+          "rule": "A type whose values follow a rule, such as an amount or a stay, **MUST** keep its fields unexported, have no setters, and check the rules between its fields in its constructor. An input struct, a response struct and an event are plain data and keep exported fields.",
+          "why": "a check at the HTTP edge does not run for an import, a worker or a subcommand, but all of them go through the constructor. Wrong: `type Stay struct { CheckIn, CheckOut time.Time }`. Right: `type Stay struct { checkIn, checkOut time.Time }` and `func NewStay(checkIn, checkOut time.Time) (Stay, error) { if !checkOut.After(checkIn) { return Stay{}, ErrStayEmpty }; return Stay{checkIn: checkIn, checkOut: checkOut}, nil }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether another package can change a field of the value, and whether a rule between two fields stands anywhere but in the constructor.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Programming Language Specification, Exported identifiers https://go.dev/ref/spec#Exported_identifiers"
+          ],
+          "from": "MD-024, MD-026",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-011",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A constructor returns a finished value or an error.",
+          "rule": "A constructor whose arguments can be wrong **SHOULD** check them once and return `(T, error)`; one that cannot fail, such as `NewService(db *sql.DB) *Service`, returns the value alone. Either way the value needs no further step, and code does not start with an empty struct and fill it field by field.",
+          "why": "whoever holds the value then knows that it is valid, and no method checks it again. A field that is added later is left empty in every place that fills the struct by hand. Wrong: `var b Booking; b.roomID = roomID; b.status = StatusHeld`. Right: `b, err := NewBooking(roomID, stay)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a value exists anywhere in a state that its own constructor would refuse.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-025, MD-027",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-012",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A slice or map is copied at a boundary.",
+          "rule": "A type that keeps a slice or a map **SHOULD** copy it when it takes it in and when it hands it out, with `slices.Clone` or `maps.Clone`.",
+          "why": "two slices can share one array, so a caller that sorts or changes its slice changes the field as well, although the field is unexported. Both functions copy one level: a slice inside an element is still shared. Wrong: `func (b *Booking) Guests() []string { return b.guests }`. Right: `func (b *Booking) Guests() []string { return slices.Clone(b.guests) }`, and `guests: slices.Clone(guests)` in the constructor.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a slice or map field leaves the type, or comes in, without a copy.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Programming Language Specification, Slice types https://go.dev/ref/spec#Slice_types",
+            "Package slices, Clone https://pkg.go.dev/slices#Clone"
+          ],
+          "from": "PHP-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-013",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Money is an `int64` of minor units.",
+          "rule": "Money **MUST** be stored and computed as an `int64` of minor units, such as cents. No `float32` or `float64` holds an amount on its way to a money column, and a division says how it rounds.",
+          "why": "most decimal amounts have no exact `float64`: for a variable `price := 19.99`, `int64(price * 100)` is 1998. Wrong: `cents := int64(price * 100)`. Right: `const priceMinor int64 = 1999`, and a tax on a net amount of zero or more, rounded half up: `tax := (netMinor*taxPercent + 50) / 100`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a `float32` or `float64` touches an amount, and whether each division states its rounding.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Programming Language Specification, Conversions https://go.dev/ref/spec#Conversions"
+          ],
+          "from": "MD-035",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-014",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "An amount carries its currency.",
+          "rule": "An amount **SHOULD** carry its ISO 4217 currency code wherever it is stored, passed or returned: a value type that holds both, and a currency column beside each column of minor units.",
+          "why": "1999 is a price in euros and a much smaller one in yen, and a bare number adds the two without an error. Wrong: `func Charge(minor int64) error`. Right: `type Amount struct { minor int64; currency string }` and `func (a Amount) Add(b Amount) (Amount, error) { if a.currency != b.currency { return Amount{}, ErrCurrencyMixed }; return Amount{minor: a.minor + b.minor, currency: a.currency}, nil }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which currency each amount is in, and where the code says so.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-041",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Zero values",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-015",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A type without a constructor works as its zero value.",
+          "rule": "A type that has no constructor **SHOULD** work right after `var x T`. A type that cannot do that gets a constructor (GOLANG-011).",
+          "why": "Go lets every package write `var x T`, so a type that needs a hidden first step fails in the hands of the next caller. A write to a map that is still nil panics, while `append` to a nil slice works. Wrong: `func (t *Tally) Add(room string) { t.nights[room]++ }`. Right: `func (t *Tally) Add(room string) { if t.nights == nil { t.nights = make(map[string]int64) }; t.nights[room]++ }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what each method of a type without a constructor does on `var x T`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Effective Go, Allocation with new https://go.dev/doc/effective_go#allocation_new"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Receivers",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-016",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A type answers questions about its own data.",
+          "rule": "A type **SHOULD** have a method for a question about its own data, and code asks the nearest value for what it needs instead of going through several. A chain is fine when each link after the first returns an immutable value, such as `time.Time`. An event and an input struct stay without methods.",
+          "why": "the meaning of a code or a status then stands in one place, and a change in the shape of a guest does not reach the invoices. Wrong: `if r.code == \"51\" || r.code == \"05\" {` in the calling code. Right: `func (r ChargeResult) WasDeclined() bool`. Wrong: `email := b.guest.account.contact.email`. Right: `email := b.GuestEmail()`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether code reads raw fields of another type to answer a question, or goes through more than one value to reach a third.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-028, PHP-006",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-017",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "One kind of receiver and one short name per type.",
+          "rule": "All methods of a type **SHOULD** have the same kind of receiver, pointer or value, and the same short name of one or two letters, such as `r` for `Room`, never `this` or `self`. A type has pointer receivers when a method changes it, when it holds a lock, or when in doubt.",
+          "why": "a method with a value receiver works on a copy, so its change is lost without an error, and with mixed receivers a reader has to look up each method. Wrong: `func (this Room) Block() { this.blocked = true }`, beside `func (r *Room) Number() string`. Right: `func (r *Room) Block() { r.blocked = true }`, beside `func (r *Room) Number() string`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the methods of a type differ in the kind or the name of the receiver.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Receiver Type https://go.dev/wiki/CodeReviewComments#receiver-type",
+            "Go wiki, Receiver Names https://go.dev/wiki/CodeReviewComments#receiver-names"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Interfaces",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-018",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "SHOULD NOT",
+          "title": "No interface without a consumer that needs one.",
+          "rule": "A constructor **SHOULD NOT** take an interface when one concrete type is all it ever gets: it takes that type, such as `*sql.DB` or `*slog.Logger`. The code that uses a value declares an interface when it needs one: for a second implementation, for a fake in a test, or for another module (GOISO-011).",
+          "why": "a Go type satisfies an interface without naming it, so the interface can be added on the day it is needed, and until then it is one more file to open on the way to the code. Wrong: `type BookingStore interface {` beside its only implementation, with `func NewService(store BookingStore) *Service`. Right: `func NewService(db *sql.DB) *Service`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each new interface who calls it and which second type, fake or module it is there for.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Interfaces https://go.dev/wiki/CodeReviewComments#interfaces"
+          ],
+          "from": "SYM-003",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-019",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "A type that does nothing replaces nil checks.",
+          "rule": "An optional dependency **MAY** be replaced by an implementation that does nothing, set in the constructor, instead of a nil check in every method.",
+          "why": "one forgotten nil check is a panic in production. Without it: `if s.metrics != nil { s.metrics.Placed() }`, in each method. With it: `type noMetrics struct{}`, `func (noMetrics) Placed() {}`, and in every method only `s.metrics.Placed()`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the dependency is optional, see GOLANG-020.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-020",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No stand-in for payments or authorization.",
+          "rule": "An implementation that does nothing **MUST NOT** take the place of a dependency whose absence is a fault, such as payments or authorization. The constructor returns an error when it is missing.",
+          "why": "the program would start, let everybody in or book rooms without a charge, and report no fault. Wrong: `if gate == nil { gate = allowAll{} }`. Right: `if gate == nil { return nil, ErrGateMissing }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what the program does when each dependency is missing, and who would notice.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-062",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Package-level state and init",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOLANG-021",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No package-level variable holds a service.",
+          "rule": "A package-level variable **MUST NOT** hold a service, a connection or a singleton, a `sync.Once` included, and an `init` function in our code sets up or registers nothing. `main` calls the constructors in order and passes each value on. An error value (GOERR-003) may stand at package level, and so may a pattern from `regexp.MustCompile`: it depends on nothing outside the file, does not change, and is safe for concurrent use. A table of values is built in a function, also in a test file.",
+          "why": "a constructor then shows everything that a type needs, a test passes its own values, and nothing connects to a database because a file was imported. Wrong: `var db *sql.DB` and `func init() {`, which opens it. Right: `func NewService(db *sql.DB) *Service { return &Service{db: db} }`, and in `cmd/api/main.go`: `bookings := booking.NewService(db)`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "gochecknoglobals, which has no settings, reports a package-level variable, also in a test file. It passes an error value named `Err...` or `err...`, `regexp.MustCompile`, a `//go:embed` variable, a variable named `version` and `_`. It does not see work in `init` or state behind a constructor, so the reviewer looks for those.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Google Go Style Best Practices, Global state https://google.github.io/styleguide/go/best-practices#global-state",
+            "golangci-lint, gochecknoglobals https://golangci-lint.run/docs/linters/configuration/#gochecknoglobals",
+            "Package regexp, MustCompile https://pkg.go.dev/regexp#MustCompile"
+          ],
+          "from": "PHP-001, PHP-002, ORCH-009",
+          "status": "candidate"
+        },
+        {
+          "id": "GOLANG-022",
+          "family": "go-language",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A service keeps nothing between calls.",
+          "rule": "A service **MUST** keep nothing from one call for the next: its fields are set in the constructor and do not change. What belongs to one call is a parameter or a local variable. A value that is computed once from constructor arguments alone may be kept.",
+          "why": "one value of the type answers many requests at the same time, because the HTTP server starts a goroutine for each connection, so a field that is written in one request is read in another: one guest gets the booking of the other. Wrong: `s.guestID = in.GuestID`. Right: `return s.confirm(ctx, in)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a method of a service writes to a field. A test with several goroutines under `go test -race` shows the fault only when it runs that method.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, Server.Serve https://pkg.go.dev/net/http#Server.Serve"
+          ],
+          "from": "PHP-061",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
