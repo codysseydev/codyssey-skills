@@ -123,6 +123,28 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOISO-001 | A module is one business capability | ARCH-001, ARCH-011 |
+| GOISO-002 | A module imports no other module | ISO-001 |
+| GOISO-003 | A test inside a module imports no other module | ISO-018 |
+| GOISO-004 | A module that only reads changes nothing | ARCH-003 |
+| GOISO-005 | Each module has its own value types | ISO-004 |
+| GOISO-006 | Pure infrastructure may be shared | ISO-004 |
+| GOISO-007 | A reference to another module is a plain id column | ISO-005 |
+| GOISO-008 | Two applications share no application package | ISO-009, ISO-011 |
+| GOISO-009 | Each application has its own types and side effects | ISO-010, ISO-012 |
+| GOISO-010 | Private packages sit in the nested `internal/` | ISO-001 |
+| GOISO-011 | The consumer defines the interface | ISO-003 |
+| GOISO-012 | Data of another module is read through an interface | ISO-007 |
+| GOISO-013 | A request may ask another module | ISO-015 |
+| GOISO-014 | An interface has the name of its role | INT-016 |
+| GOISO-015 | An interface is small | INT-009 |
+| GOISO-016 | One gateway type per vendor | INT-001, INT-002, INT-004 |
+| GOISO-017 | One HTTP client per vendor, built in `main` | INT-005 |
+| GOISO-018 | An event is a fact, written with the change | MD-021 |
+| GOISO-019 | An event is plain data in a package of its own | MD-022, MD-023 |
+| GOISO-020 | An event is not a question | ISO-017 |
+| GOISO-021 | Only `cmd/` joins modules | ISO-002 |
+| GOISO-022 | A subcommand calls a use case | ARCH-017 |
 
 ### `go-usecases.md`
 
