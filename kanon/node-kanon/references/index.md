@@ -64,7 +64,8 @@ The file and folder names of a Node.js backend that follows this pack:
 |---|---|
 | `src/modules/<module>/` | a module folder |
 | `src/modules/<module>/<slice>/` | one vertical slice of a module, one use case |
-| `src/modules/<module>/index.ts` | the public API of a module |
+| `src/modules/<module>/index.ts` | the public API of a module: the facades, and in a Nest app the module class |
+| `src/modules/<module>/contracts.ts` | the second public file of a module: the event classes, error classes, enums, types and any other class that another module names while its files load (in a decorator argument, in `extends` or in top-level code) |
 | `src/main.ts` | the entry point that builds the app and starts it |
 | `src/config/` | the typed configuration read from the environment |
 
