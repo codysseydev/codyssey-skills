@@ -3779,7 +3779,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Production classes outside repositories must not depend on Doctrine\\DBAL\\Connection.",
+              "coverage": "Production classes outside repositories and outside the read_model_query_namespaces parameter must not depend on Doctrine\\DBAL\\Connection. Without that parameter the whole rule is skipped.",
               "status": "verified"
             }
           ],
@@ -4972,7 +4972,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed.",
+              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed. A second rule per module covers its classes under a Tests namespace: they may also import the classes in cross_module_test_allowed and any class or namespace that matches *\\Tests\\*Factory. That is looser than the Deptrac check (a helper class inside a namespace that ends in Factory passes), so run both tools. Without cross_module_test_allowed the second rule is skipped.",
               "status": "verified"
             },
             {
@@ -5365,7 +5365,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: flags persist( in a test class; it over-flags legitimate setup.",
+              "coverage": "Flags ->persist() on a Doctrine ObjectManager (EntityManagerInterface) in a *Test class; it over-flags legitimate setup. A call on an untyped value such as getContainer()->get(EntityManagerInterface::class)->persist() is not flagged without a @var EntityManagerInterface type.",
               "status": "verified"
             }
           ],
@@ -5568,7 +5568,7 @@
             }
           ],
           "examples": {
-            "bad": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        $id = OrderFactory::new()->create()->id();\n        $order = self::getContainer()->get(OrderRepository::class)->get($id);\n        self::getContainer()->get(CommandBus::class)->dispatch(new CancelOrderCommand($id));\n        self::assertEquals(OrderStatus::Cancelled, $order->status()); // same in-memory object\n    }\n}",
+            "bad": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        $id = OrderFactory::new()->create()->id();\n        $order = self::getContainer()->get(OrderRepository::class)->get($id);\n        self::getContainer()->get(CommandBus::class)->dispatch(new CancelOrderCommand($id));\n        self::assertEquals(OrderStatus::Cancelled, $order->status()); // same in-memory object\n        static::assertEquals(OrderStatus::Cancelled, $order->status());\n        $this->assertEquals(OrderStatus::Cancelled, $order->status());\n    }\n}",
             "good": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        $id = OrderFactory::new()->create()->id();\n        self::getContainer()->get(CommandBus::class)->dispatch(new CancelOrderCommand($id));\n        $entityManager = self::getContainer()->get(EntityManagerInterface::class);\n        $entityManager->clear(); // drop the identity map\n        $order = $entityManager->find(Order::class, $id);\n        self::assertSame(OrderStatus::Cancelled, $order->status());\n    }\n}"
           },
           "provenance": [

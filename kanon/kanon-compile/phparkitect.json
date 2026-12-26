@@ -455,7 +455,7 @@
         "adapter_namespaces": ["Adapter"],
         "vendor_sdk_namespaces": ["Stripe"]
       },
-      "draft": "Rule 1 trips on the good examples of SYM-039, SYM-050, SYM-060, SYM-083, SYM-096 and SYM-098: with domain_namespaces [*] it also selects controllers, Doctrine adapters and repositories, a query class that uses EntityManagerInterface, and a product exception that reads a Response constant. Controllers and repositories live in the same namespaces as handlers (SYM-011), so a list of namespaces cannot separate them. Class name patterns can pick out *Handler, but entities and domain services share no suffix."
+      "draft": "Rule 1 trips on the good examples of SYM-039, SYM-050, SYM-060, SYM-083, SYM-096 and SYM-098: with domain_namespaces [*] it also selects controllers, Doctrine adapters and repositories, a query class that uses EntityManagerInterface, and a product exception that reads a Response constant. Controllers and repositories live in the same namespaces as handlers (SYM-011), so a list of namespaces cannot separate them. Class name patterns can pick out *Handler and the #[ORM\\Entity] attribute can pick out entities, but domain services share neither."
     },
     "SYM-076": {
       "rules": [

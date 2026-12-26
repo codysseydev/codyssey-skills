@@ -767,6 +767,14 @@
     },
     "SYM-116": {
       "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "PHPUnit\\Framework\\Assert::assertEquals()",
+            "disallowInInstanceOf": [
+              "*Test"
+            ]
+          }
+        ],
         "disallowedStaticCalls": [
           {
             "method": "PHPUnit\\Framework\\Assert::assertEquals()",
