@@ -533,12 +533,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class whose namespace has one of those segments inside a module outside `Framework\\`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "// Billing/Controller/IssueInvoiceController.php\n// Billing/Enum/InvoiceStatus.php\n// Billing/Event/InvoiceIssued.php\n// Billing/Entity/Invoice.php\n// Billing/Repository/InvoiceRepository.php",
-            "good": "// Billing/IssueInvoice/IssueInvoiceController.php\n// Billing/IssueInvoice/InvoiceStatus.php\n// Billing/IssueInvoice/InvoiceIssued.php\n// Billing/IssueInvoice/Invoice.php\n// Billing/IssueInvoice/InvoiceRepository.php"
+            "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\n\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Enum/InvoiceStatus.php\nnamespace Billing\\Enum;\n\nenum InvoiceStatus {}\n\n// Billing/Event/InvoiceIssued.php\nnamespace Billing\\Event;\n\nfinal readonly class InvoiceIssued {}\n\n// Billing/Entity/Invoice.php\nnamespace Billing\\Entity;\n\nclass Invoice {}\n\n// Billing/Repository/InvoiceRepository.php\nnamespace Billing\\Repository;\n\nfinal readonly class InvoiceRepository {}",
+            "good": "namespace Billing\\IssueInvoice;\n\n// Billing/IssueInvoice/IssueInvoiceController.php\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/InvoiceStatus.php\nenum InvoiceStatus {}\n\n// Billing/IssueInvoice/InvoiceIssued.php\nfinal readonly class InvoiceIssued {}\n\n// Billing/IssueInvoice/Invoice.php\nclass Invoice {}\n\n// Billing/IssueInvoice/InvoiceRepository.php\nfinal readonly class InvoiceRepository {}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
@@ -949,12 +949,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Classes depending on `MailerInterface` must be listeners or `*ConsoleCommand` classes; handlers and controllers must not depend on it.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
             "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send((new Email())->to($command->customerEmail)->subject('Invoice')->text('...'));\n    }\n}",
-            "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(InvoiceIssued $event): void\n    {\n        $this->mailer->send((new Email())->to($event->customerEmail)->subject('Invoice')->text('...'));\n    }\n}\n\n#[AsCommand(name: 'app:stock-digest')]\nfinal readonly class StockDigestConsoleCommand\n{\n    public function __construct(private StockDigest $digest, private MailerInterface $mailer) {}\n\n    public function __invoke(#[Argument] string $recipient): int\n    {\n        // the mail is the command's output, not a side effect of a domain change\n        $this->mailer->send((new Email())->to($recipient)->subject('Stock digest')->text($this->digest->render()));\n\n        return Command::SUCCESS;\n    }\n}\n// messenger.yaml routing: 'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async"
+            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private InvoiceRepository $invoices,\n        #[Target('event.bus')] private MessageBusInterface $eventBus,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n        $this->eventBus->dispatch(\n            new InvoiceIssued($command->invoiceId, $command->customerEmail),\n            [new DispatchAfterCurrentBusStamp()],\n        );\n    }\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(InvoiceIssued $event): void\n    {\n        $this->mailer->send((new Email())->to($event->customerEmail)->subject('Invoice')->text('...'));\n    }\n}\n\n#[AsCommand(name: 'app:stock-digest')]\nfinal readonly class StockDigestConsoleCommand\n{\n    public function __construct(private StockDigest $digest, private MailerInterface $mailer) {}\n\n    public function __invoke(#[Argument] string $recipient): int\n    {\n        // the mail is the command's output, not a side effect of a domain change\n        $this->mailer->send((new Email())->to($recipient)->subject('Stock digest')->text($this->digest->render()));\n\n        return Command::SUCCESS;\n    }\n}\n// messenger.yaml routing: 'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
@@ -1967,12 +1967,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags ValidatorInterface injected into a *Controller class; it does not check which constraints a *Request carries.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __invoke(Request $request): JsonResponse\n{\n    $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n        'customerId' => new Assert\\NotBlank(),\n        'quantity' => new Assert\\Positive(),\n    ]));\n}\n\n// a typed, format-bound field: #[Assert\\NotNull] never runs, because a missing or malformed date fails denormalization first\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(\n        #[Assert\\NotNull]\n        public \\DateTimeImmutable $deliveryDate,\n    ) {}\n}\n// the controller binds it with #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]",
-            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\npublic function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse {}\n// a GET controller reading the query string:\npublic function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse {}\n\n// a typed, format-bound field needs no #[Assert]: a missing or malformed date is already a 422\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Serializer\\Normalizer\\DateTimeNormalizer;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(public \\DateTimeImmutable $deliveryDate) {}\n}\n\nfinal readonly class ScheduleDeliveryController\n{\n    public function __invoke(\n        #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]\n        ScheduleDeliveryRequest $request,\n    ): Response {\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n// config/packages/security.php: json_login reads and checks the login body before any controller, so it has no *Request DTO\nnamespace Symfony\\Component\\DependencyInjection\\Loader\\Configurator;\n\nreturn static function (ContainerConfigurator $container): void {\n    $container->extension('security', [\n        'firewalls' => [\n            'login' => [\n                'pattern' => '^/api/login$',\n                'stateless' => true,\n                'json_login' => ['check_path' => 'identity.access_tokens.issue'],\n                'login_throttling' => null,\n            ],\n        ],\n    ]);\n};"
+            "bad": "namespace Commerce\\CreateOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Request;\nuse Symfony\\Component\\Validator\\Constraints as Assert;\nuse Symfony\\Component\\Validator\\Validator\\ValidatorInterface;\n\nfinal readonly class CreateOrderController\n{\n    public function __construct(private ValidatorInterface $validator) {}\n\n    public function __invoke(Request $request): JsonResponse\n    {\n        $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n            'customerId' => new Assert\\NotBlank(),\n            'quantity' => new Assert\\Positive(),\n        ]));\n\n        return new JsonResponse(null, \\count($violations) > 0 ? 422 : 201);\n    }\n}\n\n// a typed, format-bound field: #[Assert\\NotNull] never runs, because a missing or malformed date fails denormalization first\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(\n        #[Assert\\NotNull]\n        public \\DateTimeImmutable $deliveryDate,\n    ) {}\n}\n// the controller binds it with #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]",
+            "good": "namespace Commerce\\CreateOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\nfinal readonly class CreateOrderController\n{\n    public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse { /* ... */ }\n}\n\n// a GET controller reading the query string:\nnamespace Commerce\\ListOrders;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapQueryString;\n\nfinal readonly class ListOrdersController\n{\n    public function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse { /* ... */ }\n}\n\n// a typed, format-bound field needs no #[Assert]: a missing or malformed date is already a 422\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Serializer\\Normalizer\\DateTimeNormalizer;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(public \\DateTimeImmutable $deliveryDate) {}\n}\n\nfinal readonly class ScheduleDeliveryController\n{\n    public function __invoke(\n        #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]\n        ScheduleDeliveryRequest $request,\n    ): Response {\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n// config/packages/security.php: json_login reads and checks the login body before any controller, so it has no *Request DTO\nnamespace Symfony\\Component\\DependencyInjection\\Loader\\Configurator;\n\nreturn static function (ContainerConfigurator $container): void {\n    $container->extension('security', [\n        'firewalls' => [\n            'login' => [\n                'pattern' => '^/api/login$',\n                'stateless' => true,\n                'json_login' => ['check_path' => 'identity.access_tokens.issue'],\n                'login_throttling' => null,\n            ],\n        ],\n    ]);\n};"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
@@ -2795,7 +2795,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a product *Exception class that is not a RuntimeException and carries neither #[WithHttpStatus] nor HttpExceptionInterface.",
-              "status": "draft"
+              "status": "verified"
             },
             {
               "tool": "PHPStan",
@@ -2804,7 +2804,7 @@
             }
           ],
           "examples": {
-            "bad": "try {\n    $this->commands->dispatch(new CancelOrderCommand($id));\n} catch (OrderNotFoundException) {\n    return new JsonResponse(['message' => 'Not found'], Response::HTTP_NOT_FOUND);\n}",
+            "bad": "// no module base exception and no #[WithHttpStatus], so every controller has to catch it\nfinal class OrderNotFoundException extends \\DomainException {}\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(string $id): Response\n    {\n        try {\n            $this->commandBus->dispatch(new CancelOrderCommand($id));\n        } catch (OrderNotFoundException) {\n            return new JsonResponse(['message' => 'Not found'], Response::HTTP_NOT_FOUND);\n        }\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}",
             "good": "#[WithHttpStatus(Response::HTTP_UNPROCESSABLE_ENTITY)]\nabstract class CommerceException extends \\DomainException {}\n\n#[WithHttpStatus(Response::HTTP_NOT_FOUND)]\nfinal class OrderNotFoundException extends CommerceException {}\n\n// the controller dispatches the command and does not catch"
           },
           "sources": [
@@ -2860,12 +2860,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Fails a class named *Handler that depends on Symfony\\Bundle\\SecurityBundle\\Security or TokenStorageInterface.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
             "bad": "final readonly class CancelOrderCommandHandler\n{\n    public function __construct(private Security $security, private OrderRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $actorId = $this->security->getUser()?->getUserIdentifier();\n    }\n}",
-            "good": "public function __invoke(string $id, #[CurrentUser] User $user): Response\n{\n    $this->commands->dispatch(new CancelOrderCommand($id, $user->id));\n\n    return new Response(null, Response::HTTP_NO_CONTENT);\n}\n// CancelOrderCommand carries string $actorId"
+            "good": "final readonly class CancelOrderController\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        $this->commandBus->dispatch(new CancelOrderCommand($id, $user->id));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel($command->actorId); // the actor is a field of the command\n    }\n}"
           },
           "provenance": [
             {
@@ -3230,11 +3230,11 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Classes with #[ORM\\Entity] must not depend on EntityManagerInterface or a *Repository.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function setStatus(SubscriptionStatus $status): void\n    {\n        $this->status = $status;\n    }\n}",
+            "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function setStatus(SubscriptionStatus $status): void\n    {\n        $this->status = $status;\n    }\n\n    /** @return list<self> */\n    public static function findActive(EntityManagerInterface $entityManager): array // a finder on the entity\n    {\n        return $entityManager->getRepository(self::class)->findBy(['status' => SubscriptionStatus::Active]);\n    }\n}",
             "good": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
           },
           "sources": [
@@ -3519,7 +3519,7 @@
             }
           ],
           "examples": {
-            "bad": "use Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\HttpFoundation\\RequestStack;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ApplyDiscountCommandHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private RequestStack $requestStack,\n    ) {\n    }\n}",
+            "bad": "use Doctrine\\DBAL\\Connection;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Stripe\\StripeClient;\nuse Symfony\\Component\\HttpFoundation\\RequestStack;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ApplyDiscountCommandHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private RequestStack $requestStack,\n        private Connection $connection,\n        private StripeClient $stripe,\n    ) {\n    }\n}",
             "good": "use Doctrine\\Common\\Collections\\Collection; // allowed on an entity\nuse Doctrine\\ORM\\Mapping as ORM; // allowed: mapping attributes\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus; // allowed on a product exception\n\n#[ORM\\Entity]\nclass Order\n{\n    /** @var Collection<int, OrderLine> */\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\n    private Collection $lines;\n}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFoundException extends OrderException {} // OrderException is the module base\ninterface PaymentGateway { public function charge(Order $order): void; } // the handler depends on this\n// StripePaymentGateway holds the vendor SDK and implements it; OrderRepository is a Doctrine adapter"
           },
           "sources": [
@@ -3780,12 +3780,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Production classes outside repositories must not depend on Doctrine\\DBAL\\Connection.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "foreach ($this->entityManager->getRepository(Order::class)->findBy(['customerId' => $customerId]) as $order) {\n    $total += $order->lines()->count();\n}",
-            "good": "public function findWithLines(Uuid $customerId): array\n{\n    return $this->entityManager->createQueryBuilder()\n        ->select('o', 'l')\n        ->from(Order::class, 'o')\n        ->leftJoin('o.lines', 'l')\n        ->where('o.customerId = :customerId')\n        ->setParameter('customerId', $customerId, UuidType::NAME)\n        ->getQuery()\n        ->getResult();\n}"
+            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreatePackingListCommandHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private Connection $connection,\n        private PackingListRepository $packingLists,\n    ) {}\n\n    public function __invoke(CreatePackingListCommand $command): void\n    {\n        // DBAL outside a repository\n        $address = (string) $this->connection->fetchOne(\n            'SELECT address FROM commerce_customer WHERE id = :id',\n            ['id' => $command->customerId->toRfc4122()],\n        );\n        $packingList = PackingList::create($command->packingListId, $address);\n\n        foreach ($this->entityManager->getRepository(Order::class)->findBy(['customerId' => $command->customerId]) as $order) {\n            foreach ($order->lines() as $line) { // one query per order\n                $packingList->pack($line->sku(), $line->quantity());\n            }\n        }\n\n        $this->packingLists->add($packingList);\n    }\n}",
+            "good": "final readonly class OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    /** @return list<Order> */\n    public function findWithLines(Uuid $customerId): array\n    {\n        return $this->entityManager->createQueryBuilder()\n            ->select('o', 'l')\n            ->from(Order::class, 'o')\n            ->leftJoin('o.lines', 'l')\n            ->where('o.customerId = :customerId')\n            ->setParameter('customerId', $customerId, UuidType::NAME)\n            ->getQuery()\n            ->getResult();\n    }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreatePackingListCommandHandler\n{\n    public function __construct(\n        private OrderRepository $orders,\n        private CustomerRepository $customers,\n        private PackingListRepository $packingLists,\n    ) {}\n\n    public function __invoke(CreatePackingListCommand $command): void\n    {\n        $address = $this->customers->get($command->customerId)->address();\n        $packingList = PackingList::create($command->packingListId, $address);\n\n        foreach ($this->orders->findWithLines($command->customerId) as $order) {\n            foreach ($order->lines() as $line) { // already loaded, no query here\n                $packingList->pack($line->sku(), $line->quantity());\n            }\n        }\n\n        $this->packingLists->add($packingList);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
@@ -4180,12 +4180,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "*Handler, *Listener and *Controller classes must not depend on HttpClientInterface or a vendor SDK namespace.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private HttpClientInterface $httpClient)\n    {\n    }\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $this->httpClient->request('POST', 'https://api.acme-pay.com/charges', ['json' => ['amount' => $command->amountInCents]]);\n    }\n}",
-            "good": "final readonly class AcmePayGateway\n{\n    public function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n    {\n    }\n\n    public function charge(ChargeRequest $request): ChargeResult\n    {\n        $data = $this->client->request('POST', '/charges', ['json' => ['amount' => $request->amountInCents]])->toArray();\n\n        return new ChargeResult($data['id']);\n    }\n}"
+            "bad": "use AcmePay\\AcmePayClient;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private HttpClientInterface $httpClient, private AcmePayClient $acmePay)\n    {\n    }\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $customer = $this->acmePay->customers->retrieve($command->customerId); // the vendor SDK\n        $this->httpClient->request('POST', 'https://api.acme-pay.com/charges', ['json' => ['customer' => $customer->id, 'amount' => $command->amountInCents]]);\n    }\n}",
+            "good": "interface PaymentGateway\n{\n    public function charge(ChargeRequest $request): ChargeResult;\n}\n\nfinal readonly class AcmePayGateway implements PaymentGateway\n{\n    public function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n    {\n    }\n\n    public function charge(ChargeRequest $request): ChargeResult\n    {\n        $data = $this->client->request('POST', '/charges', ['json' => ['customer' => $request->customerId, 'amount' => $request->amountInCents]])->toArray();\n\n        return new ChargeResult($data['id']);\n    }\n}\n\n#[AsMessage('async')] // the HTTP call runs in a worker, not in the request\nfinal readonly class ChargeCustomerCommand\n{\n    public function __construct(public string $customerId, public int $amountInCents) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private PaymentGateway $payments)\n    {\n    }\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $this->payments->charge(new ChargeRequest($command->customerId, $command->amountInCents));\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
@@ -4362,12 +4362,12 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Product classes must not depend on ParameterBagInterface.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function __construct(private ParameterBagInterface $parameters)\n{\n}\n\npublic function baseUri(): string\n{\n    return $this->parameters->get('acme_pay.base_uri');\n}",
-            "good": "public function __construct(\n    #[Autowire(param: 'acme_pay.base_uri')]\n    private string $baseUri,\n) {\n}"
+            "bad": "final readonly class AcmePayGateway\n{\n    public function __construct(private ParameterBagInterface $parameters)\n    {\n    }\n\n    public function baseUri(): string\n    {\n        return $this->parameters->get('acme_pay.base_uri');\n    }\n}",
+            "good": "final readonly class AcmePayGateway\n{\n    public function __construct(\n        #[Autowire(param: 'acme_pay.base_uri')]\n        private string $baseUri,\n    ) {\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
@@ -4973,7 +4973,7 @@
             {
               "tool": "PHPArkitect",
               "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed.",
-              "status": "draft"
+              "status": "verified"
             },
             {
               "tool": "Deptrac",
@@ -4982,7 +4982,7 @@
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n}",
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal class Invoice\n{\n    private function __construct(private int $totalInCents) {}\n\n    public static function forOrder(Order $order): self\n    {\n        return new self($order->totalInCents());\n    }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // banned in tests too: another module's handler\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    private PlaceOrderCommandHandler $placeOrder;\n}",
             "good": "namespace Billing\\IssueInvoice;\n\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals; // allowed: interface the consuming module owns\n\nfinal readonly class BillingOrderTotals implements OrderTotals\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testItInvoicesAPaidOrder(): void\n    {\n        // allowed in a test: another module's test factory and the entity type it returns\n        $order = \\Orders\\Order\\Tests\\OrderFactory::new()->paid()->create();\n        self::assertInstanceOf(\\Orders\\Order\\Order::class, $order);\n    }\n}"
           },
           "sources": [
@@ -5105,11 +5105,11 @@
             {
               "tool": "PHPArkitect",
               "coverage": "One rule per application namespace, both directions.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Admin\\Member;\n\nuse Web\\Member\\MemberRepository; // another application's class",
+            "bad": "namespace Admin\\Member;\n\nuse Web\\Member\\MemberRepository; // another application's class\n\nfinal readonly class SuspendMemberController\n{\n    public function __construct(private MemberRepository $members) {}\n}",
             "good": "namespace Admin\\Member;\n\nuse Framework\\Bus\\CommandBus; // shared module code is reached through the bus\n\nfinal readonly class SuspendMemberController\n{\n    public function __construct(private CommandBus $commandBus) {}\n}"
           },
           "lane_note": "Laravel counterpart: ISO-009 (applications do not import each other).",
@@ -5366,12 +5366,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: flags persist( in a test class; it over-flags legitimate setup.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "$order = new Order($id, 'ORD-1', OrderStatus::Shipped);\n$this->entityManager->persist($order);\n$this->entityManager->flush();",
-            "good": "$order = OrderFactory::new()->shipped()->create();"
+            "bad": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class OrderRepositoryTest extends KernelTestCase\n{\n    #[Test]\n    public function it_finds_shipped_orders(): void\n    {\n        /** @var EntityManagerInterface $entityManager */\n        $entityManager = self::getContainer()->get(EntityManagerInterface::class);\n        $shipped = new Order(Uuid::v7(), 'ORD-1', OrderStatus::Shipped);\n        $entityManager->persist($shipped);\n        $entityManager->flush();\n\n        $orders = self::getContainer()->get(OrderRepository::class);\n        self::assertSame([$shipped], $orders->findShipped());\n    }\n}",
+            "good": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class OrderRepositoryTest extends KernelTestCase\n{\n    #[Test]\n    public function it_finds_shipped_orders(): void\n    {\n        $shipped = OrderFactory::new()->shipped()->create();\n\n        $orders = self::getContainer()->get(OrderRepository::class);\n        self::assertSame([$shipped], $orders->findShipped());\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid"
@@ -5414,11 +5414,11 @@
             {
               "tool": "PHPArkitect",
               "coverage": "Flags a factory class that is not final.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "// no factory: every test builds the entity by hand\n$order = new Order($id, 'ORD-1', OrderStatus::Placed);",
+            "bad": "class OrderFactory extends PersistentObjectFactory // not final, and no named states\n{\n    public static function class(): string { return Order::class; }\n\n    protected function defaults(): array|callable\n    {\n        return ['id' => Uuid::v7(), 'reference' => self::faker()->uuid(), 'status' => OrderStatus::Placed];\n    }\n}\n\n// Customer has no factory at all: every test builds it by hand\n$customer = new Customer($id, 'ada@example.com');",
             "good": "final class OrderFactory extends PersistentObjectFactory\n{\n    public static function class(): string { return Order::class; }\n\n    protected function defaults(): array|callable\n    {\n        return ['id' => Uuid::v7(), 'reference' => self::faker()->uuid(), 'status' => OrderStatus::Placed];\n    }\n\n    public function shipped(): static { return $this->with(['status' => OrderStatus::Shipped]); }\n}"
           },
           "sources": [
@@ -5564,12 +5564,12 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags assertEquals in a test class; it over-flags legitimate loose comparisons.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "$order = $this->orders->get($id);\n$this->commandBus->dispatch(new CancelOrderCommand($id));\nself::assertEquals(OrderStatus::Cancelled, $order->status()); // same in-memory object",
-            "good": "$this->commandBus->dispatch(new CancelOrderCommand($id));\n$this->entityManager->clear(); // drop the identity map\n$order = $this->entityManager->find(Order::class, $id);\nself::assertSame(OrderStatus::Cancelled, $order->status());"
+            "bad": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        $id = OrderFactory::new()->create()->id();\n        $order = self::getContainer()->get(OrderRepository::class)->get($id);\n        self::getContainer()->get(CommandBus::class)->dispatch(new CancelOrderCommand($id));\n        self::assertEquals(OrderStatus::Cancelled, $order->status()); // same in-memory object\n    }\n}",
+            "good": "use PHPUnit\\Framework\\Attributes\\Test;\nuse Zenstruck\\Foundry\\Attribute\\ResetDatabase;\n\n#[ResetDatabase]\nfinal class CancelOrderTest extends KernelTestCase\n{\n    #[Test]\n    public function it_cancels_an_order(): void\n    {\n        $id = OrderFactory::new()->create()->id();\n        self::getContainer()->get(CommandBus::class)->dispatch(new CancelOrderCommand($id));\n        $entityManager = self::getContainer()->get(EntityManagerInterface::class);\n        $entityManager->clear(); // drop the identity map\n        $order = $entityManager->find(Order::class, $id);\n        self::assertSame(OrderStatus::Cancelled, $order->status());\n    }\n}"
           },
           "provenance": [
             {

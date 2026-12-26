@@ -27,7 +27,8 @@
     "IsGranted": "Symfony\\Component\\Security\\Http\\Attribute\\IsGranted",
     "ServiceLocator":"Symfony\\Component\\DependencyInjection\\ServiceLocator",
     "AutowireLocator": "Symfony\\Component\\DependencyInjection\\Attribute\\AutowireLocator",
-    "PersistentObjectFactory": "Zenstruck\\Foundry\\Persistence\\PersistentObjectFactory"
+    "PersistentObjectFactory": "Zenstruck\\Foundry\\Persistence\\PersistentObjectFactory",
+    "KernelTestCase": "Symfony\\Bundle\\FrameworkBundle\\Test\\KernelTestCase"
   },
   "params": {
     "modules": "Root namespaces of the product modules, for example Billing, Orders (the list in modules.php).",
@@ -41,7 +42,7 @@
     "event_class_names": "Class name patterns of the domain events, for example *Cancelled, *Issued.",
     "entity_namespaces": "Namespaces or class patterns of the Doctrine entities, for example Billing\\*\\Invoice.",
     "domain_namespaces": "Namespaces of the domain and application classes, for example Billing, Orders.",
-    "read_model_query_namespaces": "Namespaces of read-model query classes, which may use Doctrine\\DBAL\\Connection. An empty list allows none.",
+    "read_model_query_namespaces": "Namespaces or class patterns of read-model query classes, which may use Doctrine\\DBAL\\Connection. An empty list allows none.",
     "adapter_namespaces": "Namespaces of the adapters, where vendor SDKs are allowed. An empty list allows none.",
     "vendor_sdk_namespaces": "Namespaces of the vendor SDKs and HTTP clients behind adapters, for example Stripe.",
     "test_namespaces": "Namespaces of the test classes, for example Tests, App\\Tests.",
@@ -156,7 +157,7 @@
       "rules": [{"that": [{"HaveNameMatching": ["*"]}], "should": [{"NotHaveNameMatching": ["*Event"]}]}]
     },
     "MD-029": {
-      "draft": "Needs each module's base exception class, and the rule names neither the module list nor how a module's base exception is named. A flat parameter list cannot pair a module with its own base exception, and no built-in PHPArkitect expression reads such a pairing."
+      "draft": "`per` and Extend can require a parent class from the same module, but not name the base exception. What is missing is an agreed way to select a module's domain exceptions, which need not end in Exception."
     },
     "PERS-006": {
       "rules": [
@@ -233,8 +234,7 @@
             }
           ]
         }
-      ],
-      "draft": "The bad example lists file paths in comments and holds no class, so the rules have nothing to trip on."
+      ]
     },
     "SYM-012": {
       "draft": "Needs the bus: attribute argument of #[AsMessageHandler] and a handler count per message; no built-in PHPArkitect expression sees either."
@@ -287,11 +287,14 @@
     "SYM-020": {
       "rules": [
         {
-          "that": [{"NotHaveNameMatching": ["*Listener"]}],
+          "that": [
+            {"NotResideInTheseNamespaces": ["Tests", "*\\Tests"]},
+            {"NotHaveNameMatching": ["*Listener"]},
+            {"NotHaveNameMatching": ["*ConsoleCommand"]}
+          ],
           "should": [{"NotDependsOnTheseNamespaces": [["Symfony\\Component\\Mailer\\MailerInterface"]]}]
         }
-      ],
-      "draft": "The rules select every class not named *Listener, and the good example's only class is the *Listener, so the rules reach no class in it and passing proves nothing."
+      ]
     },
     "SYM-021": {
       "rules": [
@@ -307,7 +310,7 @@
       }
     },
     "SYM-022": {
-      "draft": "The coverage is event naming per the owner's call (D22), which is past tense and has no built-in expression; DispatchAfterCurrentBusStamp is a call argument, not a dependency."
+      "draft": "The coverage is event naming per the owner's call (D22), which is past tense and has no built-in expression. A dependency on DispatchAfterCurrentBusStamp is visible, but not which dispatch call carries it."
     },
     "SYM-023": {
       "rules": [
@@ -363,15 +366,19 @@
           "that": [
             {"HaveNameMatching": ["*Exception"]},
             {"NotResideInTheseNamespaces": ["Framework"]},
+            {"IsNotAbstract": []},
             {"NotExtend": ["RuntimeException"]},
             {"NotHaveAttribute": ["Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus"]},
             {"NotImplement": ["Symfony\\Component\\HttpKernel\\Exception\\HttpExceptionInterface"]}
           ],
           "should": [{"HaveNameMatching": ["__kanon_never__"]}],
-          "probe_that": [{"HaveNameMatching": ["*Exception"]}, {"NotResideInTheseNamespaces": ["Framework"]}]
+          "probe_that": [
+            {"HaveNameMatching": ["*Exception"]},
+            {"NotResideInTheseNamespaces": ["Framework"]},
+            {"IsNotAbstract": []}
+          ]
         }
-      ],
-      "draft": "The bad example is a try/catch snippet and holds no class, so the rules have nothing to trip on."
+      ]
     },
     "SYM-058": {
       "rules": [
@@ -388,8 +395,7 @@
             }
           ]
         }
-      ],
-      "draft": "The good example is a method at the top level of the fragment, so it does not parse as PHP."
+      ]
     },
     "SYM-064": {
       "rules": [
@@ -397,8 +403,7 @@
           "that": [{"HaveAttribute": ["Doctrine\\ORM\\Mapping\\Entity"]}],
           "should": [{"NotDependsOnTheseNamespaces": [["Doctrine\\ORM\\EntityManagerInterface", "*Repository"]]}]
         }
-      ],
-      "draft": "The bad example shows a public setter, not the EntityManagerInterface or *Repository dependency the check looks for, so the rules do not trip."
+      ]
     },
     "SYM-067": {
       "rules": [
@@ -450,16 +455,19 @@
         "adapter_namespaces": ["Adapter"],
         "vendor_sdk_namespaces": ["Stripe"]
       },
-      "draft": "Rules 2 and 3 of 3 report no violation on the bad example. To be fixed with the Symfony example follow-up."
+      "draft": "Rule 1 trips on the good examples of SYM-039, SYM-050, SYM-060, SYM-083, SYM-096 and SYM-098: with domain_namespaces [*] it also selects controllers, Doctrine adapters and repositories, a query class that uses EntityManagerInterface, and a product exception that reads a Response constant. Controllers and repositories live in the same namespaces as handlers (SYM-011), so a list of namespaces cannot separate them. Class name patterns can pick out *Handler, but entities and domain services share no suffix."
     },
     "SYM-076": {
       "rules": [
         {
-          "that": [{"NotResideInTheseNamespaces": ["Tests"]}, {"NotHaveNameMatching": ["*Repository"]}],
+          "that": [
+            {"NotResideInTheseNamespaces": ["Tests", "*\\Tests", "{read_model_query_namespaces}"]},
+            {"NotHaveNameMatching": ["*Repository"]}
+          ],
           "should": [{"NotDependsOnTheseNamespaces": [["Doctrine\\DBAL\\Connection"]]}]
         }
       ],
-      "draft": "The bad example is a foreach statement and holds no class, and the good example is a method at the top level of the fragment, so it does not parse as PHP."
+      "proof_params": {"read_model_query_namespaces": ["Reporting"]}
     },
     "SYM-083": {
       "rules": [
@@ -480,8 +488,7 @@
           "should": [{"NotDependsOnTheseNamespaces": [["{vendor_sdk_namespaces}"]]}]
         }
       ],
-      "proof_params": {"vendor_sdk_namespaces": ["AcmePay"]},
-      "draft": "Rule 2 of 2 reports no violation on the bad example, and the good example's only class is a gateway, so the rules reach no class in it and passing proves nothing."
+      "proof_params": {"vendor_sdk_namespaces": ["AcmePay"]}
     },
     "SYM-089": {
       "rules": [
@@ -493,8 +500,7 @@
             }
           ]
         }
-      ],
-      "draft": "The bad and good examples are class members at the top level of the fragment, so they do not parse as PHP."
+      ]
     },
     "SYM-100": {
       "rules": [
@@ -517,27 +523,39 @@
       "rules": [
         {
           "per": "modules",
-          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}],
+          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}],
+          "should": [{"NotDependsOnTheseNamespaces": [["{others}"], ["{cross_module_allowed}"]]}]
+        },
+        {
+          "per": "modules",
+          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}, {"ResideInOneOfTheseNamespaces": ["*\\Tests"]}],
+          "should": [
+            {
+              "NotDependsOnTheseNamespaces": [
+                ["{others}"],
+                ["{cross_module_allowed}", "{cross_module_test_allowed}", "*\\Tests\\*Factory"]
+              ]
+            }
+          ]
+        }
+      ],
+      "proof_params": {
+        "modules": ["Billing", "Orders", "Members", "Reporting"],
+        "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals"],
+        "cross_module_test_allowed": ["Orders\\Order\\Order"]
+      }
+    },
+    "SYM-103": {
+      "rules": [
+        {
+          "per": "modules",
+          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}],
           "should": [{"NotDependsOnTheseNamespaces": [["{others}"], ["{cross_module_allowed}"]]}]
         }
       ],
       "proof_params": {
         "modules": ["Billing", "Orders", "Members", "Reporting"],
         "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals"]
-      },
-      "draft": "The bad example imports Orders\\Order\\Order but never uses it, and an unused import is not a dependency, so the rules do not trip."
-    },
-    "SYM-103": {
-      "rules": [
-        {
-          "per": "modules",
-          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}],
-          "should": [{"NotDependsOnTheseNamespaces": [["{others}"], ["{cross_module_allowed}"]]}]
-        }
-      ],
-      "proof_params": {
-        "modules": ["Billing", "Orders", "Members", "Reporting"],
-        "cross_module_allowed": ["Orders\\PlaceOrder\\OrderPlaced", "Billing\\IssueInvoice\\OrderTotals", "Orders\\Order\\Tests\\OrderFactory", "Orders\\Order\\Order"]
       }
     },
     "SYM-105": {
@@ -548,8 +566,7 @@
           "should": [{"NotDependsOnTheseNamespaces": [["{others}"]]}]
         }
       ],
-      "proof_params": {"applications": ["Admin", "Web"]},
-      "draft": "The bad example is a namespace and an unused import with no class, so the rules have nothing to trip on."
+      "proof_params": {"applications": ["Admin", "Web"]}
     },
     "SYM-106": {
       "rules": [
@@ -562,7 +579,7 @@
       "proof_params": {"applications": ["Admin", "Web"]}
     },
     "SYM-108": {
-      "draft": "Whether a test boots the kernel is a call in its body (bootKernel(), new Kernel()), not a parent class, trait or dependency; no built-in PHPArkitect expression reads it."
+      "draft": "A bootKernel() call in a test body is not recorded, so no built-in PHPArkitect expression sees it. new Kernel() is recorded as a dependency, but it covers only part of the coverage."
     },
     "SYM-112": {
       "rules": [
@@ -570,8 +587,7 @@
           "that": [{"Extend": ["Zenstruck\\Foundry\\Persistence\\PersistentObjectFactory"]}],
           "should": [{"IsFinal": []}]
         }
-      ],
-      "draft": "The bad example is a statement and holds no class, so the rules have nothing to trip on."
+      ]
     },
     "SYM-122": {
       "rules": [
