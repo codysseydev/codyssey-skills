@@ -3229,13 +3229,13 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Classes with #[ORM\\Entity] must not depend on EntityManagerInterface. A *Repository dependency is not checked: PHPArkitect cannot tell the repositoryClass argument of #[ORM\\Entity], which the rule allows, from a repository used in the entity's code.",
+              "coverage": "Classes with #[ORM\\Entity] must not depend on EntityManagerInterface. *Repository is left to SYM-067, which also flags the repositoryClass argument.",
               "status": "verified"
             }
           ],
           "examples": {
             "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function setStatus(SubscriptionStatus $status): void\n    {\n        $this->status = $status;\n    }\n\n    /** @return list<self> */\n    public static function findActive(EntityManagerInterface $entityManager): array // a finder on the entity\n    {\n        return $entityManager->getRepository(self::class)->findBy(['status' => SubscriptionStatus::Active]);\n    }\n}",
-            "good": "#[ORM\\Entity(repositoryClass: SubscriptionRepository::class)]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
+            "good": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
@@ -4972,7 +4972,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed. A second rule per module covers its classes under a Tests namespace: they may also import the classes in cross_module_test_allowed and any class or namespace that matches *\\Tests\\*Factory. That is looser than the Deptrac check (a helper class inside a namespace that ends in Factory passes), so run both tools. Without cross_module_test_allowed the second rule is skipped.",
+              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed. A second rule per module covers its classes under a Tests namespace: they may also import the classes in cross_module_test_allowed and any class or namespace that matches *\\Tests\\*Factory. That is looser than the Deptrac check (a helper class inside a namespace that ends in Factory passes here; the Deptrac check flags it), so run both tools. Without cross_module_test_allowed the second rule is skipped.",
               "status": "verified"
             },
             {
