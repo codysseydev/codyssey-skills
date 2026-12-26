@@ -8,9 +8,9 @@ description: >-
   module isolation and dependency injection, on a fixed stack, as MUST and SHOULD
   requirements that deliberately IGNORE the host project's own conventions. Do NOT
   auto-apply this in a codebase with established team standards unless the user
-  explicitly asks for the canon there. For a NestJS app, load `nestjs-kanon` too.
-  `node-kanon-audit` (planned) will audit code against this skill. This is the rulebook
-  for WRITING code.
+  explicitly asks for the canon there. For a NestJS app, load `nestjs-kanon` too. This is
+  the rulebook for WRITING code; to AUDIT existing changes against it, use kanon-pr-audit
+  instead.
 ---
 
 # Node Kanon
@@ -138,8 +138,34 @@ A package counts when its name is a key of `dependencies`, `devDependencies` or
 One `package.json` that lists both `next` and `@nestjs/core`: stop and ask the user which
 pack to load, as `kanon-pr-audit` does for `composer.json` plus `next`.
 
-The audits read only the root `package.json` today (`kanon-pr-audit/SKILL.md`, step "### 2. Find the framework";
-`kanon-codebase-audit/SKILL.md`, step "### 2. Find the framework"). Path routing is built by #289.
+`kanon-pr-audit` routes by the same rule, with two limits. It runs the rules of this skill
+only on a package that shows a sign of a backend, such as a `start` script that runs Node
+or a server package in `dependencies`; any other package gets the rules of `core-kanon`
+and `typescript-kanon` alone, so a TypeScript library is not held to slices and handlers.
+And it does not audit NestJS packages yet. `kanon-codebase-audit` does not know Node.
+
+## Clash list, pack-internal
+
+Rules of a lower layer that read differently in a Node.js backend. The rule in the last
+column decides. `kanon-pr-audit` gives this table to the auditors of the lower layers, so
+that one problem is reported once, under one id.
+
+| lower rule | in a Node.js backend | Node rule |
+|---|---|---|
+| TS-003 | the response type comes from the schema that parses the `unknown` payload; a call whose result goes through a schema needs no type argument | NHTTP-004 |
+| TS-006, TS-011 | the enum is an `as const` object with a union type of the same name; code that has this form follows the rule, and an `enum` is reported under the Node id | NTOOL-002 |
+| TSTEST-002 | `vi.mock` is for an external package; a file of the project is passed in and faked, and a test without `vi.mock` is right; mocking a project file is reported under the Node id | NTEST-002 |
+| TSTEST-007 | reported under the Node id, which is a MUST | NTEST-011 |
+| TSDESIGN-003 | request input and payloads from outside that are not parsed with a schema are reported under the Node ids; other untyped data stays under the lower id | NHTTP-003, NHTTP-004 |
+| TSDESIGN-007 | reading `process.env` is reported under the Node id; the clock and random values stay under the lower id | NISO-014 |
+| TSTOOL-005, TSTOOL-010 | where the Node version is written, and that every place names the same major, is reported under the Node id; the branches of a workflow stay under the lower id | NTOOL-012 |
+| TSTOOL-011 | a type imported without `type` stays under the lower id; the inline form `import { type X }` is reported under the Node id | NISO-015 |
+| PHP-056 | a swallowed promise rejection (`.catch(() => {})`, an ignored `err` argument, unread `Promise.allSettled` results) is reported under the Node id; an empty or catch-all `catch` block stays under the lower id | NREL-006 |
+| PHP-072 | reported under the Node id | NARCH-012 |
+| PHP-073 | reported under the Node id | NISO-006 |
+
+The examples of `typescript-kanon` import `'./mailer'` without an extension. In a Node.js
+backend the import is `'./mailer.ts'` (NTOOL-005).
 
 ## Upstream skills
 
@@ -156,12 +182,12 @@ The Node.js Security Best Practices guide
 
 - `nestjs-kanon` sits above this skill and overrides what a NestJS app
   needs, such as `erasableSyntaxOnly`.
-- `node-kanon-audit` (planned, #289) will audit code against this skill, with path
-  routing.
+- `kanon-pr-audit` audits a branch or PR against this skill, routed by path.
+  `node-kanon-audit` is a pointer to it.
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security.
 
 ## Status
 
 The eight rule files hold the rule entries, and `references/guard-rows.md` holds the guard-test rows
-that check them. `node-kanon` is audited by the planned audit (#289).
+that check them. `kanon-pr-audit` audits a diff against them.

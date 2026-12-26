@@ -76,8 +76,8 @@ The four reference files hold the 43 rules the map in `references/index.md` assi
 ## Companions
 
 - `core-kanon` sits below this skill and holds the rules that hold in any language.
-- `kanon-pr-audit` is the audit that checks code against the Kanon. This layer is prose
-  outside the catalog, so the audit does not read it yet; the rules reach the audit when
-  the layer joins the catalog.
+- `kanon-pr-audit` is the audit that checks code against the Kanon. It reads this layer in
+  a Node or TypeScript project. A Next.js audit does not read it: `nextjs-kanon` still
+  holds the same rules under its own ids (#273).
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security.
