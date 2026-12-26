@@ -34,12 +34,13 @@ This skill installs nothing. It uses the copies in ~/.agents/playbooks as they a
    - Status `none`: this session holds no claim, so it writes nothing for this issue, not even a small fix such as merging main into a conflicting PR or posting a missing stop comment. Before ending, through ONE `factory-shell` subagent on `haiku`, run these two read-only commands and return their output verbatim and their exit codes:
      gh issue view <issue> --repo <repo> --json labels,state
      gh pr list --repo <repo> --state open --limit 200 --json number,state,mergeable,headRefName,headRefOid
-     Keep the PRs whose `headRefName` matches `^factory/<issue>(-a[0-9]+|-archive)?$`. Then end the run. Your final message gives the `reason`, the issue's labels, each kept PR (number, state, mergeable, head sha) or "no open factory PR", the owner's way forward, and the line "This session did no work on <repo>#<issue>." The way forward by reason:
-     - `has label needs-pr-read`: remove `needs-pr-read` to send the PR back (the next claim returns `implement`), or read and merge the PR.
+     Keep the PRs whose `headRefName` matches `^factory/(<issue>(-a[0-9]+|-archive)?|precondition-<issue>(-[0-9]+)?)$`. Then end the run. Your final message gives the `reason`, the issue's labels, each kept PR (number, state, mergeable, head sha) or "no open factory PR", the owner's way forward, and the line "This session did no work on <repo>#<issue>." The way forward by reason:
+     - `has label needs-pr-read`: remove `needs-pr-read` to send the PR back (the next claim returns `implement`, or `plan` when the issue was parked on that PR before its plan was approved), or read and merge the PR.
      - `has label needs-plan-approval`: approve the plan (swap `needs-plan-approval` for `plan-approved`).
      - `has label needs-decision`: answer the question on the issue and remove `needs-decision`.
      - `has label factory-running` or `locked`: another run holds the lock; wait for it to release.
      - `has label factory-failed`: remove `factory-failed` to retry.
+     - `dependency <ref> is a PR closed without merging`, `dependency <ref> is an issue closed as not planned` or `dependency <ref> is an issue closed as a duplicate` (several are joined with `; `): reopen `<ref>` or edit the issue's `Depends on:` line, then run `/factory-run` again. A reopened ref still blocks until it is merged or closed as completed. This claim does not post the question a lane claim would post.
      - Any other reason: quote it; this skill names no way forward for it.
    - For each entry in the JSON `stale` array that names `repo` and `issue`, whatever the status: call the `mcp__report-stage__report_stage` tool (load it with ToolSearch first if it is only listed as deferred) with repo = the entry's repo, issue_number = the entry's issue, stage "failed", summary "Factory run <entry run_id> held the claim since <entry claimed_at> for more than 4 hours without releasing it. Marked factory-failed; remove the label to retry." If the tool is missing, use the fallback in the Dashboard events section of ~/.agents/playbooks/factory.md. A `stale` entry with only `lock` is reported in the final message, not as an event.
 
@@ -54,7 +55,7 @@ This skill installs nothing. It uses the copies in ~/.agents/playbooks as they a
    - Plan approval: swap `needs-plan-approval` for `plan-approved`.
    - Question that carries `needs-decision` (including a rule conflict): remove `needs-decision`. The `Answer:` comment is the answer.
    - Own claim age stop: options are continue or later, continue recommended. Continue: post `Answer: continue`, remove `needs-decision`, re-claim with the same RUN_ID (a fresh `claimed_at`) and go on from where the stop comment says.
-   - PR stop with a diff read and no ADR: the owner reads the diff and merges; this session never merges. Options: merged, later. When the owner confirms the merge, check through a subagent that the PR is merged (`gh pr view <pr> --repo <repo> --json state,mergedAt`), remove `needs-pr-read` if it is still on, then re-claim; the claim returns `archive`.
+   - PR stop with a diff read and no ADR: the owner reads the diff and merges; this session never merges. Options: merged, later. When the owner confirms the merge, check through a subagent that the PR is merged (`gh pr view <pr> --repo <repo> --json state,mergedAt`), remove `needs-pr-read` if it is still on, then re-claim; the claim returns `archive`, or `plan` or `implement` when the merged PR is one the issue was parked on (`Resume after a question` in the playbook).
    - ADR stop (waiting reason `adr`). Options:
      - Ask for changes: post the owner's note as a PR comment, remove `needs-pr-read`, then re-claim; the claim returns `implement`.
      - Decline: post a PR comment that starts `ADR declined:` with the reason, close the PR, add `factory-failed` to the issue, remove `needs-pr-read`, and end the run. Do not re-claim.
