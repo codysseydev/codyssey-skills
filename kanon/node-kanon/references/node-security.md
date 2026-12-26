@@ -44,7 +44,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: a named test, "refuses a body over the limit". It sends one with `Content-Length` and one chunked, and asserts that the use case did not run. It accepts a 413 or a closed connection, because the socket can close before the client reads the 413.
   - Source: Node.js Security Best Practices https://nodejs.org/en/learn/getting-started/security-best-practices
   - From: new
-- `NSEC-002` **The time limits of the HTTP server stay on.** The edge limits how long a client may take to send its headers and its whole request: `headersTimeout` and `requestTimeout` of `http.Server` are never 0. When a framework creates the server, the code sets both itself, above 0. With a plain `http.createServer`, Node's defaults are enough. A `clientError` listener always closes the socket. **MUST**.
+- `NSEC-002` **The time limits of the HTTP server stay on.** The edge limits how long a client may take to send its headers and its whole request: `headersTimeout` and `requestTimeout` of `http.Server` are never 0. When a framework creates the server, the code sets `requestTimeout` itself, above 0. With a plain `http.createServer`, Node's defaults are enough. A `clientError` listener always closes the socket. **MUST**.
   - Why: a client that sends its request a few bytes at a time holds a connection until the server ends it (CWE-400). Node's defaults are 60 seconds for the headers and 300 seconds for the request. A framework can create the server with 0: one documents 0 as its default for `requestTimeout`. A `clientError` listener replaces Node's own handling. If it does not close the socket, `headersTimeout` no longer ends the connection. `socket.end()` alone closes only the server's side, and a client that never closes its own side keeps the socket open. So the listener calls `destroy()`:
 
     ```ts
@@ -107,8 +107,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: Node.js crypto.timingSafeEqual https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b
   - From: new
-- `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or a setting that Why lists as its equal. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required. Never `createHash` or `createHmac`. **MUST**.
-  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet rates other settings as equal. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
+- `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or another setting that its sheet accepts and Why lists. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required. Never `createHash` or `createHmac`. **MUST**.
+  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
 
     ```ts
     import { randomBytes, scrypt } from 'node:crypto';
@@ -163,8 +163,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     const EXPORTS = new Map([
-      ['invoices', new URL('./exports/invoices.js', import.meta.url)],
-      ['orders', new URL('./exports/orders.js', import.meta.url)],
+      ['invoices', new URL('./exports/invoices.ts', import.meta.url)],
+      ['orders', new URL('./exports/orders.ts', import.meta.url)],
     ]);
 
     export const exportFile = (name: string): URL | undefined => EXPORTS.get(name);
