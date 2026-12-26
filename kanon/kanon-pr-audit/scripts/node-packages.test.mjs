@@ -56,8 +56,8 @@ const familiesOf = (plan, file) => Object.entries(plan.families).filter(([, file
 
 const code = 'export const a = 1;\n';
 // How the commands in a prompt start: git runs no program that the configuration of the audited repository names.
-const SAFE = 'git --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null';
-const DIFF = `${SAFE} --literal-pathspecs diff --no-ext-diff --no-textconv`;
+const SAFE = 'GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 git --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.splitIndex=false';
+const DIFF = `${SAFE} --literal-pathspecs diff --no-ext-diff --no-textconv --text`;
 const SHOW = `${SAFE} show --no-ext-diff --no-textconv`;
 const BACKEND = { name: 'api', type: 'module', scripts: { start: 'node src/main.ts' } };
 
@@ -427,7 +427,7 @@ test('a symbolic link in a commit: git shows the path it points to, never the fi
   const repo = repoWith({ 'package.json': BACKEND, 'src/main.ts': code });
   symlinkSync(path.join(outside, 'secret.ts'), path.join(repo.dir, 'src/linked.ts'));
   commit(repo.dir, {});
-  const lines = planOf(repo).prompt('ts-types').split('\n').filter((line) => /linked\.ts/.test(line) && /^git /.test(line));
+  const lines = planOf(repo).prompt('ts-types').split('\n').filter((line) => /linked\.ts/.test(line) && / git /.test(line));
   assert.equal(lines.length, 2);
   for (const line of lines) {
     const shown = spawnSync('bash', ['-c', line], { cwd: repo.dir, encoding: 'utf8' }).stdout;
@@ -439,8 +439,8 @@ test('a symbolic link in a commit: git shows the path it points to, never the fi
 test('the contracts and the skill forbid reading through a symbolic link, and quote every path', () => {
   const codebase = readFileSync(path.join(kanon, 'kanon-codebase-audit', 'references', 'auditor-contract-codebase.md'), 'utf8').split('\n```\n')[1];
   assert.match(contract, /Never read a file through a symbolic link/);
-  assert.match(contract, /git diff --no-ext-diff --no-textconv <base>/);
-  assert.doesNotMatch(readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8'), /git diff (?!--no-ext-diff --no-textconv |--name-only )[^`]*'<file>'/);
+  assert.match(contract, /git diff --no-ext-diff --no-textconv --text\s+<base>/);
+  assert.doesNotMatch(readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8'), /git diff (?!--no-ext-diff --no-textconv --text |--name-only )[^`]*'<file>'/);
   assert.match(readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8'), /never read a working-tree file through a symbolic link/i);
   assert.match(codebase, /show '<head>:<path>'/);
   assert.match(codebase, /single quotes/);
@@ -550,6 +550,73 @@ test('prompt: the git commands run no program that the audited repository config
   assert.equal(existsSync(ran), false);
   spawnSync('git', ['-C', repo.dir, 'diff', repo.base], { encoding: 'utf8' });
   assert.equal(existsSync(ran), true, 'the test programs do run without the options');
+});
+
+const shownBy = (repo, plan, file) => {
+  const line = plan.prompt('ts-types').split('\n').find((l) => l.startsWith(DIFF) && l.endsWith(` '${file}'`));
+  const result = spawnSync('bash', ['-c', line], { cwd: repo.dir, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+};
+
+test('prompt: a change cannot hide its lines behind an attribute or a NUL byte', () => {
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code, 'src/b.ts': code, 'src/c.ts': code });
+  const files = { '.gitattributes': 'src/a.ts -diff\nsrc/c.ts binary\n', 'src/a.ts': 'export const a = 2;\n', 'src/b.ts': 'export const b = 2; // \0\n', 'src/c.ts': 'export const c = 2;\n' };
+  write(repo.dir, files);
+  const check = (plan) => {
+    for (const name of ['a', 'b', 'c']) {
+      const text = shownBy(repo, plan, `src/${name}.ts`);
+      assert.match(text, new RegExp(`^\\+export const ${name} = 2;`, 'm'), name);
+      assert.doesNotMatch(text, /Binary files/);
+    }
+  };
+  check(planOf(repo, [], ['--worktree']));
+  commit(repo.dir, {});
+  check(planOf(repo));
+});
+
+test('prompt: the commands show the real objects, not the replacements the repository defines', () => {
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
+  const head = commit(repo.dir, { 'src/a.ts': 'export const real = 2;\n' });
+  git(repo.dir, ['checkout', '-q', '-b', 'other', repo.base]);
+  const other = commit(repo.dir, { 'src/a.ts': 'export const fake = 2;\n' });
+  git(repo.dir, ['replace', head, other]);
+  assert.match(shownBy(repo, planOf(repo, [], ['--head', head]), 'src/a.ts'), /real = 2/);
+});
+
+test('working tree: a filter program of the repository stops the audit before it runs; Git LFS and an audit of commits go on', () => {
+  const ran = path.join(scratch, `ran-${counter++}`);
+  const program = path.join(scratch, `filter-${counter++}.sh`);
+  writeFileSync(program, `#!/bin/sh\necho x >> '${ran}'\ncat\n`, { mode: 0o755 });
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code, '.gitattributes': '*.ts filter=x\n' });
+  const args = ['--repo', repo.dir, '--base', repo.base, '--out', path.join(scratch, `out-${counter++}`)];
+  for (const key of ['filter.x.clean', 'filter.x.process', 'filter.lfs.clean']) {
+    git(repo.dir, ['config', key, program]);
+    writeFileSync(path.join(repo.dir, 'src/a.ts'), `export const ${key.replaceAll('.', '_')} = 1;\n`);
+    const stopped = run([...args, '--worktree']);
+    assert.equal(stopped.status, 2, key);
+    assert.match(stopped.stderr, /defines a filter .*`(?:x|lfs)`.*commit the changes and pass --head/, key);
+    assert.doesNotMatch(stopped.stderr, /filter-\d/, 'the command is not repeated');
+    assert.equal(run([...args, '--head', 'HEAD']).status, 0, key);
+    assert.equal(existsSync(ran), false, key);
+    git(repo.dir, ['config', '--unset', key]);
+  }
+  for (const [key, value] of [['clean', 'git-lfs clean -- %f'], ['process', 'git-lfs filter-process'], ['smudge', 'git-lfs smudge -- %f'], ['required', 'true']]) git(repo.dir, ['config', `filter.lfs.${key}`, value]);
+  assert.equal(run([...args, '--worktree']).status, 0);
+});
+
+test('working tree: the listing does not look into a submodule, whose own filter could run', () => {
+  const ran = path.join(scratch, `ran-${counter++}`);
+  const program = path.join(scratch, `filter-${counter++}.sh`);
+  writeFileSync(program, `#!/bin/sh\necho x >> '${ran}'\ncat\n`, { mode: 0o755 });
+  const inner = repoWith({ '.gitattributes': '*.txt filter=x\n', 'a.txt': 'x\n' });
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
+  git(repo.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.dir, 'sub']);
+  const base = commit(repo.dir, {});
+  git(path.join(repo.dir, 'sub'), ['config', 'filter.x.clean', program]);
+  write(repo.dir, { 'sub/a.txt': 'y\n', 'src/a.ts': 'export const b = 2;\n' });
+  assert.deepEqual(planOf({ dir: repo.dir, base }, [], ['--worktree']).plan.families['ts-types'], ['src/a.ts']);
+  assert.equal(existsSync(ran), false);
 });
 
 test('scope: a change cannot take its own file out of the audit with a generated marker', () => {

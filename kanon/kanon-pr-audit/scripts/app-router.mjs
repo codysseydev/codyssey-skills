@@ -38,11 +38,13 @@ const CORE_PARTS = ['types-and-tests.md', 'ui-a11y-seo.md', 'design-principles.m
 export class InputError extends Error {}
 
 // The repo is untrusted: no GIT_* variable of the caller reaches git, and the repo's fsmonitor, hooks and split index never run.
+// The commands that node-packages.mjs writes into a prompt use the same settings.
+export const GIT_ENV = { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
+export const GIT_OPTIONS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
 export function git(repo, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-  Object.assign(env, { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' });
-  const config = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
-  const result = spawnSync('git', ['--no-optional-locks', ...config, '-C', repo, ...args], { maxBuffer: 1 << 30, env });
+  Object.assign(env, GIT_ENV);
+  const result = spawnSync('git', [...GIT_OPTIONS, '-C', repo, ...args], { maxBuffer: 1 << 30, env });
   if (result.error) throw result.error;
   return result;
 }

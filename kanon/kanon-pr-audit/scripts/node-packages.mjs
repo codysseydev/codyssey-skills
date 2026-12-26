@@ -18,7 +18,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { InputError, frontmatterPaths, git, names, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
+import { GIT_ENV, GIT_OPTIONS, InputError, frontmatterPaths, git, names, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, proseText } from './findings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -366,8 +366,9 @@ function shellWord(text) {
 }
 
 // The audited repository can have a git configuration of its own. These options keep git from running the programs it
-// names for a diff, a text conversion, a file watcher or a hook.
-const SAFE_GIT = 'git --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null';
+// names for a diff, a text conversion, a file watcher or a hook. `--text` shows the lines of a file that its attributes
+// or a NUL byte make binary.
+const SAFE_GIT = [...Object.entries(GIT_ENV).map(([key, value]) => `${key}=${value}`), 'git', ...GIT_OPTIONS].join(' ');
 const NO_PROGRAMS = '--no-ext-diff --no-textconv';
 
 // The commands that show a file, ready to paste: a pull request chooses its file names, so none is left for the auditor to quote.
@@ -375,7 +376,7 @@ function commandsFor(file, { base, head, untracked }) {
   if (path.posix.basename(file) === 'pnpm-lock.yaml') return [];
   const numbered = head === null ? `cat -n -- ${shellWord(`./${file}`)}` : `${SAFE_GIT} show ${NO_PROGRAMS} ${shellWord(`${head}:${file}`)} | cat -n`;
   if (untracked.has(file)) return [numbered];
-  return [`${SAFE_GIT} --literal-pathspecs diff ${NO_PROGRAMS} ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
+  return [`${SAFE_GIT} --literal-pathspecs diff ${NO_PROGRAMS} --text ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
 }
 
 export function buildPrompt({ family, files, packages, repo, base, head, untracked, prBody }) {
@@ -456,6 +457,22 @@ export function linkCheck(repo) {
   return isLink;
 }
 
+// git runs a clean filter to compare a file of the working tree, and has no option against it. Switching a filter off
+// would show every file it changes as changed. So a filter that the repository's own configuration defines stops the
+// audit, except the standard commands of Git LFS.
+const GIT_LFS = /^git-lfs (?:clean (?:-- )?%f|filter-process)$/;
+
+function refuseFilters(repo) {
+  const found = git(repo, ['config', '--show-scope', '--includes', '-z', '--get-regexp', '^filter\\..*\\.(clean|process)$']);
+  if (found.status > 1) throw new Error(`git config failed in ${repo}`); // 1: no such key
+  const fields = names(found.stdout);
+  for (let i = 0; i < fields.length; i += 2) {
+    const [key, ...value] = fields[i + 1].split('\n');
+    if (['global', 'system'].includes(fields[i]) || GIT_LFS.test(value.join('\n'))) continue;
+    throw new InputError(`the git configuration of the repository defines a filter program, ${nameSpan(key.split('.').slice(1, -1).join('.'))}, that git would run on the working tree: commit the changes and pass --head`);
+  }
+}
+
 function gitNames(repo, args) {
   const result = git(repo, args);
   if (result.status !== 0) throw new Error(`git ${args[0]} failed in ${repo}: ${result.stderr.toString('utf8').split('\n')[0]}`);
@@ -479,9 +496,10 @@ function run(argv) {
     }
   }
 
+  if (head === null) refuseFilters(repo);
   const untracked = new Set(head === null ? gitNames(repo, ['ls-files', '-z', '--others', '--exclude-standard']) : []);
   const range = head === null ? [base] : [`${base}...${head}`];
-  const listed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', '--no-ext-diff', ...range, '--']), ...untracked])];
+  const listed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', '--no-ext-diff', '--ignore-submodules=dirty', ...range, '--']), ...untracked])];
   const isLink = head === null ? linkCheck(repo) : () => false; // `git show` of a link prints the path it points to
   const changed = listed.filter((file) => !isLink(file));
   const read = (file) => {
