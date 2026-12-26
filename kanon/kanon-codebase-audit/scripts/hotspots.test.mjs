@@ -1149,30 +1149,32 @@ test('detect data (#199): a Laravel file reaches the auditors whose rules can ju
   const dir = initRepo();
   commit(dir, { 'composer.json': '{}\n', ...LARAVEL_SHOP }, '2025-06-01T12:00:00Z');
   const { coverage } = plan(dir, ['--top-percent', '100'], { detect: realDetect, routes: realRoutes });
-  // [families it reaches, the reasons that must be among them]. persistence on a final class (PERS-006), http-api on
-  // Schema::create( (HTTP-015) and testing on handle( or max (TEST-006, TEST-009) come from broad signals.
+  // [families it reaches, the reasons that must be among them]. A final class no longer reaches persistence (PERS-006 needs
+  // a factory or a class that extends a model base), a command's handle( no longer reaches testing (TEST-006 needs a call on another object),
+  // `max` in a config file no longer reaches testing (TEST-009 needs a form request or a validation assertion) and
+  // Schema::create( no longer reaches http-api (HTTP-015 needs a mass-assignment call with a variable).
   const expected = {
-    'app/Catalog/Slug.php': [['architecture', 'core', 'isolation', 'persistence'], ['detect signal PERS-006']],
+    'app/Catalog/Slug.php': [['architecture', 'core', 'isolation'], []],
     'app/Http/Controllers/ShowInvoiceController.php': [
-      ['architecture', 'authorization', 'core', 'http-api', 'isolation', 'orchestration-di', 'persistence'],
+      ['architecture', 'authorization', 'core', 'http-api', 'isolation', 'orchestration-di'],
       ['detect signal ORCH-008', 'detect paths AUTH-002'],
     ],
-    'app/Billing/ChargeInvoice.php': [['architecture', 'core', 'isolation', 'persistence', 'php-core'], ['detect signal PHP-057']],
+    'app/Billing/ChargeInvoice.php': [['architecture', 'core', 'isolation', 'php-core'], ['detect signal PHP-057']],
     'app/Billing/ListInvoicesQueryHandler.php': [
-      ['architecture', 'authorization', 'core', 'http-api', 'isolation', 'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'testing'],
+      ['architecture', 'authorization', 'core', 'http-api', 'isolation', 'models-domain', 'orchestration-di', 'performance', 'php-core'],
       ['detect paths HTTP-036', 'detect paths PERF-001', 'detect paths PHP-065'],
     ],
     'app/Models/Invoice.php': [['architecture', 'core', 'isolation', 'models-domain', 'persistence'], ['detect paths MD-006']],
     'app/Console/Commands/ImportProductsCommand.php': [
-      ['architecture', 'core', 'isolation', 'orchestration-di', 'persistence', 'reliability', 'testing'],
+      ['architecture', 'core', 'isolation', 'orchestration-di', 'reliability'],
       ['detect signal REL-001'],
     ],
-    'app/Console/Commands/PruneCartsCommand.php': [['architecture', 'core', 'isolation', 'orchestration-di', 'persistence', 'testing'], ['detect paths ORCH-001']],
-    'database/migrations/2025_01_01_000000_create_invoices_table.php': [['core', 'http-api', 'models-domain', 'persistence', 'php-core'], ['detect signal PERS-005']],
+    'app/Console/Commands/PruneCartsCommand.php': [['architecture', 'core', 'isolation', 'orchestration-di'], ['detect paths ORCH-001']],
+    'database/migrations/2025_01_01_000000_create_invoices_table.php': [['core', 'models-domain', 'persistence', 'php-core'], ['detect signal PERS-005']],
     'routes/web.php': [['core', 'http-api', 'orchestration-di'], ['detect paths HTTP-003']],
     'config/services.php': [['core', 'integrations', 'persistence'], ['detect paths INT-012', 'detect signal PERS-007']],
-    'config/cors.php': [['core', 'testing'], []],
-    'tests/Unit/SlugTest.php': [['core', 'persistence', 'testing'], ['detect signal TEST-010']],
+    'config/cors.php': [['core'], []],
+    'tests/Unit/SlugTest.php': [['core', 'testing'], ['detect signal TEST-010']],
   };
   const routed = Object.keys(LARAVEL_SHOP).map((file) => [file, entry(coverage, file).families]);
   assert.deepEqual(
@@ -1520,4 +1522,73 @@ test('module spread: coverage.md states the module rule', () => {
   const text = readFileSync(md, 'utf8');
   assert.match(text, /ranked by commits in the window, then by the newest commit in the window, then by path\./);
   assert.match(text, /When the cut falls inside the lowest commit count and those files do not all fit, each module \(a folder directly under `app\/` or `src\/`; on Next\.js only a folder under `src\/features\/`\) with no hotspot at a higher count first gets its best tied file; files outside a module and the places left go by the same order\./);
+});
+
+// ---- narrowed detect signals (#488) ------------------------------------------------------
+test('detect data (#488): each violation still reaches the narrowed rule', () => {
+  const rows = [
+    ['detect signal FIL-001', 'app/Filament/Resources/OrderResource.php', 'use Filament\\Resources\\Resource;\n\nfinal class OrderResource extends Resource {}'],
+    ['detect signal FIL-006', 'app/Filament/Pages/CancelOrder.php', "use Filament\\Pages\\Page;\n\nfinal class CancelOrder extends Page\n{\n    public function cancel(Order $order): void\n    {\n        $order->update(['status' => 'cancelled']);\n    }\n}"],
+    ['detect signal FIL-010', 'app/Filament/Auth/OrderAccess.php', 'final class OrderAccess\n{\n    public function viewAny(User $user): bool\n    {\n        return true;\n    }\n}'],
+    ['detect signal FIL-012', 'app/Filament/Dashboard/RevenueChart.php', "final class RevenueChart extends ChartWidget\n{\n    protected static ?string $pollingInterval = '5s';\n}"],
+    ['detect signal TEST-006', 'tests/Feature/SendInvoiceJobTest.php', 'final class SendInvoiceJobTest extends TestCase\n{\n    public function test_it_sends(): void\n    {\n        (new SendInvoiceJob($this->invoice))->handle($this->mailer);\n    }\n}'],
+    ['detect signal TEST-009', 'app/Http/Forms/StoreInvoice.php', "final class StoreInvoice extends FormRequest\n{\n    public function rules(): array\n    {\n        return ['number' => ['required', 'max:20']];\n    }\n}"],
+    ['detect signal ARCH-014', 'app/Billing/IssueInvoice/IssueInvoiceHandler.php', 'final readonly class InvoiceProcessor\n{\n    public function process(IssueInvoiceCommand $command): void {}\n}'],
+    ['detect paths ARCH-014', 'app/Billing/CustomerManager.php', 'final class CustomerManager {}'],
+    ['detect signal PERS-001', 'app/Support/AddNoteToInvoices.php', "return new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::table('invoices', fn (Blueprint $table) => $table->text('note'));\n    }\n\n    public function down(): void\n    {\n    }\n};"],
+    ['detect signal PERS-006', 'database/factories/InvoiceFactory.php', 'class InvoiceFactory extends Factory\n{\n    protected $model = Invoice::class;\n}'],
+    ['detect signal PERS-006', 'app/Models/Invoice.php', 'final class Invoice extends Model\n{\n}'],
+    ['detect signal HTTP-012', 'app/Booking/BookingRules.php', "return ['check_in' => ['required', 'date']];"],
+    ['detect signal HTTP-013', 'app/Billing/InvoiceList.php', "return Invoice::orderBy($request->query('sort'))->get();"],
+    ['detect signal HTTP-015', 'app/Billing/CreateInvoice.php', 'return Invoice::create($request->validated());'],
+    ['detect signal HTTP-021', 'app/Billing/ShowInvoice.php', "return response()->json(['invoiceId' => $invoice->id]);"],
+    ['detect signal HTTP-025', 'app/Billing/ShowInvoiceDocs.php', "#[Response(['id' => 1, 'total' => 'many'], 200)]\npublic function show(): void {}"],
+    ['detect signal HTTP-026', 'app/Billing/ShowInvoiceRoute.php', "$id = $request->route('invoice');"],
+    ['detect paths HTTP-028', 'app/Billing/ProcessPaymentWebhookCall.php', 'final class ProcessPaymentWebhookCall\n{\n    public function handle(): void\n    {\n        $this->ledger->charge();\n    }\n}'],
+    ['detect signal HTTP-028', 'app/Billing/PaymentOutcomes.php', '$call->markFailed($exception);'],
+    ['detect signal INT-004', 'app/Billing/RefundWebhookHandler.php', '$data = json_decode($payload, true);'],
+    ['detect signal INT-004', 'app/Billing/ChargeReader.php', '$data = json_decode($response->getBody(), true);'],
+    ['detect paths INT-006', 'app/Billing/StripeGateway.php', 'final class StripeGateway\n{\n    public function charge(array $payload): array\n    {\n        return $this->connector->send($payload);\n    }\n}'],
+    ['detect signal INT-006', 'app/Billing/ExchangeRates.php', '$rate = ExchangeRate::fromArray($response->json());'],
+    ['detect signal INT-008', 'app/Billing/ChargeAdapter.php', 'class StripeChargeGateway implements PaymentGateway {}'],
+    ['detect signal INT-010', 'app/Billing/Requests/CreateCharge.php', 'use Saloon\\Http\\Request;\n\nfinal class CreateCharge extends Request\n{\n    public function __construct(private array $body) {}\n}'],
+    ['detect signal HTTP-012', 'app/Livewire/EventForm.php', "return ['starts_at' => 'date'];"],
+    ['detect signal PERS-006', 'app/Models/Order.php', 'final class Order extends BaseModel\n{\n}'],
+    ['detect signal FIL-012', 'app/Filament/Dashboard/RevenueStats.php', 'use Filament\\Widgets\\StatsOverviewWidget as BaseStats;\n\nfinal class RevenueStats extends BaseStats\n{\n}'],
+    ['detect paths HTTP-028', 'app/Billing/HandleStripeWebhook.php', 'final class HandleStripeWebhook\n{\n    public function __invoke(array $event): void\n    {\n        $this->ledger->charge($event);\n    }\n}'],
+    ['detect signal HTTP-004', 'app/Livewire/ShowInvoice.php', 'final class ShowInvoice extends Component\n{\n    public function mount(Invoice $invoice): void\n    {\n        $this->invoice = $invoice;\n    }\n}'],
+    ['detect signal INT-016', 'app/Billing/Listeners/NotifyTeam.php', 'final class NotifyTeam\n{\n    public function __construct(private PagerNotifier $pager) {}\n}'],
+    ['detect paths INT-003', 'app/Billing/PagerNotifier.php', 'final class PagerNotifier\n{\n    public function send(string $text): void {}\n}'],
+    ['detect signal INT-004', 'app/Billing/Events/PaymentReceived.php', 'final class PaymentReceived\n{\n    public function __construct(public array $payload) {}\n}'],
+    ['detect paths INT-006', 'app/Billing/StripeAdapter.php', 'final class StripeAdapter\n{\n    public function charge(array $payload): array\n    {\n        return $this->http->send($payload);\n    }\n}'],
+  ];
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(rows.map(([, file, body]) => [file, php(body)])), '2025-06-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { detect: realDetect, routes: realRoutes });
+  const missed = rows.filter(([reason, file]) => !entry(coverage, file).families.some((f) => f.reasons.includes(reason)));
+  assert.deepEqual(missed.map(([reason, file]) => `${reason} ${file}`), []);
+});
+
+test('detect data (#488): ordinary files that only share a word with a rule no longer reach it', () => {
+  const rows = [
+    ['FIL-001', 'app/Providers/AppServiceProvider.php', 'final class AppServiceProvider extends ServiceProvider\n{\n    public function boot(): void {}\n}'],
+    ['FIL-010', 'app/Billing/InvoiceTotals.php', 'final class InvoiceTotals\n{\n    public function total(User $user): mixed {}\n}'],
+    ['TEST-006', 'app/Console/Commands/PruneCartsCommand.php', 'final class PruneCartsCommand\n{\n    public function handle(): void\n    {\n        $this->carts->prune();\n    }\n}'],
+    ['TEST-009', 'app/Billing/Totals.php', 'final class Totals\n{\n    public function floor(int $total): int\n    {\n        return max($total, 0);\n    }\n}'],
+    ['ARCH-014', 'app/Providers/EventServiceProvider.php', 'final class EventServiceProvider extends ServiceProvider {}'],
+    ['PERS-001', 'app/Markdown/ReleaseNotes.php', 'final class ReleaseNotes\n{\n    public function render(): string\n    {\n        return (new Markdown())->convert($this->text);\n    }\n}'],
+    ['PERS-006', 'app/Billing/Money.php', 'final class Money\n{\n    public function __construct(public int $amount) {}\n}'],
+    ['HTTP-012', 'app/Inventory/StockLedger.php', 'final class StockLedger\n{\n    public function updateStock(int $quantity): void {}\n}'],
+    ['HTTP-013', 'app/Billing/OpenInvoices.php', "return Invoice::where('status', 'open')->orderBy('created_at')->get();"],
+    ['HTTP-015', 'app/Billing/OpenInvoice.php', "Invoice::create(['number' => $number, 'total' => 0]);"],
+    ['HTTP-021', 'app/Billing/InvoiceNumbers.php', 'final class InvoiceNumbers\n{\n    public function count(): int\n    {\n        $data = $this->numbers->all();\n\n        return count($data);\n    }\n}'],
+    ['INT-006', 'app/Orders/OrderLine.php', 'final readonly class OrderLine\n{\n    public function __construct(public int $quantity) {}\n}'],
+    ['INT-008', 'app/Orders/OrderTotals.php', 'final readonly class OrderTotals\n{\n    public function __construct(public int $total) {}\n}'],
+    ['INT-010', 'app/Http/Controllers/ShowOrderController.php', "use Illuminate\\Http\\Request;\n\nfinal class ShowOrderController\n{\n    public function __invoke(Request $request): string\n    {\n        return 'ok';\n    }\n}"],
+  ];
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(rows.map(([, file, body]) => [file, php(body)])), '2025-06-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { detect: realDetect, routes: realRoutes });
+  const reached = rows.filter(([id, file]) => entry(coverage, file).families.some((f) => f.reasons.some((r) => r.endsWith(` ${id}`))));
+  assert.deepEqual(reached.map(([id, file]) => `${id} ${file}`), []);
 });

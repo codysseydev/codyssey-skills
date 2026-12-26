@@ -109,7 +109,8 @@
           "rule": "The gateway **SHOULD** be fronted by an interface when more than one module consumes it or when tests need a fake; the consumer defines that interface (see `isolation.md`).",
           "detect": {
             "paths": [
-              "**/*Gateway.php"
+              "**/*Gateway.php",
+              "**/*Notifier.php"
             ],
             "signals": [
               "Gateway\n"
@@ -147,7 +148,8 @@
               "interface Slack",
               "interface Google",
               "StripeClient $",
-              "StripeGateway $"
+              "StripeGateway $",
+              "Notifier $"
             ]
           },
           "checks": [
@@ -219,7 +221,11 @@
               "$request->getContent()",
               "createDtoFromResponse(",
               "$this->payload['",
-              "Call->payload['"
+              "Call->payload['",
+              "->getBody()",
+              "json_decode($body",
+              "json_decode($payload",
+              "public array $payload"
             ]
           },
           "sources": [
@@ -283,8 +289,22 @@
           "keyword": "MUST",
           "rule": "Requests and responses **MUST** be typed: request classes/DTOs in, `final readonly` response DTOs out. No associative arrays crossing the gateway boundary.",
           "detect": {
+            "paths": [
+              "**/*Gateway.php",
+              "**/*Connector.php",
+              "**/*Client.php",
+              "**/Integrations/**",
+              "**/Gateways/**",
+              "**/Gateway/**",
+              "**/*Adapter.php"
+            ],
             "signals": [
-              "final readonly"
+              "createDtoFromResponse(",
+              "use Saloon\\",
+              "fromArray(",
+              "fromResponse(",
+              "Connector $",
+              "Client $"
             ]
           },
           "sources": [
@@ -348,8 +368,16 @@
           "keyword": "MUST",
           "rule": "Gateway implementations **MUST** be `final readonly`, depending on the connector and contracts.",
           "detect": {
+            "paths": [
+              "**/*Gateway.php",
+              "**/Gateways/**"
+            ],
             "signals": [
-              "final readonly"
+              "Gateway\n",
+              "Gateway,",
+              "Gateway implements",
+              "Gateway extends",
+              "Connector $"
             ]
           },
           "checks": [
@@ -396,14 +424,11 @@
           "why": "it collides with the `HasJsonBody` trait's own `$body` and fatals",
           "detect": {
             "signals": [
-              "Request",
-              "$body",
+              "use Saloon\\",
+              "function resolveEndpoint(",
               "HasJsonBody",
               "defaultBody()",
-              "array $payload",
-              "MockClient",
-              "MockResponse",
-              "$connector->withMockClient()"
+              "MockClient"
             ]
           },
           "checks": [

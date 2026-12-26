@@ -153,8 +153,11 @@
           "rule": "Tests **MAY** use facades and helpers freely. When invoking a job's `handle()` directly with injected dependencies, use `$this->app->call([$job, 'handle'])`.",
           "detect": {
             "signals": [
-              "handle()",
-              "$this->app->call([$job, 'handle'])"
+              "ob->handle(",
+              ")->handle(",
+              "]->handle(",
+              "\n            ->handle(",
+              "\n                ->handle("
             ]
           },
           "sources": [
@@ -271,12 +274,19 @@
             "Every Form Request validation rule"
           ],
           "detect": {
+            "paths": [
+              "**/*Request.php",
+              "**/Requests/**"
+            ],
             "signals": [
-              "required",
-              "email",
-              "max",
-              "unique",
-              "confirmed"
+              "extends FormRequest",
+              "assertJsonValidationErrors",
+              "assertJsonValidationErrorFor(",
+              "assertSessionHasErrors",
+              "assertInvalid(",
+              "assertHasErrors",
+              "assertUnprocessable(",
+              "assertStatus(422"
             ]
           },
           "status": "active"
