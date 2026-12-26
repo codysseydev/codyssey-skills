@@ -153,7 +153,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: guard row NISO-013 in `guard-rows.md`, for named patterns: a static `getInstance`, a top-level `let` or `var`, a top-level empty `Map` or `Set`, and a top-level `new` of a class with a name such as `Pool`, `HttpClient` or `OrdersRepository`. It skips test files.
   - Source: The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern
   - From: PHP-002
-- `NISO-014` **`process.env` is read only in `src/config/`.** The config module checks the variables once at startup, stops the start when one is missing, and returns a typed object. Only a start file, a test, or a config file that a command-line tool loads, such as the migration tool of the ORM, calls `readConfig`. `buildApp` (NISO-011) passes each class the values it needs, not the whole config. TSDESIGN-007 has the reason for logic. This rule fixes the place. **MUST**.
+- `NISO-014` **`process.env` is read only in `src/config/`.** The config module checks the variables once at startup, stops the start when one is missing, and returns a typed object. Only a start file, a test, or a config file that a command-line tool loads, such as the migration tool of the ORM, calls `readConfig`. A test may read and set its own variables. `buildApp` (NISO-011) passes each class the values it needs, not the whole config. TSDESIGN-007 has the reason for logic. This rule fixes the place. **MUST**.
   - Why: Node gives every variable as a string, or as `undefined` when it is not set. Read in one place, a missing variable stops the start with a message that names it. Read in a handler, it fails on the first order.
 
     ```ts
