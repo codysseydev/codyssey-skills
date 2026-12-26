@@ -93,7 +93,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     export const loadAll = async (ids: readonly string[], lines: OrderLineRepository) =>
       Map.groupBy(await lines.findByOrderIds(ids), (line) => line.orderId);
     ```
-  - Check: Oxlint `eslint/no-await-in-loop`, off by default (category perf). It reports an `await` in the body of a `for` or `while` loop, also one that this rule allows or that has nothing to do with the database. It does not report the body of a `for await` loop or `Promise.all` over a `map`. Its help text suggests `Promise.all`, which is no fix for a query.
+  - Check: review reads each loop that calls a repository. Oxlint `no-await-in-loop` is not used: it also reports a retry or a poll that has to run in order (NREL-005, NREL-009), and it does not report `Promise.all` over a `map`.
   - Source: Prisma query optimization https://www.prisma.io/docs/orm/v7/prisma-client/queries/advanced/query-optimization-performance
   - From: MD-010
 - `NPERS-004` **The database filters, sorts, limits and counts.** A repository has one method per question, with the condition as arguments: `findOverdue(now, limit)`, `countOpen(customerId)`. No code loads rows only to drop, sort or count them (`.filter()`, `.sort()`, `.slice()`, `.length`). Where a pure function holds the same rule for one object (TSDESIGN-001), the query is the SQL form of that rule. **MUST**.

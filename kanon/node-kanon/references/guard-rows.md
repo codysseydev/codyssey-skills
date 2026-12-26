@@ -137,6 +137,7 @@ These limits hold for every row:
 - The rows that read every specifier (NISO-002, NISO-007, NISO-009 and NARCH-011) do not see a specifier with a space in it. They also miss an import that follows a string ending in `from` or `import` with no space between them: `log('comes from',import('./x.ts'))`. Prettier adds that space.
 - The import rows do not see `import.meta.resolve('...')` or `new Worker(new URL('...', import.meta.url))`.
 - A folder or file whose name starts with a dot is not scanned.
+- A folder under `src/` that is a symbolic link is not followed, so the files inside it are not scanned. A link that points nowhere is skipped. A link to a file is scanned.
 
 ## A slice has one handler
 
@@ -217,7 +218,7 @@ Misses: a type name that is not in the list, such as `repositories` or `entities
 
 ## A module is imported through its public entry
 
-A module has two public files at its root (NISO-002). `index.ts` exports what other modules call: the facades, and in a Nest app the module class (NISO-007). `contracts.ts` exports the event classes, error classes, enums, types and any other class that another module names while its files load. A file loads when Node first runs it, so a class named in a decorator argument, in `extends` or in top-level code must be ready by then.
+A module has two public files at its root (NISO-002). `index.ts` exports what other modules call: the facades, and in a Nest app the module class (NISO-007). `contracts.ts` exports the event classes, error classes, value sets, types and any other class that another module names while its files load. A file loads when Node first runs it, so a class named in a decorator argument, in `extends` or in top-level code must be ready by then.
 
 Why two files: this pack uses ES modules. With one public file, a `billing` listener that imports an event of `orders`, while `orders` calls `billing`, makes the two `index` files import each other. Node can then stop at startup with `ReferenceError: Cannot access 'OrderPlaced' before initialization`.
 
@@ -263,7 +264,7 @@ guardRow({
     return own && /^[^/]+\.(?:facade|module)(?:\.\w+)?$/.test(target.inside) ? null : file;
   },
   allowlist: [],
-  fix: 'Export only the facade, and in a Nest app the module class. Export an event, an error, an enum or a type from contracts.ts.',
+  fix: 'Export only the facade, and in a Nest app the module class. Export an event, an error, a value set or a type from contracts.ts.',
 });
 ```
 
@@ -290,7 +291,7 @@ guardRow({
 });
 ```
 
-Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A class or an enum declared in `contracts.ts` instead of its own file. A path alias that points straight at a module (`#billing/index.ts`).
+Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A class or a value set declared in `contracts.ts` instead of its own file. A path alias that points straight at a module (`#billing/index.ts`).
 
 ## Shared code imports no module
 
@@ -316,12 +317,7 @@ Misses: a path alias that points straight at a module (`#billing/index.ts`). A d
 
 A row judges one import at a time, and a cycle only shows in the graph of all imports. The rows above can all pass on an app that stops at startup because of a cycle. NISO-005 forbids every import cycle at run time, and the project turns on Oxlint `import/no-cycle` to find one. It also reports a cycle that happens to start today, because the order of the imports decides whether Node crashes. It skips a cycle that an `import type` closes, which NISO-005 allows, since `tsc` erases that import. When it reports a cycle inside one module, move the shared code into its own file. Between modules, export it from the owning module's `contracts.ts` as well and import it from there. If two modules need each other's facades, publish an event instead. Oxlint leaves the rule off by default. Add `import` to the `plugins` list of `.oxlintrc.json` and turn the rule on. The `plugins` list replaces the default one, so keep the plugins you already have (Oxlint turns on `typescript`, `unicorn` and `oxc` by default). Naming the rule without the `import` plugin does nothing and prints no warning:
 
-```json
-{
-  "plugins": ["typescript", "unicorn", "oxc", "import"],
-  "rules": { "import/no-cycle": "error" }
-}
-```
+The rule is in the `.oxlintrc.json` of `node-tooling.md`, with the `import` plugin it needs. A project that writes its own config adds `"import/no-cycle": "error"` and keeps `import` in `plugins`. The `plugins` list replaces Oxlint's default (NTOOL-006).
 
 Misses: with `verbatimModuleSyntax` on, `import { type X } from '../orders/index.ts'` still loads the file, because tsc emits `import {} from '../orders/index.ts'`. The rule skips it by default (its option `ignoreTypes` is `true`), so a cycle made of it goes unreported. `export { type X } from` is the same: tsc emits `export {} from`. Write `import type { X }`, as TSTOOL-011 in `typescript-kanon` asks, which tsc erases. Oxlint `typescript/no-import-type-side-effects` is off by default. When it is on it reports `import { type X }`, but not `export { type X } from`. A cycle through `import { type X, Y }` is reported, since `Y` is a value. The draft rule NISO-015 closes this gap with that lint rule and a row for the re-export.
 
@@ -486,12 +482,7 @@ The row matches a specifier with a folder named `persistence`: `../persistence/x
 guardRow({
   id: 'NPERS-002',
   files: SOURCE,
-  except: [
-    ...PERSISTENCE_FILES,
-    'src/app.ts',
-    'src/app.module.ts',
-    'src/modules/*/*.module.*',
-  ],
+  except: [...PERSISTENCE_FILES, 'src/app.ts', 'src/app.module.ts', 'src/modules/*/*.module.*'],
   pattern: importOf('(?:[^\'"`]*[/#@~])?persistence(?:/[^\'"`]*)?'),
   allowlist: [],
   fix: 'Import the repository contract, and build the class from persistence/ in the file that wires the app (in a Nest app, the module file).',

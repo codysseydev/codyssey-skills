@@ -227,7 +227,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
       const headers = { 'content-type': 'application/json' };
       const init = { method: 'POST', headers, body: JSON.stringify(body) };
       const response = await fetch(`${url}/orders`, init);
-      return { status: response.status, body: await response.json() };
+      const answer: unknown = await response.json();
+      return { status: response.status, body: answer };
     }
 
     test('answers 201 with the order', async () => {

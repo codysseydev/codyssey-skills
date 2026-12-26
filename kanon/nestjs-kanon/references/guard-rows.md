@@ -4,7 +4,7 @@ The Vitest rows for the Nest rules that Oxlint does not cover, or covers only in
 
 ## Where the rows go
 
-The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kanon/references/guard-rows.md` into `test/architectureRules.test.ts` first, then append the `ts` blocks of this file in order. The allowlists, the id placeholders and the limits of the helper are described there and hold here.
+The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kanon/references/guard-rows.md` into `test/architectureRules.test.ts` first, then append the `ts` blocks of this file in order. The allowlists and the limits of the helper are described there and hold here. A row whose rule is not written yet has an id of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, and two rows with one id fail.
 
 ## The node rows in a Nest app
 

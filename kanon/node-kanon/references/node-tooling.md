@@ -44,7 +44,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Node.js, Modules: Packages, "type" https://nodejs.org/api/packages.html#type
   - From: new
 - `NTOOL-004` **Node runs the source.** The app starts with `node src/main.ts`, and with `node --watch src/main.ts` in development. There is no build step, and no `tsx`, `ts-node` or `nodemon`. A package that ends up copied under `node_modules`, published to npm or deployed with `pnpm deploy`, is built, because Node strips no types there. `nestjs-kanon` differs: Node cannot run decorators, so a Nest app is built first. **SHOULD**.
-  - Why: there is no second copy of the code to keep in step. A stack trace names the line in `src/` without source maps, and the image holds the files that were reviewed. With `rewriteRelativeImportExtensions` on, `tsc` can emit a `dist/` later with no relative import to edit. A `#` alias needs a new target before that `dist/` runs.
+  - Why: there is no second copy of the code to keep in step. A stack trace names the line in `src/` without source maps, and the image holds the files that were reviewed. With `rewriteRelativeImportExtensions` on, `tsc` can emit a `dist/` later with no relative import to edit. A `#` alias needs a new target before that `dist/` runs. `tsc` rewrites the extension in an `import`, an `export ... from` and a dynamic `import()` with a literal. It does not rewrite `new URL('./x.ts', import.meta.url)`, `import.meta.resolve('./x.ts')` or a `Worker` built on such a URL, so a package that is built first changes those by hand.
   - Source: Node.js, Modules: TypeScript https://nodejs.org/api/typescript.html
   - From: new
 - `NTOOL-005` **A relative import names the file that exists, extension included.** Write `../billing/index.ts`, never `../billing/index.js`, `../billing/index` or the folder. `tsconfig.json` has no `paths`. An alias is a `#` entry under `imports` in `package.json` whose target carries the extension, such as `"#modules/*": "./src/modules/*.ts"`. A Nest app that is built first may import `.js`. **MUST**.
@@ -56,7 +56,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Lint and format
 
-- `NTOOL-006` **`.oxlintrc.json` turns on every Oxlint rule the canon names.** `oxlint --print-config` lists every Oxlint rule that a `Check:` line or `guard-rows.md` names, in this pack or in `typescript-kanon`, as `deny`, with the options and overrides given there. The `correctness` category is an error, and any other rule, and any rule with an option, goes under `rules`. `plugins` lists `typescript`, `unicorn`, `oxc`, `import`, `node` and `vitest`, because the list replaces Oxlint's default. `options.denyWarnings` makes a warning fail the run (TSTOOL-002). ESLint is not installed. **MUST**.
+- `NTOOL-006` **`.oxlintrc.json` turns on every Oxlint rule the canon names.** `oxlint --print-config` lists every Oxlint rule that a `Check:` line or `guard-rows.md` names, in this pack or in `typescript-kanon`, as `deny`, with the options and overrides given there. The `correctness` category is an error, and any other rule, and any rule with an option, goes under `rules`. `plugins` lists `typescript`, `unicorn`, `oxc`, `import`, `node` and `vitest`, because the list replaces Oxlint's default. `options.denyWarnings` makes a warning fail the run (TSTOOL-002). A rule that its own `Check:` line calls not enough, such as `node/no-process-env` in NISO-014, is exempt: the row is the check, and the rule would also report `src/config/`. ESLint is not installed. **MUST**.
   - Why: Oxlint skips a rule whose plugin is not listed and prints nothing. With `unicorn` missing, `unicorn/no-array-sort` under `rules` lets `return names.sort()` pass with exit 0.
   - Check: no gate checks this. Review compares the output of `oxlint --print-config`. A rule whose plugin is missing is absent, and a type-aware rule is listed even when `typeAware` is off.
   - Source: Oxlint, Plugins https://oxc.rs/docs/guide/usage/linter/plugins.html
@@ -89,7 +89,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 - `NTOOL-011` **One test starts the app with Node.** The gates of TSTOOL-001 in a Node backend are `tsc --noEmit`, `oxlint`, `prettier --check .` and `vitest run`, which includes the guard test. `test/start.test.ts` starts `node src/main.ts` as a child process, with a free port in the environment. It waits for an HTTP answer, sends SIGTERM and expects exit code 0. `src/main.ts` closes the server on SIGTERM, because without a handler Node reports a signal and no exit code. A Nest app starts its built entry file instead. **MUST**.
   - Why: Vitest transforms the source itself, so a green suite does not show that Node can load it. A decorator passes `tsc`, Oxlint and Vitest and stops Node with a `SyntaxError`.
-  - Check: the named test `test/start.test.ts`.
+  - Check: the named test `test/start.test.ts`, which "Config to copy" holds.
   - Source: Vite, Features, TypeScript https://vite.dev/guide/features.html#typescript
   - From: new
 
@@ -107,7 +107,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Config to copy
 
-The files below hold the settings that the rules above name, for a new project. Two test files are not here: `test/start.test.ts`, which NTOOL-011 describes, and `test/architectureRules.test.ts`, whose blocks are in `guard-rows.md`.
+The files below hold the settings that the rules above name, for a new project. The file `test/architectureRules.test.ts` is not here: its blocks are in `guard-rows.md`.
 
 `tsconfig.json`:
 
@@ -133,12 +133,13 @@ The files below hold the settings that the rules above name, for a new project. 
 }
 ```
 
-`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. It also lists every rule that `guard-rows.md` and the other files of this pack name, with their options and overrides, so a straight copy passes NTOOL-006. A rule that a later entry names is added to it in the same change as the entry. The `node/no-sync` override is off for the entry point, the config folder, scripts and tests, as NREL-001 says, and `unicorn/no-process-exit` is off for the entry point and scripts, as NREL-011 says. `no-await-in-loop` reports every `await` in a loop, so a loop that has to run one step after the other, such as a retry (NREL-009) or a poll, carries a disable comment with its reason (TSTOOL-002). `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The first override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
+`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. It also lists every rule that `guard-rows.md` and the other files of this pack name, with their options and overrides, so a straight copy passes NTOOL-006. A rule that a later entry names is added to it in the same change as the entry. The `node/no-sync` override is off for the entry point, the config folder, scripts and tests, as NREL-001 says, and `unicorn/no-process-exit` is off for the entry point and scripts, as NREL-011 says. `env.node` is on because `no-global-assign` knows `fetch` and `process` only with it. `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The first override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
 
 ```json
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "oxc", "import", "node", "vitest"],
+  "env": { "node": true },
   "categories": { "correctness": "error" },
   "options": {
     "typeAware": true,
@@ -183,10 +184,14 @@ The files below hold the settings that the rules above name, for a new project. 
     "node/no-sync": ["error", { "allowAtRootLevel": true }],
     "node/handle-callback-err": "error",
     "unicorn/no-process-exit": "error",
-    "no-await-in-loop": "error",
     "import/no-dynamic-require": ["error", { "esmodule": true }],
     "unicorn/no-new-buffer": "error",
-    "vitest/no-import-node-test": "error"
+    "vitest/no-import-node-test": "error",
+    "vitest/valid-title": ["error", { "allowArguments": true }],
+    "no-restricted-imports": ["error", "awilix", "inversify", "tsyringe", "typedi"],
+    "no-extend-native": "error",
+    "no-prototype-builtins": "error",
+    "prefer-object-has-own": "error"
   },
   "overrides": [
     {
@@ -251,6 +256,49 @@ The fields of `package.json`:
     "test": "vitest run"
   }
 }
+```
+
+`test/start.test.ts`, the start test of NTOOL-011. It needs `src/main.ts` to read `PORT` and to stop on SIGTERM as NREL-011 says. Without a SIGTERM listener, Node ends the child with the signal and the exit code is `null`, so the test fails:
+
+```ts
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { expect, it } from 'vitest';
+
+async function freePort(): Promise<number> {
+  const probe = createServer().listen(0);
+  await once(probe, 'listening');
+  const address = probe.address();
+  probe.close();
+  if (address === null || typeof address === 'string') throw new Error('No TCP port');
+  return address.port;
+}
+
+it('starts with Node, answers and stops on SIGTERM', { timeout: 20_000 }, async () => {
+  const port = await freePort();
+  const app = spawn(process.execPath, ['src/main.ts'], {
+    cwd: join(import.meta.dirname, '..'),
+    env: { ...process.env, PORT: String(port) },
+    stdio: 'inherit',
+  });
+  const exited = new Promise<number | null>((resolve) => {
+    app.once('exit', (code) => resolve(code));
+  });
+  let status = 0;
+  while (status === 0 && app.exitCode === null) {
+    status = await fetch(`http://127.0.0.1:${port}/`).then(
+      (response) => response.status,
+      () => 0,
+    );
+    if (status === 0) await sleep(50);
+  }
+  app.kill('SIGTERM');
+  const code = await exited;
+  expect({ answered: status > 0, code }).toEqual({ answered: true, code: 0 });
+});
 ```
 
 The dev dependencies are `typescript`, `@types/node`, `oxlint`, `oxlint-tsgolint`, `prettier` and `vitest`.

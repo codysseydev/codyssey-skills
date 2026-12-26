@@ -51,22 +51,12 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: types are gone at run time, so a typed body that no schema parsed can hold anything, and each query value is a string.
 
     ```ts
+    // src/modules/orders/place-order/read-place-order.ts
     import type { IncomingMessage } from 'node:http';
     import * as z from 'zod';
+    import { readBody } from '../../../shared/read-body.ts';
 
     const MAX_BODY_BYTES = 1_048_576;
-
-    // The capped read of NSEC-001: `json(request)` would collect a body of any size.
-    async function readBody(body: AsyncIterable<Buffer>, maxBytes: number): Promise<Buffer> {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      for await (const chunk of body) {
-        size += chunk.length;
-        if (size > maxBytes) throw new RangeError(`Over ${maxBytes} bytes`);
-        chunks.push(chunk);
-      }
-      return Buffer.concat(chunks);
-    }
 
     const placeOrder = z.object({ sku: z.string(), quantity: z.int().positive() });
     export type PlaceOrder = z.infer<typeof placeOrder>;
@@ -74,7 +64,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     export async function readPlaceOrder(
       request: IncomingMessage,
     ): Promise<z.ZodSafeParseResult<PlaceOrder>> {
-      // Throws when the body is over the cap (the caller answers 413) or is not valid JSON (400, NHTTP-009).
+      // The capped read of NSEC-001: `json(request)` would collect a body of any size.
+      // It throws BodyTooLargeError over the cap (the caller answers 413) and the parse throws on invalid JSON (400, NHTTP-009).
       const text = (await readBody(request, MAX_BODY_BYTES)).toString('utf8');
       const body: unknown = JSON.parse(text);
       return placeOrder.safeParse(body);
@@ -216,21 +207,19 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: RFC 9457: Problem Details for HTTP APIs https://www.rfc-editor.org/rfc/rfc9457
   - From: HTTP-021
-- `NHTTP-010` **An unexpected error is logged once at the HTTP edge and answers a generic 500.** An error with no status under NHTTP-008 or NHTTP-009 is logged there with its stack, and the client gets a fixed `message`: no text, stack, query or class name of the error. A queue consumer or a script logs it at its own entry point. Code below the edge does not log an error and throw it again; swallowing it is PHP-056. **MUST**.
+- `NHTTP-010` **An unexpected error is logged once at the HTTP edge and answers a generic 500.** An error with no status under NHTTP-008 or NHTTP-009 is logged there with its stack and its causes (`describeError` of NSEC-020), and the client gets a fixed `message`: no text, stack, query or class name of the error. A queue consumer or a script logs it at its own entry point. Code below the edge does not log an error and throw it again; swallowing it is PHP-056. **MUST**.
   - Why: an error message can hold a table name, a file path or a query, and an error logged at each level shows as several failures.
 
     ```ts
+    // src/shared/answer-unexpected.ts
     import type { ServerResponse } from 'node:http';
+    import { describeError } from './describe-error.ts';
 
-    type Log = { error(fields: { stack: string | undefined }, message: string): void };
+    type Log = { error(fields: { error: string }, message: string): void };
 
-    export function answerUnexpected(
-      error: unknown,
-      response: ServerResponse,
-      log: Log,
-    ): void {
-      // The stack only: the error object can carry a request with its Authorization header (NSEC-020).
-      log.error({ stack: error instanceof Error ? error.stack : undefined }, 'request failed');
+    export function answerUnexpected(error: unknown, response: ServerResponse, log: Log): void {
+      // `describeError` of NSEC-020: the error object can carry a request with its Authorization header.
+      log.error({ error: describeError(error) }, 'request failed');
       response.writeHead(500, { 'content-type': 'application/json' });
       // The body type of NHTTP-009.
       response.end(JSON.stringify({ message: 'Something went wrong.' }));

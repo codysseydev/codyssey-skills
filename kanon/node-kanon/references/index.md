@@ -70,7 +70,7 @@ The file and folder names of a Node.js backend that follows this pack:
 | `src/modules/<module>/<concept>/` | code that several slices of a module share, named for the domain concept |
 | `src/modules/<module>/index.ts` | the public API of a module: the facades, and in a Nest app the module class |
 | `src/modules/<module>/<module>.facade.ts` | a facade of a module, `<name>.facade.ts` when the module has more than one |
-| `src/modules/<module>/contracts.ts` | the second public file of a module: the event classes, error classes, enums, types and any other class that another module names while its files load (in a decorator argument, in `extends` or in top-level code) |
+| `src/modules/<module>/contracts.ts` | the second public file of a module: the event classes, error classes, value sets (`as const` objects), types and any other class that another module names while its files load (in a decorator argument, in `extends` or in top-level code) |
 | `src/app.ts` | the composition root: `buildApp(config)` builds the app and returns it. In a Nest app this is `src/app.module.ts` |
 | `src/main.ts` | the start file of the HTTP server: it reads the config, calls `buildApp`, starts the server and closes the app on a stop signal. A second process has its own, for example `src/worker.ts` or `src/cli.ts`, which closes the app when its work is done |
 | `src/config/` | the typed configuration read from the environment |
