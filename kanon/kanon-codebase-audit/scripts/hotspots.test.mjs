@@ -669,6 +669,19 @@ test('a findings.mjs that exists but fails to load is not reported as a missing 
   }
 });
 
+test('a kanon-pr-audit too old to have app-router.mjs exits 1 and says so', () => {
+  const home = fresh('skills');
+  const scripts = path.join(home, 'kanon-codebase-audit', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  mkdirSync(path.join(home, 'kanon-pr-audit', 'scripts'), { recursive: true });
+  writeFileSync(path.join(home, 'kanon-pr-audit', 'scripts', 'findings.mjs'), readFileSync(path.join(here, '..', '..', 'kanon-pr-audit', 'scripts', 'findings.mjs')));
+  const copy = path.join(scripts, 'hotspots.mjs');
+  writeFileSync(copy, readFileSync(script));
+  const result = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /too old: it has no scripts\/app-router\.mjs/);
+});
+
 // ---- untrusted repo hardening -------------------------------------------------------------
 // Each trap writes a marker file when git runs repo-controlled code. A positive control proves the
 // trap fires under plain git, so a broken trap cannot pass silently.
@@ -1037,6 +1050,130 @@ test('nextjs: a laravel, symfony or php plan is unchanged by the nextjs routes t
     assert.deepEqual(readFileSync(withNext.out), readFileSync(plain.out), framework);
     assert.equal('nextjs' in withNext.coverage, false);
   }
+});
+
+// ---- Next.js: the App Router folder, `app/` or `src/app/` ---------------------------------------
+const ROUTER_FILES = {
+  'page.tsx': 'export default function Page() { return null; }\n',
+  'layout.tsx': 'export default function Layout({ children }: { children: React.ReactNode }) { return <html><head><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" /></head><body>{children}</body></html>; }\n',
+  'api/ping/route.ts': 'export function GET() { return Response.json({}); }\n',
+  'dashboard/error.tsx': "'use client';\nexport default function Error() { return null; }\n",
+  'global-error.tsx': "'use client';\nexport default function GlobalError() { return null; }\n",
+  'globals.css': 'body {}\n',
+};
+
+// The fixture app without its own app/ folder, a wrangler.jsonc, and ROUTER_FILES under each folder asked for.
+function routerRepo(folders) {
+  const base = Object.fromEntries(Object.entries(nextFixtureFiles()).filter(([file]) => !file.startsWith('app/')));
+  const dir = initRepo();
+  const files = { ...base, 'wrangler.jsonc': '{}\n', 'src/lib/api.ts': 'export const api = 1;\n' };
+  for (const folder of folders) for (const [file, text] of Object.entries(ROUTER_FILES)) files[`${folder}/${file}`] = text;
+  commit(dir, files, '2025-01-01T12:00:00Z', 'initial');
+  return dir;
+}
+
+const familiesOf = (coverage, file) => entry(coverage, file).families.map((f) => f.family);
+const routerCoverage = (folders) => nextPlan(routerRepo(folders));
+const markdownOf = (out) => {
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  return readFileSync(md, 'utf8');
+};
+
+// Every in-scope file against the families whose globs, read as git pathspecs, match it.
+function assertPathspecRouting(repo, coverage) {
+  const applied = new Set(['core', ...NEXTJS_CORE_FAMILIES, ...coverage.nextjs.detections.filter((d) => d.applied).map((d) => d.family)]);
+  const expected = new Map();
+  for (const family of applied) {
+    const specs = realRoutesJson.nextjs[family].map((g) => `:(top,glob)${g}`);
+    for (const file of git(repo, ['ls-files', '--', ...specs]).split('\n').filter(Boolean)) expected.set(file, [...(expected.get(file) ?? []), family]);
+  }
+  for (const f of coverage.files) assert.deepEqual(f.families.map((x) => x.family), (expected.get(f.path) ?? []).sort(), f.path);
+}
+
+test('app router: a root app/ routes as the globs read as git pathspecs, and coverage names it', () => {
+  const repo = routerRepo(['app']);
+  const { coverage, out } = nextPlan(repo);
+  assert.deepEqual(coverage.nextjs.app_router, { folder: 'app', ignored: null });
+  assertPathspecRouting(repo, coverage);
+  assert.match(markdownOf(out), /^- App Router folder: `app\/`$/m);
+});
+
+test('app router: a src/app/ folder reaches the core families and every family app/ reaches, plus the add-ons its src globs add', () => {
+  const root = routerCoverage(['app']).coverage;
+  const { coverage, out } = routerCoverage(['src/app']);
+  assert.deepEqual(coverage.nextjs.app_router, { folder: 'src/app', ignored: null });
+  for (const file of Object.keys(ROUTER_FILES)) {
+    const was = familiesOf(root, `app/${file}`);
+    const now = familiesOf(coverage, `src/app/${file}`);
+    assert.ok(was.length > 0, file);
+    for (const family of was) assert.ok(now.includes(family), `src/app/${file} lost ${family}`);
+    for (const family of ['core', ...NEXTJS_CORE_FAMILIES]) assert.equal(now.includes(family), was.includes(family), `src/app/${file}: ${family}`);
+  }
+  assert.match(markdownOf(out), /^- App Router folder: `src\/app\/` \(no `app\/` at the repo root\)$/m);
+});
+
+test('app router: the families that lose src/app files without the translation each get them', () => {
+  const { coverage } = routerCoverage(['src/app']);
+  const reaches = {
+    'data-and-rendering': ['page.tsx', 'layout.tsx', 'api/ping/route.ts', 'dashboard/error.tsx', 'global-error.tsx', 'globals.css'],
+    'access-and-security': ['layout.tsx', 'api/ping/route.ts'],
+    'ui-a11y-seo': ['globals.css', 'api/ping/route.ts'],
+    turnstile: ['globals.css', 'api/ping/route.ts'],
+    sentry: ['dashboard/error.tsx', 'global-error.tsx'],
+    cloudflare: ['page.tsx', 'layout.tsx', 'api/ping/route.ts', 'dashboard/error.tsx', 'global-error.tsx', 'globals.css'],
+  };
+  for (const [family, files] of Object.entries(reaches)) {
+    for (const file of files) assert.ok(familiesOf(coverage, `src/app/${file}`).includes(family), `${family} must route src/app/${file}`);
+  }
+});
+
+test('app router: files outside the app folder route the same under src/app/ as under app/', () => {
+  const root = routerCoverage(['app']).coverage;
+  const src = routerCoverage(['src/app']).coverage;
+  const outside = root.files.map((f) => f.path).filter((file) => !file.startsWith('app/'));
+  assert.ok(outside.length > 5);
+  for (const file of outside) assert.deepEqual(familiesOf(src, file), familiesOf(root, file), file);
+});
+
+test('app router: with both folders the root wins, src/app/ gets no added routes, and coverage says it is ignored', () => {
+  const repo = routerRepo(['app', 'src/app']);
+  const { coverage, out } = nextPlan(repo);
+  assert.deepEqual(coverage.nextjs.app_router, { folder: 'app', ignored: 'src/app' });
+  assertPathspecRouting(repo, coverage);
+  assert.ok(!familiesOf(coverage, 'src/app/globals.css').includes('data-and-rendering'));
+  assert.match(markdownOf(out), /^- App Router folder: `app\/` \(`src\/app\/` exists too and Next\.js ignores it\)$/m);
+});
+
+test('app router: with neither folder nothing is translated, and coverage says none', () => {
+  const repo = routerRepo([]);
+  const { coverage, out } = nextPlan(repo);
+  assert.deepEqual(coverage.nextjs.app_router, { folder: null, ignored: null });
+  assertPathspecRouting(repo, coverage);
+  assert.match(markdownOf(out), /^- App Router folder: none \(no `app\/` or `src\/app\/`\)$/m);
+});
+
+test('app router: the in-scope set does not depend on the folder', () => {
+  const inScopeOf = ({ coverage }) => coverage.files.map((f) => f.path.replace(/^(src\/)?app\//, 'APP/')).sort();
+  assert.deepEqual(inScopeOf(routerCoverage(['src/app'])), inScopeOf(routerCoverage(['app'])));
+});
+
+test('app router: a laravel, symfony or php plan has no app router facts and routes app/ globs as before (any depth)', () => {
+  const dir = initRepo();
+  commit(dir, { 'src/app/A.php': php('class A {}'), 'src/Other.php': php('class Other {}') }, '2025-01-01T12:00:00Z');
+  const routes = writeJson('routes-app.json', {
+    laravel: { 'orchestration-di': ['app/**'], 'php-core': ['**/*.php'] },
+    symfony: { symfony: ['app/**'], 'php-core': ['**/*.php'], reliability: [] },
+    php: { 'php-core': ['**/*.php'], reliability: ['app/**'] },
+  });
+  for (const [framework, family] of [['laravel', 'orchestration-di'], ['symfony', 'symfony'], ['php', null]]) {
+    const { coverage } = plan(dir, ['--top-percent', '100'], { framework, routes });
+    assert.equal('nextjs' in coverage, false, framework);
+    if (family !== null) assert.deepEqual(coverage.families[family], ['src/app/A.php'], framework);
+  }
+  commit(dir, { 'app/B.php': php('class B {}') }, '2025-02-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'laravel', routes });
+  assert.deepEqual(coverage.families['orchestration-di'], ['app/B.php', 'src/app/A.php']);
 });
 
 // ---- the real data -----------------------------------------------------------------------

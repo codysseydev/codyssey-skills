@@ -58,12 +58,15 @@ Rules of engagement:
 
 ## Framework-context block
 
-An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. For Next.js the orchestrator fills it for every auditor, from `coverage.json` `nextjs.stack` and the "Not applied (condition)" list of `SKILL.md` step 5, and takes the clash list from the "## Clash list" table of `nextjs-kanon`'s `SKILL.md`:
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. For Next.js the orchestrator fills it for every auditor, from `coverage.json` `nextjs.stack` and `nextjs.app_router` and the "Not applied (condition)" list of `SKILL.md` step 5, and takes the clash list from the "## Clash list" table of `nextjs-kanon`'s `SKILL.md`:
 
 ```
 Framework context (Next.js). This block is context only. Your rule file is the only
 rule source.
 Stack facts: Cache Components <on|off>, React Compiler <on|off>.
+App Router folder: <app/ | src/app/ | none>. `app/` in your rule file means this folder.
+When it is `src/app/`, a rule that sets `src/` against `app/` (STRUCT-012: nothing in
+`src/` imports `app/`) means `src/` outside `src/app/`. Cite the real paths.
 Not applied (condition): <id (setting found)>, ... | none. Report nothing under these
 entries, or under the part the condition names.
 Follow every carve-out in your rule file: its "What is NOT a violation" section, any
