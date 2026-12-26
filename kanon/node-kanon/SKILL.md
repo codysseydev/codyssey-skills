@@ -77,7 +77,7 @@ were read from `nodejs/Release` `schedule.json` on 2026-12-18.
 - **HTTP server**: none named. The rules speak of the HTTP edge.
 
 `verbatimModuleSyntax` and the other `tsconfig` flags are not set in this section. They
-are NTOOL rules (#282), and the `typescript-kanon` map row for TYPES-016 says #269
+are set by NTOOL-001, and the `typescript-kanon` map row for TYPES-016 says #269
 confirms the flags.
 
 ## Layers below

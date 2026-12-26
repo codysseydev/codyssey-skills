@@ -26,7 +26,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 ## TypeScript config
 
 - `NTOOL-001` **`tsconfig.json` matches how Node loads the code.** Next to `strict` (TS-001) and the flags of TS-013 it sets `module: nodenext`, `target: esnext`, `verbatimModuleSyntax`, `rewriteRelativeImportExtensions`, `noEmit` and `types: ["node"]`. `module: nodenext` also sets `moduleResolution`. `exactOptionalPropertyTypes` stays off. **MUST**.
-  - Why: Node ignores `tsconfig.json`, so a looser option hides a crash. `import { Order } from './order.ts'`, where `Order` is only a type, passes `tsc` without `verbatimModuleSyntax` and stops Node with "does not provide an export named 'Order'". `exactOptionalPropertyTypes` rejects a Zod `.optional()` field passed to a function that takes `{ note?: string }`.
+  - Why: Node ignores `tsconfig.json`, so a looser option hides a crash. `import { Order } from './order.ts'`, where `Order` is only a type, passes `tsc` without `verbatimModuleSyntax` and stops Node with "does not provide an export named 'Order'". The `.ts` extension in that import is what Node needs. `tsc` accepts it only because `rewriteRelativeImportExtensions` is on; without that option it reports TS5097 on every such import. `exactOptionalPropertyTypes` rejects a Zod `.optional()` field passed to a function that takes `{ note?: string }`.
   - Check: review reads `tsconfig.json`, because `tsc` does not report a missing option such as `types` or `verbatimModuleSyntax`. The options that are set then report the code through `tsc --noEmit`.
   - Source: Node.js, Modules: TypeScript https://nodejs.org/api/typescript.html
   - From: new
@@ -132,7 +132,7 @@ The files below hold the settings that the rules above name, for a new project. 
 }
 ```
 
-`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. The rules named in `guard-rows.md` and in the other files of this pack are added to it with their options and overrides. `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
+`.oxlintrc.json`, with the rules that `typescript-kanon` and this file name and that `correctness` does not turn on or that need an option. It also lists every rule that `guard-rows.md` and the other files of this pack name, with their options and overrides, so a straight copy passes NTOOL-006. A rule that a later entry names is added to it in the same change as the entry. The `node/no-sync` override is off for the entry point, the config folder, scripts and tests, as NREL-001 says, and `unicorn/no-process-exit` is off for the entry point and scripts, as NREL-011 says. `ignorePatterns` keeps Oxlint out of `node_modules` in a folder with no `.gitignore`. The first override is there because the shared helper of the guard test sorts a fresh array with `.sort()`.
 
 ```json
 {
@@ -161,12 +161,40 @@ The files below hold the settings that the rules above name, for a new project. 
     "unicorn/no-array-sort": ["error", { "allowExpressionStatement": false }],
     "unicorn/no-array-reverse": ["error", { "allowExpressionStatement": false }],
     "import/no-commonjs": "error",
-    "typescript/no-require-imports": "error"
+    "typescript/no-require-imports": "error",
+    "import/no-cycle": "error",
+    "typescript/no-import-type-side-effects": "error",
+    "typescript/unbound-method": "error",
+    "typescript/no-floating-promises": ["error", { "ignoreVoid": false }],
+    "typescript/no-misused-promises": "error",
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
+    "typescript/only-throw-error": "error",
+    "typescript/no-unsafe-type-assertion": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unsafe-argument": "error",
+    "vitest/expect-expect": "error",
+    "no-unused-vars": "error",
+    "no-empty": "error",
+    "no-empty-function": "error",
+    "preserve-caught-error": "error",
+    "node/no-sync": ["error", { "allowAtRootLevel": true }],
+    "node/handle-callback-err": "error",
+    "unicorn/no-process-exit": "error"
   },
   "overrides": [
     {
       "files": ["test/architectureRules.test.ts"],
       "rules": { "unicorn/no-array-sort": "off" }
+    },
+    {
+      "files": ["src/main.ts", "src/config/**", "scripts/**", "**/*.test.ts"],
+      "rules": { "node/no-sync": "off" }
+    },
+    {
+      "files": ["src/main.ts", "scripts/**"],
+      "rules": { "unicorn/no-process-exit": "off" }
     }
   ]
 }
