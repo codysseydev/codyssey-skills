@@ -4,7 +4,7 @@ The rule files of `node-kanon`, the id scheme, the format every rule entry follo
 
 ## Source
 
-The pack's rules are written for a Node.js backend that is not tied to one framework. Each rule has its own id and names its origin in a `From:` line: the `laravel-kanon` rule it is the Node form of, or `new`. The rule files hold scope and headings until the rule issues fill them.
+The pack's rules are written for a Node.js backend that is not tied to one framework. Each rule has its own id and names its origin in a `From:` line: the `laravel-kanon` rule it is the Node form of, or `new`. Every rule file holds its rules, and `guard-rows.md` holds the guard-test rows that check them.
 
 ## Layers
 
@@ -70,11 +70,13 @@ The file and folder names of a Node.js backend that follows this pack:
 | `src/modules/<module>/<concept>/` | code that several slices of a module share, named for the domain concept |
 | `src/modules/<module>/index.ts` | the public API of a module: the facades, and in a Nest app the module class |
 | `src/modules/<module>/<module>.facade.ts` | a facade of a module, `<name>.facade.ts` when the module has more than one |
-| `src/modules/<module>/contracts.ts` | the second public file of a module: the event classes, error classes, enums, types and any other class that another module names while its files load (in a decorator argument, in `extends` or in top-level code) |
+| `src/modules/<module>/contracts.ts` | the second public file of a module: the event classes, error classes, value sets (`as const` objects), types and any other class that another module names while its files load (in a decorator argument, in `extends` or in top-level code) |
 | `src/app.ts` | the composition root: `buildApp(config)` builds the app and returns it. In a Nest app this is `src/app.module.ts` |
 | `src/main.ts` | the start file of the HTTP server: it reads the config, calls `buildApp`, starts the server and closes the app on a stop signal. A second process has its own, for example `src/worker.ts` or `src/cli.ts`, which closes the app when its work is done |
 | `src/config/` | the typed configuration read from the environment |
 | `src/shared/` | infrastructure that every module may import, such as the event publisher contract, a logger and a clock |
+| `src/modules/<module>/persistence/` | the repositories, entities and table definitions of a module (NPERS-001). A slice may have its own `persistence/` folder for what only it uses |
+| `src/persistence/` | the database connection, a generated client and what no single module owns (NPERS-001) |
 
 ## Id map
 
@@ -217,3 +219,16 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NTOOL-001` | `tsconfig.json` matches how Node loads the code | new |
+| `NTOOL-002` | Only syntax that Node can erase | new |
+| `NTOOL-003` | The package is an ES module | new |
+| `NTOOL-004` | Node runs the source | new |
+| `NTOOL-005` | A relative import names the file that exists, extension included | new |
+| `NTOOL-006` | `.oxlintrc.json` turns on every Oxlint rule the canon names | new |
+| `NTOOL-007` | Type-aware linting is on wherever Oxlint runs | new |
+| `NTOOL-008` | Prettier formats every file, and CI checks it | new |
+| `NTOOL-009` | `packageManager` names one exact pnpm version | new |
+| `NTOOL-010` | CI installs from the committed lockfile | new |
+| `NTOOL-011` | One test starts the app with Node | new |
+| `NTOOL-012` | Node is pinned to 26, and pnpm stops on another major | new |
+| `NTOOL-013` | TypeScript is 7.x, with no 6.x beside it | new |

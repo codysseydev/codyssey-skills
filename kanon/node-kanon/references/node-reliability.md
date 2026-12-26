@@ -143,11 +143,13 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: after an uncaught error nobody knows which state the process is in, and the platform can start a clean one. In Node's default mode an unhandled rejection reaches the `uncaughtException` listener too, with `origin` set to `unhandledRejection`. `process.exit()` drops output that is still on its way, so the line is written with `writeSync` (2 is standard error).
 
     ```ts
+    // src/main.ts
     import { writeSync } from 'node:fs';
-    import { inspect } from 'node:util';
+    import { describeError } from './shared/describe-error.ts';
 
     process.on('uncaughtException', (error, origin) => {
-      writeSync(2, `${JSON.stringify({ level: 'fatal', origin, error: inspect(error) })}\n`);
+      // `describeError` of NSEC-020: stack and causes, no properties. `throw null` and `throw 'text'` reach this listener too.
+      writeSync(2, `${JSON.stringify({ level: 'fatal', origin, error: describeError(error) })}\n`);
       process.exit(1);
     });
     ```
@@ -252,6 +254,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     ```ts
     // src/main.ts
+    import { describeError } from './shared/describe-error.ts';
+
     type Closable = { close(): Promise<void> };
     /** Stands for the app that this file builds and starts. */
     declare const app: { intakes: Closable[]; pools: Closable[]; deadlineMs: number };
@@ -264,7 +268,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     process.once('SIGTERM', () => {
       setTimeout(() => process.exit(1), app.deadlineMs).unref();
       drain().catch((error: unknown) => {
-        console.error('The shutdown failed', error);
+        console.error('The shutdown failed', describeError(error));
         process.exitCode = 1;
       });
     });

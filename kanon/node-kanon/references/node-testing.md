@@ -31,9 +31,9 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
 
     ```ts
     // src/modules/orders/tests/in-memory-orders.ts
-    import { DuplicateOrder } from '../order/duplicate-order.js';
-    import type { Order } from '../order/order.js';
-    import type { OrderRepository } from '../order/order.repository.js';
+    import { DuplicateOrder } from '../order/duplicate-order.ts';
+    import type { Order } from '../order/order.ts';
+    import type { OrderRepository } from '../order/order.repository.ts';
 
     export class InMemoryOrders implements OrderRepository {
       readonly #orders = new Map<string, Order>();
@@ -56,8 +56,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // src/modules/orders/tests/order-repository.contract.ts
     import { describe, expect, test } from 'vitest';
-    import { DuplicateOrder } from '../order/duplicate-order.js';
-    import type { OrderRepository } from '../order/order.repository.js';
+    import { DuplicateOrder } from '../order/duplicate-order.ts';
+    import type { OrderRepository } from '../order/order.repository.ts';
 
     type Make = () => OrderRepository | Promise<OrderRepository>;
     const order = { id: 'o-1', customerId: 'c-1', totalInCents: 1500 };
@@ -81,8 +81,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
 
     ```ts
     // src/modules/orders/tests/in-memory-orders.test.ts
-    import { InMemoryOrders } from './in-memory-orders.js';
-    import { orderRepositoryContract } from './order-repository.contract.js';
+    import { InMemoryOrders } from './in-memory-orders.ts';
+    import { orderRepositoryContract } from './order-repository.contract.ts';
 
     orderRepositoryContract('InMemoryOrders', () => new InMemoryOrders());
     ```
@@ -94,7 +94,7 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // src/modules/billing/invoice/tests/invoice.test.ts
     import { afterEach, expect, test, vi } from 'vitest';
-    import { isOverdue, issueInvoice } from '../invoice.js';
+    import { isOverdue, issueInvoice } from '../invoice.ts';
 
     afterEach(() => {
       vi.useRealTimers();
@@ -116,8 +116,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // src/modules/billing/charge/tests/acme-payments.test.ts
     import { expect, test, vi } from 'vitest';
-    import { AcmePayments } from '../acme-payments.js';
-    import { CardDeclined } from '../card-declined.js';
+    import { AcmePayments } from '../acme-payments.ts';
+    import { CardDeclined } from '../card-declined.ts';
 
     const charge = { orderId: 'o-1', totalInCents: 1500 };
 
@@ -144,11 +144,11 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // src/modules/orders/create-order/tests/create-order.handler.test.ts
     import { expect, test } from 'vitest';
-    import { CreditLimitExceeded } from '../../order/credit-limit-exceeded.js';
-    import { InMemoryEvents } from '../../tests/in-memory-events.js';
-    import { InMemoryOrders } from '../../tests/in-memory-orders.js';
-    import { CreateOrderHandler } from '../create-order.handler.js';
-    import { OrderCreated } from '../order-created.event.js';
+    import { CreditLimitExceeded } from '../../order/credit-limit-exceeded.ts';
+    import { InMemoryEvents } from '../../tests/in-memory-events.ts';
+    import { InMemoryOrders } from '../../tests/in-memory-orders.ts';
+    import { CreateOrderHandler } from '../create-order.handler.ts';
+    import { OrderCreated } from '../order-created.event.ts';
 
     const command = { orderId: 'o-1', customerId: 'c-1', totalInCents: 1500 };
 
@@ -182,11 +182,11 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // src/modules/orders/tests/orders.module.test.ts
     import { expect, test } from 'vitest';
-    import type { BillingFacade } from '../../billing/index.js';
-    import { CreateOrderHandler } from '../create-order/create-order.handler.js';
-    import { OrdersFacade } from '../orders.facade.js';
-    import { InMemoryEvents } from './in-memory-events.js';
-    import { InMemoryOrders } from './in-memory-orders.js';
+    import type { BillingFacade } from '../../billing/index.ts';
+    import { CreateOrderHandler } from '../create-order/create-order.handler.ts';
+    import { OrdersFacade } from '../orders.facade.ts';
+    import { InMemoryEvents } from './in-memory-events.ts';
+    import { InMemoryOrders } from './in-memory-orders.ts';
 
     test('creates an order while billing is faked', async () => {
       const billing: Pick<BillingFacade, 'creditLimit'> = {
@@ -211,8 +211,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // test/http/create-order.test.ts
     import { beforeAll, expect, test } from 'vitest';
-    import { testDatabase } from '../database.js';
-    import { startApp } from '../start-app.js';
+    import { testDatabase } from '../database.ts';
+    import { startApp } from '../start-app.ts';
 
     const database = testDatabase();
     let url = '';
@@ -227,7 +227,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
       const headers = { 'content-type': 'application/json' };
       const init = { method: 'POST', headers, body: JSON.stringify(body) };
       const response = await fetch(`${url}/orders`, init);
-      return { status: response.status, body: await response.json() };
+      const answer: unknown = await response.json();
+      return { status: response.status, body: answer };
     }
 
     test('answers 201 with the order', async () => {
@@ -278,9 +279,9 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
 
     ```ts
     // src/modules/orders/persistence/tests/mysql-orders.test.ts
-    import { testDatabase } from '../../../../../test/database.js';
-    import { orderRepositoryContract } from '../../tests/order-repository.contract.js';
-    import { MysqlOrders } from '../mysql-orders.js';
+    import { testDatabase } from '../../../../../test/database.ts';
+    import { orderRepositoryContract } from '../../tests/order-repository.contract.ts';
+    import { MysqlOrders } from '../mysql-orders.ts';
 
     const database = testDatabase();
 
@@ -300,7 +301,7 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     import { randomUUID } from 'node:crypto';
     import { createConnection, createPool, escapeId, type Pool } from 'mysql2/promise';
     import { beforeAll } from 'vitest';
-    import { migrate } from './migrate.js';
+    import { migrate } from './migrate.ts';
 
     /** Call it at the top of a test file. The returned function gives the file's own database. */
     export function testDatabase(): () => Pool {
