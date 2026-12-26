@@ -70,7 +70,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: in part, the type-aware Oxlint rules of NHTTP-004: `typescript/no-unsafe-type-assertion` reports a body that is cast to a type, and `typescript/no-unsafe-assignment`, `typescript/no-unsafe-member-access`, `typescript/no-unsafe-return` and `typescript/no-unsafe-argument` report a body typed `any` that is used without a schema. Nothing reports a query value or a header read without one.
   - Source: Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation
   - From: ORCH-025
-- `NHTTP-004` **Decoded data from outside is `unknown` until a schema has parsed it.** This covers webhook payloads, third-party responses and queue messages; other request input is NHTTP-003. The payload is decoded to `unknown` and parsed with a schema where it enters, before any code reads a field. A type assertion or a type argument is not a parse: `JSON.parse(text) as PaymentEvent` and the typed call of TS-003 check nothing at run time, so the type that TS-003 asks for is derived from the schema. The schema lists the fields the code uses and does not reject others, because the sender may add a field at any time. This is the Node form of TSDESIGN-003 for data that enters from outside the process. **MUST**.
+- `NHTTP-004` **Decoded data from outside is `unknown` until a schema has parsed it.** This covers webhook payloads, third-party responses and queue messages; other request input is NHTTP-003. The payload is decoded to `unknown` and parsed with a schema where it enters, before any code reads a field. A type assertion or a type argument is not a parse: `JSON.parse(text) as PaymentEvent` and the typed call of TS-003 check nothing at run time, so the type that TS-003 asks for is derived from the schema. The schema lists the fields the code uses and does not reject others, because the sender may add a field at any time. This is the Node form of TSDESIGN-003 for these payloads. **MUST**.
   - Why: a wrong type from a cast fails far from the cause, for example as `NaN` in a stored total. In this example the text is a queue message.
 
     ```ts
@@ -105,7 +105,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     export const readListOrders = (url: URL): z.ZodSafeParseResult<ListOrders> =>
       listOrders.safeParse(Object.fromEntries(url.searchParams));
     ```
-  - Source: API4:2023 Unrestricted Resource Consumption https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/
+  - Source: API4:2023 Unrestricted Resource Consumption https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/
   - From: HTTP-036
 
 ## DTOs
@@ -177,13 +177,14 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
       forbidden: 403,
     };
 
+    // For thrown errors of our own code. An error of the server or framework keeps its status (NHTTP-009).
     export const statusOf = (error: unknown): number =>
       error instanceof DomainError ? statusByKind[error.kind] : 500;
     ```
   - Check: in part, Oxlint `typescript/only-throw-error` (type-aware) reports a thrown string or plain object. It does not see a status on an error class.
   - Source: Throw a Domain Exception, Not a Framework One https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one
   - From: MD-032
-- `NHTTP-009` **Every error response has the same body.** The body is one type, declared once: `message`, plus `errors` with the messages per field when request input fails its schema. For a domain error, `message` is the error's own message. Failed request input answers 422, and a body that is not valid JSON answers 400; a webhook the API receives is request input too. A third-party response the API fetched is not: when it fails its schema (NHTTP-004), that is an unexpected error (NHTTP-010), so the mapper of NHTTP-008 does not turn every thrown schema error into a 422. An error that the server or framework raises, such as an unknown route or a body over the size limit, keeps its status and gets this body too. No endpoint writes its own error body, and no error is sent with a 2xx status. **MUST**.
+- `NHTTP-009` **Every error response has the same body.** The body is one type, declared once: `message`, plus `errors` with the messages per field when request input fails its schema. For a domain error, `message` is the error's own message. Failed request input answers 422, and a body that is not valid JSON answers 400; a webhook the API receives is request input too. A third-party response the API fetched is not: when it fails its schema (NHTTP-004), that is an unexpected error (NHTTP-010), so the mapper of NHTTP-008 does not turn every thrown schema error into a 422. An error that the server or framework raises, such as an unknown route or a body over the size limit, keeps its status and gets this body too, with a `message` the project writes. No endpoint writes its own error body, and no error is sent with a 2xx status. **MUST**.
   - Why: a client parses errors with one function, and a second shape needs a second one.
 
     ```ts
