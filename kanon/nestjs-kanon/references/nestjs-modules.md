@@ -23,26 +23,28 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```ts
     // src/modules/billing/billing.module.ts
     import { Module } from '@nestjs/common';
+    import { TypeOrmModule } from '@nestjs/typeorm';
     import { CONFIG, type Config } from '../../config/config.js';
     import { EventsModule } from '../../shared/events/events.module.js';
     import { BillingFacade } from './billing.facade.js';
     import { CREDIT_LIMITS } from './credit-limit/credit-limits.js';
-    import { InMemoryCreditLimits } from './credit-limit/in-memory-credit-limits.js';
+    import { FixedCreditLimits } from './credit-limit/fixed-credit-limits.js';
     import { GetCreditLimitHandler } from './get-credit-limit/get-credit-limit.handler.js';
     import { INVOICES } from './invoice/invoices.js';
-    import { InMemoryInvoices } from './invoice/in-memory-invoices.js';
     import { IssueInvoiceHandler } from './issue-invoice/issue-invoice.handler.js';
     import { IssueInvoiceListener } from './issue-invoice/issue-invoice.listener.js';
+    import { InvoiceEntity } from './persistence/invoice.entity.js';
+    import { TypeormInvoices } from './persistence/typeorm-invoices.js';
 
     @Module({
-      imports: [EventsModule],
+      imports: [TypeOrmModule.forFeature([InvoiceEntity]), EventsModule],
       providers: [
         {
           provide: CREDIT_LIMITS,
           inject: [CONFIG],
-          useFactory: (config: Config) => new InMemoryCreditLimits(config.defaultCreditLimitInCents),
+          useFactory: (config: Config) => new FixedCreditLimits(config.defaultCreditLimitInCents),
         },
-        { provide: INVOICES, useClass: InMemoryInvoices },
+        { provide: INVOICES, useClass: TypeormInvoices },
         GetCreditLimitHandler,
         IssueInvoiceHandler,
         IssueInvoiceListener,
@@ -70,11 +72,12 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     import { ConfigModule } from './config/config.module.js';
     import { BillingModule } from './modules/billing/index.js';
     import { OrdersModule } from './modules/orders/index.js';
+    import { DatabaseModule } from './persistence/database.module.js';
     import { ErrorFilter } from './shared/http/error.filter.js';
     import { createInputPipe } from './shared/http/input-pipe.js';
 
     @Module({
-      imports: [ConfigModule, BillingModule, OrdersModule],
+      imports: [ConfigModule, DatabaseModule, BillingModule, OrdersModule],
       providers: [
         { provide: APP_PIPE, useFactory: createInputPipe },
         { provide: APP_FILTER, useClass: ErrorFilter },
@@ -132,17 +135,19 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```ts
     // src/modules/orders/orders.module.ts
     import { Module } from '@nestjs/common';
+    import { TypeOrmModule } from '@nestjs/typeorm';
     import { EventsModule } from '../../shared/events/events.module.js';
     import { BillingModule } from '../billing/index.js';
-    import { InMemoryOrders } from './order/in-memory-orders.js';
     import { ORDER_REPOSITORY } from './order/order-repository.js';
+    import { OrderEntity } from './persistence/order.entity.js';
+    import { TypeormOrders } from './persistence/typeorm-orders.js';
     import { PlaceOrderController } from './place-order/place-order.controller.js';
     import { PlaceOrderHandler } from './place-order/place-order.handler.js';
 
     @Module({
-      imports: [BillingModule, EventsModule],
+      imports: [TypeOrmModule.forFeature([OrderEntity]), BillingModule, EventsModule],
       controllers: [PlaceOrderController],
-      providers: [{ provide: ORDER_REPOSITORY, useClass: InMemoryOrders }, PlaceOrderHandler],
+      providers: [{ provide: ORDER_REPOSITORY, useClass: TypeormOrders }, PlaceOrderHandler],
     })
     export class OrdersModule {}
     ```
@@ -173,6 +178,11 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
           useFactory: (config: Config) => ({
             type: 'postgres',
             url: config.databaseUrl,
+            connectTimeoutMS: config.databaseTimeoutInMs,
+            extra: {
+              statement_timeout: config.databaseTimeoutInMs,
+              query_timeout: config.databaseTimeoutInMs,
+            },
             autoLoadEntities: true,
           }),
         }),

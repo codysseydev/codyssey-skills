@@ -41,7 +41,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## TypeScript and decorator metadata
 
-- `NESTTOOL-003` **`tsconfig.json` turns on decorators and their metadata, and leaves `erasableSyntaxOnly` out.** The Nest form of NTOOL-001 and the exception to NTOOL-002: `experimentalDecorators` and `emitDecoratorMetadata` are on. The exception covers decorators and constructor parameter properties. An `enum` and a `namespace` with runtime code stay out, as NTOOL-002 says. `rewriteRelativeImportExtensions` is left out too, because the imports end in `.js`. **MUST**.
+- `NESTTOOL-003` **`tsconfig.json` turns on decorators and their metadata, and leaves `erasableSyntaxOnly` out.** The Nest form of NTOOL-001 and the exception to NTOOL-002: `experimentalDecorators` and `emitDecoratorMetadata` are on. The exception covers decorators and constructor parameter properties. An `enum` and a `namespace` with runtime code stay out, as NTOOL-002 says. The other options of NTOOL-001 hold. `rewriteRelativeImportExtensions` stays on for the files in `scripts/`, which Node runs from source and which import each other with `.ts` (TSTOOL-008). **MUST**.
   - Why: Nest reads the classes of the constructor parameters from the metadata. Without it the app still starts, every parameter without `@Inject()` is `undefined`, and the first request fails. `tsx` and the type stripping of Node emit no metadata.
   - Check: `tsc` reports a parameter decorator when `experimentalDecorators` is missing (TS1206). The endpoint tests of NTEST-007 fail without `emitDecoratorMetadata`. Review covers `enum` and `namespace`.
   - Source: TSConfig reference, emitDecoratorMetadata https://www.typescriptlang.org/tsconfig/emitDecoratorMetadata.html
@@ -54,7 +54,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Build
 
-- `NESTTOOL-005` **`tsc` 7 builds the app, not `nest build`.** The build is `tsc -p tsconfig.build.json`, with the one TypeScript of NTOOL-013. `nest build` and `nest start` are not used, and neither is the plugin of `@nestjs/swagger` or `@nestjs/graphql` that runs inside them. `nest generate` works and may be used. This rule ends when a released `@nestjs/cli` builds with TypeScript 7: https://github.com/nestjs/nest-cli/pull/3820 is the change to wait for. **MUST**.
+- `NESTTOOL-005` **`tsc` 7 builds the app, not `nest build`.** The build is `tsc -p tsconfig.build.json`, with the one TypeScript of NTOOL-013. `nest build` and `nest start` are not used, and neither is the plugin of `@nestjs/swagger` or `@nestjs/graphql` that runs inside them. `tsc` copies no other files, so a template or a JSON file that the app reads at run time is copied by a second command in the `build` script, where the CLI had its `assets` option. `nest generate` works and may be used. This rule ends when a released `@nestjs/cli` builds with TypeScript 7: https://github.com/nestjs/nest-cli/pull/3820 is the change to wait for. **MUST**.
   - Why: `@nestjs/cli` 12.1.0 stops with an error when the project has TypeScript 7, with the `tsc` builder and with SWC, because TypeScript 7 no longer offers the compiler API that the CLI calls. A build with the CLI's own TypeScript 6 would compile the code with another major than the one that checks it. `tsc` 7 emits the decorator metadata, and the built app starts and injects its classes.
   - Source: Announcing TypeScript 7.1 https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/
   - From: NTOOL-004
@@ -121,6 +121,7 @@ These files replace the ones of the same name in "Config to copy" of `node-kanon
     "module": "nodenext",
     "target": "esnext",
     "verbatimModuleSyntax": true,
+    "rewriteRelativeImportExtensions": true,
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "noEmit": true,

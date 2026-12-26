@@ -14,8 +14,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## TypeORM module registration
 
-- `NESTPERS-001` **TypeORM 1.x is connected once, in `src/persistence/database.module.ts`.** NESTMOD-007 shows the file: `TypeOrmModule.forRootAsync` gets its options from the config, with `autoLoadEntities: true`. `AppModule` imports the module. A class that needs the connection injects `DataSource`. **MUST**.
-  - Why: `Connection`, `getConnection()`, the global `getRepository()` and `@EntityRepository()` of older examples do not exist in TypeORM 1.x. With `autoLoadEntities`, an entity is known as soon as its module registers it, so `src/persistence/` imports nothing from a module (NPERS-001).
+- `NESTPERS-001` **TypeORM 1.x is connected once, in `src/persistence/database.module.ts`.** NESTMOD-007 shows the file: `TypeOrmModule.forRootAsync` gets its options from the config, with `autoLoadEntities: true`. The time limits that NREL-008 asks for are `connectTimeoutMS` and, for PostgreSQL, `statement_timeout` and `query_timeout` in `extra`, set together. `AppModule` imports the module. A class that needs the connection injects `DataSource`. **MUST**.
+  - Why: `Connection`, `getConnection()`, the global `getRepository()` and `@EntityRepository()` of older examples do not exist in TypeORM 1.x. With `autoLoadEntities`, an entity is known as soon as its module registers it, so `src/persistence/` imports nothing from a module (NPERS-001). TypeORM sets no time limit by itself. `query_timeout` alone gives up on the client side while the server keeps working, so the next query on that connection waits behind it and fails too. `statement_timeout` makes the server stop, and `query_timeout` covers a server that no longer answers.
   - Check: `tsc` reports an import of a name that TypeORM 1.x removed (TS2305).
   - Source: NestJS documentation, TypeORM https://docs.nestjs.com/data/typeorm
   - From: NPERS-001
@@ -132,7 +132,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Migrations
 
-- `NESTPERS-007` **Migrations run through the TypeORM CLI on the built app, as a step of their own.** The Nest form of NPERS-010. `src/persistence/migration-data-source.ts` exports the one data source for the CLI. A migration sits in the `persistence/migrations/` folder of the module whose tables it changes (NPERS-013). The deploy runs `typeorm migration:run -d dist/persistence/migration-data-source.js` before it starts the new version. `synchronize` and `migrationsRun` are absent or the literal `false`. **MUST**.
+- `NESTPERS-007` **Migrations run through the TypeORM CLI on the built app, as a step of their own.** The Nest form of NPERS-010. `src/persistence/migration-data-source.ts` exports the one data source for the CLI. A migration sits in the `persistence/migrations/` folder of the module whose tables it changes (NPERS-013). The deploy runs `typeorm migration:run -d dist/persistence/migration-data-source.js` before it starts the new version. Its statement limit is a config value of its own, since a migration may take longer than a request. `synchronize` and `migrationsRun` are absent or the literal `false`. **MUST**.
   - Why: with `migrationsRun: true` two processes that start together run the same migration at the same time, and it fails in one of them. The CLI loads JavaScript, so it reads `dist/`, and decorators in the entities need no second tool to run.
 
     ```ts
@@ -141,12 +141,15 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     import { DataSource } from 'typeorm';
     import { readConfig } from '../config/config.js';
 
+    const config = readConfig();
     const modules = join(import.meta.dirname, '..', 'modules', '*', 'persistence');
 
     // Only the TypeORM CLI loads this file.
     export default new DataSource({
       type: 'postgres',
-      url: readConfig().databaseUrl,
+      url: config.databaseUrl,
+      connectTimeoutMS: config.databaseTimeoutInMs,
+      extra: { statement_timeout: config.migrationTimeoutInMs },
       entities: [join(modules, '*.entity.js')],
       migrations: [join(modules, 'migrations', '*.js')],
     });

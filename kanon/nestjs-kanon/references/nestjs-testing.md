@@ -14,7 +14,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## The testing module with Vitest
 
-- `NESTTEST-001` **Vitest compiles the decorators itself.** `vitest.config.ts` holds no compiler plugin. Vitest reads `experimentalDecorators` and `emitDecoratorMetadata` from the root `tsconfig.json` (NESTTOOL-003) and emits the metadata that Nest needs. `unplugin-swc` and `@swc/core` of the older Nest recipe are not installed. **MUST**.
+- `NESTTEST-001` **Vitest compiles the decorators itself.** `vitest.config.ts` holds no compiler plugin. Vitest reads `experimentalDecorators` and `emitDecoratorMetadata` from the root `tsconfig.json` (NESTTOOL-003) and emits the metadata that Nest needs. `unplugin-swc` and `@swc/core` of the older Nest recipe are not installed. Every test and source file is in the `include` of that `tsconfig.json`: Vitest compiles any other file without the two options. **MUST**.
   - Why: a second compiler in the test run has its own settings, which can differ from those of the build. With `emitDecoratorMetadata` missing, the test app still starts, each controller gets `undefined` in place of its handler, and every request answers 500. Vite calls its support for this option partial, because it does not infer types. An injected class is always named in the constructor, so it is not affected, and NESTPERS-003 covers the columns.
 
     ```ts
@@ -40,7 +40,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Overriding providers
 
-- `NESTTEST-004` **Each module has a test that starts it with its neighbours replaced.** The Nest form of NTEST-006. The test is `test/<module>.module.test.ts`, since it imports the classes of other modules. It imports the module and the global `ConfigModule`, replaces each neighbour with `overrideModule()` and each provider that reaches a database or a third party with `overrideProvider()`, and runs one use case. A repository that `forFeature` registers is replaced by its `getRepositoryToken()`, because its own provider asks for the connection. **MUST**.
+- `NESTTEST-004` **Each module has a test that starts it with its neighbours replaced.** The Nest form of NTEST-006. The test is `test/<module>.module.test.ts`, since it imports the classes of other modules. It imports the module and the global `ConfigModule`, replaces each neighbour with `overrideModule()` and each provider that reaches a database or a third party with `overrideProvider()`, and runs one use case. The fake is the one in the `tests/` folder of the module (NTEST-002). A repository that `forFeature` registers is replaced by its `getRepositoryToken()`, because its own provider asks for the connection. **MUST**.
   - Why: a provider that the module forgot to import, or an export that is missing in the neighbour's place, stops this test and not the next deploy. `overrideProvider(BillingFacade)` alone still builds everything else in `BillingModule`, so the test of `orders` would need the database of `billing`.
 
     ```ts
@@ -53,7 +53,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     import { ConfigModule } from '../src/config/config.module.js';
     import { BillingFacade, BillingModule } from '../src/modules/billing/index.js';
     import { OrdersModule } from '../src/modules/orders/index.js';
-    import { InMemoryOrders } from '../src/modules/orders/order/in-memory-orders.js';
+    import { InMemoryOrders } from '../src/modules/orders/tests/in-memory-orders.js';
     import { ORDER_REPOSITORY } from '../src/modules/orders/order/order-repository.js';
     import { OrderEntity } from '../src/modules/orders/persistence/order.entity.js';
     import { PlaceOrderHandler } from '../src/modules/orders/place-order/place-order.handler.js';
@@ -100,7 +100,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 ## End-to-end tests
 
 - `NESTTEST-006` **An endpoint test starts `AppModule` and sends requests with Supertest.** The Nest form of NTEST-007. The app comes from `createNestApplication()` with the same options as in `src/main.ts`, `init()` runs and `listen()` does not, and the requests go to `app.getHttpServer()`. Every such test closes its app. **MUST**.
-  - Why: the global pipe, guard and filter are providers of `AppModule` (NESTHTTP-002), so the test sends its request through them. An app that is not closed keeps its database connections, and they add up over the test files. The example assumes that `AppModule` also registers the guard of the app, and that the environment of the test names a test database.
+  - Why: the global pipe, guard and filter are providers of `AppModule` (NESTHTTP-002), so the test sends its request through them. An app that is not closed keeps its database connections, and they add up over the test files. The example assumes that `AppModule` also registers the guard of the app, and that the environment of the test names a test database with the migrations applied (NTEST-009).
 
     ```ts
     // test/orders/place-order.test.ts
