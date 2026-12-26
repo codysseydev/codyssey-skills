@@ -574,6 +574,8 @@ function resolve(word, context, index) {
   // `@references/x.md` is an import and `_references/x.md_` is emphasis.
   if (/^[@_]/.test(word) && placesOf(word.slice(1), anchors, index) !== undefined) return resolve(word.slice(1), context, index);
 
+  if (word === 'scripts/' && !owners.some((owner) => owner.folders.includes('scripts'))) return skipped('a folder of the project');
+
   const places = placesOf(word, anchors, index);
   if (places !== undefined) {
     const hit = places.map((place) => find(place, index)).find((x) => x !== undefined);

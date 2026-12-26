@@ -259,6 +259,12 @@ test('a file of another project or of the run is not reported', (t) => {
   assert.equal(status, 0, out);
 });
 
+test('`scripts/` alone is the project\'s folder when the skill has none, and a file in it is still checked', (t) => {
+  const before = read(SYMFONY);
+  withText(t, SYMFONY, `${before}\nThe rule covers the files under \`scripts/\`.\n\nRun \`scripts/missing.mjs\`.\n`);
+  assertOneProblem(check(), SYMFONY, before.split('\n').length + 3, '`scripts/missing.mjs`');
+});
+
 test('a bare name that only another run folder has is still reported', (t) => {
   const before = read(SYMFONY);
   withText(t, SYMFONY, `${before}\nRun \`<checkout>/tools/build.mjs\`, then \`build.mjs\`.\n`);
