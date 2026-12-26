@@ -107,8 +107,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: Node.js crypto.timingSafeEqual https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b
   - From: new
-- `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or another setting that its sheet accepts and Why lists. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required. Never `createHash` or `createHmac`. **MUST**.
-  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
+- `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or another setting that its sheet accepts and Why lists. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required, with that reason in a comment. A stored PIN or short code counts as a password, unless it expires and allows only a few attempts. Never `createHash` or `createHmac`. **MUST**.
+  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. Without options, `scrypt` runs below the minimum, with `N: 2 ** 14`, `r: 8` and `p: 1`. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
 
     ```ts
     import { randomBytes, scrypt } from 'node:crypto';
@@ -202,7 +202,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: CWE-639, Authorization Bypass Through User-Controlled Key https://cwe.mitre.org/data/definitions/639.html
   - From: AUTH-002
-- `NSEC-018` **The production process may run with Node's permission model.** Whether to use it is optional, and the next sentences hold for a project that does. It starts with `node --permission` and `--allow-net`, and names the folders of `--allow-fs-read` and `--allow-fs-write`, never `*`. It gives `--allow-child-process` only to a process that starts programs. **MAY**.
+- `NSEC-018` **The production process may run with Node's permission model.** Whether to use it is optional. A project that uses it must follow the next sentences. It starts with `node --permission` and `--allow-net`, and names the folders of `--allow-fs-read` and `--allow-fs-write`, never `*`. It gives `--allow-child-process` only to a process that starts programs. **MAY**.
   - Why: a path bug or a careless dependency reaches fewer files (CWE-250). It is a limit on mistakes, not a sandbox, and it replaces no other rule here. A program that is not Node runs without the limits. The model is stable, but a server cannot listen without `--allow-net`. That flag is still in development (Stability 1.1) and prints an `ExperimentalWarning`, so this rule is not a SHOULD yet.
   - Source: Node.js permissions https://nodejs.org/api/permissions.html
   - From: new
@@ -248,7 +248,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: the guard row `NSEC-021`. It does not read CI workflow files.
   - Source: pnpm, Mitigating supply chain attacks https://pnpm.io/supply-chain-security
   - From: new
-- `NSEC-022` **`minimumReleaseAge` is written out in `pnpm-workspace.yaml`.** It is at least 1440 minutes, one day. An urgent fix goes into `minimumReleaseAgeExclude` with its version. **SHOULD**.
+- `NSEC-022` **`minimumReleaseAge` is written out in `pnpm-workspace.yaml`.** It is at least 1440 minutes, one day. Every entry of `minimumReleaseAgeExclude` names its version. An urgent fix goes there. **SHOULD**.
   - Why: the npm registry usually removes a compromised version within hours, so a delay of one day most likely keeps it out (CWE-1357). 1440 is also the default, but pnpm is strict only about a value that is set. With the default alone, pnpm 12 installed a version seven hours old and added it to the exclude list by itself.
   - Source: pnpm, minimumReleaseAge https://pnpm.io/settings/dependency-resolution#minimumreleaseage
   - From: new
@@ -264,7 +264,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - A `process.on('SIGUSR1', ...)` listener instead of the flag: a process that handles the signal itself does not open the inspector (NSEC-005).
 - `httpValidation: 'relaxed'`: Node still refuses a request with both `Content-Length` and `Transfer-Encoding` (NSEC-007).
 - `===` on a value that is not secret, such as a status, a record id or a public key id (NSEC-008).
-- `createHash` for a checksum, an `ETag` or the stored digest of a random token of at least 128 bits (NSEC-009).
+- `createHash` for a checksum, an `ETag` or the stored digest of a random token of at least 128 bits, or of a short code that expires and allows only a few attempts (NSEC-009).
 - A process-wide setting through its documented API, made once, while the process starts, such as `EventEmitter.defaultMaxListeners` or `setGlobalDispatcher` of undici (NSEC-011).
 - An instrumentation package that patches modules through its own hook, or a test that stubs a global and restores it (NSEC-011).
 - The output of `z.record` that is iterated with `Object.entries`, or read after `Object.hasOwn` (NSEC-012).
