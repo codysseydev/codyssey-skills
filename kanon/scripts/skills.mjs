@@ -240,6 +240,8 @@ function find(place, index) {
 const NOT_TEXT =
   /^(?:true|false|yes|no|on|off|y|n|null|~|[-+]?(?:\d[\d_,]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[-+]?\d+)?|0x[\da-f_]+|0o?[0-7_]+|0b[01_]+|[-+]?\.inf|\.nan|\d+(?::\d\d?)+(?:\.\d*)?|\d{4}-\d\d?-\d\d?(?:[Tt\s].*)?)$/i;
 
+const KEY = /^([A-Za-z_][\w-]*):(\s*)(.*)$/;
+
 function readPlain(value) {
   if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(value)) return { problem: `a plain value starts with "${value[0]}"; quote it` };
   if (/:(?:\s|$)/.test(value)) return { problem: 'a plain value contains ": "; quote it' };
@@ -284,9 +286,22 @@ function readBlock(header, lines) {
   return { value: header.endsWith('-') ? value : `${value}\n` };
 }
 
-// Reads the part of YAML these files use: `key: text`, quoted text and the block forms > >- | |-, and comment lines.
-// Anything else is a problem, because a guess here could differ from what the agent's YAML parser reads. `name` and
-// `description` must be text; the lines nested under another key are stepped over and not read.
+// Finds the map or list that an entry with this indent belongs to, or opens a new one under a key or dash with no value.
+// A list may have the same indent as the key above it. Returns undefined when no open level has this indent.
+function levelFor(levels, indent, isList) {
+  while (levels.at(-1).indent > indent) levels.pop();
+  if (!isList && levels.at(-1).isList && levels.at(-2).indent === indent) levels.pop();
+  const top = levels.at(-1);
+  if (top.indent === indent && top.isList === isList) return top;
+  if (!top.open || (top.indent === indent && !isList)) return undefined;
+  top.open = false;
+  levels.push({ indent, isList, keys: new Map() });
+  return levels.at(-1);
+}
+
+// Reads the part of YAML these files use: `key: text`, quoted text, the block forms > >- | |-, comment lines, and maps
+// and lists nested under a key. Anything else is a problem, because a guess here could differ from what the agent's
+// YAML parser reads, and one line it cannot read costs the whole front matter. `name` and `description` must be text.
 // Returns the fields, the problems, and the number of lines the front matter takes.
 function readFrontMatter(lines) {
   const problems = [];
@@ -301,33 +316,54 @@ function readFrontMatter(lines) {
     add(1, 'it is not closed by a line "---"');
     return { problems, fields, end: 0 };
   }
+  const levels = [{ indent: 0, isList: false, keys: fields }];
   for (let i = 1; i < close; i++) {
     const line = lines[i];
     if (/^ *(?:#.*)?$/.test(line)) continue;
     const at = i + 1;
-    if (/^\s/.test(line)) {
-      add(at, /^ *\t/.test(line) ? 'a tab in the indentation' : 'an indented line that belongs to no block');
+    if (/^ *\t/.test(line)) {
+      add(at, 'a tab in the indentation');
       continue;
     }
-    const [, key, gap, rest] = line.match(/^([A-Za-z_][\w-]*):(\s*)(.*)$/) ?? [];
-    if (key === undefined) {
-      add(at, 'cannot read this line; use "key: value", quoted text, or a block that starts with > >- | or |-');
+    let indent = line.match(/^ */)[0].length;
+    let value = line.slice(indent).trimEnd();
+    let level;
+    do {
+      const dash = value.match(/^-(?: +|$)/)?.[0];
+      level = levelFor(levels, indent, dash !== undefined);
+      if (level === undefined || dash === undefined) break;
+      level.open = true;
+      indent += dash.length;
+      value = value.slice(dash.length);
+    } while (/^(?:-|[A-Za-z_][\w-]*:)(?:\s|$)/.test(value));
+    if (level === undefined) {
+      add(at, 'cannot read this line; it is indented in a way that fits no key or list above it');
       continue;
     }
-    if (fields.has(key)) add(at, `the key \`${key}\` is there twice`);
     const field = { line: at };
-    fields.set(key, field);
-    const value = rest.trimEnd();
-    const mustBeText = REQUIRED.includes(key);
+    let key;
+    if (!level.isList) {
+      let gap;
+      [, key, gap, value] = value.match(KEY) ?? [];
+      if (key === undefined) {
+        add(at, 'cannot read this line; use "key: value", quoted text, or a block that starts with > >- | or |-');
+        continue;
+      }
+      if (level.keys.has(key)) add(at, `the key \`${key}\` is there twice`);
+      level.keys.set(key, field);
+      if (gap === '' && value !== '') {
+        add(at, `a space after the colon of \`${key}\` is missing`);
+        continue;
+      }
+    }
+    const mustBeText = level.keys === fields && REQUIRED.includes(key);
+    level.open = value === '' && !mustBeText;
     let read;
-    if (value === '' && !mustBeText) {
-      while (i + 1 < close && /^(?: |-(?: |$)|#|$)/.test(lines[i + 1])) i++;
-      read = {};
-    } else if (value === '') read = { problem: `\`${key}\` has no value` };
-    else if (gap === '') read = { problem: `a space after the colon of \`${key}\` is missing` };
+    if (level.open) read = {};
+    else if (value === '') read = { problem: `\`${key}\` has no value` };
     else if (/^[>|]-?$/.test(value)) {
       const start = i + 1;
-      while (i + 1 < close && /^\s|^$/.test(lines[i + 1])) i++;
+      while (i + 1 < close && (/^\s*$|^ *\t/.test(lines[i + 1]) || lines[i + 1].match(/^ */)[0].length > level.indent)) i++;
       const block = lines.slice(start, i + 1);
       const tab = block.findIndex((text) => /^ *\t/.test(text));
       read = tab === -1 ? readBlock(value, block) : { problem: 'a tab in the indentation', offset: tab };
