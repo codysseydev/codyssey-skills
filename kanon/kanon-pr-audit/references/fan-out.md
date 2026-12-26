@@ -84,7 +84,7 @@ git status --porcelain
 - **A deleted file** has no added lines and is not routed (`--diff-filter=d`). **A renamed file** routes by its new path.
 - **A dirty tree**: `git diff --name-only --diff-filter=d <base> -- <ignores>` (two dots) lists committed and working-tree changes together, and `git ls-files --others --exclude-standard -- <ignores>` adds untracked files, which it does not list. When a PR is named, leave uncommitted and untracked changes out (they are not part of the PR) and say so in the `Scope` note.
 - **A named base**: `<base>` is `git merge-base HEAD <named>`, so the two-dot diff never shows the named base's own later changes reversed.
-- **A named PR**: run `gh pr view <n> --json headRefOid,baseRefName,body`. If `git rev-parse HEAD` is not `headRefOid`, stop and tell the user: "PR #<n> is not checked out. Run `gh pr checkout <n>` first." Detection and every auditor read files at the audited head, so the audit never runs against another checkout. The base is `git merge-base HEAD origin/<baseRefName>`; if that ref is missing, stop and tell the user to run `git fetch origin <baseRefName>`. Keep the PR `body`: every auditor gets it as a source of written justifications.
+- **A named PR**: run `gh pr view <n> --json headRefOid,baseRefName,body`. If `git rev-parse HEAD` is not `headRefOid`, stop and tell the user: "PR #<n> is not checked out. Run `gh pr checkout <n>` first." Detection and every auditor read files at the audited head, so the audit never runs against another checkout. The base is `git merge-base HEAD 'origin/<baseRefName>'`; if that ref is missing, stop and tell the user to run `git fetch origin '<baseRefName>'`. Keep the PR `body`: every auditor gets it as a source of written justifications.
 - **Hunks per file**: `<file>` is a path from the repo root. Auditors read `git diff <base>...HEAD -- '<file>'` (committed changes only), `git diff <base> -- '<file>'` (uncommitted changes in scope) or, for an untracked file, which is all added lines, `git diff --no-index -- /dev/null '<file>'` (exit 1 means it printed a diff).
 - **An empty diff**, after the ignores, is handled as SKILL.md step 1 says: `--families none` and an empty input file.
 
@@ -236,7 +236,7 @@ The root of a workspace (`workspaces`, or a `pnpm-workspace.yaml`) with a Node b
 
 The globs are read from the package folder, so `src/**` means `apps/api/src/**` for the package `apps/api`. A `node-*` family takes the `paths:` of its rule file. Four of them get more files, because a rule is about files its `paths:` does not name: `node-architecture` and `node-isolation` the guard test, `node-persistence` and `node-testing` every code file under `src/`. `core.md` and the `ts-*.md` files have no `paths:`; their globs are in the script. In a package with no `src/` folder the `src/` globs start at the package folder, for code files.
 
-Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. Deleted files are not routed. A code file whose first five lines say that it is generated and must not be edited is listed as "Generated, skipped".
+Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. The report counts the files left out of the three output folders. Deleted files are not routed. A code file whose first five lines say that it is generated and must not be edited is listed as "Generated, skipped".
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
@@ -256,7 +256,7 @@ Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `bu
 
 ### Spawn
 
-The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`: the changed files, the shas, the commands that show each file with its path quoted for the shell, the contract verbatim, the framework context, the PR description when there is one, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 13 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
+The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`: the changed files, the shas, the commands that show each file with its path quoted for the shell, the contract verbatim, the framework context, the PR description when there is one, each line behind a `> `, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 13 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
 
 ```
 Read <scratch>/node/prompts/<family>.md from the first line to the last, in parts if it
@@ -268,7 +268,9 @@ The framework context names the packages the files are in and what their paths s
 
 ### Header notes
 
-The last line the script prints holds `--families` and one `--note` per header fact, quoted for the shell. Paste it into the `findings.mjs` call as it is.
+When there is a Node run, the last line the script prints holds `--families` and one `--note` per header fact, quoted for the shell. Paste it into the `findings.mjs` call as it is.
+
+A Next.js app at the root is audited with or without `typescript-kanon` and `node-kanon`. When one of them is not installed there is no Node run, and the last line is one `--note` for the Next.js run. It names the packages whose TypeScript and Node rules were not checked.
 
 ## Conditional families
 

@@ -75,10 +75,11 @@ A root `composer.json` never gives a Node audit: the `package.json` beside it bu
 node <skill>/scripts/node-packages.mjs --repo "$PWD" --base <base-sha> --head <head-sha> --out <scratch>/node
 ```
 
-With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. When a PR is audited, write its description to a file and pass `--pr-body <file>`. Exit 2 means bad input: fix what the message names. Exit 1: stop and report the message.
+With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. When a PR is audited, write its description to a file and pass `--pr-body <file>`. Exit 2 means bad input: fix what the message names. Exit 1: stop and report the message. (Not beside a Next.js app: see below.)
 
 - `Node run: none`: there is no Node audit.
 - `Node run: yes`: the framework is `node`, with the family `core`, the four families of `typescript-kanon` and, for a package that is a Node backend, the eight of `node-kanon`.
+- Beside a Next.js app at the root the Node plan never stops the audit. A project that installed only the Next.js skills has no `typescript-kanon` and `node-kanon`: the plan then prints `Node run: none` and names the packages it left out. When its last line is a `--note` for the Next.js run, pass that to the `findings.mjs` call of the Next.js run in step 5. When the script exits 1 or 2, do not fix anything: go on with the Next.js audit and pass its message as a `--note`, in single quotes, that starts with "Packages below the root not audited: ".
 - The `Packages:` line says for each package whether it was taken as a Node backend or as TypeScript only, and why. When the user says that a package marked TypeScript only is a backend, run the script again with `--node '<package folder>'`.
 - The `Not audited:` line names the packages this audit has no rules for: a NestJS or Vue package, and a Next.js app that is not at the repo root. Tell the user. When it names a package that lists both `next` and `@nestjs/core`, ask the user what it is.
 
