@@ -849,7 +849,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 34);
+  assert.equal(families.length, 41);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -864,9 +864,10 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/nextjs-kanon/references',
     'kanon/nextjs-kanon/references/add-ons',
     'kanon/nextjs-kanon/references/overlays',
+    'kanon/vue-kanon/references',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon', 'vue-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
     for (const m of text.matchAll(/`(?:\.\.\/core-kanon\/)?(?:references\/)?(?:add-ons\/|overlays\/)?([a-z][a-z0-9-]*)\.md`/g)) named.add(m[1]);
   }

@@ -1,0 +1,45 @@
+{
+  "family": "vue-reactivity",
+  "title": "Vue reactivity",
+  "paths": [
+    "**/*.vue",
+    "**/composables/**"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Reactivity: refs and reactive state, computed values, watchers, composables and lifecycle hooks.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Refs and reactive state",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Computed values",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Watchers",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Composables",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Lifecycle",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}
