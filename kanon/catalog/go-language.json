@@ -1,0 +1,56 @@
+{
+  "family": "go-language",
+  "title": "Go language",
+  "paths": [
+    "**/*.go"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Go code in general: names, doc comments, zero values, receivers, when an interface is allowed, package-level state and `init` work.",
+    "Severity: each entry holds one keyword in bold. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the golangci-lint linter, compiler error, `go vet` check or test for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Names",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Doc comments",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Values and constants",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Zero values",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Receivers",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Interfaces",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Package-level state and init",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}
