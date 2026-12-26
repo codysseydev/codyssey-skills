@@ -294,9 +294,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a Form Request class that does not declare `authorize()` itself. Counts an inherited `authorize()` as missing.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\PayInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class PayInvoiceRequest extends FormRequest\n{\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return ['paid_at' => ['required', 'date']];\n    }\n}",
+            "good": "namespace App\\Billing\\PayInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class PayInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return ['paid_at' => ['required', 'date']];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",

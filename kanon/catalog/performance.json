@@ -90,9 +90,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a $with property declared on an Eloquent Model subclass.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Courses\\Course;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Course extends Model\n{\n    protected $with = ['lessons'];\n}",
+            "good": "namespace App\\Courses\\Course;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\HasMany;\n\nfinal class Course extends Model\n{\n    /**\n     * @return HasMany<Lesson, $this>\n     */\n    public function lessons(): HasMany\n    {\n        return $this->hasMany(Lesson::class);\n    }\n}\n\n// A query that reads the lessons says so: Course::query()->with('lessons')."
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-eager-loading-from-the-model",
             "https://codyssey.dev/quick-tips/stop-eager-loading-on-the-model",

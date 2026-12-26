@@ -1,4 +1,5 @@
-// The PHPStan target of kanon-compile: a check's spec becomes spaze/phpstan-disallowed-calls items and a core level.
+// The PHPStan target of kanon-compile: a check's spec becomes spaze/phpstan-disallowed-calls items, a core level, or
+// services of the rule classes in rules/phpstan-rules.php.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,6 +13,8 @@ export const phpstanBin = () => path.join(COMPILE_DIR, 'vendor', 'bin', 'phpstan
 const EXTENSION = () => path.join(COMPILE_DIR, 'vendor', 'spaze', 'phpstan-disallowed-calls', 'extension.neon');
 const STUBS_DIR = path.join(COMPILE_DIR, 'stubs');
 const TARGET_PHP_ID = 80500;
+// The hand-written rule classes. A compiled neon with one of them includes a copy of this file, a proof the file itself.
+export const RULES_FILE = path.join(COMPILE_DIR, 'rules', 'phpstan-rules.php');
 
 // The disallowed-calls sections of spaze/phpstan-disallowed-calls 4.15, and the keys that name the banned thing.
 export const SECTIONS = {
@@ -65,6 +68,26 @@ const OTHER_KEYS = {
 };
 export const STAN_KEYS = Object.fromEntries(Object.entries(SECTIONS).map(([section, names]) => [section, new Set([...names, ...SHARED_KEYS, ...OTHER_KEYS[section]])]));
 
+// The rule classes of RULES_FILE and the arguments a spec gives each, as `[type, required]`. `list` is a list with one
+// element, a class name pattern or a {param}: an item names one thing, so the bad example shows that it is found. They are
+// stated here because `check` runs without PHP; a test holds them equal to the constructors.
+const text = ['string', true];
+export const RULE_ARGUMENTS = {
+  ForbiddenPropertyRule: { class: text, property: text, promotedOnly: ['boolean', false] },
+  ForbiddenTraitRule: {},
+  EnumRule: { demand: text },
+  OwnMethodRule: { class: text, method: text },
+  ForbiddenStaticMethodRule: { method: text },
+  ConstructorOnlyRule: { classes: ['list', true], unlessAttribute: ['string', false] },
+  ParameterTypeRule: { classes: ['list', true], method: text, type: text, unlessAttribute: ['string', false] },
+  ArrayReturnRule: { classes: ['list', true] },
+  HandlerMethodsRule: { attribute: text, exceptBus: text },
+  HandlerReturnRule: { attribute: text, bus: text, returns: text },
+  RouteNameRule: { attribute: text },
+};
+// The section name expandStanEntry gives an item of an entry's `rules`.
+const RULES = 'rules';
+
 // Per-item error tag: `kanon.<ID without the hyphen>.<n>`. PHPStan identifiers refuse a hyphen.
 export const stanTag = (id, n) => `kanon.${id.replace(/-/g, '')}.${n}`;
 
@@ -100,6 +123,32 @@ function checkItem(id, label, section, item, declared, used) {
   return problems;
 }
 
+function checkRule(id, label, item, declared, used) {
+  if (!isPlainObject(item)) return [`${id}: ${label} must be an object`];
+  const { rule, ...given } = item;
+  if (!Object.hasOwn(RULE_ARGUMENTS, rule)) return [`${id}: ${label} names the unknown rule class "${rule}"`];
+  const known = RULE_ARGUMENTS[rule];
+  const fits = {
+    string: (value) => typeof value === 'string' && value !== '',
+    boolean: (value) => typeof value === 'boolean',
+    list: (value) => isStringList(value) && value.length === 1,
+  };
+  const problems = [];
+  for (const [name, value] of Object.entries(given)) {
+    if (!Object.hasOwn(known, name)) problems.push(`${id}: ${label} "${name}" is not an argument of ${rule}`);
+    else if (!fits[known[name][0]](value)) problems.push(`${id}: ${label} "${name}" must be ${{ string: 'a string', boolean: 'true or false', list: 'a list of one string' }[known[name][0]]}`);
+  }
+  for (const [name, [, required]] of Object.entries(known)) {
+    if (required && given[name] === undefined) problems.push(`${id}: ${label} needs "${name}"`);
+  }
+  // A {param} is a list, so it can only stand in a list argument.
+  for (const [name, value] of Object.entries(given)) {
+    if (typeof value === 'string' && tokensIn(value).length > 0) problems.push(`${id}: ${label} "${name}" must not hold a {param}, only a list argument takes one`);
+  }
+  problems.push(...tokenProblems(`${id}: ${label}`, Object.fromEntries(Object.entries(given).filter(([, value]) => Array.isArray(value))), declared, used));
+  return problems;
+}
+
 export function checkStanSpec(stanSpec, shared, catalog, specFile) {
   const declared = shared.params ?? {};
   return checkToolEntries({
@@ -115,7 +164,13 @@ export function checkStanSpec(stanSpec, shared, catalog, specFile) {
       const used = new Set();
       const hasBan = value.disallowed !== undefined;
       const hasCore = value.level !== undefined || value.identifiers !== undefined;
+      const hasRules = value.rules !== undefined;
       if (hasBan && hasCore) problems.push(`${id}: "disallowed" and "level" with "identifiers" are two kinds of check, use one`);
+      if (hasRules && (hasBan || hasCore)) problems.push(`${id}: "rules" is a kind of check of its own, use it without "disallowed", "level" and "identifiers"`);
+      if (hasRules) {
+        if (!Array.isArray(value.rules) || value.rules.length === 0) problems.push(`${id}: "rules" must be a non-empty list`);
+        else value.rules.forEach((item, i) => problems.push(...checkRule(id, `rules item ${i + 1}`, item, declared, used)));
+      }
       if (hasBan) {
         if (!isPlainObject(value.disallowed) || Object.keys(value.disallowed).length === 0) {
           problems.push(`${id}: "disallowed" must be an object of sections`);
@@ -131,7 +186,7 @@ export function checkStanSpec(stanSpec, shared, catalog, specFile) {
         if (!Number.isInteger(value.level) || value.level < 0 || value.level > 10) problems.push(`${id}: "level" must be an integer from 0 to 10`);
         if (!isStringList(value.identifiers)) problems.push(`${id}: "identifiers" must be a non-empty list of PHPStan identifiers`);
       }
-      return { problems, used, hasSpec: hasBan || hasCore };
+      return { problems, used, hasSpec: hasBan || hasCore || hasRules };
     },
   });
 }
@@ -148,13 +203,13 @@ const substituteItem = (value, values) => {
   return value;
 };
 
-// The items of an entry's `disallowed` spec, numbered across its sections in the order written, with the
+// The items of an entry's `disallowed` or `rules` spec, numbered across its sections in the order written, with the
 // parameters filled in. An item whose parameter has no value is skipped, and the name is in `missing`.
 export function expandStanEntry(entrySpec, values) {
   const items = [];
   const missing = new Set();
   let n = 0;
-  for (const [section, list] of Object.entries(entrySpec.disallowed ?? {})) {
+  for (const [section, list] of Object.entries(entrySpec.rules ? { [RULES]: entrySpec.rules } : entrySpec.disallowed ?? {})) {
     for (const item of list) {
       n += 1;
       const absent = tokensIn(item).filter((name) => values[name] === undefined);
@@ -193,7 +248,7 @@ function renderParameters(sections, { level, extra = {} }) {
   if (level !== undefined) lines.push(`    level: ${level}`);
   lines.push(...neonLines(extra, '    '));
   const bySection = new Map();
-  for (const entry of sections) bySection.set(entry.section, [...(bySection.get(entry.section) ?? []), entry]);
+  for (const entry of sections.filter(({ section }) => section !== RULES)) bySection.set(entry.section, [...(bySection.get(entry.section) ?? []), entry]);
   for (const [section, entries] of bySection) {
     lines.push(`    ${section}:`);
     for (const { ids, item } of entries) {
@@ -201,6 +256,17 @@ function renderParameters(sections, { level, extra = {} }) {
     }
   }
   return lines;
+}
+
+// The rule classes as PHPStan services, or nothing. neon reads `services` next to `parameters`.
+function renderServices(sections) {
+  const rules = sections.filter(({ section }) => section === RULES);
+  if (rules.length === 0) return [];
+  return ['services:', ...rules.flatMap(({ ids, item: { rule, message, errorIdentifier, ...args } }) => [
+    `    # ${ids.join(', ')}`,
+    '    -',
+    ...neonLines({ class: `Kanon\\PHPStan\\${rule}`, arguments: { identifier: errorIdentifier, message, ...args }, tags: ['phpstan.rules.rule'] }, '        '),
+  ])];
 }
 
 // The core checks that need a level, as one sentence.
@@ -211,13 +277,16 @@ export const levelNote = (cores) => {
 
 // The project config: every compiled item under its comment. It sets no level, which belongs to the project's own
 // phpstan.neon: an include after it would otherwise change the level the project chose.
-export function renderNeon({ groups, level }) {
+export function renderNeon({ groups, level, rulesFile }) {
+  const services = renderServices(groups.sections);
   return [
     '# Generated by kanon/kanon-compile from the Kanon catalog. Do not edit.',
     '# Include it from phpstan.neon, after vendor/spaze/phpstan-disallowed-calls/extension.neon.',
     ...(level === undefined ? [] : [`# ${levelNote(groups.cores)} Set the level in your phpstan.neon.`]),
     ...(groups.cores ?? []).map((c) => `# ${c.id}: level ${c.level}, identifiers ${c.identifiers.join(', ')}`),
+    ...(services.length > 0 ? ['# The included file holds the rule classes of the services below. It is generated with this one.', 'includes:', `    - ${scalar(rulesFile)}`] : []),
     ...renderParameters(groups.sections, {}),
+    ...services,
     '',
   ].join('\n');
 }
@@ -227,10 +296,12 @@ export function renderStanProofConfig({ sections, level, tmpDir, stubs }) {
   return [
     'includes:',
     `    - ${scalar(EXTENSION())}`,
+    ...(sections.some(({ section }) => section === RULES) ? [`    - ${scalar(RULES_FILE)}`] : []),
     ...renderParameters(sections, {
       level: level ?? 0,
       extra: { phpVersion: TARGET_PHP_ID, tmpDir, ...(stubs.length > 0 ? { scanFiles: stubs } : {}) },
     }),
+    ...renderServices(sections),
     '',
   ].join('\n');
 }
@@ -381,7 +452,8 @@ function probeStatement(section, name, args) {
 // Probes of the items that list several names or several contexts: `{ n, label, statement, context }`.
 export function probesFor(items) {
   const probes = [];
-  for (const { n, section, item } of items) {
+  // An item of a rule class names one thing, which the bad example shows, so it needs no probe.
+  for (const { n, section, item } of items.filter((it) => it.section !== RULES)) {
     const key = nameKeyOf(section, item);
     const names = asList(item[key]);
     const contexts = CONTEXT_KEYS.flatMap((k) => (item[k] === undefined ? [] : asList(item[k])));
@@ -583,7 +655,7 @@ const sameParams = (a, b) => sortedJson(a) === sortedJson(b)
 function clashLines(rows) {
   const lines = [];
   const seen = new Map();
-  for (const { section, ids, item } of rows) {
+  for (const { section, ids, item } of rows.filter((row) => row.section !== RULES)) {
     const { message, errorIdentifier, ...fields } = item;
     const { names, rest } = splitNames(section, fields);
     const except = exceptParams(item);
@@ -611,7 +683,9 @@ function clashLines(rows) {
 // The items of the active entries in the stack whose PHPStan check is verified. An item identical to one already
 // emitted is dropped, and its ID joins the comment of the one that holds it. Items that would replace each other in
 // PHPStan are an error.
-export function compileStan(catalog, stanSpec, params, stack, only) {
+// `rulesFile` is the name the neon includes the copy of RULES_FILE by; `rules` is its text, or undefined when no
+// compiled check uses it.
+export function compileStan(catalog, stanSpec, params, stack, only, rulesFile = 'kanon-rules.php') {
   const sections = [];
   const emitted = new Map();
   const cores = [];
@@ -631,7 +705,7 @@ export function compileStan(catalog, stanSpec, params, stack, only) {
       level = Math.max(level ?? 0, entrySpec.level);
       continue;
     }
-    if (!entrySpec.disallowed) continue;
+    if (!entrySpec.disallowed && !entrySpec.rules) continue;
     const { items, missing: absent } = expandStanEntry(entrySpec, params);
     for (const name of absent) skipped.push(`${id}: skipped, no value for parameter "${name}"`);
     if (absent.length > 0) missing.set(id, absent);
@@ -654,7 +728,8 @@ export function compileStan(catalog, stanSpec, params, stack, only) {
   const clashes = clashLines(sections);
   if (clashes.length > 0) throw new Error(clashes.join('\n'));
   return {
-    neon: renderNeon({ groups: { sections, cores }, level }),
+    neon: renderNeon({ groups: { sections, cores }, level, rulesFile }),
+    rules: sections.some(({ section }) => section === RULES) ? readFileSync(RULES_FILE, 'utf8') : undefined,
     levelNote: level === undefined ? undefined : `note: ${levelNote(cores)} Set it in your phpstan.neon.`,
     skipped,
     missing,
