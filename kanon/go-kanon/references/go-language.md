@@ -15,6 +15,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Doc comments
 
+## Values and constants
+
 ## Zero values
 
 ## Receivers

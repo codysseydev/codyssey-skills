@@ -21,4 +21,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Unique indexes
 
+## Ids and status columns
+
 ## Table ownership
+
+## Caching

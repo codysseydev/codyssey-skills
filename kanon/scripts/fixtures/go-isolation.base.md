@@ -16,6 +16,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Consumer-owned interfaces
 
+## Vendor gateways
+
 ## Event packages
 
 ## Wiring in cmd

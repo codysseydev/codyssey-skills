@@ -12,6 +12,12 @@
   ],
   "sections": [
     {
+      "heading": "What to test",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
       "heading": "Table tests",
       "intro": [],
       "list": "bullet",

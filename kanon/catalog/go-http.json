@@ -12,6 +12,12 @@
   ],
   "sections": [
     {
+      "heading": "Routes",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
       "heading": "Handlers",
       "intro": [],
       "list": "bullet",
@@ -25,6 +31,12 @@
     },
     {
       "heading": "Input parsing",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Responses",
       "intro": [],
       "list": "bullet",
       "entries": []

@@ -37,7 +37,19 @@
       "entries": []
     },
     {
+      "heading": "Ids and status columns",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
       "heading": "Table ownership",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Caching",
       "intro": [],
       "list": "bullet",
       "entries": []
