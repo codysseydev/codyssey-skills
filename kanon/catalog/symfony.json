@@ -158,6 +158,11 @@
             "Framework\\"
           ],
           "detect": {
+            "paths": [
+              "config/packages/**",
+              "config/services.*",
+              "**/*-services.php"
+            ],
             "signals": [
               "getenv(",
               "$_ENV",
@@ -390,6 +395,17 @@
           "keyword": "MUST",
           "rule": "Writes **MUST** go through a Symfony Messenger (`symfony/messenger` 4.1+) command dispatched to one handler, so every write shares one transaction and validation path through the bus's `doctrine_transaction` (`doctrine/doctrine-bundle`) and `validation` middleware. This is the Symfony counterpart of the Laravel command/handler slice (`architecture.md` in the `laravel-kanon` skill).",
           "why": "every write shares one transaction and validation path",
+          "detect": {
+            "paths": [
+              "config/packages/messenger.*"
+            ],
+            "signals": [
+              "->persist(",
+              "->flush(",
+              "doctrine_transaction",
+              "->executeStatement("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
           ],
@@ -440,9 +456,12 @@
             "Read-only contexts"
           ],
           "detect": {
+            "paths": [
+              "**/Reporting/**/*Command.php",
+              "**/Reporting/**/*CommandHandler.php"
+            ],
             "signals": [
-              "#[AsMessageHandler(bus: 'command.bus')]",
-              "*Command.php"
+              "#[AsMessageHandler(bus: 'command.bus')]"
             ]
           },
           "checks": [
@@ -637,6 +656,21 @@
             "Listeners",
             "Console commands"
           ],
+          "detect": {
+            "paths": [
+              "**/*Handler.php",
+              "**/*Listener.php",
+              "**/*Subscriber.php"
+            ],
+            "signals": [
+              "#[AsMessageHandler",
+              "#[AsEventListener",
+              "#[AsCommand",
+              "extends Command\n",
+              "EventSubscriberInterface",
+              "Command $command)"
+            ]
+          },
           "examples": {
             "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    if ($subscription->status === SubscriptionStatus::Cancelled) {\n        throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $subscription->id->toRfc4122()));\n    }\n    $subscription->status = SubscriptionStatus::Cancelled;\n    $subscription->cancelledAt = $this->clock->now();\n}",
             "good": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n\n    $subscription->cancel($this->clock->now());\n}"
@@ -856,6 +890,17 @@
             "Entities",
             "Listeners"
           ],
+          "detect": {
+            "paths": [
+              "**/*Audit*.php",
+              "**/*History*.php"
+            ],
+            "signals": [
+              "new AuditEntry(",
+              "new AuditLog(",
+              "new HistoryEntry("
+            ]
+          },
           "examples": {
             "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    $subscription->cancel();\n    $this->auditEntries->add(new AuditEntry($subscription->id, 'cancelled'));\n}",
             "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class SubscriptionCancelledAuditListener\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    // event.bus has no doctrine_transaction, so a command on command.bus persists and flushes\n    public function __invoke(SubscriptionCancelled $event): void\n    {\n        $this->commandBus->dispatch(new RecordAuditEntryCommand(Uuid::v7(), $event->subscriptionId, 'cancelled'));\n    }\n}"
@@ -1040,6 +1085,28 @@
           "applies_to": [
             "Domain events"
           ],
+          "detect": {
+            "paths": [
+              "**/Event/**",
+              "**/Events/**",
+              "**/*Event.php",
+              "**/*Created.php",
+              "**/*Updated.php",
+              "**/*Changed.php",
+              "**/*Deleted.php",
+              "**/*Cancelled.php",
+              "**/*Completed.php",
+              "**/*Placed.php",
+              "**/*Paid.php",
+              "**/*Issued.php",
+              "**/*Registered.php",
+              "**/*Published.php"
+            ],
+            "signals": [
+              "extends Event\n",
+              "Contracts\\EventDispatcher\\Event;"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPStan",
@@ -1797,7 +1864,9 @@
           "detect": {
             "paths": [
               "**/*-routes.php",
-              "**/modules.php"
+              "**/modules.php",
+              "config/routes/**",
+              "config/routes.*"
             ],
             "signals": [
               "->import(",
@@ -4062,6 +4131,16 @@
           "scope": "symfony",
           "keyword": "SHOULD",
           "rule": "A repository **SHOULD** cover one aggregate (root plus children), not one table.",
+          "detect": {
+            "paths": [
+              "**/*Repository.php"
+            ],
+            "signals": [
+              "ServiceEntityRepository",
+              "extends EntityRepository",
+              "class Doctrine"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -4333,6 +4412,16 @@
             "handlers",
             "listeners"
           ],
+          "detect": {
+            "signals": [
+              "Gateway->",
+              "HttpClientInterface $",
+              "ChatterInterface $",
+              "TexterInterface $",
+              "NotifierInterface $",
+              "gateway->"
+            ]
+          },
           "examples": {
             "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    $subscription->cancel();\n    $this->billingGateway->cancel($command->subscriptionId);\n}",
             "good": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $this->subscriptions->get($command->subscriptionId)->cancel();\n    $this->eventBus->dispatch(\n        new SubscriptionCancelled($command->subscriptionId),\n        [new DispatchAfterCurrentBusStamp()],\n    );\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class CancelRemoteSubscriptionListener\n{\n    public function __invoke(SubscriptionCancelled $event): void\n    {\n        $this->billingGateway->cancel($event->subscriptionId);\n    }\n}"
@@ -5064,6 +5153,12 @@
           "applies_to": [
             "projects with two or more applications (for example a public site and an admin panel)"
           ],
+          "detect": {
+            "signals": [
+              "use Web\\",
+              "use Admin\\"
+            ]
+          },
           "examples": {
             "bad": "namespace Admin\\Order;\n\nuse Web\\Order\\OrderPlaced;\n\n$this->eventBus->dispatch(new OrderPlaced($orderId)); // borrows the Web application's mail cascade",
             "good": "namespace Admin\\Order;\n\n$this->eventBus->dispatch(new OrderPlacedByStaff($orderId)); // Admin's own event, Admin's own listeners"
@@ -5689,9 +5784,13 @@
           "keyword": "SHOULD",
           "rule": "Controller tests **SHOULD** assert the dispatched command against an in-memory bus instead of running the handler. A controller that builds its `*Resource` from a query after dispatching (a create endpoint that reads the new record back under SYM-050) is exempt; its test runs the real handler, so the read-back finds the record and the full-response assertion of SYM-114 can pass.",
           "detect": {
+            "paths": [
+              "**/*ControllerTest.php"
+            ],
             "signals": [
-              "getContainer()->set(",
-              "InMemoryCommandBus"
+              "InMemoryCommandBus",
+              "getContainer()->set",
+              "extends WebTestCase"
             ]
           },
           "examples": {

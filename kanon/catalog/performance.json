@@ -19,11 +19,22 @@
           "rule": "Queries **MUST NOT** load a whole table and then filter, sort, limit or count it in PHP (`all()->filter()`, `get()->where()`, `get()->sortByDesc()->take()`, `get()->count()`); the condition, order, limit and count **MUST** go into the query. The database filters with indexes and returns only the rows needed; PHP filtering loads every row first.",
           "why": "The database filters with indexes and returns only the rows needed; PHP filtering loads every row first",
           "detect": {
+            "paths": [
+              "**/*QueryHandler.php",
+              "**/Queries/**"
+            ],
             "signals": [
-              "all()->filter()",
-              "get()->where()",
-              "get()->sortByDesc()->take()",
-              "get()->count()"
+              "::all()",
+              "->get()->",
+              "->get()\n        ->",
+              "->get()\n            ->",
+              "->get()\n                ->",
+              "->get() as $",
+              "->sortBy",
+              "->reject(",
+              "->filter(function",
+              "->sum(fn",
+              "->sum(\n"
             ]
           },
           "sources": [

@@ -61,6 +61,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A module **MUST** be named after the business capability in the domain's own language, not after a technical role.",
+          "detect": {
+            "paths": [
+              "**/*ServiceProvider.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
@@ -81,6 +86,22 @@
             "CMS query layers",
             "analytics"
           ],
+          "detect": {
+            "paths": [
+              "**/Reporting/**",
+              "**/Reports/**",
+              "**/Analytics/**",
+              "**/Statistics/**",
+              "**/Projections/**",
+              "**/Dashboard/**",
+              "**/*Projector.php",
+              "**/Cms/**",
+              "**/CMS/**"
+            ],
+            "signals": [
+              "\\Reporting\\"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPArkitect",
@@ -158,6 +179,11 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A write slice **MUST NOT** drop its command or handler because the work looks like infrastructure (a session, a cache); the infrastructure goes behind a contract the handler calls. Every action folder holding a `*Controller` therefore holds a `*Command` and a `*CommandHandler`, or a `*QueryHandler`.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPUnit",
@@ -216,6 +242,20 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Entity concept folders: a model **MUST** live in a folder with its factory, its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).",
+          "detect": {
+            "paths": [
+              "**/Models/**",
+              "**/*Factory.php",
+              "**/*Exception.php",
+              "**/Exceptions/**"
+            ],
+            "signals": [
+              "extends Model\n",
+              "extends Model ",
+              "extends Authenticatable",
+              "\nenum "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -230,6 +270,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A console command **MUST** live in the slice folder of the capability it triggers and **MUST** be registered by that capability's module, not left in `app/Console/Commands`.",
+          "detect": {
+            "paths": [
+              "**/Console/Commands/**"
+            ],
+            "signals": [
+              "Illuminate\\Console\\Command;",
+              "$this->commands("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -302,6 +351,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A slice **MUST** live in the context that owns the capability. If a slice needs to import or instantiate another module's classes to do its job, it is in the wrong place or the collaboration **MUST** become a contract or event (see `isolation.md`).",
+          "detect": {
+            "paths": [
+              "**/*Handler.php",
+              "**/*Action.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
@@ -319,6 +374,22 @@
             "read-only contexts",
             "reporting contexts"
           ],
+          "detect": {
+            "paths": [
+              "**/Reporting/**/*Command.php",
+              "**/Reporting/**/*CommandHandler.php",
+              "**/Reports/**/*Command.php",
+              "**/Reports/**/*CommandHandler.php",
+              "**/Analytics/**/*Command.php",
+              "**/Analytics/**/*CommandHandler.php",
+              "**/Statistics/**/*Command.php",
+              "**/Statistics/**/*CommandHandler.php",
+              "**/Projections/**/*Command.php",
+              "**/Projections/**/*CommandHandler.php",
+              "**/Dashboard/**/*Command.php",
+              "**/Dashboard/**/*CommandHandler.php"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPArkitect",
@@ -421,6 +492,20 @@
             "methods",
             "parameters"
           ],
+          "detect": {
+            "signals": [
+              "User(int $",
+              "Member(int $",
+              "Owner(int $",
+              "Customer(int $",
+              "Subscriber(int $",
+              "Author(int $",
+              "Account(int $",
+              "Team(int $",
+              "Member(string $userId",
+              "Customer(string $userId"
+            ]
+          },
           "status": "active"
         }
       ]

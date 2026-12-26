@@ -18,10 +18,13 @@
           "keyword": "MUST",
           "rule": "Every resource **MUST** ship a `{Resource}ResourceServiceProvider` whose `boot()` binds the policy to the resource's read model: `Gate::policy(OrderReadModel::class, OrderPolicy::class)`. A resource with no provider, or a provider that registers the resource but never binds its policy, is incomplete.",
           "detect": {
+            "paths": [
+              "**/*ResourceServiceProvider.php"
+            ],
             "signals": [
-              "{Resource}ResourceServiceProvider",
               "boot()",
-              "Gate::policy(OrderReadModel::class, OrderPolicy::class)"
+              "Gate::policy(",
+              "use Filament\\Resources\\Resource;"
             ]
           },
           "status": "active"
@@ -33,8 +36,11 @@
           "keyword": "MUST",
           "rule": "The resource's command/handler pairs **MUST** be wired via `Bus::map([...])` in that same provider.",
           "detect": {
+            "paths": [
+              "**/*ResourceServiceProvider.php"
+            ],
             "signals": [
-              "Bus::map([...])"
+              "Bus::map("
             ]
           },
           "sources": [
@@ -52,6 +58,14 @@
           "applies_to": [
             "a resource managing a third-party package's model"
           ],
+          "detect": {
+            "signals": [
+              "Gate::policy(Role::class",
+              "Gate::policy(Permission::class",
+              "$model = Role::class",
+              "$model = Permission::class"
+            ]
+          },
           "status": "active"
         }
       ]
@@ -68,11 +82,15 @@
           "keyword": "MUST",
           "rule": "A resource's write capability **MUST** live in a nested action folder holding a `{Action}Command`, `{Action}CommandHandler`, and a past-tense fact event named `*ByAdmin` (use `*ByPlatformAdmin` where \"admin\" already means something else in that context, e.g. team admins).",
           "detect": {
+            "paths": [
+              "**/*ByAdmin.php",
+              "**/*ByPlatformAdmin.php"
+            ],
             "signals": [
-              "{Action}Command",
-              "{Action}CommandHandler",
-              "*ByAdmin",
-              "*ByPlatformAdmin"
+              "->action(function",
+              "handleRecordCreation(",
+              "handleRecordUpdate(",
+              "->action(fn"
             ]
           },
           "status": "active"
@@ -85,8 +103,12 @@
           "rule": "The handler **MUST** mutate through the panel's write model, never a `*ReadModel`, and **MUST** dispatch the fact event only after the write succeeds. An event named as intent (`*RequestedByAdmin`) or dispatched before the mutation is a violation.",
           "detect": {
             "signals": [
-              "*ReadModel",
-              "*RequestedByAdmin"
+              "ByAdmin(",
+              "ByPlatformAdmin(",
+              "RequestedByAdmin",
+              "ReadModel::create(",
+              "ReadModel::updateOrCreate(",
+              "ReadModel::findOrFail("
             ]
           },
           "status": "active"
@@ -208,7 +230,7 @@
           "rule": "A stats widget **MUST** dispatch a `*StatsQuery` and build its stats from the typed result inside `getStats()`, never query the database or models directly.",
           "detect": {
             "signals": [
-              "*StatsQuery",
+              "StatsQuery",
               "getStats()"
             ]
           },

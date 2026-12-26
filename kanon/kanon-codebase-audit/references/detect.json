@@ -89,12 +89,29 @@
     {
       "id": "ARCH-002",
       "family": "architecture",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*ServiceProvider.php"
+      ]
     },
     {
       "id": "ARCH-003",
       "family": "architecture",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/Reporting/**",
+        "**/Reports/**",
+        "**/Analytics/**",
+        "**/Statistics/**",
+        "**/Projections/**",
+        "**/Dashboard/**",
+        "**/*Projector.php",
+        "**/Cms/**",
+        "**/CMS/**"
+      ],
+      "signals": [
+        "\\Reporting\\"
+      ]
     },
     {
       "id": "ARCH-004",
@@ -131,7 +148,19 @@
     {
       "id": "ARCH-007",
       "family": "architecture",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Models/**",
+        "**/*Factory.php",
+        "**/*Exception.php",
+        "**/Exceptions/**"
+      ],
+      "signals": [
+        "extends Model\n",
+        "extends Model ",
+        "extends Authenticatable",
+        "\nenum "
+      ]
     },
     {
       "id": "ARCH-008",
@@ -158,12 +187,30 @@
     {
       "id": "ARCH-011",
       "family": "architecture",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php",
+        "**/*Action.php"
+      ]
     },
     {
       "id": "ARCH-012",
       "family": "architecture",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/Reporting/**/*Command.php",
+        "**/Reporting/**/*CommandHandler.php",
+        "**/Reports/**/*Command.php",
+        "**/Reports/**/*CommandHandler.php",
+        "**/Analytics/**/*Command.php",
+        "**/Analytics/**/*CommandHandler.php",
+        "**/Statistics/**/*Command.php",
+        "**/Statistics/**/*CommandHandler.php",
+        "**/Projections/**/*Command.php",
+        "**/Projections/**/*CommandHandler.php",
+        "**/Dashboard/**/*Command.php",
+        "**/Dashboard/**/*CommandHandler.php"
+      ]
     },
     {
       "id": "ARCH-013",
@@ -191,40 +238,99 @@
     {
       "id": "ARCH-015",
       "family": "architecture",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "User(int $",
+        "Member(int $",
+        "Owner(int $",
+        "Customer(int $",
+        "Subscriber(int $",
+        "Author(int $",
+        "Account(int $",
+        "Team(int $",
+        "Member(string $userId",
+        "Customer(string $userId"
+      ]
     },
     {
       "id": "ARCH-016",
       "family": "architecture",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php"
+      ]
     },
     {
       "id": "ARCH-017",
       "family": "architecture",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Console/Commands/**"
+      ],
+      "signals": [
+        "Illuminate\\Console\\Command;",
+        "$this->commands("
+      ]
     },
     {
       "id": "AUTH-001",
       "family": "authorization",
       "keyword": "MUST",
       "signals": [
-        "a handler that trusts a `user_id`, `team_id`, or `role` from the request body"
+        "->input('user_id'",
+        "->input('team_id'",
+        "->input('role'",
+        "->integer('user_id'",
+        "->integer('team_id'",
+        "->validated('user_id'",
+        "->validated('team_id'",
+        "->validated('role'",
+        "$request->user_id",
+        "$request->team_id",
+        "$request->role",
+        "request('user_id'",
+        "request('team_id'",
+        "'user_id' => ['required",
+        "'team_id' => ['required",
+        "'role' => ['required",
+        "'user_id' => 'required",
+        "'team_id' => 'required",
+        "'role' => 'required"
       ]
     },
     {
       "id": "AUTH-002",
       "family": "authorization",
       "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "app/Http/Controllers/**"
+      ],
       "signals": [
-        "fetch by id, then check"
+        "::find($",
+        "::findOrFail($",
+        "find($id)",
+        "findOrFail($id)",
+        "find($request->",
+        "findOrFail($request->",
+        "find($command->",
+        "findOrFail($command->",
+        "find($query->",
+        "findOrFail($query->"
       ]
     },
     {
       "id": "AUTH-003",
       "family": "authorization",
       "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ],
       "signals": [
-        "`find()` plus a manual check in the handler"
+        "find($query->",
+        "find($command->",
+        "findOrFail($query->",
+        "findOrFail($command->"
       ]
     },
     {
@@ -232,15 +338,25 @@
       "family": "authorization",
       "keyword": "MUST",
       "signals": [
-        "a controller that builds a 403 response inline"
+        "abort(403",
+        "abort_if(",
+        "abort_unless(",
+        ", 403)",
+        "noContent(403",
+        "HttpException(403",
+        "HTTP_FORBIDDEN",
+        "AccessDeniedHttpException"
       ]
     },
     {
       "id": "AUTH-005",
       "family": "authorization",
       "keyword": "MUST",
+      "paths": [
+        "**/Requests/**"
+      ],
       "signals": [
-        "a Form Request with no `authorize()` of its own"
+        "extends FormRequest"
       ]
     },
     {
@@ -248,28 +364,63 @@
       "family": "authorization",
       "keyword": "MUST",
       "signals": [
-        "ability middleware given as a string literal instead of a typed constant like `'abilities:'.PublishingAbility::NAME`"
+        "'abilities:",
+        "'ability:",
+        "'can:",
+        "->can('",
+        "tokenCan(",
+        "Gate::allows('",
+        "Gate::authorize('",
+        "Gate::check('"
       ]
     },
     {
       "id": "AUTH-007",
       "family": "authorization",
       "keyword": "MUST",
+      "paths": [
+        "config/auth.php"
+      ],
       "signals": [
-        "an admin panel on the customer app's guard",
-        "an admin panel that reads the customer app's role enums",
-        "an admin panel with no `canAccessPanel()`-style access check"
+        "canAccessPanel(",
+        "function canAccess(",
+        "extends PanelProvider",
+        "->authGuard(",
+        "Auth::guard("
       ]
     },
     {
       "id": "AUTH-008",
       "family": "authorization",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "findByIdFor",
+        "ForMemberOrFail",
+        "ForOwnerOrFail",
+        "ForAdminOrFail",
+        "abort_unless($"
+      ]
     },
     {
       "id": "AUTH-009",
       "family": "authorization",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Policy.php",
+        "**/Policies/**"
+      ],
+      "signals": [
+        "_id == ",
+        "_id != ",
+        " == $user->id",
+        " != $user->id",
+        " == auth()->",
+        " != auth()->",
+        " == Auth::id(",
+        " != Auth::id(",
+        "->id == $",
+        "->id != $"
+      ]
     },
     {
       "id": "AXIOS-001",
@@ -860,34 +1011,50 @@
       "id": "FIL-001",
       "family": "filament",
       "keyword": "MUST",
+      "paths": [
+        "**/*ResourceServiceProvider.php"
+      ],
       "signals": [
-        "{Resource}ResourceServiceProvider",
         "boot()",
-        "Gate::policy(OrderReadModel::class, OrderPolicy::class)"
+        "Gate::policy(",
+        "use Filament\\Resources\\Resource;"
       ]
     },
     {
       "id": "FIL-002",
       "family": "filament",
       "keyword": "MUST",
+      "paths": [
+        "**/*ResourceServiceProvider.php"
+      ],
       "signals": [
-        "Bus::map([...])"
+        "Bus::map("
       ]
     },
     {
       "id": "FIL-003",
       "family": "filament",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "Gate::policy(Role::class",
+        "Gate::policy(Permission::class",
+        "$model = Role::class",
+        "$model = Permission::class"
+      ]
     },
     {
       "id": "FIL-004",
       "family": "filament",
       "keyword": "MUST",
+      "paths": [
+        "**/*ByAdmin.php",
+        "**/*ByPlatformAdmin.php"
+      ],
       "signals": [
-        "{Action}Command",
-        "{Action}CommandHandler",
-        "*ByAdmin",
-        "*ByPlatformAdmin"
+        "->action(function",
+        "handleRecordCreation(",
+        "handleRecordUpdate(",
+        "->action(fn"
       ]
     },
     {
@@ -895,8 +1062,12 @@
       "family": "filament",
       "keyword": "MUST",
       "signals": [
-        "*ReadModel",
-        "*RequestedByAdmin"
+        "ByAdmin(",
+        "ByPlatformAdmin(",
+        "RequestedByAdmin",
+        "ReadModel::create(",
+        "ReadModel::updateOrCreate(",
+        "ReadModel::findOrFail("
       ]
     },
     {
@@ -951,7 +1122,7 @@
       "family": "filament",
       "keyword": "MUST",
       "signals": [
-        "*StatsQuery",
+        "StatsQuery",
         "getStats()"
       ]
     },
@@ -1006,30 +1177,71 @@
       "family": "http-api",
       "keyword": "MUST",
       "paths": [
-        "{module}-routes.php"
+        "routes/**",
+        "**/*-routes.php"
       ],
       "signals": [
         "loadRoutesFrom()",
-        "Route::prefix('api')->middleware('api')->group(...)"
+        "prefix('api')"
       ]
     },
     {
       "id": "HTTP-002",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "routes/**",
+        "**/*-routes.php"
+      ],
+      "signals": [
+        "Route::get(",
+        "Route::post(",
+        "Route::put(",
+        "Route::patch(",
+        "Route::delete(",
+        "Route::match(",
+        "Route::any(",
+        "Route::resource(",
+        "Route::apiResource(",
+        "->input('action'",
+        "match ($request->",
+        "switch ($request->"
+      ]
     },
     {
       "id": "HTTP-003",
       "family": "http-api",
       "keyword": "MUST",
+      "paths": [
+        "routes/**",
+        "**/*-routes.php"
+      ],
       "signals": [
-        "{module}.{resource}.{action}"
+        "Route::get(",
+        "Route::post(",
+        "Route::put(",
+        "Route::patch(",
+        "Route::delete(",
+        "Route::match(",
+        "Route::any(",
+        "Route::resource(",
+        "Route::apiResource("
       ]
     },
     {
       "id": "HTTP-004",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "app/Http/Controllers/**"
+      ],
+      "signals": [
+        "Route::model(",
+        "Route::bind(",
+        "getRouteKeyName(",
+        "resolveRouteBinding("
+      ]
     },
     {
       "id": "HTTP-005",
@@ -1114,7 +1326,13 @@
     {
       "id": "HTTP-014",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Requests/**"
+      ],
+      "signals": [
+        "extends FormRequest"
+      ]
     },
     {
       "id": "HTTP-015",
@@ -1132,13 +1350,26 @@
       "keyword": "MUST",
       "signals": [
         "withResponse()",
-        "->response()->setStatusCode(201)"
+        "setStatusCode(201",
+        "HTTP_CREATED",
+        ", 201)",
+        "function store(",
+        "Route::post("
       ]
     },
     {
       "id": "HTTP-017",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "->noContent(",
+        ", 204)",
+        "HTTP_NO_CONTENT",
+        "function destroy(",
+        "Route::delete(",
+        "Route::patch(",
+        "Route::put("
+      ]
     },
     {
       "id": "HTTP-018",
@@ -1160,7 +1391,16 @@
     {
       "id": "HTTP-020",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Http/Resources/**"
+      ],
+      "signals": [
+        "extends JsonResource",
+        "extends ResourceCollection",
+        "$this->resource['",
+        "$this['"
+      ]
     },
     {
       "id": "HTTP-021",
@@ -1235,6 +1475,15 @@
       "id": "HTTP-028",
       "family": "http-api",
       "keyword": "MUST",
+      "paths": [
+        "**/*Webhook*Controller.php",
+        "**/*Webhook*Handler.php",
+        "**/*Webhook*Job.php",
+        "**/*Webhook*Listener.php",
+        "**/*Webhook*Processor.php",
+        "**/*Webhook*Profile.php",
+        "**/*Webhook*Config.php"
+      ],
       "signals": [
         "markProcessed()",
         "markFailed($error)"
@@ -1252,67 +1501,239 @@
     {
       "id": "HTTP-030",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "extends JsonResource",
+        "parent::toArray(",
+        "$this->resource->toArray()",
+        "attributesToArray(",
+        "Arr::except($this->resource",
+        "Arr::except(parent::"
+      ]
     },
     {
       "id": "HTTP-031",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "routes/**",
+        "**/*-routes.php"
+      ],
+      "signals": [
+        "Route::get(",
+        "Route::post(",
+        "Route::put(",
+        "Route::patch(",
+        "Route::delete(",
+        "Route::match(",
+        "Route::any(",
+        "Route::resource(",
+        "Route::apiResource(",
+        "->whereNumber(",
+        "->whereUlid(",
+        "->whereUuid("
+      ]
     },
     {
       "id": "HTTP-032",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "#[QueryParam(",
+        "#[Endpoint(",
+        "$request->query('",
+        ")->query('"
+      ]
     },
     {
       "id": "HTTP-033",
       "family": "http-api",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "'sometimes'",
+        "'sometimes|",
+        "|sometimes"
+      ]
     },
     {
       "id": "HTTP-034",
       "family": "http-api",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/Register*.php",
+        "**/Login*.php",
+        "**/SignIn*.php",
+        "**/SignUp*.php",
+        "**/AuthController.php"
+      ],
+      "signals": [
+        "Auth::attempt(",
+        "uard->attempt(",
+        ")->attempt(",
+        "unique:users",
+        "Rule::unique('users'"
+      ]
     },
     {
       "id": "HTTP-035",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Rule::enum(",
+        "new Enum(",
+        "$request->enum(",
+        "::from($request",
+        "::tryFrom($request",
+        "::from($command->",
+        "::tryFrom($command->",
+        "::from($query->",
+        "::tryFrom($query->"
+      ]
     },
     {
       "id": "HTTP-036",
       "family": "http-api",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/List*QueryHandler.php"
+      ],
+      "signals": [
+        "paginate(",
+        "Paginate(",
+        "per_page",
+        "perPage",
+        "->limit($",
+        "->take($",
+        "->integer('limit'",
+        "'limit' => ['"
+      ]
     },
     {
       "id": "HTTP-037",
       "family": "http-api",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "'unique:",
+        "|unique:",
+        "Rule::unique(",
+        "->ignore("
+      ]
     },
     {
       "id": "INT-001",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Gateway.php",
+        "**/*Connector.php"
+      ],
+      "signals": [
+        "Http::get(",
+        "Http::post(",
+        "Http::put(",
+        "Http::patch(",
+        "Http::delete(",
+        "Http::head(",
+        "Http::with",
+        "Http::baseUrl(",
+        "Http::timeout(",
+        "Http::connectTimeout(",
+        "Http::retry(",
+        "Http::accept",
+        "Http::asJson(",
+        "Http::asForm(",
+        "Http::asMultipart(",
+        "Http::pool(",
+        "new Client(",
+        "use GuzzleHttp\\",
+        "use Saloon\\",
+        "use Stripe\\",
+        "use Twilio\\",
+        "use SendGrid\\",
+        "use Aws\\",
+        "curl_init(",
+        "SoapClient(",
+        "Connector $",
+        "Illuminate\\Http\\Client\\",
+        "Http::attach("
+      ]
     },
     {
       "id": "INT-002",
       "family": "integrations",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Gateway.php"
+      ],
+      "signals": [
+        "createDtoFromResponse(",
+        "$this->payload['",
+        "Call->payload['",
+        "use Stripe\\",
+        "use Twilio\\"
+      ]
     },
     {
       "id": "INT-003",
       "family": "integrations",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Gateway.php"
+      ],
+      "signals": [
+        "Gateway\n"
+      ]
     },
     {
       "id": "INT-004",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Webhook*Controller.php",
+        "**/*Webhook*Job.php",
+        "**/*Webhook*Handler.php"
+      ],
+      "signals": [
+        "->json();",
+        "json_decode($response",
+        "json_decode($request",
+        "$request->getContent()",
+        "createDtoFromResponse(",
+        "$this->payload['",
+        "Call->payload['"
+      ]
     },
     {
       "id": "INT-005",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Connector.php"
+      ],
+      "signals": [
+        "extends Connector",
+        "Connector::class",
+        "Http::get(",
+        "Http::post(",
+        "Http::put(",
+        "Http::patch(",
+        "Http::delete(",
+        "Http::head(",
+        "Http::with",
+        "Http::baseUrl(",
+        "Http::timeout(",
+        "Http::connectTimeout(",
+        "Http::retry(",
+        "Http::accept",
+        "Http::asJson(",
+        "Http::asForm(",
+        "Http::asMultipart(",
+        "Http::pool(",
+        "use GuzzleHttp\\Client",
+        "new Client(",
+        "Illuminate\\Http\\Client\\",
+        "Http::attach("
+      ]
     },
     {
       "id": "INT-006",
@@ -1325,7 +1746,35 @@
     {
       "id": "INT-007",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Connector.php"
+      ],
+      "signals": [
+        "extends Connector",
+        "Http::get(",
+        "Http::post(",
+        "Http::put(",
+        "Http::patch(",
+        "Http::delete(",
+        "Http::head(",
+        "Http::with",
+        "Http::baseUrl(",
+        "Http::timeout(",
+        "Http::retry(",
+        "Http::accept",
+        "Http::asJson(",
+        "Http::asForm(",
+        "Http::asMultipart(",
+        "Http::pool(",
+        "use GuzzleHttp\\Client",
+        "new Client(",
+        "HasTimeout",
+        "->timeout(",
+        "connectTimeout(",
+        "Illuminate\\Http\\Client\\",
+        "Http::attach("
+      ]
     },
     {
       "id": "INT-008",
@@ -1338,7 +1787,13 @@
     {
       "id": "INT-009",
       "family": "integrations",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Gateway.php"
+      ],
+      "signals": [
+        "Gateway\n"
+      ]
     },
     {
       "id": "INT-010",
@@ -1366,32 +1821,126 @@
     {
       "id": "INT-012",
       "family": "integrations",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "config/services.php"
+      ],
+      "signals": [
+        "_URL', 'http",
+        "_ENDPOINT', 'http",
+        "_HOST', 'http",
+        "'base_url' =>"
+      ]
     },
     {
       "id": "INT-013",
       "family": "integrations",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "config('services.",
+        "Config::get('services.",
+        "->get('services.",
+        "->giveConfig(",
+        "->needs('$"
+      ]
     },
     {
       "id": "INT-014",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Http::get(",
+        "Http::post(",
+        "Http::put(",
+        "Http::patch(",
+        "Http::delete(",
+        "Http::head(",
+        "Http::with",
+        "Http::baseUrl(",
+        "Http::timeout(",
+        "Http::connectTimeout(",
+        "Http::retry(",
+        "Http::accept",
+        "Http::asJson(",
+        "Http::asForm(",
+        "Http::asMultipart(",
+        "Http::pool(",
+        "use GuzzleHttp\\Client",
+        "new Client(",
+        "Gateway $",
+        "Connector $connector,",
+        "Connector $connector)",
+        "Illuminate\\Http\\Client\\",
+        "Http::attach("
+      ]
     },
     {
       "id": "INT-015",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Http::get(",
+        "Http::post(",
+        "Http::put(",
+        "Http::patch(",
+        "Http::delete(",
+        "Http::head(",
+        "Http::with",
+        "Http::baseUrl(",
+        "Http::timeout(",
+        "Http::connectTimeout(",
+        "Http::retry(",
+        "Http::accept",
+        "Http::asJson(",
+        "Http::asForm(",
+        "Http::asMultipart(",
+        "Http::pool(",
+        "use GuzzleHttp\\Client",
+        "new Client(",
+        "Gateway $",
+        "Connector $connector,",
+        "Connector $connector)",
+        "Illuminate\\Http\\Client\\",
+        "Http::attach("
+      ]
     },
     {
       "id": "INT-016",
       "family": "integrations",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Gateway.php"
+      ],
+      "signals": [
+        "interface Stripe",
+        "interface Paypal",
+        "interface PayPal",
+        "interface Sendgrid",
+        "interface SendGrid",
+        "interface Twilio",
+        "interface Mailgun",
+        "interface Postmark",
+        "interface Slack",
+        "interface Google",
+        "StripeClient $",
+        "StripeGateway $"
+      ]
     },
     {
       "id": "INT-017",
       "family": "integrations",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*GatewayException.php",
+        "**/*ApiException.php"
+      ],
+      "signals": [
+        "response->status()",
+        "->getResponse()->",
+        "HTTP_BAD_GATEWAY",
+        ", 502",
+        "extends HttpException"
+      ]
     },
     {
       "id": "ISO-001",
@@ -1406,12 +1955,35 @@
     {
       "id": "ISO-003",
       "family": "isolation",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Contracts/**",
+        "**/*Interface.php",
+        "**/*Adapter.php"
+      ],
+      "signals": [
+        "\ninterface ",
+        "->bind(",
+        "->singleton(",
+        "->scoped(",
+        "public array $bindings",
+        "public $bindings",
+        "$this->app->when(",
+        "#[Bind("
+      ]
     },
     {
       "id": "ISO-004",
       "family": "isolation",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Shared/**",
+        "**/SharedKernel/**",
+        "**/Common/**",
+        "**/Framework/**",
+        "**/ValueObjects/**",
+        "**/ValueObject/**"
+      ]
     },
     {
       "id": "ISO-005",
@@ -1424,7 +1996,11 @@
     {
       "id": "ISO-006",
       "family": "isolation",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "Schema::table(",
+        "ALTER TABLE"
+      ]
     },
     {
       "id": "ISO-007",
@@ -1437,7 +2013,14 @@
     {
       "id": "ISO-008",
       "family": "isolation",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Listener.php",
+        "**/Listeners/**"
+      ],
+      "signals": [
+        "ConnectionInterface $"
+      ]
     },
     {
       "id": "ISO-009",
@@ -1447,27 +2030,76 @@
     {
       "id": "ISO-010",
       "family": "isolation",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Models/**",
+        "**/ReadModels/**",
+        "**/*ReadModel.php",
+        "**/*WriteModel.php"
+      ],
+      "signals": [
+        "extends Model\n",
+        "extends Model ",
+        "extends Authenticatable",
+        "\nenum "
+      ]
     },
     {
       "id": "ISO-011",
       "family": "isolation",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "$listen = ",
+        "Event::listen(",
+        "->listen(",
+        "$subscribe = ",
+        "Event::subscribe(",
+        "extends EventServiceProvider"
+      ]
     },
     {
       "id": "ISO-012",
       "family": "isolation",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Listener.php",
+        "**/Listeners/**"
+      ],
+      "signals": [
+        " event(new ",
+        " event($",
+        "::dispatch(",
+        "events->dispatch(",
+        "eventDispatcher->dispatch("
+      ]
     },
     {
       "id": "ISO-013",
       "family": "isolation",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Handler.php"
+      ]
     },
     {
       "id": "ISO-014",
       "family": "isolation",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "config/auth.php"
+      ],
+      "signals": [
+        "'guards' =>",
+        "guard('",
+        "Auth::guard(",
+        "->authGuard(",
+        "auth('",
+        "'auth:",
+        "$guard = null",
+        "guard_name",
+        "Role: string",
+        "Role: int"
+      ]
     },
     {
       "id": "ISO-015",
@@ -1482,12 +2114,27 @@
     {
       "id": "ISO-017",
       "family": "isolation",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "= event(",
+        "return event(",
+        "= Event::dispatch(",
+        "return Event::dispatch(",
+        "Event::until(",
+        "->until(",
+        "= $this->events->dispatch(",
+        "return $this->events->dispatch(",
+        "= $this->eventDispatcher->dispatch(",
+        "return $this->eventDispatcher->dispatch("
+      ]
     },
     {
       "id": "ISO-018",
       "family": "isolation",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/Tests/**"
+      ]
     },
     {
       "id": "MD-001",
@@ -1537,12 +2184,26 @@
     {
       "id": "MD-006",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Models/**"
+      ],
+      "signals": [
+        "extends Model",
+        "extends Authenticatable",
+        "extends Pivot",
+        "->status = "
+      ]
     },
     {
       "id": "MD-007",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "->transaction(",
+        "DB::transaction(",
+        "beginTransaction("
+      ]
     },
     {
       "id": "MD-008",
@@ -1557,7 +2218,16 @@
     {
       "id": "MD-009",
       "family": "models-domain",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "Attribute::make(",
+        "Attribute::get(",
+        "): Attribute\n",
+        "Attribute(): ",
+        "Attribute($value",
+        "CastsAttributes",
+        "CastsInboundAttributes"
+      ]
     },
     {
       "id": "MD-010",
@@ -1571,22 +2241,49 @@
     {
       "id": "MD-011",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Specification.php",
+        "**/Specifications/**"
+      ],
+      "signals": [
+        "function scope",
+        "#[Scope]"
+      ]
     },
     {
       "id": "MD-012",
       "family": "models-domain",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "\ntrait "
+      ]
     },
     {
       "id": "MD-013",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "morphTo(",
+        "morphMany(",
+        "morphOne(",
+        "morphToMany(",
+        "morphedByMany(",
+        "morphMap(",
+        "MorphMap("
+      ]
     },
     {
       "id": "MD-014",
       "family": "models-domain",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "extends JsonResource",
+        "'id' => $this->id",
+        "'id' => $this->getKey(",
+        "getRouteKeyName(",
+        "whereNumber("
+      ]
     },
     {
       "id": "MD-015",
@@ -1634,7 +2331,24 @@
     {
       "id": "MD-020",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "where('status', '",
+        "where('type', '",
+        "where('role', '",
+        "status === '",
+        "status !== '",
+        "Status === '",
+        "role === '",
+        "'status' => 'active'",
+        "'status' => 'pending'",
+        "'status' => 'paid'",
+        "'status' => 'draft'",
+        "'status' => 'published'",
+        "'status' => 'cancelled'",
+        "status == '",
+        "status != '"
+      ]
     },
     {
       "id": "MD-021",
@@ -1647,7 +2361,30 @@
     {
       "id": "MD-022",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Events/**",
+        "**/*Event.php",
+        "**/Listeners/**",
+        "**/*Listener.php",
+        "**/*Created.php",
+        "**/*Updated.php",
+        "**/*Changed.php",
+        "**/*Deleted.php",
+        "**/*Cancelled.php",
+        "**/*Completed.php",
+        "**/*Placed.php",
+        "**/*Paid.php",
+        "**/*Issued.php",
+        "**/*Registered.php",
+        "**/*Published.php"
+      ],
+      "signals": [
+        "Events\\Dispatchable",
+        "ShouldBroadcast",
+        "event(new ",
+        "Contracts\\Events\\Dispatcher"
+      ]
     },
     {
       "id": "MD-023",
@@ -1668,17 +2405,51 @@
     {
       "id": "MD-025",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/ValueObjects/**",
+        "**/ValueObject/**"
+      ],
+      "signals": [
+        "FILTER_VALIDATE_EMAIL",
+        "FILTER_VALIDATE_URL",
+        "string $email,",
+        "string $email)",
+        "string $email;",
+        "string $emailAddress",
+        "string $currency"
+      ]
     },
     {
       "id": "MD-026",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/ValueObjects/**",
+        "**/ValueObject/**",
+        "**/*DateRange.php",
+        "**/*Period.php"
+      ],
+      "signals": [
+        "after_or_equal:",
+        "before_or_equal:",
+        "'after:",
+        "|after:",
+        "|before:",
+        "$endDate",
+        "$endsAt",
+        "'before:"
+      ]
     },
     {
       "id": "MD-027",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "private function __construct(",
+        "return new self(",
+        "return new static("
+      ]
     },
     {
       "id": "MD-028",
@@ -1709,7 +2480,13 @@
     {
       "id": "MD-031",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Result.php"
+      ],
+      "signals": [
+        "Exception) "
+      ]
     },
     {
       "id": "MD-032",
@@ -1732,17 +2509,48 @@
     {
       "id": "MD-034",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Exception.php",
+        "**/Exceptions/**"
+      ],
+      "signals": [
+        "HTTP_CONFLICT",
+        "HTTP_UNPROCESSABLE",
+        "abort(409",
+        "abort(422",
+        ", 409)",
+        ", 422)"
+      ]
     },
     {
       "id": "MD-035",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "_cents",
+        "float $amount",
+        "float $price",
+        "float $total",
+        "->decimal(",
+        "->float(",
+        "'decimal:",
+        "amount' => 'float'",
+        "int) round("
+      ]
     },
     {
       "id": "MD-036",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ],
+      "signals": [
+        "->transaction(",
+        "DB::transaction(",
+        "beginTransaction("
+      ]
     },
     {
       "id": "MD-037",
@@ -1752,27 +2560,66 @@
     {
       "id": "MD-038",
       "family": "models-domain",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "->transaction(",
+        "DB::transaction(",
+        "beginTransaction("
+      ]
     },
     {
       "id": "MD-039",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "HasFactory",
+        "newFactory(",
+        "UseFactory",
+        "extends Factory",
+        "guessFactoryNamesUsing(",
+        "guessModelNamesUsing("
+      ]
     },
     {
       "id": "MD-040",
       "family": "models-domain",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Calculator.php",
+        "**/*Pricing.php"
+      ],
+      "signals": [
+        "function calculate("
+      ]
     },
     {
       "id": "MD-041",
       "family": "models-domain",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "_cents",
+        "nteger('amount",
+        "decimal('amount",
+        "_amount', 1",
+        "_price', 1",
+        "int $amount,",
+        "Cents;",
+        "Cents)",
+        "Cents,",
+        "Money $"
+      ]
     },
     {
       "id": "MD-042",
       "family": "models-domain",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "->transaction(",
+        "DB::transaction(",
+        "beginTransaction(",
+        "afterCommit(",
+        "ShouldDispatchAfterCommit"
+      ]
     },
     {
       "id": "MUTATION-001",
@@ -1782,257 +2629,655 @@
     {
       "id": "ORCH-001",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**",
+        "**/*Handler.php",
+        "**/*Listener.php",
+        "**/Listeners/**",
+        "**/*Job.php",
+        "**/Jobs/**",
+        "**/Console/Commands/**",
+        "**/*Action.php",
+        "app/**/Actions/**",
+        "src/**/Actions/**"
+      ]
     },
     {
       "id": "ORCH-002",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**",
+        "**/*Handler.php",
+        "**/*Listener.php",
+        "**/Listeners/**",
+        "**/*Job.php",
+        "**/Jobs/**",
+        "**/Console/Commands/**",
+        "**/*Action.php",
+        "app/**/Actions/**",
+        "src/**/Actions/**"
+      ],
+      "signals": [
+        "->forceFill("
+      ]
     },
     {
       "id": "ORCH-003",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Service.php"
+      ]
     },
     {
       "id": "ORCH-004",
       "family": "orchestration-di",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "paths": [
+        "**/*Webhook*Controller.php",
+        "**/*Webhook*Handler.php",
+        "**/*Webhook*Job.php"
+      ]
     },
     {
       "id": "ORCH-005",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ]
     },
     {
       "id": "ORCH-006",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "->find($",
+        "::find($",
+        "throw new ModelNotFoundException",
+        "throw new NotFoundHttpException",
+        "NotFoundException extends",
+        "abort(404",
+        "NotFoundException("
+      ]
     },
     {
       "id": "ORCH-007",
       "family": "orchestration-di",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Handler.php"
+      ],
+      "signals": [
+        " >= $",
+        " > $"
+      ]
     },
     {
       "id": "ORCH-008",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "use Illuminate\\Support\\Facades\\Log;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Cache;",
+        "use Illuminate\\Support\\Facades\\Http;",
+        "DB::transaction(",
+        "DB::raw(",
+        "DB::connection(",
+        "DB::select(",
+        "DB::afterCommit(",
+        "= now(",
+        ", now(",
+        "return now(",
+        "config('",
+        "\n        event(",
+        "\n            event(",
+        "= app(",
+        "return app(",
+        " app()->",
+        "return collect(",
+        " response(",
+        "return redirect(",
+        "abort_if(",
+        "abort_unless(",
+        "auth()->",
+        "= collect(",
+        "= resolve(",
+        "return resolve(",
+        "\n        app(",
+        "\n            app("
+      ]
     },
     {
       "id": "ORCH-009",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "= app(",
+        "return app(",
+        " app()->",
+        "App::make(",
+        "implements ShouldQueue",
+        "= resolve(",
+        "return resolve(",
+        "\n        app(",
+        ", ShouldQueue"
+      ]
     },
     {
       "id": "ORCH-010",
       "family": "orchestration-di",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "App::make("
+      ]
     },
     {
       "id": "ORCH-011",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "<?php\n\nnamespace Database\\",
+        "<?php\n\nnamespace App\\Http\\",
+        "<?php\n\nnamespace App\\Jobs;",
+        "<?php\n\nnamespace App\\Listeners;",
+        "<?php\n\nnamespace App\\Models;",
+        "<?php\n\nuse Illuminate\\Support\\Facades\\Route;"
+      ]
     },
     {
       "id": "ORCH-012",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**",
+        "**/*Handler.php",
+        "**/*Listener.php",
+        "**/Listeners/**",
+        "**/Events/**",
+        "**/*Job.php",
+        "**/Jobs/**",
+        "**/*Dto.php",
+        "**/*DTO.php",
+        "**/*Data.php"
+      ],
+      "signals": [
+        "\nreadonly class "
+      ]
     },
     {
       "id": "ORCH-013",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**"
+      ],
+      "signals": [
+        "extends Controller\n"
+      ]
     },
     {
       "id": "ORCH-014",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "function __construct($",
+        "function __construct(string $",
+        "function __construct(array $",
+        "function __construct(int $",
+        "function __construct(?",
+        "function __construct(\n        string $",
+        "function __construct(\n        array $",
+        "function __construct(\n        int $",
+        "function handle($",
+        " function ($"
+      ]
     },
     {
       "id": "ORCH-015",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        ") return $",
+        ") return null;",
+        ") return false;",
+        ") return true;",
+        ") continue;",
+        ") break;",
+        ") throw new ",
+        ")\n            return ",
+        ")\n            continue;",
+        ")\n            throw new "
+      ]
     },
     {
       "id": "ORCH-016",
       "family": "orchestration-di",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        " === null)",
+        "is_null($"
+      ]
     },
     {
       "id": "ORCH-017",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "// Step ",
+        "// 1.",
+        "        // First",
+        "        // Then",
+        "        // Check "
+      ]
     },
     {
       "id": "ORCH-018",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**"
+      ],
+      "signals": [
+        "Route::resource(",
+        "Route::apiResource(",
+        "Route::resources(",
+        "Route::apiResources("
+      ]
     },
     {
       "id": "ORCH-019",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ]
     },
     {
       "id": "ORCH-020",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ]
     },
     {
       "id": "ORCH-021",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php"
+      ]
     },
     {
       "id": "ORCH-022",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**"
+      ],
+      "signals": [
+        "Controller $"
+      ]
     },
     {
       "id": "ORCH-023",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**"
+      ]
     },
     {
       "id": "ORCH-024",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**"
+      ]
     },
     {
       "id": "ORCH-025",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Requests/**"
+      ],
+      "signals": [
+        "extends FormRequest",
+        "request->validate(",
+        "Validator::make(",
+        "'required|",
+        "'nullable|",
+        "|required"
+      ]
     },
     {
       "id": "ORCH-026",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "dispatchesEvents",
+        "Dispatcher $",
+        "::dispatch(",
+        "\n        event(",
+        "event(new "
+      ]
     },
     {
       "id": "ORCH-027",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "activity()",
+        "History::create(",
+        "Log::create(",
+        "LogsActivity",
+        "AuditLog::",
+        "AuditTrail::",
+        "Audit::create("
+      ]
     },
     {
       "id": "ORCH-028",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "extends Mailable",
+        "Contracts\\Mail\\Mailer;",
+        "Mail::to(",
+        "Mail::send(",
+        "Mail::queue(",
+        "Mail::mailer("
+      ]
     },
     {
       "id": "ORCH-029",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Http::",
+        "Pdf::",
+        "Mail::to(",
+        "Mail::send(",
+        "->notify("
+      ]
     },
     {
       "id": "ORCH-030",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "implements ShouldQueue",
+        "onQueue(",
+        "->queue = '",
+        "$queue = '",
+        ", ShouldQueue"
+      ]
     },
     {
       "id": "ORCH-031",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "implements ShouldQueue",
+        "public int $tries",
+        "public $tries",
+        "$backoff",
+        ", ShouldQueue"
+      ]
     },
     {
       "id": "ORCH-032",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Job.php",
+        "**/Jobs/**"
+      ],
+      "signals": [
+        "implements ShouldQueue",
+        "SerializesModels",
+        ", ShouldQueue"
+      ]
     },
     {
       "id": "ORCH-033",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*QueryHandler.php",
+        "**/Cached*Handler.php"
+      ]
     },
     {
       "id": "ORCH-034",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Cache::remember(",
+        "Cache::put(",
+        "Cache::get(",
+        "Cache::forget(",
+        "->remember(",
+        "->rememberForever(",
+        "cache()->",
+        "Repository $cache",
+        "Cache::tags(",
+        "Cache::rememberForever(",
+        "Cache::flexible(",
+        "Cache::add("
+      ]
     },
     {
       "id": "ORCH-035",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Cached*Handler.php"
+      ],
+      "signals": [
+        "->remember(",
+        "::remember(",
+        "->rememberForever(",
+        "Cache::put("
+      ]
     },
     {
       "id": "ORCH-036",
       "family": "orchestration-di",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*QueryHandler.php",
+        "**/Cached*Handler.php"
+      ]
     },
     {
       "id": "ORCH-037",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "bootstrap/app.php",
+        "routes/**"
+      ],
+      "signals": [
+        "aliasMiddleware(",
+        "middlewareGroup(",
+        "pushMiddleware",
+        "extends HttpKernel",
+        "$middlewareGroups",
+        "$routeMiddleware",
+        "$middlewareAliases"
+      ]
     },
     {
       "id": "ORCH-038",
       "family": "orchestration-di",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "StatefulGuard",
+        "Contracts\\Session\\Session"
+      ]
     },
     {
       "id": "ORCH-039",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "implements ShouldQueue",
+        "extends Notification",
+        "viaQueue(",
+        ", ShouldQueue"
+      ]
     },
     {
       "id": "ORCH-040",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "Container $",
+        "ContainerInterface $",
+        "private Application $",
+        "private readonly Application $",
+        "protected Application $"
+      ]
     },
     {
       "id": "ORCH-041",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "->singleton(",
+        "->scoped(",
+        "#[Singleton]",
+        "$singletons"
+      ]
     },
     {
       "id": "ORCH-042",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Listener.php",
+        "**/Listeners/**"
+      ],
+      "signals": [
+        "ShouldQueueAfterCommit",
+        "viaQueue("
+      ]
     },
     {
       "id": "ORCH-043",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Command.php",
+        "**/*Query.php"
+      ]
     },
     {
       "id": "ORCH-044",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "pipeThrough("
+      ]
     },
     {
       "id": "ORCH-045",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "config/cache.php"
+      ],
+      "signals": [
+        "serializable_classes",
+        "->remember(",
+        "->rememberForever(",
+        "Cache::put("
+      ]
     },
     {
       "id": "ORCH-046",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Job.php",
+        "**/Jobs/**"
+      ],
+      "signals": [
+        "implements ShouldQueue",
+        "FailOnException",
+        "retryUntil",
+        ", ShouldQueue"
+      ]
     },
     {
       "id": "ORCH-047",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Controller.php",
+        "**/Controllers/**"
+      ]
     },
     {
       "id": "ORCH-048",
       "family": "orchestration-di",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Job.php",
+        "**/Jobs/**",
+        "**/Console/Commands/**"
+      ],
+      "signals": [
+        "extends Command\n"
+      ]
     },
     {
       "id": "ORCH-049",
       "family": "orchestration-di",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Command.php",
+        "**/*Query.php"
+      ],
+      "signals": [
+        "->validated(",
+        "request->all()"
+      ]
     },
     {
       "id": "PERF-001",
       "family": "performance",
       "keyword": "MUST NOT",
+      "paths": [
+        "**/*QueryHandler.php",
+        "**/Queries/**"
+      ],
       "signals": [
-        "all()->filter()",
-        "get()->where()",
-        "get()->sortByDesc()->take()",
-        "get()->count()"
+        "::all()",
+        "->get()->",
+        "->get()\n        ->",
+        "->get()\n            ->",
+        "->get()\n                ->",
+        "->get() as $",
+        "->sortBy",
+        "->reject(",
+        "->filter(function",
+        "->sum(fn",
+        "->sum(\n"
       ]
     },
     {
@@ -2083,13 +3328,23 @@
       "family": "persistence",
       "keyword": "MUST",
       "signals": [
-        "down()"
+        "down()",
+        "extends Migration"
       ]
     },
     {
       "id": "PERS-002",
       "family": "persistence",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "morphs(",
+        "Morphs(",
+        "morphMap(",
+        "MorphMap(",
+        "able_type' => ",
+        "'App\\Models\\",
+        "'App\\\\Models\\\\"
+      ]
     },
     {
       "id": "PERS-003",
@@ -2111,7 +3366,10 @@
     {
       "id": "PERS-005",
       "family": "persistence",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Schema::create("
+      ]
     },
     {
       "id": "PERS-006",
@@ -2120,7 +3378,8 @@
       "signals": [
         "final class",
         "definition(): array",
-        "->state(...)"
+        "->state(...)",
+        "extends Factory"
       ]
     },
     {
@@ -2134,7 +3393,10 @@
     {
       "id": "PERS-008",
       "family": "persistence",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "|----"
+      ]
     },
     {
       "id": "PERS-009",
@@ -2147,12 +3409,27 @@
     {
       "id": "PERS-010",
       "family": "persistence",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "Gate::policy(",
+        "Gate::define(",
+        "RateLimiter::for(",
+        "Event::listen(",
+        "Blade::component(",
+        "Blade::directive(",
+        "View::composer(",
+        "View::share(",
+        "Bus::map(",
+        "$this->routes("
+      ]
     },
     {
       "id": "PERS-011",
       "family": "persistence",
       "keyword": "MUST",
+      "paths": [
+        "**/AppServiceProvider.php"
+      ],
       "signals": [
         "Model::shouldBeStrict()",
         "Model::unguard()"
@@ -2161,7 +3438,10 @@
     {
       "id": "PERS-012",
       "family": "persistence",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "Schema::table("
+      ]
     },
     {
       "id": "PHP-001",
@@ -2185,24 +3465,48 @@
     {
       "id": "PHP-003",
       "family": "php-core",
-      "keyword": "SHOULD NOT"
+      "keyword": "SHOULD NOT",
+      "signals": [
+        "extends Base",
+        "\nabstract class ",
+        "extends Abstract"
+      ]
     },
     {
       "id": "PHP-004",
       "family": "php-core",
-      "keyword": "MAY"
+      "keyword": "MAY",
+      "signals": [
+        "class Null",
+        "?LoggerInterface $",
+        "?EventDispatcherInterface $",
+        "logger?->"
+      ]
     },
     {
       "id": "PHP-005",
       "family": "php-core",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "            if ("
+      ]
     },
     {
       "id": "PHP-006",
       "family": "php-core",
       "keyword": "SHOULD NOT",
       "signals": [
-        "a->b()->c()->d()"
+        "()?->",
+        "->user()->",
+        "->owner()->",
+        "->customer()->",
+        "->account()->",
+        "->author()->",
+        "->getUser()->",
+        "->getOwner()->",
+        "->getCustomer()->",
+        "->getAuthor()->",
+        "()->getId"
       ]
     },
     {
@@ -2216,42 +3520,155 @@
     {
       "id": "PHP-008",
       "family": "php-core",
-      "keyword": "SHOULD NOT"
+      "keyword": "SHOULD NOT",
+      "signals": [
+        "->save();\n\n        return $",
+        "->save();\n        return $",
+        "->flush();\n\n        return $",
+        "->flush();\n        return $",
+        "DB::transaction(",
+        "->transaction(",
+        "->wrapInTransaction("
+      ]
     },
     {
       "id": "PHP-048",
       "family": "php-core",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "->paginate(1",
+        "->paginate(2",
+        "->paginate(5",
+        "->limit(10",
+        "->limit(15",
+        "->limit(2",
+        "->limit(5",
+        "->take(1",
+        "->take(5",
+        "->setMaxResults(1",
+        "->setMaxResults(2",
+        "->setMaxResults(5",
+        "$perPage = ",
+        " * 60",
+        " * 0.",
+        "RateLimiter::",
+        "Limit::perMinute(",
+        "Cache::lock(",
+        "->block(",
+        "usleep(",
+        "addMinutes(1",
+        "addMinutes(3",
+        "addMinutes(5",
+        "addHours(",
+        "modify('+",
+        "modify('-",
+        "expiresAfter(",
+        "DateInterval('P",
+        "->addDays(1",
+        "->addDays(3",
+        "->addDays(7",
+        "->subDays(1",
+        "->subDays(3",
+        "->subDays(7",
+        " sleep(1",
+        " sleep(3",
+        " sleep(7"
+      ]
     },
     {
       "id": "PHP-049",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "\nclass ",
+        "\nreadonly class "
+      ]
     },
     {
       "id": "PHP-050",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "return parent::",
+        "= parent::",
+        ") parent::",
+        "...parent::",
+        "parent::boot(",
+        "parent::register(",
+        "function register(): void",
+        "function booted(): void",
+        "function casts(): array",
+        "function definition(): array",
+        "function toArray($request)",
+        "function toArray(Request $",
+        "function table(Table ",
+        "function getKeyName(",
+        "function getRouteKeyName(",
+        "function configureOptions(",
+        "function buildForm(",
+        "function voteOnAttribute(",
+        "function resolveBaseUrl(",
+        "function resolveEndpoint(",
+        "function defaultHeaders(",
+        "function execute(InputInterface ",
+        "function configure(): void",
+        "function setUp(): void",
+        "function tearDown(): void"
+      ]
     },
     {
       "id": "PHP-051",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        " as Base",
+        "return parent::",
+        "= parent::"
+      ]
     },
     {
       "id": "PHP-052",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "use Carbon\\Carbon;",
+        "use Illuminate\\Support\\Carbon;",
+        "Carbon $",
+        "CarbonInterface $",
+        "DateTime $",
+        "DateTimeInterface $",
+        "new \\DateTime(",
+        "_MUTABLE",
+        "=> 'datetime'",
+        "new DateTime(",
+        "=> 'date'",
+        "=> 'datetime:"
+      ]
     },
     {
       "id": "PHP-053",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "=== null",
+        "!== null",
+        "null === ",
+        "null !== ",
+        "is_null(",
+        "instanceof ",
+        "is_string($",
+        "is_int($",
+        "is_array($"
+      ]
     },
     {
       "id": "PHP-054",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        " assert(",
+        "\\assert("
+      ]
     },
     {
       "id": "PHP-055",
@@ -2266,67 +3683,202 @@
     {
       "id": "PHP-057",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "catch ("
+      ]
     },
     {
       "id": "PHP-058",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Repository.php",
+        "**/*Gateway.php"
+      ],
+      "signals": [
+        "catch (QueryException",
+        "catch (ModelNotFoundException",
+        "catch (RequestException",
+        "catch (ConnectionException",
+        "catch (UniqueConstraintViolationException",
+        "catch (GuzzleException",
+        "catch (HandlerFailedException",
+        "catch (NoResultException",
+        "catch (\\Illuminate\\",
+        "catch (\\Doctrine\\",
+        "catch (\\GuzzleHttp\\",
+        "Doctrine\\DBAL\\Exception",
+        "Http::get(",
+        "Http::post(",
+        "Http::with",
+        "Http::baseUrl(",
+        "Http::timeout(",
+        "HttpClientInterface $",
+        "PDOException",
+        "use Illuminate\\Support\\Facades\\Http;"
+      ]
     },
     {
       "id": "PHP-059",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "->unique();",
+        "->unique()->nullable",
+        "$table->unique(",
+        "Schema::create(",
+        "CREATE TABLE",
+        "unique:",
+        "UniqueConstraint",
+        "UniqueEntity",
+        "UNIQUE INDEX",
+        "Rule::unique(",
+        "->scopedUnique(",
+        "generateUnique",
+        "->exists())",
+        "firstOrCreate(",
+        "updateOrCreate(",
+        "createOrFirst("
+      ]
     },
     {
       "id": "PHP-060",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "default =>"
+      ]
     },
     {
       "id": "PHP-061",
       "family": "php-core",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "private ?",
+        "private array $",
+        "private bool $",
+        "private static ?",
+        "private static array $",
+        "private $",
+        "protected ?",
+        "private int $"
+      ]
     },
     {
       "id": "PHP-062",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "class Null",
+        "::class => Null",
+        "::class, Null",
+        "return new Null",
+        "?? new Null",
+        ": new Null",
+        "= new Null"
+      ]
     },
     {
       "id": "PHP-063",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Listener.php",
+        "**/Listeners/**",
+        "**/EventListener/**",
+        "**/*Subscriber.php"
+      ],
+      "signals": [
+        "AsEventListener",
+        "EventSubscriberInterface",
+        "function subscribe($events)",
+        "function subscribe(): array",
+        "function subscribe(Dispatcher $"
+      ]
     },
     {
       "id": "PHP-064",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Handler.php"
+      ],
+      "signals": [
+        "AsMessageHandler"
+      ]
     },
     {
       "id": "PHP-065",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*CommandHandler.php",
+        "**/*QueryHandler.php"
+      ],
+      "signals": [
+        "CommandHandler\n",
+        "QueryHandler\n",
+        "AsMessageHandler"
+      ]
     },
     {
       "id": "PHP-066",
       "family": "php-core",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "signals": [
+        "->expects(",
+        "shouldReceive(",
+        "->once(",
+        "ReflectionMethod",
+        "setAccessible("
+      ]
     },
     {
       "id": "PHP-067",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "@if (",
+        "@if(",
+        "@unless",
+        "@php\n",
+        "<?php if ("
+      ]
     },
     {
       "id": "PHP-068",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "signals": [
+        "->id === ",
+        "->id, [",
+        "->id == 1",
+        "->id !== 1",
+        "_id === 1",
+        "_id == 1",
+        "_id === 2",
+        "_id === '",
+        "Id === 1",
+        "Id === 2",
+        "Id === '",
+        "->getId() === 1"
+      ]
     },
     {
       "id": "PHP-070",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/Requests/**"
+      ],
+      "signals": [
+        "extends FormRequest",
+        "withValidator(",
+        "implements ValidationRule",
+        "extends ConstraintValidator",
+        "Assert\\Callback"
+      ]
     },
     {
       "id": "PHP-071",
@@ -2356,7 +3908,14 @@
     {
       "id": "PHP-077",
       "family": "php-core",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*baseline*.php"
+      ],
+      "signals": [
+        "@phpstan-ignore",
+        "@psalm-suppress"
+      ]
     },
     {
       "id": "PHP-078",
@@ -2405,7 +3964,27 @@
     {
       "id": "REL-001",
       "family": "reliability",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Import*.php"
+      ],
+      "signals": [
+        "fgetcsv(",
+        "League\\Csv\\Reader",
+        "SplFileObject",
+        "SimpleExcelReader",
+        "Maatwebsite\\Excel\\Concerns\\To",
+        "IOFactory::createReader",
+        "extends Importer",
+        "->chunk(",
+        "->chunkById(",
+        "->eachById(",
+        "->lazyById(",
+        "->toIterable(",
+        "$failed++",
+        "['failed']++",
+        "['skipped']++"
+      ]
     },
     {
       "id": "SENTRY-001",
@@ -2633,7 +4212,16 @@
     {
       "id": "SYM-002",
       "family": "symfony",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "config/packages/messenger.*"
+      ],
+      "signals": [
+        "->persist(",
+        "->flush(",
+        "doctrine_transaction",
+        "->executeStatement("
+      ]
     },
     {
       "id": "SYM-003",
@@ -2652,6 +4240,11 @@
       "id": "SYM-004",
       "family": "symfony",
       "keyword": "MUST",
+      "paths": [
+        "config/packages/**",
+        "config/services.*",
+        "**/*-services.php"
+      ],
       "signals": [
         "getenv(",
         "$_ENV",
@@ -2702,9 +4295,12 @@
       "id": "SYM-009",
       "family": "symfony",
       "keyword": "MUST NOT",
+      "paths": [
+        "**/Reporting/**/*Command.php",
+        "**/Reporting/**/*CommandHandler.php"
+      ],
       "signals": [
-        "#[AsMessageHandler(bus: 'command.bus')]",
-        "*Command.php"
+        "#[AsMessageHandler(bus: 'command.bus')]"
       ]
     },
     {
@@ -2757,7 +4353,20 @@
     {
       "id": "SYM-014",
       "family": "symfony",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Handler.php",
+        "**/*Listener.php",
+        "**/*Subscriber.php"
+      ],
+      "signals": [
+        "#[AsMessageHandler",
+        "#[AsEventListener",
+        "#[AsCommand",
+        "extends Command\n",
+        "EventSubscriberInterface",
+        "Command $command)"
+      ]
     },
     {
       "id": "SYM-015",
@@ -2800,7 +4409,16 @@
     {
       "id": "SYM-019",
       "family": "symfony",
-      "keyword": "MUST NOT"
+      "keyword": "MUST NOT",
+      "paths": [
+        "**/*Audit*.php",
+        "**/*History*.php"
+      ],
+      "signals": [
+        "new AuditEntry(",
+        "new AuditLog(",
+        "new HistoryEntry("
+      ]
     },
     {
       "id": "SYM-020",
@@ -2830,7 +4448,27 @@
     {
       "id": "SYM-023",
       "family": "symfony",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/Event/**",
+        "**/Events/**",
+        "**/*Event.php",
+        "**/*Created.php",
+        "**/*Updated.php",
+        "**/*Changed.php",
+        "**/*Deleted.php",
+        "**/*Cancelled.php",
+        "**/*Completed.php",
+        "**/*Placed.php",
+        "**/*Paid.php",
+        "**/*Issued.php",
+        "**/*Registered.php",
+        "**/*Published.php"
+      ],
+      "signals": [
+        "extends Event\n",
+        "Contracts\\EventDispatcher\\Event;"
+      ]
     },
     {
       "id": "SYM-024",
@@ -2967,7 +4605,9 @@
       "keyword": "MUST",
       "paths": [
         "**/*-routes.php",
-        "**/modules.php"
+        "**/modules.php",
+        "config/routes/**",
+        "config/routes.*"
       ],
       "signals": [
         "->import(",
@@ -3454,7 +5094,15 @@
     {
       "id": "SYM-090",
       "family": "symfony",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "Gateway->",
+        "HttpClientInterface $",
+        "ChatterInterface $",
+        "TexterInterface $",
+        "NotifierInterface $",
+        "gateway->"
+      ]
     },
     {
       "id": "SYM-091",
@@ -3631,7 +5279,11 @@
     {
       "id": "SYM-107",
       "family": "symfony",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "use Web\\",
+        "use Admin\\"
+      ]
     },
     {
       "id": "SYM-108",
@@ -3765,9 +5417,13 @@
       "id": "SYM-121",
       "family": "symfony",
       "keyword": "SHOULD",
+      "paths": [
+        "**/*ControllerTest.php"
+      ],
       "signals": [
-        "getContainer()->set(",
-        "InMemoryCommandBus"
+        "InMemoryCommandBus",
+        "getContainer()->set",
+        "extends WebTestCase"
       ]
     },
     {
@@ -3785,7 +5441,15 @@
     {
       "id": "SYM-123",
       "family": "symfony",
-      "keyword": "SHOULD"
+      "keyword": "SHOULD",
+      "paths": [
+        "**/*Repository.php"
+      ],
+      "signals": [
+        "ServiceEntityRepository",
+        "extends EntityRepository",
+        "class Doctrine"
+      ]
     },
     {
       "id": "SYNTAX-001",
@@ -3839,7 +5503,7 @@
       "family": "testing",
       "keyword": "MUST",
       "signals": [
-        "Model::create([...])"
+        "::create(["
       ]
     },
     {
@@ -3907,27 +5571,82 @@
     {
       "id": "TEST-013",
       "family": "testing",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "expectException(",
+        "->throws(",
+        "toThrow(",
+        "assertConflict(",
+        "assertUnprocessable(",
+        "assertStatus(409",
+        "assertStatus(422",
+        "extends DomainException",
+        "extends \\DomainException"
+      ]
     },
     {
       "id": "TEST-014",
       "family": "testing",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "assertUnauthorized(",
+        "assertForbidden(",
+        "assertStatus(401",
+        "assertStatus(403",
+        "actingAs(",
+        "getJson(",
+        "postJson(",
+        "putJson(",
+        "patchJson(",
+        "deleteJson("
+      ]
     },
     {
       "id": "TEST-015",
       "family": "testing",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*Transition*Test.php",
+        "**/*StatusTest.php",
+        "**/*StateTest.php"
+      ],
+      "signals": [
+        "function canTransitionTo(",
+        "allowTransition(",
+        "TransitionException"
+      ]
     },
     {
       "id": "TEST-016",
       "family": "testing",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "paths": [
+        "**/*History*Test.php",
+        "**/*Audit*Test.php",
+        "**/*Activity*Test.php"
+      ],
+      "signals": [
+        "assertDatabaseHas('activity",
+        "assertDatabaseHas('audit",
+        "_history', [",
+        "_log', [",
+        "_logs', ["
+      ]
     },
     {
       "id": "TEST-018",
       "family": "testing",
-      "keyword": "MUST"
+      "keyword": "MUST",
+      "signals": [
+        "assertSame(now",
+        "assertEquals(now",
+        "toBe(now",
+        "toEqual(now",
+        "freezeTime(",
+        "travelTo(",
+        "setTestNow(",
+        "TestTime::freeze("
+      ]
     },
     {
       "id": "TOOLING-001",

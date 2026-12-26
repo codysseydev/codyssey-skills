@@ -16,6 +16,42 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every external system **MUST** sit behind a dedicated gateway class owned by the integrating module: one class per vendor, exposing domain-language methods and returning typed DTOs. Handlers and jobs **MUST NOT** call a vendor SDK, HTTP client, or connector inline.",
+          "detect": {
+            "paths": [
+              "**/*Gateway.php",
+              "**/*Connector.php"
+            ],
+            "signals": [
+              "Http::get(",
+              "Http::post(",
+              "Http::put(",
+              "Http::patch(",
+              "Http::delete(",
+              "Http::head(",
+              "Http::with",
+              "Http::baseUrl(",
+              "Http::timeout(",
+              "Http::connectTimeout(",
+              "Http::retry(",
+              "Http::accept",
+              "Http::asJson(",
+              "Http::asForm(",
+              "Http::asMultipart(",
+              "Http::pool(",
+              "new Client(",
+              "use GuzzleHttp\\",
+              "use Saloon\\",
+              "use Stripe\\",
+              "use Twilio\\",
+              "use SendGrid\\",
+              "use Aws\\",
+              "curl_init(",
+              "SoapClient(",
+              "Connector $",
+              "Illuminate\\Http\\Client\\",
+              "Http::attach("
+            ]
+          },
           "checks": [
             {
               "tool": "Deptrac",
@@ -42,6 +78,18 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Vendor vocabulary **MUST NOT** leak past the gateway. The gateway interprets the vendor's statuses, codes, and payload shapes into the module's own value objects and enums at the boundary; domain code never branches on raw vendor strings.",
+          "detect": {
+            "paths": [
+              "**/*Gateway.php"
+            ],
+            "signals": [
+              "createDtoFromResponse(",
+              "$this->payload['",
+              "Call->payload['",
+              "use Stripe\\",
+              "use Twilio\\"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters",
@@ -59,6 +107,14 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "The gateway **SHOULD** be fronted by an interface when more than one module consumes it or when tests need a fake; the consumer defines that interface (see `isolation.md`).",
+          "detect": {
+            "paths": [
+              "**/*Gateway.php"
+            ],
+            "signals": [
+              "Gateway\n"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
@@ -75,6 +131,25 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "The interface a handler depends on for an integration **MUST** be named for the domain role (`Mailer`, `Payments`), never for the vendor; vendor names stay on the classes behind it (adapter, connector, requests).",
+          "detect": {
+            "paths": [
+              "**/*Gateway.php"
+            ],
+            "signals": [
+              "interface Stripe",
+              "interface Paypal",
+              "interface PayPal",
+              "interface Sendgrid",
+              "interface SendGrid",
+              "interface Twilio",
+              "interface Mailgun",
+              "interface Postmark",
+              "interface Slack",
+              "interface Google",
+              "StripeClient $",
+              "StripeGateway $"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -93,6 +168,19 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "An exception that wraps a vendor failure **MUST NOT** render the vendor's HTTP status to our client; it **MUST** map to a status of our own (502 for a failed upstream call).",
+          "detect": {
+            "paths": [
+              "**/*GatewayException.php",
+              "**/*ApiException.php"
+            ],
+            "signals": [
+              "response->status()",
+              "->getResponse()->",
+              "HTTP_BAD_GATEWAY",
+              ", 502",
+              "extends HttpException"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -118,6 +206,22 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Decoded external payloads (webhooks, queue messages, API responses) **MUST** be turned into a typed DTO once, at the edge, before any other code reads them. See the typed request/response rule in Connectors, the rule that an orchestrator **MAY** parse inbound payloads in `orchestration-di.md`, and the webhook rules in `http-api.md`.",
+          "detect": {
+            "paths": [
+              "**/*Webhook*Controller.php",
+              "**/*Webhook*Job.php",
+              "**/*Webhook*Handler.php"
+            ],
+            "signals": [
+              "->json();",
+              "json_decode($response",
+              "json_decode($request",
+              "$request->getContent()",
+              "createDtoFromResponse(",
+              "$this->payload['",
+              "Call->payload['"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-dtos-instead-of-arrays-for-everything",
@@ -138,6 +242,35 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "HTTP integrations **MUST** use one connector class per vendor (Saloon or an equivalent single-responsibility client), bound as a singleton in the module's service provider, reading its base URL and secrets from config.",
+          "detect": {
+            "paths": [
+              "**/*Connector.php"
+            ],
+            "signals": [
+              "extends Connector",
+              "Connector::class",
+              "Http::get(",
+              "Http::post(",
+              "Http::put(",
+              "Http::patch(",
+              "Http::delete(",
+              "Http::head(",
+              "Http::with",
+              "Http::baseUrl(",
+              "Http::timeout(",
+              "Http::connectTimeout(",
+              "Http::retry(",
+              "Http::accept",
+              "Http::asJson(",
+              "Http::asForm(",
+              "Http::asMultipart(",
+              "Http::pool(",
+              "use GuzzleHttp\\Client",
+              "new Client(",
+              "Illuminate\\Http\\Client\\",
+              "Http::attach("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
           ],
@@ -165,6 +298,36 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Timeouts and retry behavior **MUST** be explicit on the connector, never left to client defaults.",
+          "detect": {
+            "paths": [
+              "**/*Connector.php"
+            ],
+            "signals": [
+              "extends Connector",
+              "Http::get(",
+              "Http::post(",
+              "Http::put(",
+              "Http::patch(",
+              "Http::delete(",
+              "Http::head(",
+              "Http::with",
+              "Http::baseUrl(",
+              "Http::timeout(",
+              "Http::retry(",
+              "Http::accept",
+              "Http::asJson(",
+              "Http::asForm(",
+              "Http::asMultipart(",
+              "Http::pool(",
+              "use GuzzleHttp\\Client",
+              "new Client(",
+              "HasTimeout",
+              "->timeout(",
+              "connectTimeout(",
+              "Illuminate\\Http\\Client\\",
+              "Http::attach("
+            ]
+          },
           "sources": [
             "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
             "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
@@ -211,6 +374,14 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A focused capability **SHOULD** get its own narrow contract rather than bloating one fat gateway interface that forces implementers and test doubles to stub methods they never use.",
+          "detect": {
+            "paths": [
+              "**/*Gateway.php"
+            ],
+            "signals": [
+              "Gateway\n"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
           ],
@@ -284,6 +455,17 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A config default **SHOULD** point at the real production host, not a stale or placeholder URL.",
+          "detect": {
+            "paths": [
+              "config/services.php"
+            ],
+            "signals": [
+              "_URL', 'http",
+              "_ENDPOINT', 'http",
+              "_HOST', 'http",
+              "'base_url' =>"
+            ]
+          },
           "status": "active"
         },
         {
@@ -296,6 +478,15 @@
           "allowed_in": [
             "injecting the config Repository"
           ],
+          "detect": {
+            "signals": [
+              "config('services.",
+              "Config::get('services.",
+              "->get('services.",
+              "->giveConfig(",
+              "->needs('$"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern",
@@ -316,6 +507,33 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Calls to external systems **MUST** run in queued jobs, never synchronously inside a request-cycle handler (see `orchestration-di.md`).",
+          "detect": {
+            "signals": [
+              "Http::get(",
+              "Http::post(",
+              "Http::put(",
+              "Http::patch(",
+              "Http::delete(",
+              "Http::head(",
+              "Http::with",
+              "Http::baseUrl(",
+              "Http::timeout(",
+              "Http::connectTimeout(",
+              "Http::retry(",
+              "Http::accept",
+              "Http::asJson(",
+              "Http::asForm(",
+              "Http::asMultipart(",
+              "Http::pool(",
+              "use GuzzleHttp\\Client",
+              "new Client(",
+              "Gateway $",
+              "Connector $connector,",
+              "Connector $connector)",
+              "Illuminate\\Http\\Client\\",
+              "Http::attach("
+            ]
+          },
           "sources": [
             "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
             "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
@@ -334,6 +552,33 @@
           "keyword": "MUST",
           "rule": "Outbound effects triggered by domain changes **MUST** hang off domain events via listeners, so the integration can be replayed, retried, or removed without touching domain code.",
           "why": "the integration can be replayed, retried, or removed without touching domain code",
+          "detect": {
+            "signals": [
+              "Http::get(",
+              "Http::post(",
+              "Http::put(",
+              "Http::patch(",
+              "Http::delete(",
+              "Http::head(",
+              "Http::with",
+              "Http::baseUrl(",
+              "Http::timeout(",
+              "Http::connectTimeout(",
+              "Http::retry(",
+              "Http::accept",
+              "Http::asJson(",
+              "Http::asForm(",
+              "Http::asMultipart(",
+              "Http::pool(",
+              "use GuzzleHttp\\Client",
+              "new Client(",
+              "Gateway $",
+              "Connector $connector,",
+              "Connector $connector)",
+              "Illuminate\\Http\\Client\\",
+              "Http::attach("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
