@@ -242,6 +242,12 @@ const NOT_TEXT =
 
 const KEY = /^([A-Za-z_][\w-]*):(\s*)(.*)$/;
 
+// YAML has two space characters, the plain space and the tab. JavaScript's \s and trim() also match the others, such
+// as U+00A0. YAML reads those as text or as a line break, and rejects control characters, U+FFFE and U+FFFF.
+const STRANGE = /(?![ \t])[\s\p{Cc}\uFFFE\uFFFF]/gu;
+
+const UNREAD_ESCAPE = 'a double-quoted value has an escape or a tab this check does not read';
+
 function readPlain(value) {
   if (/^[-?:,[\]{}#&*!|>'"%@`]/.test(value)) return { problem: `a plain value starts with "${value[0]}"; quote it` };
   if (/:(?:\s|$)/.test(value)) return { problem: 'a plain value contains ": "; quote it' };
@@ -258,10 +264,12 @@ function readQuoted(value) {
     return { problem: 'the value must end at its closing quote, on the same line' };
   }
   if (single) return { value: value.slice(1, -1).replaceAll("''", "'") };
+  // JSON reads a pair of surrogate escapes, such as \ud83d\ude00, as one character. YAML rejects both.
+  if (/\\ud[89a-f]/i.test(value.replaceAll('\\\\', ''))) return { problem: UNREAD_ESCAPE };
   try {
     return { value: JSON.parse(value) };
   } catch {
-    return { problem: 'a double-quoted value has an escape or a tab this check does not read' };
+    return { problem: UNREAD_ESCAPE };
   }
 }
 
@@ -306,7 +314,10 @@ function levelFor(levels, indent, isList) {
 function readFrontMatter(lines) {
   const problems = [];
   const fields = new Map();
-  const add = (line, text) => problems.push({ line, text: `front matter: ${text}` });
+  const strange = new Set();
+  const add = (line, text) => {
+    if (!strange.has(line)) problems.push({ line, text: `front matter: ${text}` });
+  };
   if (lines[0] !== '---') {
     add(1, 'line 1 must be exactly "---"');
     return { problems, fields, end: 0 };
@@ -316,6 +327,15 @@ function readFrontMatter(lines) {
     add(1, 'it is not closed by a line "---"');
     return { problems, fields, end: 0 };
   }
+  // Such a character is the only problem reported for its line. The line is then read as if it were a plain space.
+  lines = lines.slice(0, close).map((line, i) => {
+    const [found] = line.match(STRANGE) ?? [];
+    if (found === undefined) return line;
+    const code = found.codePointAt(0).toString(16).toUpperCase().padStart(4, '0');
+    add(i + 1, `the character U+${code}, which YAML does not read as a space; use a plain space or remove it`);
+    strange.add(i + 1);
+    return line.replace(STRANGE, ' ');
+  });
   const levels = [{ indent: 0, isList: false, keys: fields }];
   for (let i = 1; i < close; i++) {
     const line = lines[i];

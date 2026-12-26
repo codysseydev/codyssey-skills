@@ -436,9 +436,36 @@ const wrongFrontMatter = [
   { fault: 'a tab in a nested block', line: 6, says: /tab/, lines: ['---', NAME, DESCRIPTION, 'metadata:', '  note: >-', '\tRules.', '    More.', '---'] },
   { fault: '1,025 characters', line: 3, says: /1,?025/, lines: ['---', NAME, `description: ${'x'.repeat(1025)}`, '---'] },
   { fault: '1,025 characters after folding', line: 3, says: /1,?025/, lines: ['---', NAME, 'description: >-', `  ${'x'.repeat(512)}`, `  ${'y'.repeat(512)}`, '---'] },
+  { fault: 'a surrogate escape', line: 3, says: /escape/, lines: ['---', NAME, 'description: "Rules \\ud83d\\ude00"', '---'] },
+  { fault: 'Windows line ends', line: 1, says: /line 1 must be exactly "---"/, lines: ['---\r', NAME + '\r', DESCRIPTION + '\r', '---\r'] },
 ];
 
+// Characters YAML does not read as a space or does not allow. Each case has one problem in all, which names the character.
+const strangeCharacters = [
+  { fault: 'U+00A0 after a colon', line: 3, lines: ['---', NAME, 'description:\u00A0Rules.', '---'] },
+  { fault: 'U+00A0 before the name', line: 2, folder: 'no-break-space', lines: ['---', 'name:\u00A0no-break-space', DESCRIPTION, '---'] },
+  { fault: 'U+00A0 before a block header', line: 3, lines: ['---', NAME, 'description:\u00A0>-', '  Rules.', '---'] },
+  { fault: 'U+00A0 after a block header', line: 3, lines: ['---', NAME, 'description: >-\u00A0', '  Rules.', '---'] },
+  { fault: 'U+00A0 after a key with lines below it', line: 4, lines: ['---', NAME, DESCRIPTION, 'metadata:\u00A0', '  author: me', '---'] },
+  { fault: 'U+00A0 after a closing quote', line: 4, lines: ['---', NAME, DESCRIPTION, 'license: "MIT"\u00A0', '---'] },
+  { fault: 'U+00A0 alone on a line of a block', line: 5, lines: ['---', NAME, 'description: >-', '  Rules.', '\u00A0', '  More.', '---'] },
+  { fault: 'U+00A0 in the indentation', line: 5, lines: ['---', NAME, DESCRIPTION, 'metadata:', '\u00A0\u00A0author: me', '---'] },
+  { fault: 'U+00A0 inside a description', line: 3, lines: ['---', NAME, 'description: Rules\u00A0first.', '---'] },
+  { fault: 'U+3000 after a colon', line: 3, lines: ['---', NAME, 'description:\u3000Rules.', '---'] },
+  { fault: 'U+FEFF before a key', line: 4, lines: ['---', NAME, DESCRIPTION, '\uFEFFlicense: MIT', '---'] },
+  { fault: 'U+0007 in a plain value', line: 3, lines: ['---', NAME, 'description: Rules\u0007.', '---'] },
+  { fault: 'U+0000 in a comment', line: 3, lines: ['---', NAME, '# note\u0000', DESCRIPTION, '---'] },
+  { fault: 'U+000D at the end of one line', line: 3, lines: ['---', NAME, DESCRIPTION + '\r', '---'] },
+  { fault: 'U+0085 in a plain value', line: 3, lines: ['---', NAME, 'description: Rules\u0085first.', '---'] },
+  { fault: 'U+2028 inside a block', line: 5, lines: ['---', NAME, 'description: >-', '  Rules.', '  One\u2028two.', '---'] },
+  { fault: 'U+FFFE in a plain value', line: 3, lines: ['---', NAME, 'description: Rules\uFFFE.', '---'] },
+  { fault: 'U+FFFF inside a block', line: 4, lines: ['---', NAME, 'description: |', '  Rules\uFFFF.', '---'] },
+].map((x) => ({ ...x, only: true, says: new RegExp(x.fault.slice(0, 6).replace('+', '\\+')) }));
+
 const rightDescriptions = {
+  'visible text that is not ASCII': ['description: \u201CCaf\u00E9\u201D \u2013 \u041F\u0440\u0430\u0432\u0438\u043B\u0430 \u2014 \u898F\u5247 \u{1F600} \u{1F469}\u200D\u{1F4BB}'],
+  'visible text that is not ASCII in a block and in quotes': ['description: >-', '  Caf\u00E9 \u{1F600}', '  \u2019\u898F\u5247\u2019', 'license: "\u00A9 \u00DCber \u{1F600}"'],
+  'an escaped backslash before ud83d': ['description: "Rules \\\\ud83d"'],
   '1,024 characters': [`description: ${'x'.repeat(1024)}`],
   '1,024 characters after folding': ['description: >-', `  ${'x'.repeat(511)}`, `  ${'y'.repeat(512)}`],
   '1,024 characters outside the basic plane': [`description: ${'\u{1F600}'.repeat(1024)}`],
@@ -469,6 +496,7 @@ const rightDescriptions = {
 test('front matter', async (t) => {
   const cases = [
     ...wrongFrontMatter,
+    ...strangeCharacters,
     ...Object.entries(rightDescriptions).map(([what, lines]) => ({ right: what, lines: ['---', NAME, ...lines, '---'] })),
     { right: 'a name of 64 characters', folder: 'n'.repeat(64), lines: ['---', NAME, DESCRIPTION, '---'] },
     { fault: 'a name of 65 characters', folder: 'n'.repeat(65), line: 2, says: /65/, lines: ['---', NAME, DESCRIPTION, '---'] },
@@ -482,13 +510,14 @@ test('front matter', async (t) => {
   const { status, out, lines: found } = check();
   assert.equal(status, 1, out);
   assert.ok(found.every((x) => x.startsWith('general/')), out);
-  for (const { fault, right, folder, line, says } of cases) {
+  for (const { fault, right, folder, line, says, only } of cases) {
     const here = found.filter((x) => x.startsWith(`general/${folder}/SKILL.md:`));
     if (right !== undefined) await t.test(`right: ${right}`, () => assert.deepEqual(here, []));
     else {
       await t.test(`fault: ${fault}`, () => {
         const hits = here.filter((x) => x.startsWith(`general/${folder}/SKILL.md:${line}: front matter: `) && says.test(x));
         assert.equal(hits.length, 1, here.join('\n'));
+        if (only) assert.equal(here.length, 1, here.join('\n'));
       });
     }
   }
