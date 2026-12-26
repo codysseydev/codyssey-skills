@@ -266,7 +266,7 @@ Misses: a test file outside `src/` and `test/`. `process.getBuiltinModule` under
 
 ## A relative import names the file that exists
 
-A relative import or a `#` alias that ends in `.js`, `.mjs`, `.cjs` or `.jsx` is a violation of NTOOL-005. `tsc`, Oxlint and Vitest accept `./total.js` when only `total.ts` exists, and Node does not. The row scans `src/`, `test/`, `scripts/` and the config files at the project root, such as `vitest.config.ts`. A Nest app that is built and imports `.js` leaves this row out.
+A relative import or a `#` alias that ends in `.js`, `.mjs`, `.cjs` or `.jsx` is a violation of NTOOL-005. `tsc`, Oxlint and Vitest accept `./total.js` when only `total.ts` exists, and Node does not. The row scans `src/`, `test/`, `scripts/` and the `.ts` and `.mts` files at the project root. A Nest app that is built and imports `.js` leaves this row out.
 
 ```ts
 guardRow({
@@ -278,7 +278,7 @@ guardRow({
 });
 ```
 
-Misses: a `require` made by `createRequire`. `vi.mock` and `vi.importActual` with a string, though `vi.mock(import('./total.js'))` is caught. A specifier with a query suffix (`./env.js?v=1`), `new URL('./total.js', import.meta.url)` and `import.meta.resolve('./total.js')`. A `.js` target under `imports` in `package.json`. It also reports an import of a `.js` file that does exist, and an alias whose key itself ends in `.js`.
+Misses: a `require` made by `createRequire`. `vi.mock` and `vi.importActual` with a string, though `vi.mock(import('./total.js'))` is caught. A specifier with a query suffix (`./env.js?v=1`), `new URL('./total.js', import.meta.url)` and `import.meta.resolve('./total.js')`. A `.js` target under `imports` in `package.json`. A file in any other folder, such as `tools/`. It also reports an import of a `.js` file that does exist, and an alias whose key itself ends in `.js`.
 
 ## One exact pnpm version
 
@@ -295,4 +295,4 @@ guardRow({
 });
 ```
 
-Misses: a version that was never published, since the row checks only the form. A string `packageManager` key nested in another object of the file. `pmOnFail` in `pnpm-workspace.yaml`, which also overrides the field. A second pnpm version named in a CI workflow or a Dockerfile, and a use of Corepack there.
+Misses: a version that was never published, since the row checks only the form. A string `packageManager` key nested in another object of the file. `pmOnFail` in `pnpm-workspace.yaml`, which with `ignore` or `warn` runs whatever version is installed. A second pnpm version named in a CI workflow or a Dockerfile, and a use of Corepack there. It also reports any object or array named `packageManager` elsewhere in the file.
