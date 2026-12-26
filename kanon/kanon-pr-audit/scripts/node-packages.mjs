@@ -332,8 +332,8 @@ export function buildPrompt({ family, files, packages, repo, base, head, untrack
     [
       `Base: ${base}. Head: ${head ?? 'the working tree, uncommitted changes included'}.`,
       `See the changed lines of a file with \`git diff ${range} -- <file>\`${untracked.size > 0 ? ', and of an untracked one with `git diff --no-index /dev/null <file>`' : ''}.`,
-      `Line numbers in your findings are those of ${head === null ? 'the file in the working tree' : `the file at the head: \`git show ${head}:<file>\``}. You may read other files of the`,
-      'repository to judge a changed line.',
+      `Take the line numbers of your findings from \`${head === null ? 'cat -n <file>' : `git show ${head}:<file> | cat -n`}\`. Do not count lines in a diff: a finding that cites a blank line is dropped.`,
+      'You may read other files of the repository to judge a changed line.',
     ].join('\n'),
     contractText(),
     contextBlock(family, packages),

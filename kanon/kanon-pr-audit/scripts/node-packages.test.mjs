@@ -265,6 +265,10 @@ test('uncommitted changes: --worktree adds edits and untracked files, --head lea
   assert.match(text, /^- `src\/new file\.ts` \(untracked/m);
   assert.match(text, new RegExp(`git diff ${repo.base} -- `));
   assert.match(committed.prompt('ts-types'), new RegExp(`git diff ${repo.base}\\.\\.\\.[0-9a-f]{40} -- `));
+  // findings.mjs drops a finding on a blank line, so the auditor gets a command that prints the line numbers.
+  assert.match(committed.prompt('ts-types'), /`git show [0-9a-f]{40}:<file> \| cat -n`/);
+  assert.match(text, /`cat -n <file>`/);
+  for (const prompt of [text, committed.prompt('ts-types')]) assert.match(prompt, /Do not count lines in a diff/);
 });
 
 test('nothing to audit: an empty diff keeps the run, a repo with no package.json or only Next.js has none', () => {
