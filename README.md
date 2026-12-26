@@ -204,6 +204,9 @@ Install `bootstrap` with `factory-onboard` and `event-model`: the script calls b
   `claim` does nothing unless the arm file `~/.factory/armed` exists, except `claim --repo
   <owner/name> --issue <n>` (alias of `--only <owner/name>#<n>`), which claims that one issue
   for `/factory-run` whether or not it is armed.
+  A lane claim also asks the owner about an issue whose `Depends on:` line names a PR closed
+  without merging, or an issue closed as not planned or as a duplicate: it comments, sends a
+  `waiting` event to the dashboard and adds `needs-decision`.
   `family --repo <owner/name> --issue <n>` prints `{ref, title, state, parent, children,
   invalid}` for one issue (a relative is `{ref, number, title, state, labels}`, or
   `{ref, number, state: "unreadable", error}`). `invalid` holds the tokens on its `Parent:` and
