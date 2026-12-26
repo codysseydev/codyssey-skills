@@ -263,3 +263,63 @@ guardRow({
 ```
 
 Misses: a test file outside `src/` and `test/`. `process.getBuiltinModule` under another name, though a direct call is caught.
+
+## The inspector listens on loopback only
+
+An `--inspect` flag names no host, or a loopback host: `localhost`, `127.0.0.1` or `[::1]` (NSEC-004). Whoever reaches the inspector port can run any code in the process. The row covers `--inspect`, `--inspect-brk`, `--inspect-wait` and `--inspect-port`, and `--debug-port`, the second name of the last one. It does not decide whether a command is for production: that part of the rule is review. `START_FILES` lists the files that hold start commands, and the next row uses it too. Add a file of your project that holds one, such as a `Procfile` or the Dockerfile of a workspace package. A development container that needs `0.0.0.0`, with its port published on `127.0.0.1` of the host, is an allowlist entry with that reason.
+
+```ts
+const START_FILES = [
+  'package.json',
+  'Dockerfile{,.*}',
+  '{docker-,}compose*.{yml,yaml}',
+  'scripts/**/*.{sh,ts,mts,cts,js,mjs,cjs}',
+];
+
+guardRow({
+  id: 'NSEC-004',
+  files: START_FILES,
+  // The lookbehind skips a `#` comment of a shell, YAML or Docker file.
+  pattern:
+    /(?<!(?:^|\s)#.*)--(?:inspect(?:[-_](?:brk|wait))?=["'\\]*|(?:inspect|debug)[-_]port(?:=["'\\]*|["',\s]+))(?!(?:\d+|(?:localhost|127\.0\.0\.1|\[::1\])(?::[^\s"'`\\,]*)?)(?![^\s"'`\\,;&|)]))[^\s"'`\\,]+/,
+  allowlist: [],
+  fix: 'Remove the host from the flag, so that the inspector listens on 127.0.0.1. A production command has no --inspect flag at all.',
+});
+```
+
+Misses: a flag inside a quoted string of a code file, such as `execArgv: ['--inspect=0.0.0.0']`, and a call of `inspector.open()` with a host. A start command in a file that `START_FILES` does not list, or in a dot folder such as `.github/`. It also reports a flag whose host or bare port comes from a variable, such as `--inspect=${DEBUG_PORT}`: write `--inspect=127.0.0.1:${DEBUG_PORT}`.
+
+## The insecure HTTP parser is off
+
+No code sets `insecureHTTPParser` to anything but `false` or `httpValidation` to `'insecure'`, and no command passes `--insecure-http-parser` (NSEC-007). With that parser, Node accepts a request that a proxy in front can read as two.
+
+```ts
+guardRow({
+  id: 'NSEC-007',
+  files: [...START_FILES, ...SOURCE],
+  pattern:
+    /(?<!(?:^|\s)#.*)--insecure[-_]http[-_]parser\b|(?:(["'])insecureHTTPParser\1|\binsecureHTTPParser)\]?\s*(?::|=(?![=>]))(?!\s*(?:false|boolean)\b)|(?:(["'])httpValidation\2|\bhttpValidation)\]?\s*(?::|=(?![=>]))\s*["'`]insecure["'`]/,
+  allowlist: [],
+  fix: 'Remove the option or the flag. Fix the peer that sends the bad headers, or talk to it from a separate process.',
+});
+```
+
+Misses: the shorthand `{ insecureHTTPParser }`, and an `httpValidation` value that comes from a variable or a condition. The flag inside a quoted string of a code file. A command in a file that `START_FILES` does not list, or in a dot folder such as `.github/`.
+
+## The supply-chain defaults of pnpm stay on
+
+None of the six pnpm settings that turn off a check on a dependency before it is installed is set (NSEC-021). The row reads a key at the start of a line of `pnpm-workspace.yaml`, and a `PNPM_CONFIG_*` variable or a pnpm flag in `package.json` and the other `START_FILES`.
+
+```ts
+guardRow({
+  id: 'NSEC-021',
+  files: [...START_FILES, 'pnpm-workspace.yaml'],
+  // In order: a setting that must not be true, one that must not be false, an age of 0, a flag without a value.
+  pattern:
+    /(?<!(?:^|\s)#.*)(?:(?:^["']?|\bpnpm_config_|--(?:config\.)?)(?:(?:dangerously[-_]?allow[-_]?all[-_]?builds|trust[-_]?lockfile)["']?(?:\s*[:=]\s*|\s+)["'\\]*true\b|(?:strict[-_]?dep[-_]?builds|block[-_]?exotic[-_]?subdeps|minimum[-_]?release[-_]?age[-_]?strict)["']?(?:\s*[:=]\s*|\s+)["'\\]*false\b|minimum[-_]?release[-_]?age["']?(?:\s*[:=]\s*|["',\s]+)["'\\]*0+(?![\w.]))|--(?:config\.)?(?:dangerously-?allow-?all-?builds|trust-?lockfile)(?![-\w=.]))/im,
+  allowlist: [],
+  fix: 'Delete the setting. Allow one install script with allowBuilds, and one urgent version with minimumReleaseAgeExclude.',
+});
+```
+
+Misses: a CI workflow, since `.github/` is a dot folder, and any other file that `START_FILES` does not list. A variable or flag inside a quoted string of a code file. The global pnpm config. A workspace file whose top-level keys are indented or written as one `{ }` map.

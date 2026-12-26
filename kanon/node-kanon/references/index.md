@@ -102,6 +102,29 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NSEC-001` | The HTTP edge caps the size of a request body. | new |
+| `NSEC-002` | The time limits of the HTTP server stay on. | new |
+| `NSEC-003` | A raw socket the code owns has an `error` listener. | new |
+| `NSEC-004` | The inspector port is never open in production, and elsewhere it listens on loopback only. | new |
+| `NSEC-005` | The production process ignores SIGUSR1. | new |
+| `NSEC-006` | A published package and an image hold nothing secret. | new |
+| `NSEC-007` | The insecure HTTP parser is not used. | new |
+| `NSEC-008` | A secret from a request is compared in constant time. | new |
+| `NSEC-009` | A password is stored with a slow, salted hash. | new |
+| `NSEC-010` | Memory from `Buffer.allocUnsafe` is overwritten before anything reads it. | new |
+| `NSEC-011` | Built-in prototypes, globals and `node:` modules are not changed. | new |
+| `NSEC-012` | An unchecked key from input is never assigned to a plain object. | new |
+| `NSEC-013` | An own key is tested with `Object.hasOwn`. | new |
+| `NSEC-014` | The production process starts with `__proto__` disabled. | new |
+| `NSEC-015` | Input never chooses the file that is loaded or run. | new |
+| `NSEC-016` | Input is never part of an SQL or shell string. | new |
+| `NSEC-017` | An owned record is looked up by its id and its owner together. | AUTH-002 |
+| `NSEC-018` | The production process may run with Node's permission model. | new |
+| `NSEC-019` | A secret has no literal and no fallback in the code. | INT-011 |
+| `NSEC-020` | A secret is never logged. | new |
+| `NSEC-021` | The supply-chain defaults of pnpm stay on. | new |
+| `NSEC-022` | `minimumReleaseAge` is written out in `pnpm-workspace.yaml`. | new |
+| `NSEC-023` | CI fails on a known vulnerability in a production dependency. | new |
 
 ### `node-testing.md`
 
