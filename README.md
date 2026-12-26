@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), the Go rules (`go-kanon`, skeleton only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`, with `node-kanon-audit` as a pointer to the audit), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), the Go rules (`go-kanon`, skeleton only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -21,12 +21,15 @@ Five folders, five different jobs:
   `reliability.md` from `php-kanon`. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP and Next.js diffs. It
+- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP, Next.js and Node.js diffs. It
   checks a branch or diff against the reference files, one subagent per rule family,
   and takes each finding's severity from the rule's keyword. Every finding cites the
   rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch (or `--kanon-yml <file>` for an overlay kept outside the repo, in both audits): canon-first
   reports a project conflict as a finding, project-first as a suggestion. It writes
-  `findings.json`, validated against the schema in its `references/` folder.
+  `findings.json`, validated against the schema in its `references/` folder. In a monorepo a
+  script gives each changed file to its nearest `package.json`: a Node backend gets the rules of
+  `node-kanon`, any other TypeScript package those of `typescript-kanon`, and a NestJS or Vue
+  package is named in the report as not audited.
 - `kanon-codebase-audit`: the whole-repo audit for Laravel, Symfony, plain PHP and Next.js. It reads the
   git-churn hotspots first, pre-filters the other files with each rule's detect data, and
   writes the same findings JSON as `kanon-pr-audit`. Install it next to `kanon-pr-audit`
@@ -68,14 +71,14 @@ Five folders, five different jobs:
 - `typescript-kanon`: the TypeScript rules shared by `node-kanon` and, once #273 lands,
   `nextjs-kanon`, the ones that hold in any TypeScript codebase, such as strict mode and
   `import type`. It sits above `core-kanon` and can be loaded alone with `/typescript-kanon`. The four rule files
-  (`ts-types.md`, `ts-tests.md`, `ts-design.md`, `ts-tooling.md`) are stubs, filled by #269.
+  (`ts-types.md`, `ts-tests.md`, `ts-design.md`, `ts-tooling.md`) hold the rules, and `kanon-pr-audit` checks them in a Node or TypeScript project.
   `references/index.md` holds the extraction map: for each of 72 `nextjs-kanon` rules, whether
   it is copied here under a new id, goes to `core-kanon` or stays in `nextjs-kanon`.
 - `node-kanon`: the Node.js backend rules, layer 3 above `core-kanon` and `typescript-kanon`. It
   can be loaded alone with `/node-kanon`. The eight rule files (`node-architecture.md`, `node-isolation.md`,
   `node-http.md`, `node-persistence.md`, `node-reliability.md`, `node-security.md`,
-  `node-testing.md`, `node-tooling.md`) hold scope and headings only, filled by
-  #275, #276, #277, #278, #279, #280, #281 and #282.
+  `node-testing.md`, `node-tooling.md`) hold the rules, and `kanon-pr-audit` checks them.
+- `node-kanon-audit`: a pointer to `kanon-pr-audit`, for people who type `/node-kanon-audit`.
 - `nestjs-kanon`: the NestJS overlay, layer 4 above `node-kanon`. Install it next to `node-kanon`,
   `typescript-kanon` and `core-kanon`. Three of its six rule files hold their rules (`nestjs-modules.md`,
   `nestjs-handlers.md`, `nestjs-http.md`). `nestjs-persistence.md`, `nestjs-testing.md` and
@@ -286,7 +289,8 @@ Install `symfony-kanon` next to `php-kanon` too, because it reads files from
 `php-kanon`'s `references/` folder.
 Install `typescript-kanon` next to `core-kanon`. `node-kanon` and, once #273 lands, `nextjs-kanon` read
 files from its `references/` folder.
-Install `node-kanon` next to `core-kanon` and `typescript-kanon`.
+Install `node-kanon` next to `core-kanon` and `typescript-kanon`, and `kanon-pr-audit` with them to audit a Node
+project.
 Install `nestjs-kanon` next to `node-kanon`, `typescript-kanon` and `core-kanon`.
 Install `go-kanon` next to `core-kanon`, whose `references/` it reads.
 Install `vue-kanon` next to `core-kanon` and `typescript-kanon`, because it reads files from their
@@ -296,7 +300,7 @@ For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-wr
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
 `laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`node-kanon`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
+`node-kanon`, `node-kanon-audit`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
 run the install script from a checkout of this repo:
 
 ```

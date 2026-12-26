@@ -224,6 +224,7 @@ function parseArgs(argv) {
     if (args[key] === undefined) throw new InputError(`missing --${key}`);
   }
   if (command === 'plan') {
+    if (args.framework === 'node') throw new InputError('--framework node is not supported: the codebase audit has no routes for Node yet. kanon-pr-audit audits a branch or PR of a Node project');
     if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel, symfony, php or nextjs');
     if (args.since !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.since)) throw new InputError('--since must be a date like 2025-06-30');
     if (args['top-percent'] !== undefined) {

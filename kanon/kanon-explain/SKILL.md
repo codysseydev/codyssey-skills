@@ -64,5 +64,5 @@ When the server is not connected, skip this step. The links stand alone and the 
 
 - Read-only: it never edits the findings file, the catalog or the code.
 - It finds no new problem. It does not re-judge, drop or re-rank a finding, and it does not change a finding's severity.
-- No framework is special-cased. The lookup is by rule ID for every framework the findings schema accepts.
+- The lookup is by rule ID for every framework the findings schema accepts. The rules of `typescript-kanon` and `node-kanon` are not in the catalog yet, so a `node` findings file with one of them stops with exit 2.
 - The schema comes from `kanon-pr-audit`, so a schema change there applies here too.

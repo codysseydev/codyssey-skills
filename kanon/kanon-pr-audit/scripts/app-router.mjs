@@ -35,10 +35,10 @@ export function describeAppRouter({ folder, ignored }) {
 
 const CORE_PARTS = ['types-and-tests.md', 'ui-a11y-seo.md', 'design-principles.md'];
 
-class InputError extends Error {}
+export class InputError extends Error {}
 
 // The repo is untrusted: no GIT_* variable of the caller reaches git, and the repo's fsmonitor, hooks and split index never run.
-function git(repo, args) {
+export function git(repo, args) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   Object.assign(env, { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' });
   const config = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
@@ -47,9 +47,9 @@ function git(repo, args) {
   return result;
 }
 
-const names = (buffer) => buffer.toString('utf8').split('\0').filter((name) => name !== '');
+export const names = (buffer) => buffer.toString('utf8').split('\0').filter((name) => name !== '');
 
-function treeFiles(repo, head) {
+export function treeFiles(repo, head) {
   if (!/^[0-9A-Za-z][^\s]*$/.test(head)) throw new InputError(`--head ${JSON.stringify(head)} is not a commit`);
   const commit = git(repo, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${head}^{commit}`]);
   if (commit.status !== 0) throw new InputError(`--head ${head} is not a commit in ${repo}`);
@@ -59,7 +59,7 @@ function treeFiles(repo, head) {
   return names(listed.stdout);
 }
 
-function worktreeFiles(repo) {
+export function worktreeFiles(repo) {
   const present = git(repo, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
   const deleted = git(repo, ['ls-files', '-z', '--deleted']);
   if (present.status !== 0 || deleted.status !== 0) throw new Error(`git ls-files failed in ${repo}`);
@@ -85,7 +85,17 @@ export function frontmatterPaths(text, file = 'rule file') {
   return globs;
 }
 
-const quote = (spec) => `'${spec.replaceAll("'", "'\\''")}'`;
+export const quote = (spec) => `'${spec.replaceAll("'", "'\\''")}'`;
+// The absolute path of --repo, which must be the top level of a git repository.
+export function topLevel(given) {
+  const repo = path.resolve(given);
+  if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new InputError(`--repo ${given} is not a directory`);
+  const top = git(repo, ['rev-parse', '--show-toplevel']);
+  if (top.status !== 0) throw new InputError(`--repo ${given} is not a git repository`);
+  if (realpathSync(top.stdout.toString('utf8').trim()) !== realpathSync(repo)) throw new InputError(`--repo ${given} is not the top level of its git repository; pass the top level`);
+  return repo;
+}
+
 const pathspecs = (globs) => globs.map((glob) => quote(`:(top,glob)${glob}`)).join(' ');
 
 function parseArgs(argv) {
@@ -108,11 +118,7 @@ function parseArgs(argv) {
 export function main(argv) {
   try {
     const args = parseArgs(argv);
-    const repo = path.resolve(args.repo);
-    if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new InputError(`--repo ${args.repo} is not a directory`);
-    const top = git(repo, ['rev-parse', '--show-toplevel']);
-    if (top.status !== 0) throw new InputError(`--repo ${args.repo} is not a git repository`);
-    if (realpathSync(top.stdout.toString('utf8').trim()) !== realpathSync(repo)) throw new InputError(`--repo ${args.repo} is not the top level of its git repository; pass the top level`);
+    const repo = topLevel(args.repo);
     const rules = args.files.map((file) => {
       let text;
       try {

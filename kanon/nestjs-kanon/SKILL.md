@@ -7,8 +7,8 @@ description: >-
   rules on top of `node-kanon`, which must be installed next to it, and reads
   `typescript-kanon` and `core-kanon` through it. It deliberately IGNORES the host
   project's own conventions. Do NOT auto-apply this in a codebase with established team
-  standards unless the user explicitly asks for the canon there. `node-kanon-audit`
-  (planned) will audit code against this skill. This is the rulebook for WRITING code.
+  standards unless the user explicitly asks for the canon there. This is the rulebook for
+  WRITING code; no audit reads it yet.
 ---
 
 # NestJS Kanon
@@ -167,7 +167,8 @@ Rules of a lower layer that do not hold as written in a Nest app, and what repla
 ## Companions
 
 - `node-kanon` sits below this skill and must be installed next to it.
-- `node-kanon-audit` (planned, #289) will audit code against `node-kanon` and this skill.
+- `kanon-pr-audit` finds NestJS packages and does not audit them yet: it needs the rule
+  entries of this skill first (#289).
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security.
 
