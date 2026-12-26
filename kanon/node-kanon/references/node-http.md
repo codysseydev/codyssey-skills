@@ -12,7 +12,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## The HTTP edge
 
-- `NHTTP-001` **The actor comes from the authenticated principal, never from request input.** Who is calling, with their roles and their tenant, comes from what authentication verified (a session, a verified token). The HTTP edge passes it to the handler on the command or query. No body, path, query or header value that the client can set names the caller or grants a role. An id in the request says which record is meant and is not proof of access. An admin who acts on another user sends that user's id as the target, next to the actor. **MUST**.
+- `NHTTP-001` **The actor comes from the authenticated principal, never from request input.** Who is calling, with their roles and their tenant, comes from what authentication verified (a session, a verified token). The HTTP edge passes it to the handler on the command or query. No body, path, query or header value that the client can set names the caller or grants a role. An id in the request says which record is meant and is not proof of access; the lookup of an owned record is in `node-security.md`. An admin who acts on another user sends that user's id as the target, next to the actor. **MUST**.
   - Why: a client can send any value, so a `userId` in the body lets each caller act as anyone.
 
     ```ts
@@ -48,7 +48,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Validation
 
-- `NHTTP-003` **Every request input is parsed once at the HTTP edge, with a schema.** The body, the path parameters, the query and each header the code reads go through a schema of a Standard Schema library before any other code reads them. Zod is the named implementation. The handler gets the parsed output and does not check its shape again (TSDESIGN-003). The input type is derived from the schema with `z.infer`, not written a second time (TS-004). The schema checks shape and format; a rule that needs a lookup, such as "this email is taken", stays in the handler or the domain. **MUST**.
+- `NHTTP-003` **Every request input is parsed once at the HTTP edge, with a schema.** The body, the path parameters, the query and each header the code reads go through a schema of a Standard Schema library before a handler or other use-case code reads them. Authentication and a webhook signature check read the raw request first. Zod is the named implementation. The handler gets the parsed output and does not check its shape again (TSDESIGN-003). The input type is derived from the schema with `z.infer`, not written a second time (TS-004). The schema checks shape and format; a rule that needs a lookup, such as "this email is taken", stays in the handler or the domain. **MUST**.
   - Why: types are gone at run time, so a typed body that no schema parsed can hold anything, and each query value is a string.
 
     ```ts
@@ -62,7 +62,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     export async function readPlaceOrder(
       request: IncomingMessage,
     ): Promise<z.ZodSafeParseResult<PlaceOrder>> {
-      // Throws when the body is not valid JSON; the caller answers 400 (NHTTP-008).
+      // Throws when the body is not valid JSON; the caller answers 400 (NHTTP-009).
       const body: unknown = await json(request);
       return placeOrder.safeParse(body);
     }
@@ -70,7 +70,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: in part, the type-aware Oxlint rules of NHTTP-004: `typescript/no-unsafe-type-assertion` reports a body that is cast to a type, and `typescript/no-unsafe-assignment`, `typescript/no-unsafe-member-access`, `typescript/no-unsafe-return` and `typescript/no-unsafe-argument` report a body typed `any` that is used without a schema. Nothing reports a query value or a header read without one.
   - Source: Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation
   - From: ORCH-025
-- `NHTTP-004` **Decoded data from outside is `unknown` until a schema has parsed it.** This covers webhook payloads, third-party responses and queue messages; other request input is NHTTP-003. The payload is decoded to `unknown` and parsed with a schema where it enters, before any code reads a field. A type assertion or a type argument is not a parse: `JSON.parse(text) as PaymentEvent` and the typed call of TS-003 check nothing at run time, so the type that TS-003 asks for is derived from the schema. The schema lists the fields the code uses and does not reject others, because the sender may add a field at any time. This is the Node form of TSDESIGN-003 for data the project does not control. **MUST**.
+- `NHTTP-004` **Decoded data from outside is `unknown` until a schema has parsed it.** This covers webhook payloads, third-party responses and queue messages; other request input is NHTTP-003. The payload is decoded to `unknown` and parsed with a schema where it enters, before any code reads a field. A type assertion or a type argument is not a parse: `JSON.parse(text) as PaymentEvent` and the typed call of TS-003 check nothing at run time, so the type that TS-003 asks for is derived from the schema. The schema lists the fields the code uses and does not reject others, because the sender may add a field at any time. This is the Node form of TSDESIGN-003 for data that enters from outside the process. **MUST**.
   - Why: a wrong type from a cast fails far from the cause, for example as `NaN` in a stored total. In this example the text is a queue message.
 
     ```ts
@@ -91,10 +91,26 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: Oxlint, type-aware: `typescript/no-unsafe-type-assertion` reports the cast; `typescript/no-unsafe-assignment`, `typescript/no-unsafe-member-access`, `typescript/no-unsafe-return` and `typescript/no-unsafe-argument` report an `any` from `JSON.parse` that is used without a schema. They run only with `--type-aware` or `options.typeAware`; without it they pass with no warning. `typescript/no-unsafe-type-assertion` also reports casts that TS-007 allows: a brand, a type guard, the `Record` lookup and a test fixture. Write the first two without a cast, or disable that one rule with a reason (TSTOOL-002). It does not report a call such as `http.get<PaymentEvent>(url)`, only a cast inside the client.
   - Source: Turn Decoded JSON Into a DTO at the Edge https://codyssey.dev/quick-tips/turn-decoded-json-into-a-dto-at-the-edge
   - From: INT-004
+- `NHTTP-005` **A list endpoint has a default and a maximum page size.** Both are set in the query schema of the endpoint (NHTTP-003), so the handler always gets a page size within the limit. How the query pages is in `node-persistence.md`. **MUST**.
+  - Why: without a maximum one request can load a whole table.
+
+    ```ts
+    import * as z from 'zod';
+
+    const listOrders = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(20),
+    });
+    export type ListOrders = z.infer<typeof listOrders>;
+
+    export const readListOrders = (url: URL): z.ZodSafeParseResult<ListOrders> =>
+      listOrders.safeParse(Object.fromEntries(url.searchParams));
+    ```
+  - Source: API4:2023 Unrestricted Resource Consumption https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/
+  - From: HTTP-036
 
 ## DTOs
 
-- `NHTTP-005` **Input, output and persistence shapes are separate types.** Each use case has its own input type and its own output type, and neither is the type of a database row or an ORM entity. The output type is what the handler returns; the mapper of NHTTP-006 builds the response from it. A row is never sent as a response. This asks for one type per boundary, not for a chain of types with the same fields (DESIGN-001): the output of the input schema may be the command itself when the command names no actor (NHTTP-001). **MUST**.
+- `NHTTP-006` **Input, output and persistence shapes are separate types.** Each use case has its own input type and its own output type, and neither is the type of a database row or an ORM entity. The output type is what the handler returns; the mapper of NHTTP-007 builds the response from it. A row is never sent as a response. This asks for one type per boundary, not for a chain of types with the same fields (DESIGN-001): the output of the input schema may be the command itself when the command names no actor (NHTTP-001). **MUST**.
   - Why: TypeScript accepts a variable with extra fields where a type with fewer is expected, and `JSON.stringify` sends every field the object has.
 
     ```ts
@@ -112,7 +128,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: Don't Return the Eloquent Model From a Handler https://codyssey.dev/quick-tips/dont-return-the-eloquent-model-from-a-handler
   - From: ORCH-020
-- `NHTTP-006` **One mapper per resource names every response field.** Every endpoint that returns the resource builds it with the same mapper, named as TSDESIGN-006 asks. A new version of the response (NHTTP-002) has a mapper of its own. The mapper writes each field by name: no spread of the source object and no source object returned as it is. A nested resource goes through its own mapper. A shorter form for a list is a resource of its own. Values are written in their JSON form: a date as an ISO 8601 string, a `bigint` as a string, a missing value as `null`. **MUST**.
+- `NHTTP-007` **One mapper per resource names every response field.** Every endpoint that returns the resource builds it with the same mapper, named as TSDESIGN-006 asks. A new version of the response (NHTTP-002) has a mapper of its own. The mapper writes each field by name: no spread of the source object and no source object returned as it is. A nested resource goes through its own mapper. A shorter form for a list is a resource of its own. Values are written in their JSON form: a date as an ISO 8601 string, a `bigint` as a string, a missing value as `null`. **MUST**.
   - Why: a spread sends each column added later, secrets included, and `tsc` accepts it. `JSON.stringify` throws on a `bigint` and drops a field whose value is `undefined`.
 
     ```ts
@@ -137,7 +153,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Error mapping
 
-- `NHTTP-007` **Domain errors carry no HTTP, and one function maps them to a status.** Handlers and domain code throw named error classes (TSDESIGN-008) that hold no status code, and never an HTTP exception of a framework. One function at the HTTP edge turns a thrown error into a status for all endpoints; an endpoint does not catch a domain error itself. A failure that a handler returns as a union (TSDESIGN-009) gets its status at the HTTP edge too, in a lookup that covers every reason (TSDESIGN-010). **MUST**.
+- `NHTTP-008` **Domain errors carry no HTTP, and one function maps them to a status.** Handlers and domain code throw named error classes (TSDESIGN-008) that hold no status code, and never an HTTP exception of a framework. One function at the HTTP edge turns a thrown error into a status for all endpoints; an endpoint does not catch a domain error itself. A failure that a handler returns as a union (TSDESIGN-009) gets its status at the HTTP edge too, in a lookup that covers every reason (TSDESIGN-010). **MUST**.
   - Why: the same handler also runs from a queue job or a command-line script, where a 409 means nothing. One function keeps one status per kind of error, and the `Record` fails to compile when a kind has no status.
 
     ```ts
@@ -149,6 +165,10 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
     export class OrderAlreadyShipped extends DomainError {
       readonly kind = 'conflict';
+
+      constructor() {
+        super('The order has already shipped.');
+      }
     }
 
     const statusByKind: Record<ErrorKind, number> = {
@@ -162,8 +182,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Check: in part, Oxlint `typescript/only-throw-error` (type-aware) reports a thrown string or plain object. It does not see a status on an error class.
   - Source: Throw a Domain Exception, Not a Framework One https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one
-  - From: ORCH-024
-- `NHTTP-008` **Every error response has the same body.** The body is one type, declared once: `message`, plus `errors` with the messages per field when request input fails its schema. Failed request input answers 422, and a body that is not valid JSON answers 400; a webhook that the API receives is request input too. A response that the API fetched from a third party is not: when it fails its schema (NHTTP-004), that is an unexpected error (NHTTP-009). So the HTTP edge gives the 422 and the 400 where it reads the request, and the mapper of NHTTP-007 does not turn every thrown schema error into a 422. No endpoint writes its own error body, and no error is sent with a 2xx status. **MUST**.
+  - From: MD-032
+- `NHTTP-009` **Every error response has the same body.** The body is one type, declared once: `message`, plus `errors` with the messages per field when request input fails its schema. For a domain error, `message` is the error's own message. Failed request input answers 422, and a body that is not valid JSON answers 400; a webhook the API receives is request input too. A third-party response the API fetched is not: when it fails its schema (NHTTP-004), that is an unexpected error (NHTTP-010), so the mapper of NHTTP-008 does not turn every thrown schema error into a 422. An error that the server or framework raises, such as an unknown route or a body over the size limit, keeps its status and gets this body too. No endpoint writes its own error body, and no error is sent with a 2xx status. **MUST**.
   - Why: a client parses errors with one function, and a second shape needs a second one.
 
     ```ts
@@ -182,7 +202,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Source: RFC 9457: Problem Details for HTTP APIs https://www.rfc-editor.org/rfc/rfc9457
   - From: HTTP-021
-- `NHTTP-009` **An unexpected error is logged once at the HTTP edge and answers a generic 500.** An error that the mapper of NHTTP-007 does not know is logged there with its stack, and the client gets a fixed `message`: no text, stack, query or class name of the error. Code below the edge does not log an error and throw it again; swallowing it is PHP-056. **MUST**.
+- `NHTTP-010` **An unexpected error is logged once at the HTTP edge and answers a generic 500.** An error with no status under NHTTP-008 or NHTTP-009 is logged there with its stack, and the client gets a fixed `message`: no text, stack, query or class name of the error. Code below the edge does not log an error and throw it again; swallowing it is PHP-056. **MUST**.
   - Why: an error message can hold a table name, a file path or a query, and an error logged at each level shows as several failures.
 
     ```ts

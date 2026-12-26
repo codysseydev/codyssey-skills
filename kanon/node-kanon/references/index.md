@@ -91,11 +91,12 @@ One section per file. The rows come from the rule issues.
 | `NHTTP-002` | A breaking change to a published endpoint gets a new version | new |
 | `NHTTP-003` | Every request input is parsed once at the HTTP edge, with a schema | ORCH-025 |
 | `NHTTP-004` | Decoded data from outside is `unknown` until a schema has parsed it | INT-004 |
-| `NHTTP-005` | Input, output and persistence shapes are separate types | ORCH-020 |
-| `NHTTP-006` | One mapper per resource names every response field | HTTP-030 |
-| `NHTTP-007` | Domain errors carry no HTTP, and one function maps them to a status | ORCH-024 |
-| `NHTTP-008` | Every error response has the same body | HTTP-021 |
-| `NHTTP-009` | An unexpected error is logged once at the HTTP edge and answers a generic 500 | new |
+| `NHTTP-005` | A list endpoint has a default and a maximum page size | HTTP-036 |
+| `NHTTP-006` | Input, output and persistence shapes are separate types | ORCH-020 |
+| `NHTTP-007` | One mapper per resource names every response field | HTTP-030 |
+| `NHTTP-008` | Domain errors carry no HTTP, and one function maps them to a status | MD-032 |
+| `NHTTP-009` | Every error response has the same body | HTTP-021 |
+| `NHTTP-010` | An unexpected error is logged once at the HTTP edge and answers a generic 500 | new |
 
 ### `node-persistence.md`
 
