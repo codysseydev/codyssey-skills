@@ -41,6 +41,10 @@ checks:
     run: node kanon/scripts/catalog.mjs check --base origin/main
   - name: kanon-catalog-tests
     run: node --test kanon/scripts/catalog.test.mjs
+  - name: kanon-skills-check
+    run: node kanon/scripts/skills.mjs check
+  - name: kanon-skills-tests
+    run: node --test kanon/scripts/skills.test.mjs
   - name: kanon-pr-audit-tests
     run: node --test kanon/kanon-pr-audit/scripts/findings.test.mjs kanon/kanon-pr-audit/scripts/app-router.test.mjs
   - name: kanon-codebase-audit-tests
