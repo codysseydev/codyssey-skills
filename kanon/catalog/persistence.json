@@ -17,8 +17,12 @@
           "keyword": "MUST",
           "rule": "A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note.",
           "detect": {
+            "paths": [
+              "**/migrations/**",
+              "**/Migrations/**"
+            ],
             "signals": [
-              "down()",
+              "function down(",
               "extends Migration"
             ]
           },
@@ -162,11 +166,19 @@
             "read-model factories"
           ],
           "detect": {
+            "paths": [
+              "**/factories/**"
+            ],
             "signals": [
-              "final class",
+              "extends Factory",
               "definition(): array",
-              "->state(...)",
-              "extends Factory"
+              "function definition(",
+              "protected $model =",
+              "$this->state(",
+              "extends Model",
+              "extends Authenticatable",
+              "extends Pivot",
+              "Model\n"
             ]
           },
           "checks": [
