@@ -114,19 +114,55 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Node.js crypto.timingSafeEqual https://nodejs.org/api/crypto.html#cryptotimingsafeequala-b
   - From: new
 - `NSEC-009` **A password is stored with a slow, salted hash.** Use `argon2` or `scrypt` of `node:crypto` in the async form, with a new random salt per password, or a maintained argon2 package. The cost is at least the OWASP minimum, or another setting that its sheet accepts and Why lists. The minimum for `argon2id` is `memory: 19456` (in KiB), `passes: 2` and `parallelism: 1`. For `scrypt` it is `N: 2 ** 17`, `r: 8` and `p: 1`. bcrypt stays only where the stored hashes already use it, and PBKDF2 only where FIPS 140 is required, with that reason in a comment. A stored PIN or short code counts as a password, unless it expires and allows only a few attempts. Never `createHash` or `createHmac`. **MUST**.
-  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. Without options, `scrypt` runs below the minimum, with `N: 2 ** 14`, `r: 8` and `p: 1`. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB.
+  - Why: a fast hash is also fast for an attacker who has the table and tries one guess after the other (CWE-916). OWASP puts Argon2id first and scrypt second, and keeps bcrypt for legacy systems. Its sheet also accepts these settings. For `argon2id` with `parallelism: 1`, they are `memory` 47104 with 1 pass, 12288 with 3, 9216 with 4 and 7168 with 5. For `scrypt` with `r: 8`, they are `N` 2 ** 16 with `p` 2, 2 ** 15 with 3, 2 ** 14 with 5 and 2 ** 13 with 10. Most versions of bcrypt read only 72 bytes. Without options, `scrypt` runs below the minimum, with `N: 2 ** 14`, `r: 8` and `p: 1`. The code uses the OWASP minimum for scrypt. That cost needs 128 MiB per call, and Node throws unless `maxmem` is raised above its default of 32 MiB. The stored value carries the cost beside the salt and the key, so a later cost increase leaves older rows verifiable, and the verify step reads the cost back, compares with `timingSafeEqual` (NSEC-008) and returns `false` for a malformed value.
 
     ```ts
-    import { randomBytes, scrypt } from 'node:crypto';
+    import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
     import type { ScryptOptions } from 'node:crypto';
     import { promisify } from 'node:util';
 
     const derive = promisify<string, Buffer, number, ScryptOptions, Buffer>(scrypt);
-    const COST = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+    const KEY_LENGTH = 64;
+    const CURRENT = { N: 2 ** 17, r: 8, p: 1 };
 
-    export async function hashPassword(password: string): Promise<{ salt: Buffer; key: Buffer }> {
+    function maxmem(cost: { N: number; r: number }): number {
+      return 256 * cost.N * cost.r;
+    }
+
+    export async function hashPassword(password: string): Promise<string> {
       const salt = randomBytes(16);
-      return { salt, key: await derive(password, salt, 64, COST) };
+      const key = await derive(password, salt, KEY_LENGTH, { ...CURRENT, maxmem: maxmem(CURRENT) });
+      return [
+        'scrypt',
+        CURRENT.N,
+        CURRENT.r,
+        CURRENT.p,
+        salt.toString('base64'),
+        key.toString('base64'),
+      ].join('$');
+    }
+
+    export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+      const [scheme, n, r, p, salt, key] = stored.split('$');
+      const cost = { N: Number(n), r: Number(r), p: Number(p) };
+      const expected = Buffer.from(key ?? '', 'base64');
+      if (
+        scheme !== 'scrypt' ||
+        !Object.values(cost).every(Number.isSafeInteger) ||
+        salt === undefined ||
+        expected.length !== KEY_LENGTH
+      ) {
+        return false;
+      }
+      try {
+        const actual = await derive(password, Buffer.from(salt, 'base64'), KEY_LENGTH, {
+          ...cost,
+          maxmem: maxmem(cost),
+        });
+        return timingSafeEqual(actual, expected);
+      } catch {
+        return false;
+      }
     }
     ```
   - Source: OWASP Password Storage Cheat Sheet https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
