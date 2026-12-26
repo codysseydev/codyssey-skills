@@ -59,7 +59,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: NISO-007
 - `NESTMOD-003` **Another module's data comes from its facade or its events.** The Nest form of NISO-003 and NISO-004. `orders` does not register an entity of `billing` with `TypeOrmModule.forFeature` and does not call `getRepository` with it. This overrides item 12 of the upstream conventions (clash list in `SKILL.md`). **MUST**.
   - Why: `forFeature([Invoice])` in `OrdersModule` starts without an error and gives `orders` a repository that can write every column of the `invoices` table. The rules in the handlers of `billing` do not run for such a write.
-  - Check: guard row NISO-002 of `node-kanon` reports the import of the entity file, and the `forFeature` row in `guard-rows.md` reports the call.
+  - Check: guard row NISO-002 of `node-kanon` reports the import of the entity file, and guard row NESTPERS-002 in `guard-rows.md` reports the call.
   - Source: Modular Monolith: Draw and Enforce Module Boundaries https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries
   - From: NISO-004
 - `NESTMOD-004` **`AppModule` composes the app and owns no feature.** It is the counterpart of `src/app.ts` in NISO-011. Its `imports` hold the config module, the root modules of packages such as `TypeOrmModule.forRootAsync(...)` and the feature modules. Its `providers` hold only `APP_*` providers (NESTHTTP-002). It has no controller and exports nothing. **MUST**.

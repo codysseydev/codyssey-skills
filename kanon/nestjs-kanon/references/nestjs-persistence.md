@@ -94,7 +94,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 ## Transactions
 
 - `NESTPERS-006` **The unit of work wraps `DataSource.transaction()`.** The Nest form of NPERS-007 and NPERS-008. The handler injects the unit of work by its token, and the class behind it builds each repository from the `EntityManager` of the callback. `createQueryRunner()` is used only where the callback form cannot do the work, with `release()` in a `finally`. A repository that Nest injected is not used inside the callback. **MUST**.
-  - Why: an injected repository runs on another connection of the pool. When the transaction rolls back, what that repository wrote stays in the database. `transaction()` commits, rolls back and gives the connection back by itself, and a query runner without `release()` keeps its connection until the pool is empty.
+  - Why: an injected repository runs on another connection of the pool. When the transaction rolls back, what that repository wrote stays in the database. `transaction()` commits, rolls back and gives the connection back by itself, and a query runner without `release()` never gives its connection back, so the pool runs out.
 
     ```ts
     // src/modules/orders/order/orders-unit-of-work.ts
