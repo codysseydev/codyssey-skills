@@ -116,7 +116,7 @@ One section per file. The rows come from the rule issues.
 | `NTOOL-002` | Only syntax that Node can erase | new |
 | `NTOOL-003` | The package is an ES module | new |
 | `NTOOL-004` | Node runs the source | new |
-| `NTOOL-005` | A relative import ends in `.ts` | new |
+| `NTOOL-005` | A relative import names the file that exists, extension included | new |
 | `NTOOL-006` | `.oxlintrc.json` turns on every Oxlint rule the canon names | new |
 | `NTOOL-007` | Type-aware linting is on wherever Oxlint runs | new |
 | `NTOOL-008` | Prettier formats every file, and CI checks it | new |
