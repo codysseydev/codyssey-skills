@@ -30,7 +30,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: ISO-006
 - `NISO-005` **No import cycle in `src/` at run time.** A cycle that an `import type` closes is allowed, because `tsc` erases that import. To break a cycle inside one module, move the shared code into its own file. Between modules, export it from `contracts.ts` as well, or replace one direction with an event (NISO-003). **MUST**.
   - Why: with ES modules a cycle can stop the app at startup with `ReferenceError: Cannot access 'OrderPlaced' before initialization`. It depends on which file loads first, so a new import in an unrelated file can start the crash.
-  - Check: Oxlint `import/no-cycle`, with `import` in the `plugins` list. The rule is off by default, and without the plugin it does nothing and prints no warning. The config is in the Import cycles section of `guard-rows.md`.
+  - Check: Oxlint `import/no-cycle`, with `import` in the `plugins` list. The rule is off by default, and without the plugin it does nothing and prints no warning. The config is in `node-tooling.md`, under "Config to copy".
   - Source: Oxlint, import/no-cycle https://oxc.rs/docs/guide/usage/linter/rules/import/no-cycle
   - From: new
 - `NISO-006` **The guard test enforces the boundary and lists every exception.** This is the Node form of PHP-073. `test/architectureRules.test.ts` holds the rows of `guard-rows.md` and runs with the test suite, in CI too. A permitted import is an allowlist entry of its row with a reason, as TSTEST-004 asks. **MUST**.

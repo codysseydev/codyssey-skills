@@ -56,7 +56,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Lint and format
 
-- `NTOOL-006` **`.oxlintrc.json` turns on every Oxlint rule the canon names.** `oxlint --print-config` lists every Oxlint rule that a `Check:` line or `guard-rows.md` names, in this pack or in `typescript-kanon`, as `deny`, with the options and overrides given there. The `correctness` category is an error, and any other rule, and any rule with an option, goes under `rules`. `plugins` lists `typescript`, `unicorn`, `oxc`, `import`, `node` and `vitest`, because the list replaces Oxlint's default. `options.denyWarnings` makes a warning fail the run (TSTOOL-002). A rule that its own `Check:` line calls not enough, such as `node/no-process-env` in NISO-014, is exempt: the row is the check, and the rule would also report `src/config/`. ESLint is not installed. **MUST**.
+- `NTOOL-006` **`.oxlintrc.json` turns on every Oxlint rule the canon names.** `oxlint --print-config` lists every Oxlint rule that a `Check:` line or `guard-rows.md` names, in this pack or in `typescript-kanon`, as `deny`, with the options and overrides given there. The `correctness` category is an error, and any other rule, and any rule with an option, goes under `rules`. `plugins` lists `typescript`, `unicorn`, `oxc`, `import`, `node` and `vitest`, because the list replaces Oxlint's default. `options.denyWarnings` makes a warning fail the run (TSTOOL-002). A rule that a `Check:` line names only to say that it is not used or not enough, such as `no-await-in-loop` in NPERS-003 or `node/no-process-env` in NISO-014, is exempt: the rule would also report loops or files that the pack allows. ESLint is not installed. **MUST**.
   - Why: Oxlint skips a rule whose plugin is not listed and prints nothing. With `unicorn` missing, `unicorn/no-array-sort` under `rules` lets `return names.sort()` pass with exit 0.
   - Check: no gate checks this. Review compares the output of `oxlint --print-config`. A rule whose plugin is missing is absent, and a type-aware rule is listed even when `typeAware` is off.
   - Source: Oxlint, Plugins https://oxc.rs/docs/guide/usage/linter/plugins.html
@@ -258,7 +258,7 @@ The fields of `package.json`:
 }
 ```
 
-`test/start.test.ts`, the start test of NTOOL-011. It needs `src/main.ts` to read `PORT` and to stop on SIGTERM as NREL-011 says. Without a SIGTERM listener, Node ends the child with the signal and the exit code is `null`, so the test fails:
+`test/start.test.ts`, the start test of NTOOL-011. It needs `src/main.ts` to read `PORT` and to stop on SIGTERM as NREL-011 says. An app that needs more variables to start, such as a database URL, gets them in the `env` of the test as well. When the app never answers or never stops, the test fails after 20 seconds, and `onTestFinished` kills the child so that `vitest run` can exit. Without a SIGTERM listener, Node ends the child with the signal and the exit code is `null`, so the test fails:
 
 ```ts
 import { spawn } from 'node:child_process';
@@ -266,7 +266,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 
 async function freePort(): Promise<number> {
   const probe = createServer().listen(0);
@@ -283,6 +283,9 @@ it('starts with Node, answers and stops on SIGTERM', { timeout: 20_000 }, async 
     cwd: join(import.meta.dirname, '..'),
     env: { ...process.env, PORT: String(port) },
     stdio: 'inherit',
+  });
+  onTestFinished(() => {
+    app.kill('SIGKILL');
   });
   const exited = new Promise<number | null>((resolve) => {
     app.once('exit', (code) => resolve(code));
