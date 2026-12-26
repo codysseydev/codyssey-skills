@@ -472,7 +472,7 @@ Misses: a package that is not in `DATABASE_PACKAGES`, such as the drivers `mssql
 
 ## Persistence files are imported by the wiring only
 
-NPERS-002 in `node-persistence.md`: what the ORM returns stays in `persistence/`. A file outside the folder imports nothing from it, types included, because an imported entity or row type is how the ORM leaks. The file that wires the app is exempt: it builds the repositories and passes them to the handlers. The row lists both `src/app.ts` and `src/main.ts` until #276 settles which one wires the app. Then the other is removed. The entry file of a second process, such as `src/worker.ts`, calls the wiring file and is not exempt. A persistence file may import another one. The `index.ts` of a module is not exempt, so a module cannot export its entities.
+NPERS-002 in `node-persistence.md`: what the ORM returns stays in `persistence/`. A file outside the folder imports nothing from it, types included, because an imported entity or row type is how the ORM leaks. The file that wires the app is exempt: it builds the repositories and passes them to the handlers. The row exempts `src/app.ts`, the composition root of NISO-011. A start file such as `src/main.ts` or `src/worker.ts` calls `buildApp` and is not exempt. A persistence file may import another one. The `index.ts` of a module is not exempt, so a module cannot export its entities.
 
 In a Nest app the module files do the wiring: they list the repositories as providers. The row exempts `src/app.module.ts` and a `*.module.*` file at the root of a module. The `.module` suffix is provisional until #283.
 
@@ -485,7 +485,6 @@ guardRow({
   except: [
     ...PERSISTENCE_FILES,
     'src/app.ts',
-    'src/main.ts',
     'src/app.module.ts',
     'src/modules/*/*.module.*',
   ],
