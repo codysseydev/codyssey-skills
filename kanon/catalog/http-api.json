@@ -120,7 +120,8 @@
               "Route::model(",
               "Route::bind(",
               "getRouteKeyName(",
-              "resolveRouteBinding("
+              "resolveRouteBinding(",
+              "function mount("
             ]
           },
           "checks": [
@@ -411,9 +412,25 @@
           "rule": "Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit format) and read with `$request->date()`, never the loose `date` rule.",
           "detect": {
             "signals": [
-              "date_format:Y-m-d",
-              "$request->date()",
-              "date"
+              "date_format:",
+              "'date|",
+              "\"date|",
+              "|date'",
+              "|date\"",
+              "|date|",
+              "Rule::date(",
+              "$request->date(",
+              "$this->date(",
+              "::parse($request",
+              "createFromFormat(",
+              "['date'",
+              ", 'date'",
+              "        'date',",
+              "[\"date\"",
+              ", \"date\"",
+              "=> 'date'",
+              "=> \"date\"",
+              "Validate('date'"
             ]
           },
           "sources": [
@@ -434,9 +451,35 @@
           "rule": "Client-chosen sort and filter columns **MUST** be validated with `Rule::enum()` and mapped to columns you chose to expose; raw input never reaches `orderBy()` or `where()` as a column name.",
           "detect": {
             "signals": [
-              "Rule::enum()",
-              "orderBy()",
-              "where()"
+              "Rule::enum(",
+              "orderBy($",
+              "orderByDesc($",
+              "orderByRaw(",
+              "where($",
+              "orWhere($",
+              "whereIn($",
+              "whereNull($",
+              "whereNotNull($",
+              "whereBetween($",
+              "whereDate($",
+              "whereColumn($",
+              "where([",
+              "whereRaw($",
+              "whereRaw(\"",
+              "whereRaw(\n",
+              "latest($",
+              "oldest($",
+              "reorder($",
+              "orderBy(\n",
+              "where(\n",
+              "orderBy(\"",
+              "where(\"",
+              "orderBy(request",
+              "allowedSorts(",
+              "allowedFilters(",
+              "'sort'",
+              "sort_by",
+              "'order_by'"
             ]
           },
           "sources": [
@@ -516,9 +559,29 @@
           "why": "Models are unguarded (see `models-domain.md`), so every validated key would become a column write.",
           "detect": {
             "signals": [
-              "validated()",
-              "create()",
-              "update()"
+              "validated(",
+              "create($",
+              "update($",
+              "fill($",
+              "forceFill($",
+              "forceCreate($",
+              "updateOrCreate($",
+              "firstOrCreate($",
+              "updateOrInsert($",
+              "insert($",
+              "upsert($",
+              "create([...$",
+              "update([...$",
+              "fill([...$",
+              "create([\n            ...$",
+              "update([\n            ...$",
+              "create(\n",
+              "update(\n",
+              "fill(\n",
+              "create(array_merge",
+              "update(array_merge",
+              "create(Arr::",
+              "update(Arr::"
             ]
           },
           "checks": [
@@ -742,11 +805,16 @@
           "rule": "Keys **MUST** be snake_case; a single object is wrapped in `data`; collections add `meta` and `links`; errors are a bare `message` (plus `errors` for validation) with no `data` wrapper.",
           "detect": {
             "signals": [
-              "data",
-              "meta",
-              "links",
-              "message",
-              "errors"
+              "JsonResource",
+              "ResourceCollection",
+              "response(",
+              "Response::json(",
+              "JsonResponse",
+              "toResponse(",
+              "jsonSerialize(",
+              "->additional(",
+              "$exceptions->render(",
+              "$exceptions->respond("
             ]
           },
           "status": "active"
@@ -865,7 +933,11 @@
           "why": "a documented shape that lies is worse than none",
           "detect": {
             "signals": [
-              "#[Response]"
+              "Scribe\\Attributes\\Response",
+              "#[Response(",
+              "#[ResponseFromApiResource(",
+              "#[ResponseFromFile(",
+              "@response"
             ]
           },
           "sources": [
@@ -883,7 +955,11 @@
           "rule": "Every route parameter **MUST** have a matching `#[UrlParam]`.",
           "detect": {
             "signals": [
-              "#[UrlParam]"
+              "#[UrlParam(",
+              "#[Endpoint(",
+              "Scribe\\Attributes\\UrlParam",
+              "@urlParam",
+              "$request->route("
             ]
           },
           "sources": [
@@ -973,11 +1049,13 @@
               "**/*Webhook*Listener.php",
               "**/*Webhook*Processor.php",
               "**/*Webhook*Profile.php",
-              "**/*Webhook*Config.php"
+              "**/*Webhook*Config.php",
+              "**/*Webhook*Call.php",
+              "**/*Webhook.php"
             ],
             "signals": [
               "markProcessed()",
-              "markFailed($error)"
+              "markFailed("
             ]
           },
           "sources": [
