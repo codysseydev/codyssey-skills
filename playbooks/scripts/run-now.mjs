@@ -58,7 +58,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  FACTORY_LABELS, UsageError, byPickUpOrder, cmdClaim, cmdRelease, ensureLabels, evaluateIssue, inspectLock, lockName, locksDir, makeDeps, makeGh, withPriority,
+  FACTORY_LABELS, UsageError, byPickUpOrder, cmdClaim, cmdRelease, ensureLabels, evaluateIssue, inspectLock, lockName, locksDir, makeDeps, makeGh, readDeadDepNotice, withPriority,
 } from './pick-up.mjs';
 import { findLimitStop } from './usage-limit.mjs';
 import { buildLanes, laneForRepo, liveLaneLock, readProjectsConfig } from './lanes.mjs';
@@ -414,6 +414,8 @@ function evaluateRows(d, rows) {
     result: evaluateIssue(r.issue, r.repo, {
       hasLock: existsSync(join(d.stateDir, 'locks', lockName(r.repo, r.issue.number))),
       depState,
+      // A dead dependency the owner answered no longer blocks; an unanswered one is dropped.
+      deadDepNotice: (issue, refs) => readDeadDepNotice(d.gh, r.repo, issue.number, refs),
     }),
   }));
 }

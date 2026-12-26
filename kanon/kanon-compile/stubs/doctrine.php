@@ -8,6 +8,7 @@
 // Doctrine\DBAL Connection   SYM-027 (beginTransaction, commit).
 // Doctrine\ORM\EntityRepository, Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository   SYM-059 (find), SYM-096 (findAll).
 // Doctrine\ORM\Mapping OneToMany, ManyToOne, OneToOne, ManyToMany   SYM-098 (fetch: 'EAGER').
+// Doctrine\Persistence ObjectManager   SYM-027 (flush), SYM-111 (persist).
 // Doctrine\Persistence ObjectManager, ObjectRepository and Doctrine\Common\Collections\Selectable are the real parents.
 
 namespace Doctrine\Common\Collections {

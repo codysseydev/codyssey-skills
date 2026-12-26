@@ -1,0 +1,39 @@
+{
+  "family": "vue-routing",
+  "title": "Vue routing",
+  "paths": [
+    "**/router/**",
+    "**/*.vue"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Vue Router: the route table, navigation guards, lazy routes, links and navigation.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Route table",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Navigation guards",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Lazy routes",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Links and navigation",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}
