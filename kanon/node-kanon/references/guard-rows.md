@@ -23,7 +23,9 @@ A row also fails when:
 
 ## Rule ids
 
-The rules that these rows check are not written yet. Each `id` is a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail.
+The `id` of a row is the id of the rule that the row checks. The `NARCH` rules are in `node-architecture.md` and the `NISO` rules are in `node-isolation.md`.
+
+A row whose rule is not written yet has a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail.
 
 ## The helper
 
@@ -128,22 +130,101 @@ These limits hold for every row:
 
 - The reader can lose its place after a quote or a backtick in a regex literal (`/"/g`), after `//` or `/*` in a character class (`/[/*]/`), and after an apostrophe, `//` or `/*` in JSX text or in a template nested in another template. Code after it can be missed, and a comment or a string after it can be reported as code. Reword the comment or split the expression. Do not add an allowlist entry for it.
 - A specifier that is not one literal is not seen: `import(path)` and `import('./a/' + name)`. Neither is a `require` made by `createRequire` under another name or called at once.
+- The rows that read every specifier (NISO-002, NISO-007, NISO-009 and NARCH-011) do not see a specifier with a space in it. They also miss an import that follows a string ending in `from` or `import` with no space between them: `log('comes from',import('./x.js'))`. Prettier adds that space.
+- The import rows do not see `import.meta.resolve('...')` or `new Worker(new URL('...', import.meta.url))`.
 - A folder or file whose name starts with a dot is not scanned.
 
-## A module is imported through its public entry
+## A slice has one handler
 
-A module has two public files at its root. `index.ts` exports what other modules call: the facades, and in a Nest app the module class. `contracts.ts` exports the event classes, error classes, enums, types and any other class that another module names while its files load. A file loads when Node first runs it, so a class named in a decorator argument, in `extends` or in top-level code must be ready by then. `contracts.ts` and the files it exports from import no `index`, facade or module file.
-
-Why two files: this pack uses ES modules. With one public file, a `billing` listener that imports an event of `orders`, while `orders` calls `billing`, makes the two `index` files import each other. Node can then stop at startup with `ReferenceError: Cannot access 'OrderPlaced' before initialization`.
-
-A file that imports from another module names its `index` file, its folder, or its `contracts` file. The row scans all of `src/` except the entry point, so a re-export through `src/shared/` is a violation too. The allowlist is the list of allowed pairs: its key is `orders -> billing`, or `src/shared/money.ts -> billing` for a file outside `src/modules/`. The id comes from #276.
+Every slice has exactly one handler (NARCH-001). A folder under `src/modules/` that holds an entry file (`*.http.*`, `*.consumer.*`, `*.cli.*`, or `*.controller.*` in a Nest app) or a handler file (`*.handler.*`) holds exactly one handler file. A listener is not judged, because a Nest app may keep several beside one use case. The key is the folder, so a folder with two handlers prints two lines and needs one entry.
 
 ```ts
 guardRow({
-  id: 'NISO-xxx-public-entry',
+  id: 'NARCH-001',
   files: SOURCE,
-  except: ['src/main.ts'],
-  pattern: importOf('[^\'"`]+'),
+  pattern: /^/,
+  judge: (_match, file) => {
+    if (!/^src\/modules\/.+\.(?:http|consumer|cli|controller|handler)\.\w+$/.test(file))
+      return null;
+    const folder = posix.dirname(file);
+    const handlers = globSync('*', { cwd: join(ROOT, folder) }).filter((name) =>
+      /\.handler\.\w+$/.test(name),
+    );
+    return handlers.length === 1 ? null : folder;
+  },
+  allowlist: [],
+  fix: 'Give each use case its own folder with its entry file and one handler file.',
+});
+```
+
+Misses: a slice without tests or without a schema. A slice whose only entry is a listener and that has no handler. Two handler classes in one file. A handler or an entry in a file with another name. It also reports an entry file at the module root that serves several slices, and a second class in a file named `*.handler.*`, such as a Nest event handler next to the handler of the use case. The same goes for an outbound adapter named `*.http.*` in a concept folder: name it for the outside system (NARCH-002).
+
+## Folders have business names
+
+Below the module root no folder is named after a file type or a layer (NARCH-002). The module name itself is not judged, and neither is a folder inside `tests/`. The key is the folder, so one entry covers every file in it.
+
+```ts
+const TYPE_FOLDERS = [
+  'commands',
+  'common',
+  'constants',
+  'consumers',
+  'controllers',
+  'dtos?',
+  'enums',
+  'errors',
+  'events',
+  'exceptions',
+  'handlers',
+  'helpers',
+  'infrastructure',
+  'interfaces',
+  'lib',
+  'listeners',
+  'mappers',
+  'middlewares?',
+  'models',
+  'presentation',
+  'queries',
+  'routes',
+  'schemas',
+  'services',
+  'types',
+  'use-cases',
+  'utils?',
+  'validators',
+];
+
+guardRow({
+  id: 'NARCH-002',
+  files: SOURCE,
+  pattern: /^/,
+  judge: (_match, file) =>
+    new RegExp(
+      `^src/modules/[^/]+/(?:(?!tests/)[^/]+/)*?(?:${TYPE_FOLDERS.join('|')})(?=/)`,
+      'i',
+    ).exec(file)?.[0] ?? null,
+  allowlist: [],
+  fix: 'Move each file to the slice that uses it, or to a folder named for the domain concept.',
+});
+```
+
+Misses: a type name that is not in the list, such as `repositories` or `entities`, which the persistence rules (#278) settle. A singular name such as `service` or `event`, because it can be a business word. `application`, `domain` and `jobs` for the same reason. It also reports a name that is a business word in this module, such as `events` in a ticket shop, `presentation` or `infrastructure`: add an allowlist entry.
+
+## A module is imported through its public entry
+
+A module has two public files at its root (NISO-002). `index.ts` exports what other modules call: the facades, and in a Nest app the module class (NISO-007). `contracts.ts` exports the event classes, error classes, enums, types and any other class that another module names while its files load. A file loads when Node first runs it, so a class named in a decorator argument, in `extends` or in top-level code must be ready by then.
+
+Why two files: this pack uses ES modules. With one public file, a `billing` listener that imports an event of `orders`, while `orders` calls `billing`, makes the two `index` files import each other. Node can then stop at startup with `ReferenceError: Cannot access 'OrderPlaced' before initialization`.
+
+A file that imports from another module names its `index` file, its folder, or its `contracts` file. The row scans all of `src/` except the composition root `src/app.ts`, so a re-export through `src/shared/` is a violation too. The allowlist is the list of allowed pairs: its key is `orders -> billing`, or `src/shared/money.ts -> billing` for a file outside `src/modules/`.
+
+```ts
+guardRow({
+  id: 'NISO-002',
+  files: SOURCE,
+  except: ['src/app.ts'],
+  pattern: importOf('[^\'"`\\s]+'),
   judge: (match, file) => {
     const target = moduleOf(match.groups?.specifier ?? '', file);
     const importer = moduleOf(file, file)?.module ?? file;
@@ -157,17 +238,42 @@ guardRow({
 });
 ```
 
-Misses: a load-time class, such as an event or error class, that `index.ts` exports: the import is allowed and the cycle comes back. A path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/main.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
+Misses: a path alias that points straight at a module (`#billing/charge/x.js`), because the path holds no `modules/` segment. `vi.mock`, `vi.doMock` and `vi.importActual` with a string, though `vi.mock(import('...'))` is caught. Imports in `src/app.ts` and in `test/`, which the row does not scan. It also reports an npm package with a `modules/<name>/` folder in the specifier.
+
+## The index file exports facades only
+
+`src/modules/<module>/index.ts` exports the facades of the module, and in a Nest app the module class (NISO-007). Every specifier in the file points at a `*.facade` or `*.module` file at the root of the same module, and the file declares nothing itself. The key is the file path. The row reads every source file and judges the path, because a project whose modules do not call each other has no index file.
+
+```ts
+const DECLARATION =
+  /^[ \t]*(?:export\s+default\b|(?:export\s+)?(?:declare\s+)?(?:(?:abstract\s+|async\s+)?(?:class|function|const|let|var|enum|interface|namespace)\b|type\s+[\w$]+\s*[=<]))/;
+
+guardRow({
+  id: 'NISO-007',
+  files: SOURCE,
+  pattern: new RegExp(`${importOf('[^\'"`\\s]+').source}|${DECLARATION.source}`, 'm'),
+  judge: (match, file) => {
+    if (!/^src\/modules\/[^/]+\/index\.\w+$/.test(file)) return null;
+    const target = moduleOf(match.groups?.specifier ?? '', file);
+    const own = target !== null && target.module === moduleOf(file, file)?.module;
+    return own && /^[^/]+\.(?:facade|module)(?:\.\w+)?$/.test(target.inside) ? null : file;
+  },
+  allowlist: [],
+  fix: 'Export only the facade, and in a Nest app the module class. Export an event, an error, an enum or a type from contracts.ts.',
+});
+```
+
+Misses: anything else that a facade or module file exports, such as an event class declared in it, also through `export *`. A facade that returns a domain object (NISO-008).
 
 ## The contracts file imports no entry file
 
-`contracts.ts` and the files it exports from import no `index`, facade or module file. Only files named `src/modules/<module>/contracts.<ext>` are judged, and the row reports an import of the `index` file at the module root (also written as the module folder or `.`), and of a file named `*.facade.*` or `*.module.*` at any depth. The key is the file path. The `.facade` and `.module` suffixes are provisional: no node rule fixes them yet. The row reads every source file and judges the path, because `files: ['src/modules/*/contracts.*']` would fail with "scans no file" in a project that has no contracts file. The id comes from #276.
+`contracts.ts` imports no `index`, facade or module file. Neither do the files it exports from, except with `import type`, which is erased. This is NISO-009. Only files named `src/modules/<module>/contracts.<ext>` are judged, and the row reports an import of the `index` file at the module root (also written as the module folder or `.`), and of a file named `*.facade.*` or `*.module.*` at any depth. The key is the file path. NISO-007 fixes the `.facade` suffix. The `.module` suffix is provisional until #283 writes the Nest module rules. The row reads every source file and judges the path, because `files: ['src/modules/*/contracts.*']` would fail with "scans no file" in a project that has no contracts file.
 
 ```ts
 guardRow({
-  id: 'NISO-xxx-contracts-imports',
+  id: 'NISO-009',
   files: SOURCE,
-  pattern: importOf('[^\'"`]+'),
+  pattern: importOf('[^\'"`\\s]+'),
   judge: (match, file) => {
     if (!/^src\/modules\/[^/]+\/contracts\.\w+$/.test(file)) return null;
     const target = moduleOf(match.groups?.specifier ?? '', file);
@@ -180,11 +286,31 @@ guardRow({
 });
 ```
 
-Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A path alias that points straight at a module (`#billing/index.js`).
+Misses: an event file behind `contracts.ts` that imports an `index` file, because only `contracts.ts` itself is read. `import/no-cycle` reports it when it closes a cycle (see the next section). A class or an enum declared in `contracts.ts` instead of its own file. A path alias that points straight at a module (`#billing/index.js`).
+
+## Shared code imports no module
+
+A file in `src/shared/` or `src/config/` imports nothing from `src/modules/` (NARCH-011). The public entry row allows an import of a module's `index` or `contracts` file there, so this row reports it. The key is the file path. The row reads every source file and judges the path, because a small project may have neither folder.
+
+```ts
+guardRow({
+  id: 'NARCH-011',
+  files: SOURCE,
+  pattern: importOf('[^\'"`\\s]+'),
+  judge: (match, file) =>
+    /^src\/(?:shared|config)\//.test(file) && moduleOf(match.groups?.specifier ?? '', file) !== null
+      ? file
+      : null,
+  allowlist: [],
+  fix: 'Move the code into the module it belongs to, or pass the value in from src/app.ts.',
+});
+```
+
+Misses: a path alias that points straight at a module (`#billing/index.js`). A domain concept in `src/shared/` that imports nothing. It also reports a specifier with a `modules/<name>` folder that is not under `src/modules/`, such as an npm package.
 
 ## Import cycles
 
-A row judges one import at a time, and a cycle only shows in the graph of all imports. The rows above can all pass on an app that stops at startup because of a cycle. The project turns on Oxlint `import/no-cycle`. It also reports a cycle that happens to start today, because the order of the imports decides whether Node crashes. When it reports a cycle, move the class that closes it into its own file, export it from the owning module's `contracts.ts` and import it from there. If two modules need each other's facades, publish an event instead. Oxlint leaves the rule off by default. Add `import` to the `plugins` list of `.oxlintrc.json` and turn the rule on. The `plugins` list replaces the default one, so keep the plugins you already have (Oxlint turns on `typescript`, `unicorn` and `oxc` by default). Naming the rule without the `import` plugin does nothing and prints no warning:
+A row judges one import at a time, and a cycle only shows in the graph of all imports. The rows above can all pass on an app that stops at startup because of a cycle. NISO-005 forbids every import cycle at run time, and the project turns on Oxlint `import/no-cycle` to find one. It also reports a cycle that happens to start today, because the order of the imports decides whether Node crashes. It skips a cycle that an `import type` closes, which NISO-005 allows, since `tsc` erases that import. When it reports a cycle inside one module, move the shared code into its own file. Between modules, export it from the owning module's `contracts.ts` as well and import it from there. If two modules need each other's facades, publish an event instead. Oxlint leaves the rule off by default. Add `import` to the `plugins` list of `.oxlintrc.json` and turn the rule on. The `plugins` list replaces the default one, so keep the plugins you already have (Oxlint turns on `typescript`, `unicorn` and `oxc` by default). Naming the rule without the `import` plugin does nothing and prints no warning:
 
 ```json
 {
@@ -193,11 +319,101 @@ A row judges one import at a time, and a cycle only shows in the graph of all im
 }
 ```
 
-Misses: with `verbatimModuleSyntax` on, `import { type X } from '../orders/index.js'` still loads the file, because tsc emits `import {} from '../orders/index.js'`. The rule skips it by default (its option `ignoreTypes` is `true`), so a cycle made of it goes unreported. `export { type X } from` is the same: tsc emits `export {} from`. Write `import type { X }`, as TSTOOL-011 in `typescript-kanon` asks, which tsc erases. Oxlint `typescript/no-import-type-side-effects` is off by default. When it is on it reports `import { type X }`, but not `export { type X } from`. A cycle through `import { type X, Y }` is reported, since `Y` is a value.
+Misses: with `verbatimModuleSyntax` on, `import { type X } from '../orders/index.js'` still loads the file, because tsc emits `import {} from '../orders/index.js'`. The rule skips it by default (its option `ignoreTypes` is `true`), so a cycle made of it goes unreported. `export { type X } from` is the same: tsc emits `export {} from`. Write `import type { X }`, as TSTOOL-011 in `typescript-kanon` asks, which tsc erases. Oxlint `typescript/no-import-type-side-effects` is off by default. When it is on it reports `import { type X }`, but not `export { type X } from`. A cycle through `import { type X, Y }` is reported, since `Y` is a value. The draft rule NISO-015 closes this gap with that lint rule and a row for the re-export.
+
+## A type-only re-export is erased
+
+This row belongs to NISO-015, a draft that the owner has not approved. If the owner rejects the rule, delete this section.
+
+`export { type X } from './x.js'` still loads `x.js`, because tsc keeps `export {} from './x.js'`. The row reports a re-export in which every name has an inline `type`. Oxlint `typescript/no-import-type-side-effects` reports the same form of an import, and the project turns it on: `"typescript/no-import-type-side-effects": "error"`.
+
+```ts
+const INLINE_TYPE = /type\s+[\w$]+(?:\s+as\s+[\w$]+)?/.source;
+
+guardRow({
+  id: 'NISO-015',
+  files: SOURCE,
+  pattern: new RegExp(
+    String.raw`\bexport\s*\{\s*${INLINE_TYPE}(?:\s*,\s*${INLINE_TYPE})*\s*(?:,\s*)?\}\s*from\b`,
+  ),
+  allowlist: [],
+  fix: 'Write export type { X } from, which tsc erases.',
+});
+```
+
+Misses: `export {} from './x.js'` and a bare `import './x.js'`, which load the file on purpose. A name written as a string, as in `export { type X as 'x' }`.
+
+## No service location
+
+A class gets its dependencies through its constructor and does not look them up (NISO-012). The row reports a `.get(`, `.getAsync(`, `.resolve(`, `.resolveAsync(` or `.make(` call on a name that ends in `container`, `injector`, `locator` or `moduleRef`, in any case. It also reports an assignment to a property of `globalThis`. Tests are exempt, since a test may replace a global and restore it (TSTEST-005).
+
+```ts
+const LOOKUP =
+  /\b[\w$]*(?:container|injector|locator|moduleRef)(?:\s*\(\s*\))?\s*[?!]?\s*\.\s*(?:get|getAsync|resolve|resolveAsync|make)\s*[(<]/;
+const GLOBAL_WRITE =
+  /(?<!\btypeof\s)\bglobalThis\b(?:\s+as\s+[^()]{1,200}\))?(?:\s*\??\.\s*[\w$]+|\s*\[[^\]]{1,200}\])+\s*(?:\?\?|\|\||&&|[-+*/])?=(?![=>])/;
+
+guardRow({
+  id: 'NISO-012',
+  files: SOURCE,
+  except: ['src/**/tests/**', 'src/**/*.{test,spec}.*'],
+  pattern: new RegExp(`${LOOKUP.source}|${GLOBAL_WRITE.source}`, 'i'),
+  allowlist: [],
+  fix: 'Take the dependency in the constructor and pass it in from src/app.ts.',
+});
+```
+
+Misses: a container under another name, such as `app.get(Orders)` or `const c = container`. A lookup through brackets, `container['get'](Orders)`, and one through a destructured `get`. A class that takes the container as an argument and does not call it. A read of a `globalThis` property, `Object.assign(globalThis, { db })`, `globalThis.count++` and a write through `global`. It also reports a business object with such a name, such as `cargoContainer.get(id)`.
+
+## No shared instance at module level
+
+The top level of a file holds no shared instance and no value that changes (NISO-013). The row reports a static `getInstance`, a `let` or `var`, an empty `new Map()`, `new Set()`, `new WeakMap()` or `new WeakSet()`, and a `new` of a class whose name ends in one of the names in `SHARED_CLASSES`. Top level means that the line starts at column 0, which is how Prettier prints it. Tests are exempt, because a test file often has a `let` that `beforeEach` fills. A start file needs no `let` for the shutdown: `process.once('SIGTERM', ...)` runs once, and NREL-011 says what its handler does. The row also reports a queue or a client that a start file creates itself: take it from the app that `buildApp` returns.
+
+```ts
+const SHARED_CLASSES = [
+  'Pool',
+  'Client',
+  'Connection',
+  'DataSource',
+  'Repository',
+  'Service',
+  'Handler',
+  'Facade',
+  'Gateway',
+  'Publisher',
+  'Logger',
+  'Cache',
+  'Emitter',
+  'Queue',
+];
+const TOP_LEVEL_CONST = /^(?:export\s+)?const\s+[\w$]+\s*(?::(?:=>|[^=;]){1,300})?=\s*/.source;
+const TYPE_ARGUMENTS = /(?:<(?:[^;()]|\([^()]{0,200}\)\s*=>){1,300}?>)?/.source;
+
+guardRow({
+  id: 'NISO-013',
+  files: SOURCE,
+  except: ['src/**/tests/**', 'src/**/*.{test,spec}.*'],
+  pattern: new RegExp(
+    [
+      String.raw`\bstatic\s+(?:\w+\s+){0,3}getInstance\b`,
+      String.raw`^(?:export\s+)?(?:let|var)\s`,
+      String.raw`${TOP_LEVEL_CONST}new\s+(?:Map|Set|WeakMap|WeakSet)\s*${TYPE_ARGUMENTS}\s*\(\s*\)`,
+      String.raw`(?:${TOP_LEVEL_CONST}|^export\s+default\s+|^)(?:await\s+)?new\s+[\w$.]*(?:${SHARED_CLASSES.join('|')})\b`,
+    ].join('|'),
+    'm',
+  ),
+  allowlist: [],
+  fix: 'Build the instance in buildApp in src/app.ts and pass it to the constructor of each class that uses it.',
+});
+```
+
+A lookup set that never changes passes when it is filled where it is declared: `const PAID: ReadonlySet<OrderStatus> = new Set([OrderStatus.Placed])`.
+
+Misses: an instance from a function, `export const db = createPool()` or `drizzle(url)`. A class with another name, such as `new Mailer()` or `new Kysely()`. An empty array or object that code changes later, a filled `Map` or `Set` that code changes later, and a static field that holds state. A field that `handle` sets on a shared handler, such as `this.user = command.user`. An instance inside another expression, `export const db = wrap(new Pool())`. It also reports a line at column 0 inside a template literal, and the exported `new DataSource()` that the TypeORM CLI reads: add an allowlist entry for that file.
 
 ## The environment is read in the config module
 
-`process.env` is read only under `src/config/`. Tests are exempt, since TSTEST-005 lets a test set a variable and restore it. The id comes from #276.
+`process.env` is read only under `src/config/` (NISO-014). Tests are exempt, since TSTEST-005 lets a test set a variable and restore it. Oxlint `node/no-process-env` does not replace this row: it misses `const { env } = process` and `import { env } from 'node:process'`.
 
 ```ts
 const ENV_READ = /\bprocess\s*!?(?:\s*\??\.\s*env\b|\s*(?:\?\.\s*)?\[\s*['"`]env['"`])/;
@@ -205,7 +421,7 @@ const ENV_DESTRUCTURED =
   /\{(?:[^{}]|\{[^{}]*\}){0,200}\benv\b(?:[^{}]|\{[^{}]*\}){0,200}\}\s*(?:=|from)\s*(?:(?:await\s+import|require)\s*\(\s*)?['"]?(?:node:|globalThis\.)?process\b(?!-)/;
 
 guardRow({
-  id: 'NISO-xxx-process-env',
+  id: 'NISO-014',
   files: SOURCE,
   except: ['src/config/**', 'src/**/tests/**', 'src/**/*.{test,spec}.*'],
   pattern: new RegExp(`${ENV_READ.source}|${ENV_DESTRUCTURED.source}`),
@@ -214,7 +430,7 @@ guardRow({
 });
 ```
 
-Misses: a read through another name, after `const p = process` or `import p from 'node:process'`. `Reflect.get(process, 'env')`, `process[name]` and `(process as NodeJS.Process).env`. `const { env }: NodeJS.Process = process`, and a destructuring with more than 200 characters on one side of `env`. It also reports the words `process.env` in the text of a template literal, and a test helper that is neither in `tests/` nor named `*.test.*` or `*.spec.*`.
+Misses: a module that imports `readConfig` and calls it. A read through another name, after `const p = process` or `import p from 'node:process'`. `Reflect.get(process, 'env')`, `process[name]` and `(process as NodeJS.Process).env`. `const { env }: NodeJS.Process = process`, and a destructuring with more than 200 characters on one side of `env`. It also reports the words `process.env` in the text of a template literal, and a test helper that is neither in `tests/` nor named `*.test.*` or `*.spec.*`.
 
 ## The ORM is imported in persistence files
 
@@ -247,6 +463,27 @@ guardRow({
 ```
 
 Misses: a package that is not in `ORM_PACKAGES`, such as the driver `pg` or an npm alias. A generated client imported by a relative path. An ORM type that a persistence file re-exports.
+
+## An uncaught error ends the process
+
+The row reports two things that keep a process alive after an uncaught error. The first is the flag `--unhandled-rejections` with `warn`, `warn-with-error-code` or `none`, in `package.json`, in a `Dockerfile` or `Procfile`, in a YAML file at the project root, or at the start of a string in the source. The second is a listener for `uncaughtException` or `unhandledRejection` in any source file, on `process` or on another name for it. A file in `ENTRY_FILES` may register one for `uncaughtException`. Add the entry file of each further process, such as a queue worker, to that list, not to the allowlist. `uncaughtExceptionMonitor` is not reported, since it only observes.
+
+```ts
+const ENTRY_FILES = ['src/main.ts'];
+
+guardRow({
+  id: 'NREL-007',
+  files: ['package.json', 'Dockerfile*', 'Procfile', '*.{yml,yaml}', ...SOURCE],
+  pattern:
+    /['"`]?--unhandled[-_]rejections[-=\s'"`,\\]+(?:warn|none)\b|(?:\bprocess\s*\??)?\.\s*(?:on|once|addListener|prependListener|prependOnceListener)\s*\(\s*(['"`])(?<event>uncaughtException|unhandledRejection)\1/,
+  judge: (match, file) =>
+    ENTRY_FILES.includes(file) && match.groups?.event === 'uncaughtException' ? null : file,
+  allowlist: [],
+  fix: 'Remove the flag or the listener, so that Node exits with code 1. To log the error first, register one uncaughtException listener in the entry file of the process (a file in ENTRY_FILES, such as src/main.ts) that writes the line and calls process.exit(1).',
+});
+```
+
+Misses: whether the listener in an entry file writes the line and exits, and whether it is the only one there. Any of these listeners in a file on the allowlist, since one entry covers the whole file. An event name in a variable. `process.setUncaughtExceptionCaptureCallback()` and `process.addUncaughtExceptionCaptureCallback()`. The flag later in a source string (`'--enable-source-maps --unhandled-rejections=warn'`). The flag in a file the row does not read: `.env`, `.npmrc`, `node.config.json`, a file in a subfolder outside `src/`, or the settings of the hosting platform. It also reports the flag in a `#` comment of a `Dockerfile`, `Procfile` or YAML file.
 
 ## Tests run on Vitest
 
