@@ -263,3 +263,36 @@ guardRow({
 ```
 
 Misses: a test file outside `src/` and `test/`. `process.getBuiltinModule` under another name, though a direct call is caught.
+
+## A relative import names the `.ts` file
+
+A relative import or a `#` alias that ends in `.js`, `.mjs`, `.cjs` or `.jsx` is a violation of NTOOL-005. `tsc`, Oxlint and Vitest accept `./total.js` when only `total.ts` exists, and Node does not. The row scans `test/` as well as `src/`. A Nest app that is built and imports `.js` leaves this row out.
+
+```ts
+guardRow({
+  id: 'NTOOL-005',
+  files: [...SOURCE, 'test/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
+  pattern: importOf('(?:\\.{1,2}/|#)[^\'"`]*\\.(?:js|mjs|cjs|jsx)'),
+  allowlist: [],
+  fix: 'Name the file that exists: ./total.ts, not ./total.js.',
+});
+```
+
+Misses: a `require` made by `createRequire`. `vi.mock` with a string, though `vi.mock(import('./total.js'))` is caught. A file outside `src/` and `test/`, such as one in `scripts/`. It also reports an import of a `.js` file that does exist.
+
+## One exact pnpm version
+
+`packageManager` in `package.json` is `pnpm@` and one full version, as NTOOL-009 asks. A prerelease and a `+sha512.` hash after the version are allowed. A missing field, a range, a major alone and another package manager are violations. In a pnpm workspace the field sits in the root `package.json`, so a package with its own guard test adds the entry `{ key: 'package.json', reason: 'the workspace root names the version' }`.
+
+```ts
+guardRow({
+  id: 'NTOOL-009',
+  files: ['package.json'],
+  pattern:
+    /^(?![\s\S]*"packageManager"\s*:\s*"pnpm@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+sha\d+\.[\da-f]+)?")/,
+  allowlist: [],
+  fix: 'Set "packageManager" to one exact version, for example "pnpm@12.31.0".',
+});
+```
+
+Misses: a version that was never published, since the row checks only the form. A `packageManager` key nested in another object of the file. A second pnpm version named in a CI workflow or a Dockerfile, and a use of Corepack there.

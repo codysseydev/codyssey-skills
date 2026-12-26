@@ -112,3 +112,16 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NTOOL-001` | `tsconfig.json` matches how Node loads the code | new |
+| `NTOOL-002` | Only syntax that Node can erase | new |
+| `NTOOL-003` | The package is an ES module | new |
+| `NTOOL-004` | Node runs the source | new |
+| `NTOOL-005` | A relative import ends in `.ts` | new |
+| `NTOOL-006` | `.oxlintrc.json` turns on every Oxlint rule the canon names | new |
+| `NTOOL-007` | Type-aware linting is on wherever Oxlint runs | new |
+| `NTOOL-008` | Prettier formats every file, and CI checks it | new |
+| `NTOOL-009` | `packageManager` names one exact pnpm version | new |
+| `NTOOL-010` | CI installs from the committed lockfile | new |
+| `NTOOL-011` | One test starts the app with Node | new |
+| `NTOOL-012` | Node is pinned to 26, and pnpm stops on another major | new |
+| `NTOOL-013` | TypeScript is 7.x, with no 6.x beside it | new |
