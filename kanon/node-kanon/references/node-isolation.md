@@ -137,8 +137,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     import { startHttpServer } from './shared/http-server.js';
 
     const config = readConfig();
-    const server = startHttpServer(config.port, buildApp(config));
-    process.once('SIGTERM', () => server.close());
+    // The SIGTERM shutdown is written as NREL-011 says: drain, deadline, exit code.
+    startHttpServer(config.port, buildApp(config));
     ```
   - Check: Oxlint `no-restricted-imports` with the package names: `"no-restricted-imports": ["error", "awilix", "inversify", "tsyringe", "typedi"]`. It does not see `require()` or a subpath such as `inversify/lib/x.js`.
   - Source: Dependency Injection vs the Service Locator Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location

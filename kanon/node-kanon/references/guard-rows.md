@@ -367,7 +367,7 @@ Misses: a container under another name, such as `app.get(Orders)` or `const c = 
 
 ## No shared instance at module level
 
-The top level of a file holds no shared instance and no value that changes (NISO-013). The row reports a static `getInstance`, a `let` or `var`, an empty `new Map()`, `new Set()`, `new WeakMap()` or `new WeakSet()`, and a `new` of a class whose name ends in one of the names in `SHARED_CLASSES`. Top level means that the line starts at column 0, which is how Prettier prints it. Tests are exempt, because a test file often has a `let` that `beforeEach` fills. A start file needs no `let` for the shutdown: `process.once('SIGTERM', () => server.close())` runs once. The row also reports a queue or a client that a start file creates itself: take it from the app that `buildApp` returns.
+The top level of a file holds no shared instance and no value that changes (NISO-013). The row reports a static `getInstance`, a `let` or `var`, an empty `new Map()`, `new Set()`, `new WeakMap()` or `new WeakSet()`, and a `new` of a class whose name ends in one of the names in `SHARED_CLASSES`. Top level means that the line starts at column 0, which is how Prettier prints it. Tests are exempt, because a test file often has a `let` that `beforeEach` fills. A start file needs no `let` for the shutdown: `process.once('SIGTERM', ...)` runs once, and NREL-011 says what its handler does. The row also reports a queue or a client that a start file creates itself: take it from the app that `buildApp` returns.
 
 ```ts
 const SHARED_CLASSES = [
