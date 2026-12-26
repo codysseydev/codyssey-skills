@@ -134,6 +134,8 @@ node kanon/scripts/catalog.mjs check --base origin/main
 Commit the catalog and the regenerated references together. The check fails when a
 generated reference was edited by hand, so edit the catalog and regenerate instead.
 
+After you edit a `SKILL.md`, or rename or remove a file one points to, run `node kanon/scripts/skills.mjs check`.
+
 ## general/
 
 - `laravel-standards-review`: reviews a branch or diff against the project's own
