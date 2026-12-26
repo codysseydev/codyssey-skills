@@ -28,6 +28,7 @@ export const WINDOW_MONTHS = 12;
 class InputError extends Error {}
 
 let FRAMEWORK_FAMILIES = null;
+let APP_ROUTER = null;
 
 // ---- scope -----------------------------------------------------------------------------
 // For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
@@ -292,11 +293,14 @@ function routesTable(routes, framework) {
   return table;
 }
 
-function compileFallbacks(routes, framework, noDetect, families) {
+// appFolder is set only on Next.js, where the globs also follow `src/app/` when the app keeps its App Router folder there.
+function compileFallbacks(routes, framework, noDetect, families, appFolder = null) {
   const table = routesTable(routes, framework);
   const fallbacks = new Map();
   for (const family of FRAMEWORK_FAMILIES[framework]) {
-    if (families.has(family) && noDetect.has(family) && Array.isArray(table[family])) fallbacks.set(family, table[family].map(globToRegExp));
+    if (families.has(family) && noDetect.has(family) && Array.isArray(table[family])) {
+      fallbacks.set(family, APP_ROUTER.routeGlobs(table[family], appFolder).map(globToRegExp));
+    }
   }
   return fallbacks;
 }
@@ -444,9 +448,10 @@ export function plan(args) {
   const detect = readJson(args.detect, 'detect file');
   const routes = readJson(args.routes, 'routes file');
   const nextjs = args.framework === 'nextjs';
+  let appRouter = null;
   const compile = (families) => {
     const compiled = compileRules(detect, families);
-    return { ...compiled, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families) };
+    return { ...compiled, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families, appRouter?.folder) };
   };
   let compiled = nextjs ? null : compile(new Set(FRAMEWORK_FAMILIES[args.framework]));
 
@@ -459,6 +464,7 @@ export function plan(args) {
   const fullHistory = !shallow && Math.min(...roots) >= Date.parse(`${since}T00:00:00Z`) / 1000;
 
   const all = listTree(repo);
+  if (nextjs) appRouter = APP_ROUTER.appRouterFolder(all.map((f) => f.path));
   const matchers = nextjs ? nextjsPathMatchers(routes) : [];
   const tree = all.filter((f) => inScope(f.path, args.framework, matchers));
   const blobs = readBlobs(repo, [...new Set([...tree, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
@@ -495,7 +501,7 @@ export function plan(args) {
     in_scope_count: tree.length,
     shallow,
     dirty,
-    ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections } } : {}),
+    ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections, app_router: appRouter } } : {}),
     unmatchable,
     dead_detect: dead,
     fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
@@ -529,7 +535,7 @@ export function nameSpan(name) {
 }
 
 // The Next.js header facts, worded as the `--note` lines the orchestrator passes to findings.mjs.
-function renderNextjs({ stack, detections }) {
+function renderNextjs({ stack, detections, app_router: appRouter }) {
   const applied = detections.filter((d) => d.applied);
   const addOns = applied.filter((d) => d.kind === 'add-on').map((d) => `${d.family} (${nameSpan(d.found)})`);
   const overlay = applied.find((d) => d.kind === 'overlay');
@@ -539,6 +545,7 @@ function renderNextjs({ stack, detections }) {
     `- Stack: Cache Components ${on(stack.cache_components)}, React Compiler ${on(stack.react_compiler)}${stack.config === null ? ' (no next.config.* at the top level)' : ` (from ${nameSpan(stack.config)})`}`,
     `- Add-ons: ${addOns.length === 0 ? 'none' : addOns.join(', ')}. Overlay: ${overlay === undefined ? 'none' : `Cloudflare (${nameSpan(overlay.found)})`}`,
     `- Checked, not applied: ${missing.length === 0 ? 'none' : missing.join(', ')}`,
+    ...(appRouter === undefined ? [] : [`- ${APP_ROUTER.describeAppRouter(appRouter)}`]),
   ];
 }
 
@@ -618,6 +625,12 @@ export async function main(argv) {
       return 1;
     }
     ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
+    const appRouterUrl = new URL('../../kanon-pr-audit/scripts/app-router.mjs', import.meta.url);
+    if (!existsSync(appRouterUrl)) {
+      console.error('hotspots.mjs: the kanon-pr-audit skill is too old: it has no scripts/app-router.mjs. Install the current kanon-pr-audit next to kanon-codebase-audit');
+      return 1;
+    }
+    APP_ROUTER = await import(appRouterUrl.href);
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);
