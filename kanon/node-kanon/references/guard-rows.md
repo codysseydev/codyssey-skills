@@ -409,7 +409,7 @@ guardRow({
 
 A lookup set that never changes passes when it is filled where it is declared: `const PAID: ReadonlySet<OrderStatus> = new Set([OrderStatus.Placed])`.
 
-Misses: an instance from a function, `export const db = createPool()` or `drizzle(url)`. A class with another name, such as `new Mailer()` or `new Kysely()`. An empty array or object that code changes later, a filled `Map` or `Set` that code changes later, and a static field that holds state. An instance inside another expression, `export const db = wrap(new Pool())`. It also reports a line at column 0 inside a template literal, and the exported `new DataSource()` that the TypeORM CLI reads: add an allowlist entry for that file.
+Misses: an instance from a function, `export const db = createPool()` or `drizzle(url)`. A class with another name, such as `new Mailer()` or `new Kysely()`. An empty array or object that code changes later, a filled `Map` or `Set` that code changes later, and a static field that holds state. A field that `handle` sets on a shared handler, such as `this.user = command.user`. An instance inside another expression, `export const db = wrap(new Pool())`. It also reports a line at column 0 inside a template literal, and the exported `new DataSource()` that the TypeORM CLI reads: add an allowlist entry for that file.
 
 ## The environment is read in the config module
 
