@@ -90,7 +90,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: Oxlint, type-aware: `typescript/no-unsafe-type-assertion` reports the cast; `typescript/no-unsafe-assignment`, `typescript/no-unsafe-member-access`, `typescript/no-unsafe-return` and `typescript/no-unsafe-argument` report an `any` from `JSON.parse` that is used without a schema. They run only with `--type-aware` or `options.typeAware`; without it they pass with no warning. `typescript/no-unsafe-type-assertion` also reports casts that TS-007 allows: a brand, a type guard, the `Record` lookup and a test fixture. Write the first two without a cast, or disable that one rule with a reason (TSTOOL-002). It does not report a call such as `http.get<PaymentEvent>(url)`, only a cast inside the client.
   - Source: Turn Decoded JSON Into a DTO at the Edge https://codyssey.dev/quick-tips/turn-decoded-json-into-a-dto-at-the-edge
   - From: INT-004
-- `NHTTP-005` **A list endpoint has a default and a maximum page size.** Both are set in the query schema of the endpoint (NHTTP-003), so the handler always gets a page size within the limit. This holds for a stored list that is small today; a fixed list in the code is exempt. How the query pages is in `node-persistence.md`. **MUST**.
+- `NHTTP-005` **A list endpoint has a default and a maximum page size.** Both are set in the query schema of the endpoint (NHTTP-003), so the handler always gets a page size within the limit. This holds for a stored list that is only small today. A fixed list in the code is exempt, and so is a list that the domain keeps short, such as the lines of one order. How the query pages is in `node-persistence.md`. **MUST**.
   - Why: without a maximum one request can load a whole table.
 
     ```ts
@@ -109,7 +109,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## DTOs
 
-- `NHTTP-006` **Input, output and persistence shapes are separate types.** The input type and the output type of a handler are declared for its use case, and neither is the type of a database row or an ORM entity. Use cases that return the same resource may share its output type. The output type is what the handler returns; the mapper of NHTTP-007 builds the response from it. A row is never sent as a response. This asks for one type per boundary, not for a chain of types with the same fields (DESIGN-001): the output of the input schema may be the command itself when the command names no actor (NHTTP-001). **MUST**.
+- `NHTTP-006` **Input, output and persistence shapes are separate types.** The input type and the output type of a handler are declared for its use case, and neither is the type of a database row or an ORM entity. Use cases that return the same resource may share its output type. The output type is what the handler returns; the mapper of NHTTP-007 builds the response from it. A row is never sent as a response. This asks for one type per boundary, not for a chain of types with the same fields (DESIGN-001): the output of the input schema may be the command itself when the command adds no actor or path id (NHTTP-001, NHTTP-003). **MUST**.
   - Why: TypeScript accepts a variable with extra fields where a type with fewer is expected, and `JSON.stringify` sends every field the object has.
 
     ```ts
