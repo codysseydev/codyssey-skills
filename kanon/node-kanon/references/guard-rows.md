@@ -248,6 +248,27 @@ guardRow({
 
 Misses: a package that is not in `ORM_PACKAGES`, such as the driver `pg` or an npm alias. A generated client imported by a relative path. An ORM type that a persistence file re-exports.
 
+## An uncaught error ends the process
+
+The row reports two things that keep a process alive after an uncaught error. The first is the flag `--unhandled-rejections` with `warn`, `warn-with-error-code` or `none`, in `package.json`, in a `Dockerfile` or `Procfile`, in a YAML file at the project root, or at the start of a string in the source. The second is a listener for `uncaughtException` or `unhandledRejection` in any source file, on `process` or on another name for it. A file in `ENTRY_FILES` may register one for `uncaughtException`. Add the entry file of each further process, such as a queue worker, to that list, not to the allowlist. `uncaughtExceptionMonitor` is not reported, since it only observes.
+
+```ts
+const ENTRY_FILES = ['src/main.ts'];
+
+guardRow({
+  id: 'NREL-007',
+  files: ['package.json', 'Dockerfile*', 'Procfile', '*.{yml,yaml}', ...SOURCE],
+  pattern:
+    /['"`]?--unhandled[-_]rejections[-=\s'"`,\\]+(?:warn|none)\b|(?:\bprocess\s*\??)?\.\s*(?:on|once|addListener|prependListener|prependOnceListener)\s*\(\s*(['"`])(?<event>uncaughtException|unhandledRejection)\1/,
+  judge: (match, file) =>
+    ENTRY_FILES.includes(file) && match.groups?.event === 'uncaughtException' ? null : file,
+  allowlist: [],
+  fix: 'Remove the flag or the listener, so that Node exits with code 1. To log the error first, register one uncaughtException listener in the entry file of the process (a file in ENTRY_FILES, such as src/main.ts) that writes the line and calls process.exit(1).',
+});
+```
+
+Misses: whether the listener in an entry file writes the line and exits, and whether it is the only one there. Any of these listeners in a file on the allowlist, since one entry covers the whole file. An event name in a variable. `process.setUncaughtExceptionCaptureCallback()` and `process.addUncaughtExceptionCaptureCallback()`. The flag later in a source string (`'--enable-source-maps --unhandled-rejections=warn'`). The flag in a file the row does not read: `.env`, `.npmrc`, `node.config.json`, a file in a subfolder outside `src/`, or the settings of the hosting platform. It also reports the flag in a `#` comment of a `Dockerfile`, `Procfile` or YAML file.
+
 ## Tests run on Vitest
 
 No file imports `node:test` or `node:test/reporters`. The row scans `test/` as well as `src/`, this guard test included. The id comes from #281.

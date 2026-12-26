@@ -97,6 +97,20 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NREL-001` | No synchronous Node call once the server runs | new |
+| `NREL-002` | Input is capped before synchronous work reads it | new |
+| `NREL-003` | CPU-heavy work leaves the event loop | `ORCH-029` |
+| `NREL-004` | No regular expression that can backtrack without limit on outside input | new |
+| `NREL-005` | Every promise is awaited, returned or handled | new |
+| `NREL-006` | A rejection is not swallowed | `PHP-056` |
+| `NREL-007` | The process ends on an uncaught exception or an unhandled rejection | new |
+| `NREL-008` | Every outbound call has a time limit from config | `INT-007` |
+| `NREL-009` | Retries are capped and spaced | `INT-007` |
+| `NREL-010` | Only a safe call is retried, and only after a failure that can pass | `ORCH-046` |
+| `NREL-011` | SIGTERM drains the process before a hard deadline | new |
+| `NREL-012` | Work that can arrive twice carries an idempotency key | `HTTP-028` |
+| `NREL-013` | A batch has a fixed number of items in flight | new |
+| `NREL-014` | One bad row does not stop a batch | `REL-001` |
 
 ### `node-security.md`
 
