@@ -31,9 +31,9 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
 
     ```ts
     // src/modules/orders/tests/in-memory-orders.ts
-    import type { OrderRepository } from '../order.repository.js';
     import { DuplicateOrder } from '../order/duplicate-order.js';
     import type { Order } from '../order/order.js';
+    import type { OrderRepository } from '../order/order.repository.js';
 
     export class InMemoryOrders implements OrderRepository {
       readonly #orders = new Map<string, Order>();
@@ -56,8 +56,8 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```ts
     // src/modules/orders/tests/order-repository.contract.ts
     import { describe, expect, test } from 'vitest';
-    import type { OrderRepository } from '../order.repository.js';
     import { DuplicateOrder } from '../order/duplicate-order.js';
+    import type { OrderRepository } from '../order/order.repository.js';
 
     type Make = () => OrderRepository | Promise<OrderRepository>;
     const order = { id: 'o-1', customerId: 'c-1', totalInCents: 1500 };
@@ -114,22 +114,22 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
     ```
 
     ```ts
-    // src/modules/billing/charge-card/tests/payment-client.test.ts
+    // src/modules/billing/charge/tests/acme-payments.test.ts
     import { expect, test, vi } from 'vitest';
+    import { AcmePayments } from '../acme-payments.js';
     import { CardDeclined } from '../card-declined.js';
-    import { PaymentClient } from '../payment-client.js';
 
     const charge = { orderId: 'o-1', totalInCents: 1500 };
 
     test('returns the id of the charge', async () => {
       const request = vi.fn<typeof fetch>(async () => Response.json({ id: 'ch-1' }));
-      expect(await new PaymentClient(request).charge(charge)).toBe('ch-1');
+      expect(await new AcmePayments(request).charge(charge)).toBe('ch-1');
       expect(request.mock.calls[0]?.[1]?.body).toBe('{"amount":1500}');
     });
 
     test('reports a declined card', async () => {
       const request = vi.fn<typeof fetch>(async () => Response.json({}, { status: 402 }));
-      await expect(new PaymentClient(request).charge(charge)).rejects.toThrow(CardDeclined);
+      await expect(new AcmePayments(request).charge(charge)).rejects.toThrow(CardDeclined);
     });
     ```
   - Source: Vitest, Mocking https://vitest.dev/guide/mocking
