@@ -3113,8 +3113,15 @@ enum StatusPlaced: string { case A = 'a'; public function label(): string { retu
 interface MarksPlaced { public function mark(): int; }
 final class OrderPlacedListener { public function handle(OrderPlaced $event, Order $order): void {} }
 `,
+    // A pattern is read on the class name alone, as PHPArkitect reads the same parameter: the namespace does not count.
+    'Namespaces.php': String.raw`<?php
+namespace Eventful\Event\Shipping;
+use App\Orders\Order;
+final class Projector { public function __construct(private Order $order) {} public function run(): void {} }
+final readonly class EventShipped { public function __construct(public int $id) {} public function late(): bool { return true; } } // = MD-023.1
+`,
   };
-  assertFindings(t, 'laravel', { event_class_names: ['*Placed'] }, files);
+  assertFindings(t, 'laravel', { event_class_names: ['*Placed', 'Event*', '*Event*'] }, files);
 });
 
 test('real PHPStan: the Symfony rule classes report the planted violations and nothing else', { skip: PHPSTAN_MISSING }, (t) => {

@@ -46,19 +46,15 @@ if (! class_exists(KanonRule::class, false)) {
         }
 
         /**
-         * Whether the class name, with or without its namespace, matches one of the patterns.
+         * Whether the class name without its namespace matches one of the patterns, as PHPArkitect's HaveNameMatching.
          *
          * @param list<string> $patterns
          */
         protected static function named(ClassReflection $class, array $patterns): bool
         {
-            $name = $class->getName();
-            $short = substr((string) strrchr("\\{$name}", '\\'), 1);
+            $name = $class->getNativeReflection()->getShortName();
 
-            return ! $class->isAnonymous() && array_any(
-                $patterns,
-                static fn (string $pattern): bool => fnmatch($pattern, $name, FNM_NOESCAPE) || fnmatch($pattern, $short, FNM_NOESCAPE),
-            );
+            return ! $class->isAnonymous() && array_any($patterns, static fn (string $pattern): bool => fnmatch($pattern, $name, FNM_NOESCAPE));
         }
 
         /** A method the framework can route to: public, not static, and no magic method but __invoke(). */

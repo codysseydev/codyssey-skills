@@ -11,7 +11,7 @@ description: >-
 
 # kanon-compile
 
-The Kanon catalog (`kanon/catalog/*.json`) marks some rules with a PHPArkitect, PHPStan, Deptrac or Oxlint check. `kanon-compile` turns those checks into PHPArkitect rules, PHPStan config (spaze/phpstan-disallowed-calls items and core levels), Deptrac layers and an Oxlint rule fragment, and runs each check on the entry's `bad` and `good` examples to prove it: the bad example must trip the check, the good one must not. A check that proves gets `status: verified` in the catalog. One that cannot stays `draft`, with its reason in the tool's spec file (`phparkitect.json`, `phpstan.json`, `deptrac.json`). It never generates Pest.
+The Kanon catalog (`kanon/catalog/*.json`) marks some rules with a PHPArkitect, PHPStan, Deptrac or Oxlint check. `kanon-compile` turns those checks into PHPArkitect rules, PHPStan config (spaze/phpstan-disallowed-calls items, core levels and rule classes of its own), Deptrac layers and an Oxlint rule fragment, and runs each check on the entry's `bad` and `good` examples to prove it: the bad example must trip the check, the good one must not. A check that proves gets `status: verified` in the catalog. One that cannot stays `draft`, with its reason in the tool's spec file (`phparkitect.json`, `phpstan.json`, `deptrac.json`). It never generates Pest.
 
 ## Setup
 
