@@ -145,6 +145,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A model that lives outside `App\\Models` **MUST** wire its factory explicitly and the factory **MUST** name its model; the default `App\\Models` name guess **MUST NOT** be relied on.",
+          "detect": {
+            "signals": [
+              "HasFactory",
+              "newFactory(",
+              "UseFactory",
+              "extends Factory",
+              "guessFactoryNamesUsing(",
+              "guessModelNamesUsing("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -163,6 +173,17 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds simple domain methods, finders, invariants, and state transitions; logic spanning multiple aggregates **MUST** live in a handler instead.",
+          "detect": {
+            "paths": [
+              "**/Models/**"
+            ],
+            "signals": [
+              "extends Model",
+              "extends Authenticatable",
+              "extends Pivot",
+              "->status = "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -195,6 +216,13 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener reacting to a domain event. This holds alongside the rule above: the handler coordinates, and the second aggregate changes in a listener.",
+          "detect": {
+            "signals": [
+              "->transaction(",
+              "DB::transaction(",
+              "beginTransaction("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
@@ -207,6 +235,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A handler that writes more than one row of an aggregate **MUST** wrap the writes in one transaction through the injected `ConnectionInterface`.",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
+            "signals": [
+              "->transaction(",
+              "DB::transaction(",
+              "beginTransaction("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -264,6 +302,13 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A controller, console command or job **MUST NOT** open a transaction around a handler call; a transaction, where MD-036 requires one, is opened inside the handler.",
+          "detect": {
+            "signals": [
+              "->transaction(",
+              "DB::transaction(",
+              "beginTransaction("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -282,6 +327,15 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A pricing or other domain-rule class (not a Laravel authorization Policy) **MUST NOT** take an Eloquent model as a parameter to read attributes; it **MUST** receive the values or value objects it computes from, and the caller that loaded the model passes them in.",
+          "detect": {
+            "paths": [
+              "**/*Calculator.php",
+              "**/*Pricing.php"
+            ],
+            "signals": [
+              "function calculate("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -339,6 +393,17 @@
             "accessors",
             "casts"
           ],
+          "detect": {
+            "signals": [
+              "Attribute::make(",
+              "Attribute::get(",
+              "): Attribute\n",
+              "Attribute(): ",
+              "Attribute($value",
+              "CastsAttributes",
+              "CastsInboundAttributes"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPStan",
@@ -392,6 +457,16 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A query rule used by more than one handler **SHOULD** live in one Specification (or named scope) object instead of being repeated.",
+          "detect": {
+            "paths": [
+              "**/*Specification.php",
+              "**/Specifications/**"
+            ],
+            "signals": [
+              "function scope",
+              "#[Scope]"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
@@ -409,6 +484,11 @@
           "allowed_in": [
             "framework/package traits (`HasFactory`, `SoftDeletes`, `RefreshDatabase`, ...)"
           ],
+          "detect": {
+            "signals": [
+              "\ntrait "
+            ]
+          },
           "checks": [
             {
               "tool": "PHPStan",
@@ -434,6 +514,17 @@
           "applies_to": [
             "polymorphic models"
           ],
+          "detect": {
+            "signals": [
+              "morphTo(",
+              "morphMany(",
+              "morphOne(",
+              "morphToMany(",
+              "morphedByMany(",
+              "morphMap(",
+              "MorphMap("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
@@ -451,6 +542,15 @@
             "URLs",
             "API payloads"
           ],
+          "detect": {
+            "signals": [
+              "extends JsonResource",
+              "'id' => $this->id",
+              "'id' => $this->getKey(",
+              "getRouteKeyName(",
+              "whereNumber("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -597,6 +697,25 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Domain constants **MUST** be referenced through their enum, never string literals scattered through the code.",
+          "detect": {
+            "signals": [
+              "where('status', '",
+              "where('type', '",
+              "where('role', '",
+              "status === '",
+              "status !== '",
+              "Status === '",
+              "role === '",
+              "'status' => 'active'",
+              "'status' => 'pending'",
+              "'status' => 'paid'",
+              "'status' => 'draft'",
+              "'status' => 'published'",
+              "'status' => 'cancelled'",
+              "status == '",
+              "status != '"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -661,6 +780,31 @@
           "applies_to": [
             "events"
           ],
+          "detect": {
+            "paths": [
+              "**/Events/**",
+              "**/*Event.php",
+              "**/Listeners/**",
+              "**/*Listener.php",
+              "**/*Created.php",
+              "**/*Updated.php",
+              "**/*Changed.php",
+              "**/*Deleted.php",
+              "**/*Cancelled.php",
+              "**/*Completed.php",
+              "**/*Placed.php",
+              "**/*Paid.php",
+              "**/*Issued.php",
+              "**/*Registered.php",
+              "**/*Published.php"
+            ],
+            "signals": [
+              "Events\\Dispatchable",
+              "ShouldBroadcast",
+              "event(new ",
+              "Contracts\\Events\\Dispatcher"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPStan",
@@ -720,6 +864,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A handler **MUST** dispatch domain events after its transaction has committed, never from inside the transaction closure.",
+          "detect": {
+            "signals": [
+              "->transaction(",
+              "DB::transaction(",
+              "beginTransaction(",
+              "afterCommit(",
+              "ShouldDispatchAfterCommit"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -771,6 +924,21 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Values with format rules (email, money, date ranges) **SHOULD** be value objects validated once in their constructor, not strings re-checked in each method.",
+          "detect": {
+            "paths": [
+              "**/ValueObjects/**",
+              "**/ValueObject/**"
+            ],
+            "signals": [
+              "FILTER_VALIDATE_EMAIL",
+              "FILTER_VALIDATE_URL",
+              "string $email,",
+              "string $email)",
+              "string $email;",
+              "string $emailAddress",
+              "string $currency"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/a-string-is-not-an-email",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -800,6 +968,24 @@
           "applies_to": [
             "value objects"
           ],
+          "detect": {
+            "paths": [
+              "**/ValueObjects/**",
+              "**/ValueObject/**",
+              "**/*DateRange.php",
+              "**/*Period.php"
+            ],
+            "signals": [
+              "after_or_equal:",
+              "before_or_equal:",
+              "'after:",
+              "|after:",
+              "|before:",
+              "$endDate",
+              "$endsAt",
+              "'before:"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
@@ -819,6 +1005,19 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Money **MUST** be stored and computed as integer minor units, rounded explicitly in PHP before the write; a float **MUST NOT** reach a money column.",
+          "detect": {
+            "signals": [
+              "_cents",
+              "float $amount",
+              "float $price",
+              "float $total",
+              "->decimal(",
+              "->float(",
+              "'decimal:",
+              "amount' => 'float'",
+              "int) round("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -873,6 +1072,20 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A money amount **SHOULD** carry its currency as an ISO 4217 code wherever it is stored, passed or returned: a currency column beside every minor-unit column, and a `Money` value object holding both, never a bare integer of cents.",
+          "detect": {
+            "signals": [
+              "_cents",
+              "nteger('amount",
+              "decimal('amount",
+              "_amount', 1",
+              "_price', 1",
+              "int $amount,",
+              "Cents;",
+              "Cents)",
+              "Cents,",
+              "Money $"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -897,6 +1110,13 @@
           "applies_to": [
             "domain objects"
           ],
+          "detect": {
+            "signals": [
+              "private function __construct(",
+              "return new self(",
+              "return new static("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -1004,6 +1224,14 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "An outcome the caller handles in the same flow (try the next coupon, show a price without discount) **SHOULD** be returned as a Result object: a `final readonly` result value object (see DTOs and value objects above). A broken rule that ends the use case **MUST** throw a domain exception, which still renders itself per the base-exception rule above.",
+          "detect": {
+            "paths": [
+              "**/*Result.php"
+            ],
+            "signals": [
+              "Exception) "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
@@ -1065,6 +1293,20 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A domain exception for a rule the current state breaks (already cancelled, has active reservations) **SHOULD** render 409; 422 stays for invalid input.",
+          "detect": {
+            "paths": [
+              "**/*Exception.php",
+              "**/Exceptions/**"
+            ],
+            "signals": [
+              "HTTP_CONFLICT",
+              "HTTP_UNPROCESSABLE",
+              "abort(409",
+              "abort(422",
+              ", 409)",
+              ", 422)"
+            ]
+          },
           "checks": [
             {
               "tool": "review",

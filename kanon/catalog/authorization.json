@@ -18,7 +18,25 @@
           "rule": "Authorization **MUST** derive from the authenticated principal, never from request input. A handler that trusts a `user_id`, `team_id`, or `role` from the request body is broken.",
           "detect": {
             "signals": [
-              "a handler that trusts a `user_id`, `team_id`, or `role` from the request body"
+              "->input('user_id'",
+              "->input('team_id'",
+              "->input('role'",
+              "->integer('user_id'",
+              "->integer('team_id'",
+              "->validated('user_id'",
+              "->validated('team_id'",
+              "->validated('role'",
+              "$request->user_id",
+              "$request->team_id",
+              "$request->role",
+              "request('user_id'",
+              "request('team_id'",
+              "'user_id' => ['required",
+              "'team_id' => ['required",
+              "'role' => ['required",
+              "'user_id' => 'required",
+              "'team_id' => 'required",
+              "'role' => 'required"
             ]
           },
           "checks": [
@@ -57,8 +75,21 @@
             "query handlers for genuinely public, ownerless data"
           ],
           "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "app/Http/Controllers/**"
+            ],
             "signals": [
-              "fetch by id, then check"
+              "::find($",
+              "::findOrFail($",
+              "find($id)",
+              "findOrFail($id)",
+              "find($request->",
+              "findOrFail($request->",
+              "find($command->",
+              "findOrFail($command->",
+              "find($query->",
+              "findOrFail($query->"
             ]
           },
           "sources": [
@@ -95,8 +126,14 @@
             "query handlers for genuinely public, ownerless data"
           ],
           "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
             "signals": [
-              "`find()` plus a manual check in the handler"
+              "find($query->",
+              "find($command->",
+              "findOrFail($query->",
+              "findOrFail($command->"
             ]
           },
           "checks": [
@@ -123,6 +160,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "The ownership gate **MUST** run before any state check, so a non-owner learns nothing about the resource's state.",
+          "detect": {
+            "signals": [
+              "findByIdFor",
+              "ForMemberOrFail",
+              "ForOwnerOrFail",
+              "ForAdminOrFail",
+              "abort_unless($"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -146,6 +192,24 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "An ownership comparison **MUST** be strict (`!==`) on integer-cast id columns, never loose `==`.",
+          "detect": {
+            "paths": [
+              "**/*Policy.php",
+              "**/Policies/**"
+            ],
+            "signals": [
+              "_id == ",
+              "_id != ",
+              " == $user->id",
+              " != $user->id",
+              " == auth()->",
+              " != auth()->",
+              " == Auth::id(",
+              " != Auth::id(",
+              "->id == $",
+              "->id != $"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -171,7 +235,14 @@
           ],
           "detect": {
             "signals": [
-              "a controller that builds a 403 response inline"
+              "abort(403",
+              "abort_if(",
+              "abort_unless(",
+              ", 403)",
+              "noContent(403",
+              "HttpException(403",
+              "HTTP_FORBIDDEN",
+              "AccessDeniedHttpException"
             ]
           },
           "checks": [
@@ -212,8 +283,11 @@
             "Form Requests"
           ],
           "detect": {
+            "paths": [
+              "**/Requests/**"
+            ],
             "signals": [
-              "a Form Request with no `authorize()` of its own"
+              "extends FormRequest"
             ]
           },
           "checks": [
@@ -251,7 +325,14 @@
           ],
           "detect": {
             "signals": [
-              "ability middleware given as a string literal instead of a typed constant like `'abilities:'.PublishingAbility::NAME`"
+              "'abilities:",
+              "'ability:",
+              "'can:",
+              "->can('",
+              "tokenCan(",
+              "Gate::allows('",
+              "Gate::authorize('",
+              "Gate::check('"
             ]
           },
           "checks": [
@@ -282,10 +363,15 @@
             "admin panels"
           ],
           "detect": {
+            "paths": [
+              "config/auth.php"
+            ],
             "signals": [
-              "an admin panel on the customer app's guard",
-              "an admin panel that reads the customer app's role enums",
-              "an admin panel with no `canAccessPanel()`-style access check"
+              "canAccessPanel(",
+              "function canAccess(",
+              "extends PanelProvider",
+              "->authGuard(",
+              "Auth::guard("
             ]
           },
           "checks": [

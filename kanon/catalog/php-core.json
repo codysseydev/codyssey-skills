@@ -79,6 +79,13 @@
           "scope": "php-core",
           "keyword": "SHOULD NOT",
           "rule": "A class **SHOULD NOT** extend another class only to reuse one of its methods; inject the collaborator instead.",
+          "detect": {
+            "signals": [
+              "extends Base",
+              "\nabstract class ",
+              "extends Abstract"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/composition-over-inheritance",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
@@ -93,6 +100,14 @@
           "scope": "php-core",
           "keyword": "MAY",
           "rule": "An optional collaborator **MAY** be replaced with a Null Object implementing the same interface instead of null checks in every method.",
+          "detect": {
+            "signals": [
+              "class Null",
+              "?LoggerInterface $",
+              "?EventDispatcherInterface $",
+              "logger?->"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/replace-null-checks-with-a-null-object",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
@@ -113,6 +128,11 @@
           "scope": "php-core",
           "keyword": "SHOULD",
           "rule": "Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs.",
+          "detect": {
+            "signals": [
+              "            if ("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/guard-clauses-beat-nested-ifs",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
@@ -129,7 +149,17 @@
           "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.",
           "detect": {
             "signals": [
-              "a->b()->c()->d()"
+              "()?->",
+              "->user()->",
+              "->owner()->",
+              "->customer()->",
+              "->account()->",
+              "->author()->",
+              "->getUser()->",
+              "->getOwner()->",
+              "->getCustomer()->",
+              "->getAuthor()->",
+              "()->getId"
             ]
           },
           "examples": {
@@ -147,6 +177,19 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "Code **MUST NOT** null-check or type-check a value its declared non-nullable type already guarantees.",
+          "detect": {
+            "signals": [
+              "=== null",
+              "!== null",
+              "null === ",
+              "null !== ",
+              "is_null(",
+              "instanceof ",
+              "is_string($",
+              "is_int($",
+              "is_array($"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -165,6 +208,12 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "`assert()` **MUST NOT** enforce a business rule or input check, because production compiles it out.",
+          "detect": {
+            "signals": [
+              " assert(",
+              "\\assert("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -220,6 +269,11 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "An exception thrown from a `catch` **MUST** pass the caught exception as `previous`. Rethrowing the caught exception itself, or an exception it already wraps (such as a framework wrapper's cause), unchanged, does not count as throwing from a `catch`, because an existing exception cannot take a new `previous`.",
+          "detect": {
+            "signals": [
+              "catch ("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -242,6 +296,11 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A `match` over an enum or a set of result variants **MUST NOT** have a `default` arm.",
+          "detect": {
+            "signals": [
+              "default =>"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -286,6 +345,22 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "Date-time values held by domain objects, DTOs and events **MUST** be immutable types (`DateTimeImmutable`, `CarbonImmutable`).",
+          "detect": {
+            "signals": [
+              "use Carbon\\Carbon;",
+              "use Illuminate\\Support\\Carbon;",
+              "Carbon $",
+              "CarbonInterface $",
+              "DateTime $",
+              "DateTimeInterface $",
+              "new \\DateTime(",
+              "_MUTABLE",
+              "=> 'datetime'",
+              "new DateTime(",
+              "=> 'date'",
+              "=> 'datetime:"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -311,6 +386,17 @@
           "scope": "php-core",
           "keyword": "SHOULD NOT",
           "rule": "A method **SHOULD NOT** both change state and return data for display. A command **MAY** return the id it created or the outcome or decision of the change (see the handler Result DTO rule in `orchestration-di.md` and the command/query slices in `architecture.md`).",
+          "detect": {
+            "signals": [
+              "->save();\n\n        return $",
+              "->save();\n        return $",
+              "->flush();\n\n        return $",
+              "->flush();\n        return $",
+              "DB::transaction(",
+              "->transaction(",
+              "->wrapInTransaction("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/commands-change-state-queries-return-it",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
@@ -327,6 +413,14 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A handler **MUST NOT** call another handler; use cases chain through an event.",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
+            "signals": [
+              "AsMessageHandler"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -345,6 +439,17 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A query handler **MUST NOT** load entities through the write repository, and a command handler **MUST NOT** use read DTOs to decide. Read DTOs of another module's data, obtained through a read-only cross-module query or a consumer-owned contract, **MAY** feed a command handler's decision; the ban stays for read models of the handler's own module.",
+          "detect": {
+            "paths": [
+              "**/*CommandHandler.php",
+              "**/*QueryHandler.php"
+            ],
+            "signals": [
+              "CommandHandler\n",
+              "QueryHandler\n",
+              "AsMessageHandler"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -620,6 +725,12 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "A class **MUST** be `final` unless the framework needs a base class or it is built as an extension point.",
+          "detect": {
+            "signals": [
+              "\nclass ",
+              "\nreadonly class "
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -638,6 +749,35 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "A method that overrides a parent method **MUST** carry `#[\\Override]`.",
+          "detect": {
+            "signals": [
+              "return parent::",
+              "= parent::",
+              ") parent::",
+              "...parent::",
+              "parent::boot(",
+              "parent::register(",
+              "function register(): void",
+              "function booted(): void",
+              "function casts(): array",
+              "function definition(): array",
+              "function toArray($request)",
+              "function toArray(Request $",
+              "function table(Table ",
+              "function getKeyName(",
+              "function getRouteKeyName(",
+              "function configureOptions(",
+              "function buildForm(",
+              "function voteOnAttribute(",
+              "function resolveBaseUrl(",
+              "function resolveEndpoint(",
+              "function defaultHeaders(",
+              "function execute(InputInterface ",
+              "function configure(): void",
+              "function setUp(): void",
+              "function tearDown(): void"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -656,6 +796,13 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A class **MUST NOT** extend a vendor class to override its protected internals; use the documented extension point or wrap it.",
+          "detect": {
+            "signals": [
+              " as Base",
+              "return parent::",
+              "= parent::"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -723,6 +870,47 @@
           "scope": "php-core",
           "keyword": "SHOULD",
           "rule": "Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry timings) **SHOULD** be named constants, not bare literals.",
+          "detect": {
+            "signals": [
+              "->paginate(1",
+              "->paginate(2",
+              "->paginate(5",
+              "->limit(10",
+              "->limit(15",
+              "->limit(2",
+              "->limit(5",
+              "->take(1",
+              "->take(5",
+              "->setMaxResults(1",
+              "->setMaxResults(2",
+              "->setMaxResults(5",
+              "$perPage = ",
+              " * 60",
+              " * 0.",
+              "RateLimiter::",
+              "Limit::perMinute(",
+              "Cache::lock(",
+              "->block(",
+              "usleep(",
+              "addMinutes(1",
+              "addMinutes(3",
+              "addMinutes(5",
+              "addHours(",
+              "modify('+",
+              "modify('-",
+              "expiresAfter(",
+              "DateInterval('P",
+              "->addDays(1",
+              "->addDays(3",
+              "->addDays(7",
+              "->subDays(1",
+              "->subDays(3",
+              "->subDays(7",
+              " sleep(1",
+              " sleep(3",
+              " sleep(7"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -972,6 +1160,18 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "A service class **MUST** be stateless: no mutable state kept between calls. A private property assigned at most once, from readonly constructor input only, whose value never depends on call order or request data, is not mutable state, so a lazily computed memo of such a value is allowed.",
+          "detect": {
+            "signals": [
+              "private ?",
+              "private array $",
+              "private bool $",
+              "private static ?",
+              "private static array $",
+              "private $",
+              "protected ?",
+              "private int $"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -994,6 +1194,17 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A Null Object **MUST NOT** stand in where absence is a real problem (payments, authorization).",
+          "detect": {
+            "signals": [
+              "class Null",
+              "::class => Null",
+              "::class, Null",
+              "return new Null",
+              "?? new Null",
+              ": new Null",
+              "= new Null"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -1012,6 +1223,15 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A template **MUST NOT** restate a business rule; it **MUST** ask the domain object (`$reservation->canBeCancelled($now)`) or show a value the handler or read model already decided.",
+          "detect": {
+            "signals": [
+              "@if (",
+              "@if(",
+              "@unless",
+              "@php\n",
+              "<?php if ("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -1031,6 +1251,22 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "Business code **MUST NOT** branch on a specific row id; per-customer behaviour **MUST** come from a stored attribute, capability or setting.",
+          "detect": {
+            "signals": [
+              "->id === ",
+              "->id, [",
+              "->id == 1",
+              "->id !== 1",
+              "_id === 1",
+              "_id == 1",
+              "_id === 2",
+              "_id === '",
+              "Id === 1",
+              "Id === 2",
+              "Id === '",
+              "->getId() === 1"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -1201,6 +1437,34 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.",
+          "detect": {
+            "paths": [
+              "**/*Repository.php",
+              "**/*Gateway.php"
+            ],
+            "signals": [
+              "catch (QueryException",
+              "catch (ModelNotFoundException",
+              "catch (RequestException",
+              "catch (ConnectionException",
+              "catch (UniqueConstraintViolationException",
+              "catch (GuzzleException",
+              "catch (HandlerFailedException",
+              "catch (NoResultException",
+              "catch (\\Illuminate\\",
+              "catch (\\Doctrine\\",
+              "catch (\\GuzzleHttp\\",
+              "Doctrine\\DBAL\\Exception",
+              "Http::get(",
+              "Http::post(",
+              "Http::with",
+              "Http::baseUrl(",
+              "Http::timeout(",
+              "HttpClientInterface $",
+              "PDOException",
+              "use Illuminate\\Support\\Facades\\Http;"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -1219,6 +1483,26 @@
           "scope": "php-core",
           "keyword": "MUST",
           "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only.",
+          "detect": {
+            "signals": [
+              "->unique();",
+              "->unique()->nullable",
+              "$table->unique(",
+              "Schema::create(",
+              "CREATE TABLE",
+              "unique:",
+              "UniqueConstraint",
+              "UniqueEntity",
+              "UNIQUE INDEX",
+              "Rule::unique(",
+              "->scopedUnique(",
+              "generateUnique",
+              "->exists())",
+              "firstOrCreate(",
+              "updateOrCreate(",
+              "createOrFirst("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -1360,6 +1644,18 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A check that needs stored state beyond a field's own `unique` or `exists` rule (room availability, overlapping bookings) **MUST NOT** run in the request layer; it **MUST** run in the handler or entity that every entry point calls.",
+          "detect": {
+            "paths": [
+              "**/Requests/**"
+            ],
+            "signals": [
+              "extends FormRequest",
+              "withValidator(",
+              "implements ValidationRule",
+              "extends ConstraintValidator",
+              "Assert\\Callback"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -1505,6 +1801,21 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A listener **MUST NOT** call another listener; ordered or all-or-nothing work stays in the handler.",
+          "detect": {
+            "paths": [
+              "**/*Listener.php",
+              "**/Listeners/**",
+              "**/EventListener/**",
+              "**/*Subscriber.php"
+            ],
+            "signals": [
+              "AsEventListener",
+              "EventSubscriberInterface",
+              "function subscribe($events)",
+              "function subscribe(): array",
+              "function subscribe(Dispatcher $"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -1631,6 +1942,15 @@
           "scope": "php-core",
           "keyword": "SHOULD",
           "rule": "A test **SHOULD** assert outcomes through a fake or spy, not call counts or private methods; a mock fits only when the call sequence is the contract.",
+          "detect": {
+            "signals": [
+              "->expects(",
+              "shouldReceive(",
+              "->once(",
+              "ReflectionMethod",
+              "setAccessible("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -1673,6 +1993,15 @@
           "scope": "php-core",
           "keyword": "MUST NOT",
           "rule": "A change **MUST NOT** add an entry to a static-analysis or architecture-test baseline to get a check passing, and a new inline analyser ignore **MUST** carry a stated reason (`// @phpstan-ignore identifier (reason)`).",
+          "detect": {
+            "paths": [
+              "**/*baseline*.php"
+            ],
+            "signals": [
+              "@phpstan-ignore",
+              "@psalm-suppress"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",

@@ -70,6 +70,23 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "The consumer **MUST** define the contract; the provider implements it. An interface lives in the module that needs the capability, not the one that fulfills it.",
+          "detect": {
+            "paths": [
+              "**/Contracts/**",
+              "**/*Interface.php",
+              "**/*Adapter.php"
+            ],
+            "signals": [
+              "\ninterface ",
+              "->bind(",
+              "->singleton(",
+              "->scoped(",
+              "public array $bindings",
+              "public $bindings",
+              "$this->app->when(",
+              "#[Bind("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -95,6 +112,16 @@
             "pure infrastructure in the shared `Framework\\` namespace",
             "pure infrastructure in the shared `Shared\\` namespace"
           ],
+          "detect": {
+            "paths": [
+              "**/Shared/**",
+              "**/SharedKernel/**",
+              "**/Common/**",
+              "**/Framework/**",
+              "**/ValueObjects/**",
+              "**/ValueObject/**"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/capstone-legacy-laravel-app-to-modular-monolith",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-architecture-ports-and-adapters"
@@ -107,6 +134,20 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A dispatched event **MUST NOT** be used to obtain a result from another module; when a module needs an answer it asks through an interface it defines.",
+          "detect": {
+            "signals": [
+              "= event(",
+              "return event(",
+              "= Event::dispatch(",
+              "return Event::dispatch(",
+              "Event::until(",
+              "->until(",
+              "= $this->events->dispatch(",
+              "return $this->events->dispatch(",
+              "= $this->eventDispatcher->dispatch(",
+              "return $this->eventDispatcher->dispatch("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -125,6 +166,11 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A test in a module's `Tests/` folder **MUST NOT** import another module's classes; a test that runs two modules together **MUST** live in the root `tests/Feature/` folder.",
+          "detect": {
+            "paths": [
+              "**/Tests/**"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -183,6 +229,12 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Modules own their tables. A module **MUST NOT** add columns to another module's tables; it creates its own table keyed by the other module's id.",
+          "detect": {
+            "signals": [
+              "Schema::table(",
+              "ALTER TABLE"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/choosing-a-style-per-module"
           ],
@@ -210,6 +262,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015), and a value the owning module never changes is stored at write time with no listener (ISO-016).",
+          "detect": {
+            "paths": [
+              "**/*Listener.php",
+              "**/Listeners/**"
+            ],
+            "signals": [
+              "ConnectionInterface $"
+            ]
+          },
           "sources": [
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
             "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace"
@@ -282,6 +343,20 @@
             "write models",
             "enums"
           ],
+          "detect": {
+            "paths": [
+              "**/Models/**",
+              "**/ReadModels/**",
+              "**/*ReadModel.php",
+              "**/*WriteModel.php"
+            ],
+            "signals": [
+              "extends Model\n",
+              "extends Model ",
+              "extends Authenticatable",
+              "\nenum "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes"
           ],
@@ -293,6 +368,16 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Cross-application event subscriptions **MUST NOT** exist: an application's provider never registers a listener on another application's event, by `::class` or by string FQCN. There is no listener exception.",
+          "detect": {
+            "signals": [
+              "$listen = ",
+              "Event::listen(",
+              "->listen(",
+              "$subscribe = ",
+              "Event::subscribe(",
+              "extends EventServiceProvider"
+            ]
+          },
           "checks": [
             {
               "tool": "Deptrac",
@@ -318,6 +403,19 @@
             "cache flushes",
             "notification emails"
           ],
+          "detect": {
+            "paths": [
+              "**/*Listener.php",
+              "**/Listeners/**"
+            ],
+            "signals": [
+              " event(new ",
+              " event($",
+              "::dispatch(",
+              "events->dispatch(",
+              "eventDispatcher->dispatch("
+            ]
+          },
           "status": "active"
         },
         {
@@ -326,6 +424,11 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A handler **MUST NOT** be a pass-through whose body only dispatches an event with no preceding mutation; it does real work against a write model or through a module-owned contract, or it does not exist. This rule never removes a slice's command or handler: every write slice keeps both (see `architecture.md`).",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ]
+          },
           "checks": [
             {
               "tool": "PHPStan",
@@ -341,6 +444,23 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Each application **MUST** authenticate through its own guard; guards and role enums are never shared across applications.",
+          "detect": {
+            "paths": [
+              "config/auth.php"
+            ],
+            "signals": [
+              "'guards' =>",
+              "guard('",
+              "Auth::guard(",
+              "->authGuard(",
+              "auth('",
+              "'auth:",
+              "$guard = null",
+              "guard_name",
+              "Role: string",
+              "Role: int"
+            ]
+          },
           "status": "active"
         }
       ]

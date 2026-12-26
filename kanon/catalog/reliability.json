@@ -20,6 +20,28 @@
           "applies_to": [
             "batch imports"
           ],
+          "detect": {
+            "paths": [
+              "**/*Import*.php"
+            ],
+            "signals": [
+              "fgetcsv(",
+              "League\\Csv\\Reader",
+              "SplFileObject",
+              "SimpleExcelReader",
+              "Maatwebsite\\Excel\\Concerns\\To",
+              "IOFactory::createReader",
+              "extends Importer",
+              "->chunk(",
+              "->chunkById(",
+              "->eachById(",
+              "->lazyById(",
+              "->toIterable(",
+              "$failed++",
+              "['failed']++",
+              "['skipped']++"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships",
             "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",

@@ -20,11 +20,12 @@
           "why": "`loadRoutesFrom()` adds neither",
           "detect": {
             "paths": [
-              "{module}-routes.php"
+              "routes/**",
+              "**/*-routes.php"
             ],
             "signals": [
               "loadRoutesFrom()",
-              "Route::prefix('api')->middleware('api')->group(...)"
+              "prefix('api')"
             ]
           },
           "sources": [
@@ -39,6 +40,26 @@
           "keyword": "MUST",
           "rule": "Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body, and one intent **MUST NOT** be reachable through two routes (a status change on a `PATCH` next to a dedicated cancel route). One endpoint serving several intents forces a single authorization rule to cover all of them.",
           "why": "One endpoint serving several intents forces a single authorization rule to cover all of them.",
+          "detect": {
+            "paths": [
+              "routes/**",
+              "**/*-routes.php"
+            ],
+            "signals": [
+              "Route::get(",
+              "Route::post(",
+              "Route::put(",
+              "Route::patch(",
+              "Route::delete(",
+              "Route::match(",
+              "Route::any(",
+              "Route::resource(",
+              "Route::apiResource(",
+              "->input('action'",
+              "match ($request->",
+              "switch ($request->"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-api-design-one-endpoint-doing-four-things",
             "https://codyssey.dev/quick-tips/give-each-intent-its-own-endpoint",
@@ -57,8 +78,20 @@
             "Thin public one-off routes"
           ],
           "detect": {
+            "paths": [
+              "routes/**",
+              "**/*-routes.php"
+            ],
             "signals": [
-              "{module}.{resource}.{action}"
+              "Route::get(",
+              "Route::post(",
+              "Route::put(",
+              "Route::patch(",
+              "Route::delete(",
+              "Route::match(",
+              "Route::any(",
+              "Route::resource(",
+              "Route::apiResource("
             ]
           },
           "sources": [
@@ -78,6 +111,18 @@
           "keyword": "MUST",
           "rule": "Route parameters **MUST** be plain ids resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.",
           "why": "implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "app/Http/Controllers/**"
+            ],
+            "signals": [
+              "Route::model(",
+              "Route::bind(",
+              "getRouteKeyName(",
+              "resolveRouteBinding("
+            ]
+          },
           "checks": [
             {
               "tool": "PHPStan",
@@ -100,6 +145,26 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the controller's typed parameter.",
+          "detect": {
+            "paths": [
+              "routes/**",
+              "**/*-routes.php"
+            ],
+            "signals": [
+              "Route::get(",
+              "Route::post(",
+              "Route::put(",
+              "Route::patch(",
+              "Route::delete(",
+              "Route::match(",
+              "Route::any(",
+              "Route::resource(",
+              "Route::apiResource(",
+              "->whereNumber(",
+              "->whereUlid(",
+              "->whereUuid("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -213,6 +278,22 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.",
+          "detect": {
+            "paths": [
+              "**/Register*.php",
+              "**/Login*.php",
+              "**/SignIn*.php",
+              "**/SignUp*.php",
+              "**/AuthController.php"
+            ],
+            "signals": [
+              "Auth::attempt(",
+              "uard->attempt(",
+              ")->attempt(",
+              "unique:users",
+              "Rule::unique('users'"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -292,6 +373,13 @@
           "scope": "laravel",
           "keyword": "MAY",
           "rule": "A partial-update Form Request **MAY** use `sometimes` when the handler receives a changes object whose `null` means \"not sent\".",
+          "detect": {
+            "signals": [
+              "'sometimes'",
+              "'sometimes|",
+              "|sometimes"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
           ],
@@ -366,6 +454,19 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A controller **MUST** convert an enum-validated field into its enum case (`$request->enum()`) before it builds the command or query; a handler **MUST NOT** receive a raw wire string for a field that has an enum type.",
+          "detect": {
+            "signals": [
+              "Rule::enum(",
+              "new Enum(",
+              "$request->enum(",
+              "::from($request",
+              "::tryFrom($request",
+              "::from($command->",
+              "::tryFrom($command->",
+              "::from($query->",
+              "::tryFrom($query->"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -386,6 +487,14 @@
           "keyword": "MUST",
           "rule": "A field rule **MUST** stay in the Form Request even when a value object also enforces it, so form users get a field-level 422 instead of a 500 (the value object's invariants are in `models-domain.md`).",
           "why": "form users get a field-level 422 instead of a 500",
+          "detect": {
+            "paths": [
+              "**/Requests/**"
+            ],
+            "signals": [
+              "extends FormRequest"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
@@ -438,6 +547,21 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A list endpoint **MUST** bound its result set: a client-chosen limit or page size has a default and a maximum set in the Form Request, and the query never receives a null or unvalidated limit.",
+          "detect": {
+            "paths": [
+              "**/List*QueryHandler.php"
+            ],
+            "signals": [
+              "paginate(",
+              "Paginate(",
+              "per_page",
+              "perPage",
+              "->limit($",
+              "->take($",
+              "->integer('limit'",
+              "'limit' => ['"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -456,6 +580,14 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A Form Request used for an update **SHOULD** exclude the current record from any `unique` rule with `Rule::unique(...)->ignore($id)`, so a caller can resubmit its own value; `$id` is a cast integer or a validated ULID, never free-form request input.",
+          "detect": {
+            "signals": [
+              "'unique:",
+              "|unique:",
+              "Rule::unique(",
+              "->ignore("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -484,7 +616,11 @@
           "detect": {
             "signals": [
               "withResponse()",
-              "->response()->setStatusCode(201)"
+              "setStatusCode(201",
+              "HTTP_CREATED",
+              ", 201)",
+              "function store(",
+              "Route::post("
             ]
           },
           "sources": [
@@ -499,6 +635,17 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "State changes and deletes **MUST** return 204 with no body.",
+          "detect": {
+            "signals": [
+              "->noContent(",
+              ", 204)",
+              "HTTP_NO_CONTENT",
+              "function destroy(",
+              "Route::delete(",
+              "Route::patch(",
+              "Route::put("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -566,6 +713,17 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A resource **MUST** read typed DTO/model properties, never associative-array keys; the feeding handler returns a Result DTO.",
+          "detect": {
+            "paths": [
+              "**/Http/Resources/**"
+            ],
+            "signals": [
+              "extends JsonResource",
+              "extends ResourceCollection",
+              "$this->resource['",
+              "$this['"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -637,6 +795,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A resource **MUST** name every key it returns; it **MUST NOT** spread `parent::toArray()` or the model's attributes, with or without `Arr::except()`. A spread response leaks every new column, secrets included.",
+          "detect": {
+            "signals": [
+              "extends JsonResource",
+              "parent::toArray(",
+              "$this->resource->toArray()",
+              "attributesToArray(",
+              "Arr::except($this->resource",
+              "Arr::except(parent::"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -731,6 +899,14 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every query parameter an endpoint reads **MUST** have a matching `#[QueryParam]`.",
+          "detect": {
+            "signals": [
+              "#[QueryParam(",
+              "#[Endpoint(",
+              "$request->query('",
+              ")->query('"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -790,6 +966,15 @@
           "rule": "Webhook processing **MUST** be queued and **MUST** be idempotent with tracking: check an idempotency key against a tracking record and no-op on repeats BEFORE any domain work; then record the outcome (`markProcessed()` / `markFailed($error)`), with the domain work wrapped so the tracking record always settles.",
           "why": "the tracking record always settles",
           "detect": {
+            "paths": [
+              "**/*Webhook*Controller.php",
+              "**/*Webhook*Handler.php",
+              "**/*Webhook*Job.php",
+              "**/*Webhook*Listener.php",
+              "**/*Webhook*Processor.php",
+              "**/*Webhook*Profile.php",
+              "**/*Webhook*Config.php"
+            ],
             "signals": [
               "markProcessed()",
               "markFailed($error)"

@@ -18,7 +18,8 @@
           "rule": "A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note.",
           "detect": {
             "signals": [
-              "down()"
+              "down()",
+              "extends Migration"
             ]
           },
           "checks": [
@@ -36,6 +37,17 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, morph types); use plain string identifiers and a morph map.",
+          "detect": {
+            "signals": [
+              "morphs(",
+              "Morphs(",
+              "morphMap(",
+              "MorphMap(",
+              "able_type' => ",
+              "'App\\Models\\",
+              "'App\\\\Models\\\\"
+            ]
+          },
           "status": "active"
         },
         {
@@ -95,6 +107,11 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "A new required column on a populated table **SHOULD** land in three steps: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required.",
+          "detect": {
+            "signals": [
+              "Schema::table("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -115,6 +132,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "New domain tables **MUST** use primary keys consistent with the project's non-enumerable public-id strategy (ULID/UUIDv7/snowflake).",
+          "detect": {
+            "signals": [
+              "Schema::create("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
@@ -143,7 +165,8 @@
             "signals": [
               "final class",
               "definition(): array",
-              "->state(...)"
+              "->state(...)",
+              "extends Factory"
             ]
           },
           "checks": [
@@ -207,6 +230,11 @@
           "keyword": "MAY",
           "rule": "Descriptive header comment blocks in config files **MAY** exist (they are not what-narration).",
           "why": "they are not what-narration",
+          "detect": {
+            "signals": [
+              "|----"
+            ]
+          },
           "status": "active"
         }
       ]
@@ -251,6 +279,20 @@
           "scope": "laravel",
           "keyword": "MAY",
           "rule": "Facades and helpers **MAY** be used in providers.",
+          "detect": {
+            "signals": [
+              "Gate::policy(",
+              "Gate::define(",
+              "RateLimiter::for(",
+              "Event::listen(",
+              "Blade::component(",
+              "Blade::directive(",
+              "View::composer(",
+              "View::share(",
+              "Bus::map(",
+              "$this->routes("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape"
@@ -265,6 +307,9 @@
           "keyword": "MUST",
           "rule": "The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and register the morph map.",
           "detect": {
+            "paths": [
+              "**/AppServiceProvider.php"
+            ],
             "signals": [
               "Model::shouldBeStrict()",
               "Model::unguard()"

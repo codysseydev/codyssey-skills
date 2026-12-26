@@ -16,6 +16,21 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Application-layer classes **MUST** be orchestrators, not executors: resolve dependencies, delegate to a domain method, dispatch events/commands. Nothing else.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**",
+              "**/*Handler.php",
+              "**/*Listener.php",
+              "**/Listeners/**",
+              "**/*Job.php",
+              "**/Jobs/**",
+              "**/Console/Commands/**",
+              "**/*Action.php",
+              "app/**/Actions/**",
+              "src/**/Actions/**"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -45,6 +60,24 @@
             "create related records inline (looping over children calling `create()`) instead of one aggregate method;",
             "call an external system (HTTP, filesystem, PDF, mail transport) directly instead of a dedicated infrastructure class."
           ],
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**",
+              "**/*Handler.php",
+              "**/*Listener.php",
+              "**/Listeners/**",
+              "**/*Job.php",
+              "**/Jobs/**",
+              "**/Console/Commands/**",
+              "**/*Action.php",
+              "app/**/Actions/**",
+              "src/**/Actions/**"
+            ],
+            "signals": [
+              "->forceFill("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
@@ -64,6 +97,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Business logic **MUST** live in domain model methods (`Team::createPersonal()`, `$subscription->recordRenewal()`); infrastructure **MUST** live in dedicated service classes.",
+          "detect": {
+            "paths": [
+              "**/*Service.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -86,6 +124,13 @@
           "keyword": "MAY",
           "rule": "Guard clauses on coordination data (null payload, empty list), parsing inbound payloads into typed values, and routing an external event to the right domain method **MAY** stay in the orchestrator; that is coordination, not business logic.",
           "why": "that is coordination, not business logic",
+          "detect": {
+            "paths": [
+              "**/*Webhook*Controller.php",
+              "**/*Webhook*Handler.php",
+              "**/*Webhook*Job.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
@@ -105,6 +150,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Condition-plus-action **MUST** live on the model: `$sub->recoverIfPastDue()`, never `if ($sub->isPastDue()) { $sub->activate(); }` in a handler.",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/tell-dont-ask",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -126,6 +176,17 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. Custom exceptions are for genuine domain errors.",
+          "detect": {
+            "signals": [
+              "->find($",
+              "::find($",
+              "throw new ModelNotFoundException",
+              "throw new NotFoundHttpException",
+              "NotFoundException extends",
+              "abort(404",
+              "NotFoundException("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions"
@@ -139,6 +200,15 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Comparisons **SHOULD** hide behind intention-revealing methods on the owning object (`$achievement->isEarnedAtLevel($level)`, `$a->isHigherThan($b)`), not raw attribute comparisons in an orchestrator. A primitive validity guard on a single scalar **MAY** stay inline.",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
+            "signals": [
+              " >= $",
+              " > $"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
@@ -173,6 +243,39 @@
             "`response()->json()` -> `new JsonResponse(...)`",
             "`app()`, `resolve()`, `collect()`: production classes **MUST NOT** call them. `app()` and `resolve()` are the Laravel form of the no-service-location rule in `php-core.md`."
           ],
+          "detect": {
+            "signals": [
+              "use Illuminate\\Support\\Facades\\Log;",
+              "use Illuminate\\Support\\Facades\\Auth;",
+              "use Illuminate\\Support\\Facades\\Cache;",
+              "use Illuminate\\Support\\Facades\\Http;",
+              "DB::transaction(",
+              "DB::raw(",
+              "DB::connection(",
+              "DB::select(",
+              "DB::afterCommit(",
+              "= now(",
+              ", now(",
+              "return now(",
+              "config('",
+              "\n        event(",
+              "\n            event(",
+              "= app(",
+              "return app(",
+              " app()->",
+              "return collect(",
+              " response(",
+              "return redirect(",
+              "abort_if(",
+              "abort_unless(",
+              "auth()->",
+              "= collect(",
+              "= resolve(",
+              "return resolve(",
+              "\n        app(",
+              "\n            app("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
             "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
@@ -200,6 +303,19 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Regular classes **MUST** use constructor injection; queued jobs **MUST** use method injection on `handle()`.",
+          "detect": {
+            "signals": [
+              "= app(",
+              "return app(",
+              " app()->",
+              "App::make(",
+              "implements ShouldQueue",
+              "= resolve(",
+              "return resolve(",
+              "\n        app(",
+              ", ShouldQueue"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
@@ -216,6 +332,11 @@
           "scope": "laravel",
           "keyword": "MAY",
           "rule": "Facades and helpers **MAY** be used in: blade views, route files, migrations, service providers, factories, and tests. Filament pages and widgets have their own sanctioned `App::make(Dispatcher::class)` exception (see `filament.md`).",
+          "detect": {
+            "signals": [
+              "App::make("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -236,6 +357,15 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A production class **MUST NOT** receive the container itself (`Container`, `ContainerInterface`) in its constructor.",
+          "detect": {
+            "signals": [
+              "Container $",
+              "ContainerInterface $",
+              "private Application $",
+              "private readonly Application $",
+              "protected Application $"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -254,6 +384,14 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A class bound as a container singleton **MUST NOT** hold per-request or per-job state; such a class is bound with `scoped()`.",
+          "detect": {
+            "signals": [
+              "->singleton(",
+              "->scoped(",
+              "#[Singleton]",
+              "$singletons"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -279,6 +417,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "`declare(strict_types=1);` **MUST** open every PHP file. This family owns the file-shape rules for the whole codebase (models, migrations, factories, config, tests included).",
+          "detect": {
+            "signals": [
+              "<?php\n\nnamespace Database\\",
+              "<?php\n\nnamespace App\\Http\\",
+              "<?php\n\nnamespace App\\Jobs;",
+              "<?php\n\nnamespace App\\Listeners;",
+              "<?php\n\nnamespace App\\Models;",
+              "<?php\n\nuse Illuminate\\Support\\Facades\\Route;"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
           ],
@@ -291,6 +439,24 @@
           "keyword": "MUST",
           "rule": "Controllers, handlers, listeners, events, DTOs **MUST** be `final readonly class`. Queued jobs **MUST** be `final` but **MAY** drop `readonly` (queue interaction mutates state). The same applies to queued listeners that use `InteractsWithQueue`, whose untyped `$job` property a readonly class cannot hold.",
           "why": "queue interaction mutates state",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**",
+              "**/*Handler.php",
+              "**/*Listener.php",
+              "**/Listeners/**",
+              "**/Events/**",
+              "**/*Job.php",
+              "**/Jobs/**",
+              "**/*Dto.php",
+              "**/*DTO.php",
+              "**/*Data.php"
+            ],
+            "signals": [
+              "\nreadonly class "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
@@ -309,6 +475,15 @@
           "keyword": "MUST NOT",
           "rule": "Controllers **MUST NOT** extend the framework base `Controller` class; a single-action controller needs nothing from it, and PHP forbids a `readonly` class extending a non-readonly parent, so the extend itself blocks the shape rule. Import any needed concern explicitly instead.",
           "why": "PHP forbids a `readonly` class extending a non-readonly parent",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**"
+            ],
+            "signals": [
+              "extends Controller\n"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
@@ -322,6 +497,20 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Constructor property promotion and explicit parameter/return types **MUST** be used. An empty constructor body **MUST NOT** exist; remove it.",
+          "detect": {
+            "signals": [
+              "function __construct($",
+              "function __construct(string $",
+              "function __construct(array $",
+              "function __construct(int $",
+              "function __construct(?",
+              "function __construct(\n        string $",
+              "function __construct(\n        array $",
+              "function __construct(\n        int $",
+              "function handle($",
+              " function ($"
+            ]
+          },
           "status": "active"
         },
         {
@@ -330,6 +519,20 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Control structures **MUST** use curly braces, even single-line bodies.",
+          "detect": {
+            "signals": [
+              ") return $",
+              ") return null;",
+              ") return false;",
+              ") return true;",
+              ") continue;",
+              ") break;",
+              ") throw new ",
+              ")\n            return ",
+              ")\n            continue;",
+              ")\n            throw new "
+            ]
+          },
           "status": "active"
         },
         {
@@ -338,6 +541,12 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Truthy/falsy checks (`if (! $x)`) **SHOULD** be preferred over explicit `=== null` comparisons, except where a falsy non-null value is legitimately distinct from null.",
+          "detect": {
+            "signals": [
+              " === null)",
+              "is_null($"
+            ]
+          },
           "status": "active"
         },
         {
@@ -346,6 +555,15 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Comments **MUST NOT** narrate what the next line does and **MUST NOT** form step-by-step blocks. A brief why-comment (workaround, ordering constraint) or a short class-level PHPDoc **MAY** exist.",
+          "detect": {
+            "signals": [
+              "// Step ",
+              "// 1.",
+              "        // First",
+              "        // Then",
+              "        // Check "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/reading-code-vs-writing-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/recording-the-why"
@@ -365,6 +583,18 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Controllers **MUST** be single-action (`__invoke()` only), never multi-action resource controllers.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**"
+            ],
+            "signals": [
+              "Route::resource(",
+              "Route::apiResource(",
+              "Route::resources(",
+              "Route::apiResources("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -385,6 +615,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A handler **MUST** expose exactly one public `handle(Command|Query): ReturnType`.",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
@@ -398,6 +633,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent models. A handler with nothing to return **MAY** return `void`. A list of same-shaped report rows **MAY** stay a list of arrays.",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -418,6 +658,11 @@
           "keyword": "MUST",
           "rule": "A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`).",
           "why": "Queued jobs and console commands have no logged-in user",
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/dont-read-auth-user-inside-a-use-case",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -439,6 +684,12 @@
           "scope": "laravel",
           "keyword": "MAY",
           "rule": "A handler **MAY** check, start or end a session through a module-owned session contract (for example `assertAvailable()`, `start($accountId)`, `end()`), implemented by an adapter that holds the guard and the session. It still **MUST NOT** read the authenticated user, and a command that starts or ends a session only runs from an HTTP request.",
+          "detect": {
+            "signals": [
+              "StatefulGuard",
+              "Contracts\\Session\\Session"
+            ]
+          },
           "status": "active"
         },
         {
@@ -447,6 +698,15 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**"
+            ],
+            "signals": [
+              "Controller $"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/never-inject-a-controller-into-another-controller",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
@@ -464,6 +724,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Controllers **MUST** return an API Resource or `JsonResponse` with an explicit status, never a bare array.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -478,6 +744,12 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render themselves (see `models-domain.md`).",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -498,6 +770,19 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Validation **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`.",
+          "detect": {
+            "paths": [
+              "**/Requests/**"
+            ],
+            "signals": [
+              "extends FormRequest",
+              "request->validate(",
+              "Validator::make(",
+              "'required|",
+              "'nullable|",
+              "|required"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -517,6 +802,12 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A command or query object **MUST NOT** carry an Eloquent model; it carries ids, scalars and value objects.",
+          "detect": {
+            "paths": [
+              "**/*Command.php",
+              "**/*Query.php"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -536,6 +827,11 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "All pipes of one bus **MUST** be registered in a single `pipeThrough()` call, because each call replaces the list.",
+          "detect": {
+            "signals": [
+              "pipeThrough("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -554,6 +850,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A controller **MUST** only turn the validated request into a command or query, dispatch it and build the response; it **MUST NOT** hold business rules or construct or call domain entities or models.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "**/Controllers/**"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -575,6 +877,16 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler.",
+          "detect": {
+            "paths": [
+              "**/*Job.php",
+              "**/Jobs/**",
+              "**/Console/Commands/**"
+            ],
+            "signals": [
+              "extends Command\n"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -597,6 +909,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A command or query **MUST** declare one typed constructor property per input field and the controller **MUST** fill each from the request by name; a command or query **MUST NOT** carry a request-shaped `array` of attributes.",
+          "detect": {
+            "paths": [
+              "**/*Command.php",
+              "**/*Query.php"
+            ],
+            "signals": [
+              "->validated(",
+              "request->all()"
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -623,6 +945,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Domain events **MUST** be dispatched from the application layer. A model **MUST NOT** dispatch events and **MUST NOT** receive a `Dispatcher`; the model returns a value/decision, the orchestrator dispatches. Repeated decide-then-dispatch logic **SHOULD** be extracted into one small application-layer service.",
+          "detect": {
+            "signals": [
+              "dispatchesEvents",
+              "Dispatcher $",
+              "::dispatch(",
+              "\n        event(",
+              "event(new "
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -642,6 +973,17 @@
           "scope": "laravel",
           "keyword": "MUST NOT",
           "rule": "Audit/history records **MUST NOT** be written inline in handlers, jobs, or model methods. Pattern: state change -> domain event -> a dedicated `final readonly` listener records it.",
+          "detect": {
+            "signals": [
+              "activity()",
+              "History::create(",
+              "Log::create(",
+              "LogsActivity",
+              "AuditLog::",
+              "AuditTrail::",
+              "Audit::create("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
@@ -657,6 +999,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener via an injected `Mailer`, never the `Mail` facade and never inline from a command handler. Email is a side effect of a domain event. A queued mailable **MUST** carry ids or a small DTO, never an Eloquent model, like a queued job.",
+          "detect": {
+            "signals": [
+              "extends Mailable",
+              "Contracts\\Mail\\Mailer;",
+              "Mail::to(",
+              "Mail::send(",
+              "Mail::queue(",
+              "Mail::mailer("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -679,6 +1031,16 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never runs before the transaction commits.",
+          "detect": {
+            "paths": [
+              "**/*Listener.php",
+              "**/Listeners/**"
+            ],
+            "signals": [
+              "ShouldQueueAfterCommit",
+              "viaQueue("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -705,6 +1067,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Time-consuming or external work (HTTP calls, emails, heavy processing) **MUST** run in a `ShouldQueue` job, never synchronously in a handler or controller.",
+          "detect": {
+            "signals": [
+              "Http::",
+              "Pdf::",
+              "Mail::to(",
+              "Mail::send(",
+              "->notify("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
@@ -722,6 +1093,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every queued job/mailable **MUST** set its queue explicitly in the constructor via a backed `QueueName`-style enum (`$this->queue = QueueName::NOTIFICATIONS->value;`), never a raw string and never the implicit default. A job that runs on the default queue still names it, through a `DEFAULT` case (`QueueName::DEFAULT->value`).",
+          "detect": {
+            "signals": [
+              "implements ShouldQueue",
+              "onQueue(",
+              "->queue = '",
+              "$queue = '",
+              ", ShouldQueue"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships"
           ],
@@ -733,6 +1113,15 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Jobs that talk to external systems **MUST** declare explicit `$tries` and `$backoff`.",
+          "detect": {
+            "signals": [
+              "implements ShouldQueue",
+              "public int $tries",
+              "public $tries",
+              "$backoff",
+              ", ShouldQueue"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-console-commands-the-second-caller-ships",
             "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
@@ -751,6 +1140,17 @@
           "keyword": "MUST NOT",
           "rule": "Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small DTO with the values the job needs. Same rule as events (see `models-domain.md`): a serialized model goes stale and drags its loaded state into the queue payload.",
           "why": "a serialized model goes stale and drags its loaded state into the queue payload",
+          "detect": {
+            "paths": [
+              "**/*Job.php",
+              "**/Jobs/**"
+            ],
+            "signals": [
+              "implements ShouldQueue",
+              "SerializesModels",
+              ", ShouldQueue"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
@@ -766,6 +1166,14 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Queued notifications and queued listeners **MUST** follow the queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models.",
+          "detect": {
+            "signals": [
+              "implements ShouldQueue",
+              "extends Notification",
+              "viaQueue(",
+              ", ShouldQueue"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -786,6 +1194,18 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A queued job **MUST** fail at once on a domain failure a retry cannot fix (the `FailOnException` job middleware) and let infrastructure errors propagate so the queue retries.",
+          "detect": {
+            "paths": [
+              "**/*Job.php",
+              "**/Jobs/**"
+            ],
+            "signals": [
+              "implements ShouldQueue",
+              "FailOnException",
+              "retryUntil",
+              ", ShouldQueue"
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -814,6 +1234,12 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Query handlers **MUST** stay pure: no cache reads/writes inside a handler. Caching lives in a `Cached{Handler}` decorator wired in the service provider.",
+          "detect": {
+            "paths": [
+              "**/*QueryHandler.php",
+              "**/Cached*Handler.php"
+            ]
+          },
           "status": "active"
         },
         {
@@ -822,6 +1248,22 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Cache keys, tags, and TTLs **MUST** come from centralized enum/key classes, never raw strings or hardcoded integers.",
+          "detect": {
+            "signals": [
+              "Cache::remember(",
+              "Cache::put(",
+              "Cache::get(",
+              "Cache::forget(",
+              "->remember(",
+              "->rememberForever(",
+              "cache()->",
+              "Repository $cache",
+              "Cache::tags(",
+              "Cache::rememberForever(",
+              "Cache::flexible(",
+              "Cache::add("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling"
@@ -834,6 +1276,17 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Cached payloads **MUST** stay user-agnostic: per-user data (access verdicts, ownership flags, personalization) resolves after the cache, in the controller, never baked into a shared cached entry.",
+          "detect": {
+            "paths": [
+              "**/Cached*Handler.php"
+            ],
+            "signals": [
+              "->remember(",
+              "::remember(",
+              "->rememberForever(",
+              "Cache::put("
+            ]
+          },
           "status": "active"
         },
         {
@@ -842,6 +1295,12 @@
           "scope": "laravel",
           "keyword": "SHOULD",
           "rule": "Logging around a query handler **SHOULD** live in a decorator, like caching, not inside the handler. A handler **MAY** still log a domain decision only it knows.",
+          "detect": {
+            "paths": [
+              "**/*QueryHandler.php",
+              "**/Cached*Handler.php"
+            ]
+          },
           "status": "active"
         },
         {
@@ -850,6 +1309,17 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every class stored in the cache, nested classes included, **MUST** be listed in `cache.serializable_classes`.",
+          "detect": {
+            "paths": [
+              "config/cache.php"
+            ],
+            "signals": [
+              "serializable_classes",
+              "->remember(",
+              "->rememberForever(",
+              "Cache::put("
+            ]
+          },
           "checks": [
             {
               "tool": "review",
@@ -875,6 +1345,21 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Middleware aliases, groups and global middleware **MUST** be registered in `bootstrap/app.php` (`->withMiddleware(...)`), not in route files or an HTTP kernel. Route files only apply middleware by name (`->middleware('auth:sanctum')`).",
+          "detect": {
+            "paths": [
+              "bootstrap/app.php",
+              "routes/**"
+            ],
+            "signals": [
+              "aliasMiddleware(",
+              "middlewareGroup(",
+              "pushMiddleware",
+              "extends HttpKernel",
+              "$middlewareGroups",
+              "$routeMiddleware",
+              "$middlewareAliases"
+            ]
+          },
           "status": "active"
         }
       ]

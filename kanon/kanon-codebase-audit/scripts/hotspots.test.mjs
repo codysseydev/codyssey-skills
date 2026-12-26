@@ -1062,7 +1062,7 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
   assert.equal(billing.decision, 'deep');
   const core = billing.families.find((f) => f.family === 'php-core');
   assert.ok(core.reasons.includes('detect signal PHP-001'), JSON.stringify(core));
-  assert.ok(out.coverage.fallback_families['php-core'].length > 0);
+  assert.ok(!('php-core' in out.coverage.fallback_families), 'every php-core rule has detect data');
   assert.ok(out.coverage.fallback_families.core.includes('PHP-055'), 'the moved rules route by the core fallback');
   assert.ok(entry(out.coverage, 'app/Services/Billing.php').families.some((f) => f.family === 'core'));
 });
@@ -1105,6 +1105,130 @@ test('symfony detect (#411): SYM-108 routes test files by path, SYM-100 by frame
     for (const signal of rule.signals) assert.ok(classifySignal(signal).needle !== undefined, `${id} ${signal}`);
   }
   assert.ok(!rules.find((r) => r.id === 'SYM-108').signals.includes('it('));
+});
+
+test('detect data (#199): on every PHP framework nothing is unmatchable or dead, and php-core has no fallback', () => {
+  for (const framework of ['laravel', 'symfony', 'php']) {
+    const { coverage } = plan(main, [], { framework, detect: realDetect, routes: realRoutes });
+    const { unmatchable, dead_detect: dead, fallback_families: fallbacks } = coverage;
+    assert.deepEqual({ ...unmatchable, dead, phpCoreFallback: fallbacks['php-core'] ?? [] }, { signals: [], paths: [], dead: [], phpCoreFallback: [] }, framework);
+  }
+});
+
+const strictPhp = (body) => php(`\ndeclare(strict_types=1);\n\n${body}`);
+const LARAVEL_SHOP = {
+  'app/Catalog/Slug.php': strictPhp('namespace App\\Catalog;\n\nfinal class Slug\n{\n    public function __construct(public string $value) {}\n}'),
+  'app/Http/Controllers/ShowInvoiceController.php': strictPhp(
+    "namespace App\\Http\\Controllers;\n\nuse Illuminate\\Support\\Facades\\Cache;\n\nfinal class ShowInvoiceController\n{\n    public function __invoke(string $id): string\n    {\n        return Cache::get($id);\n    }\n}"
+  ),
+  'app/Billing/ChargeInvoice.php': strictPhp(
+    "namespace App\\Billing;\n\nfinal class ChargeInvoice\n{\n    public function charge(): void\n    {\n        try {\n            $this->terminal->charge();\n        } catch (TerminalOffline $e) {\n            throw new ChargeFailed('offline');\n        }\n    }\n}"
+  ),
+  'app/Billing/ListInvoicesQueryHandler.php': strictPhp(
+    'namespace App\\Billing;\n\nfinal class ListInvoicesQueryHandler\n{\n    public function handle(ListInvoicesQuery $query): array\n    {\n        return $this->invoices->all();\n    }\n}'
+  ),
+  'app/Models/Invoice.php': strictPhp('namespace App\\Models;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Invoice extends Model\n{\n}'),
+  'app/Console/Commands/ImportProductsCommand.php': strictPhp(
+    "namespace App\\Console\\Commands;\n\nfinal class ImportProductsCommand\n{\n    public function handle(): void\n    {\n        while ($row = fgetcsv($this->file)) {\n            $this->products->add($row);\n        }\n    }\n}"
+  ),
+  'app/Console/Commands/PruneCartsCommand.php': strictPhp(
+    'namespace App\\Console\\Commands;\n\nfinal class PruneCartsCommand\n{\n    public function handle(): void\n    {\n        $this->carts->prune();\n    }\n}'
+  ),
+  'database/migrations/2025_01_01_000000_create_invoices_table.php': strictPhp(
+    "return new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('invoices', function (Blueprint $table) {\n            $table->id();\n        });\n    }\n};"
+  ),
+  'routes/web.php': strictPhp("Route::get('/invoices', ListInvoicesController::class)->name('invoices.index');"),
+  'config/services.php': strictPhp("return ['stripe' => ['key' => env('STRIPE_KEY')]];"),
+  'config/cors.php': strictPhp("return ['paths' => ['api/*'], 'max_age' => 0];"),
+  'tests/Unit/SlugTest.php': strictPhp(
+    "namespace Tests\\Unit;\n\nfinal class SlugTest extends TestCase\n{\n    public function test_it_keeps_the_value(): void\n    {\n        self::assertSame('tea', new Slug('tea')->value);\n    }\n}"
+  ),
+};
+
+test('detect data (#199): a Laravel file reaches the auditors whose rules can judge it, and not the others', () => {
+  const dir = initRepo();
+  commit(dir, { 'composer.json': '{}\n', ...LARAVEL_SHOP }, '2025-06-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { detect: realDetect, routes: realRoutes });
+  // [families it reaches, the reasons that must be among them]. persistence on a final class (PERS-006), http-api on
+  // Schema::create( (HTTP-015) and testing on handle( or max (TEST-006, TEST-009) come from broad signals.
+  const expected = {
+    'app/Catalog/Slug.php': [['architecture', 'core', 'isolation', 'persistence'], ['detect signal PERS-006']],
+    'app/Http/Controllers/ShowInvoiceController.php': [
+      ['architecture', 'authorization', 'core', 'http-api', 'isolation', 'orchestration-di', 'persistence'],
+      ['detect signal ORCH-008', 'detect paths AUTH-002'],
+    ],
+    'app/Billing/ChargeInvoice.php': [['architecture', 'core', 'isolation', 'persistence', 'php-core'], ['detect signal PHP-057']],
+    'app/Billing/ListInvoicesQueryHandler.php': [
+      ['architecture', 'authorization', 'core', 'http-api', 'isolation', 'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'testing'],
+      ['detect paths HTTP-036', 'detect paths PERF-001', 'detect paths PHP-065'],
+    ],
+    'app/Models/Invoice.php': [['architecture', 'core', 'isolation', 'models-domain', 'persistence'], ['detect paths MD-006']],
+    'app/Console/Commands/ImportProductsCommand.php': [
+      ['architecture', 'core', 'isolation', 'orchestration-di', 'persistence', 'reliability', 'testing'],
+      ['detect signal REL-001'],
+    ],
+    'app/Console/Commands/PruneCartsCommand.php': [['architecture', 'core', 'isolation', 'orchestration-di', 'persistence', 'testing'], ['detect paths ORCH-001']],
+    'database/migrations/2025_01_01_000000_create_invoices_table.php': [['core', 'http-api', 'models-domain', 'persistence', 'php-core'], ['detect signal PERS-005']],
+    'routes/web.php': [['core', 'http-api', 'orchestration-di'], ['detect paths HTTP-003']],
+    'config/services.php': [['core', 'integrations', 'persistence'], ['detect paths INT-012', 'detect signal PERS-007']],
+    'config/cors.php': [['core', 'testing'], []],
+    'tests/Unit/SlugTest.php': [['core', 'persistence', 'testing'], ['detect signal TEST-010']],
+  };
+  const routed = Object.keys(LARAVEL_SHOP).map((file) => [file, entry(coverage, file).families]);
+  assert.deepEqual(
+    Object.fromEntries(routed.map(([file, families]) => [file, families.map((f) => f.family).sort()])),
+    Object.fromEntries(Object.entries(expected).map(([file, [families]]) => [file, families]))
+  );
+  const missing = routed.flatMap(([file, families]) => expected[file][1].filter((reason) => !families.some((f) => f.reasons.includes(reason))).map((reason) => `${file}: ${reason}`));
+  assert.deepEqual(missing, []);
+});
+
+test('detect data (#199): each violation is found by the rule it breaks', () => {
+  const rows = [
+    ['detect paths ORCH-001', 'app/Billing/ChargeInvoiceAction.php', 'final class ChargeInvoiceAction {}'],
+    ['detect paths ORCH-013', 'Modules/Billing/Controllers/ShowInvoice.php', 'final class ShowInvoice extends ApiController {}'],
+    ['detect signal ORCH-008', 'app/Billing/CurrentOwner.php', '$owner = auth()->user();'],
+    ['detect signal HTTP-001', 'app/Billing/InvoiceRoutes.php', "Route::middleware('api')->prefix('api')->group($routes);"],
+    ['detect signal INT-001', 'app/Billing/ExchangeRates.php', 'use Illuminate\\Http\\Client\\Factory;'],
+    ['detect signal MD-020', 'app/Orders/ShippedOrders.php', "$orders = Order::where('status', 'shipped')->get();"],
+    ['detect signal MD-026', 'app/Booking/BookingRules.php', "return ['check_out' => ['required', 'after:check_in']];"],
+    ['detect signal AUTH-009', 'app/Blog/PostOwnership.php', 'return $user->id == $post->user_id;'],
+    ['detect signal PHP-052', 'app/Billing/InvoiceCasts.php', "return ['issued' => 'date'];"],
+    ['detect signal PHP-059', 'app/Accounts/AccountRules.php', "return ['email' => ['required', 'unique:users,email']];"],
+    ['detect signal PHP-061', 'app/Billing/InvoiceNumbers.php', 'final class InvoiceNumbers { private int $count = 0; }'],
+    ['detect signal ISO-012', 'app/Orders/PlaceOrder.php', 'OrderPlaced::dispatch($order);'],
+    ['detect signal PHP-008', 'app/Orders/CancelOrder.php', 'return $this->connection->transaction($cancel);'],
+  ];
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(rows.map(([, file, body]) => [file, php(body)])), '2025-06-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { detect: realDetect, routes: realRoutes });
+  const missed = rows.filter(([reason, file]) => !entry(coverage, file).families.some((f) => f.reasons.includes(reason)));
+  assert.deepEqual(missed.map(([reason]) => reason), []);
+});
+
+test('detect data (#199): files that only a family fallback used to route are found by a rule', () => {
+  const byFramework = {
+    symfony: [
+      ['detect paths SYM-004', 'config/packages/mailer.yaml', "framework:\n    mailer:\n        dsn: 'smtp://mail.example.com'\n"],
+      ['detect paths SYM-037', 'config/routes.yaml', "controllers:\n    resource: '../src/Controller/'\n    type: attribute\n"],
+      ['detect paths SYM-037', 'config/routes/billing.yaml', "billing:\n    resource: '../../src/Billing/'\n    type: attribute\n"],
+    ],
+    laravel: [
+      ['detect signal PERS-006', 'database/factories/InvoiceFactory.php', php('class InvoiceFactory extends Factory { public function definition() { return []; } }')],
+      ['detect signal PERS-001', 'database/migrations/2025_02_01_000000_add_note.php', php("return new class extends Migration { public function up(): void { Schema::table('invoices'); } };")],
+      ['detect paths PERS-011', 'app/Providers/AppServiceProvider.php', php('final class AppServiceProvider extends ServiceProvider { public function boot(): void {} }')],
+      ['detect paths HTTP-028', 'app/Billing/ProcessPaymentWebhookJob.php', php('final class ProcessPaymentWebhookJob { public function handle(): void {} }')],
+    ],
+  };
+  for (const [framework, rows] of Object.entries(byFramework)) {
+    const dir = initRepo();
+    commit(dir, Object.fromEntries(rows.map(([, file, content]) => [file, content])), '2025-06-01T12:00:00Z');
+    const { coverage } = plan(dir, ['--top-percent', '100'], { framework, detect: realDetect, routes: realRoutes });
+    for (const [reason, file] of rows) {
+      const reasons = entry(coverage, file).families.flatMap((f) => f.reasons);
+      assert.ok(reasons.includes(reason), `${file} has no "${reason}": ${reasons.join(', ')}`);
+    }
+  }
 });
 
 // ---- recency tie-break (#367) ------------------------------------------------------------

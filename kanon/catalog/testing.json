@@ -126,7 +126,7 @@
           "rule": "Test data **MUST** come from factories and factory states; manual `Model::create([...])` where a factory state exists is a violation.",
           "detect": {
             "signals": [
-              "Model::create([...])"
+              "::create(["
             ]
           },
           "checks": [
@@ -170,6 +170,18 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "A test that asserts on a time-dependent value **MUST** freeze or fake the clock first (`freezeTime()` or `travelTo()`), never compare against a fresh `now()`.",
+          "detect": {
+            "signals": [
+              "assertSame(now",
+              "assertEquals(now",
+              "toBe(now",
+              "toEqual(now",
+              "freezeTime(",
+              "travelTo(",
+              "setTestNow(",
+              "TestTime::freeze("
+            ]
+          },
           "checks": [
             {
               "tool": "grep",
@@ -345,6 +357,19 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself.",
+          "detect": {
+            "signals": [
+              "expectException(",
+              "->throws(",
+              "toThrow(",
+              "assertConflict(",
+              "assertUnprocessable(",
+              "assertStatus(409",
+              "assertStatus(422",
+              "extends DomainException",
+              "extends \\DomainException"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
@@ -361,6 +386,20 @@
             "Every authenticated endpoint",
             "every owned-resource endpoint"
           ],
+          "detect": {
+            "signals": [
+              "assertUnauthorized(",
+              "assertForbidden(",
+              "assertStatus(401",
+              "assertStatus(403",
+              "actingAs(",
+              "getJson(",
+              "postJson(",
+              "putJson(",
+              "patchJson(",
+              "deleteJson("
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
           ],
@@ -372,6 +411,18 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "State transitions **MUST** be tested from every relevant source state, not just the happy one.",
+          "detect": {
+            "paths": [
+              "**/*Transition*Test.php",
+              "**/*StatusTest.php",
+              "**/*StateTest.php"
+            ],
+            "signals": [
+              "function canTransitionTo(",
+              "allowTransition(",
+              "TransitionException"
+            ]
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
@@ -384,6 +435,20 @@
           "scope": "laravel",
           "keyword": "MUST",
           "rule": "History/audit tests **MUST** assert the actual recorded content and metadata, not merely that a row exists.",
+          "detect": {
+            "paths": [
+              "**/*History*Test.php",
+              "**/*Audit*Test.php",
+              "**/*Activity*Test.php"
+            ],
+            "signals": [
+              "assertDatabaseHas('activity",
+              "assertDatabaseHas('audit",
+              "_history', [",
+              "_log', [",
+              "_logs', ["
+            ]
+          },
           "status": "active"
         }
       ]
