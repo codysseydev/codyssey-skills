@@ -167,8 +167,8 @@ Rules of a lower layer that do not hold as written in a Nest app, and what repla
 ## Companions
 
 - `node-kanon` sits below this skill and must be installed next to it.
-- `kanon-pr-audit` finds NestJS packages and does not audit them yet: it needs the rule
-  entries of this skill first (#289).
+- `kanon-pr-audit` finds NestJS packages and does not audit them yet: it does not read
+  the rules of this skill (#289).
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security.
 
