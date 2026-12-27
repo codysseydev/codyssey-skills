@@ -14,37 +14,881 @@
       "heading": "Single-file components",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSFC-001",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "No Options API and no defineComponent.",
+          "rule": "A `.vue` file has no `export default { ... }` object and no `defineComponent` call, in a plain `<script>` or anywhere else. State, props and events are written in `<script setup lang=\"ts\">`, and options such as `inheritAttrs` go in `defineOptions`. **MUST NOT**.",
+          "why": "the two styles do not share variables: what `<script setup>` declares is invisible to the Options API object in the same file, so a mixed file keeps its state in two places that cannot see each other. For example a `count` in `data()` and a `count` in the setup code are two different values.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `import/no-default-export`, switched on in an `overrides` entry for `**/*.vue` only (Oxlint 1.99.0), and `eslint/no-restricted-imports` with `importNames: [\"defineComponent\"]` for the module `vue`. The first reports the object form and `export default defineComponent(...)`, and stays silent on a `<script setup>` file, on a file with a second `<script>` that holds only named exports, and on `vite.config.ts`. Its message says \"Prefer named exports\", which is not the reason: this rule is. The second sits in the same `**/*.vue` override: it reports the import in a `.vue` file and is silent in a `.ts` file. It does not see `defineComponent` in a Nuxt app that auto-imports it and has no import statement. The config lists the `import` plugin by name, which replaces Oxlint's default plugin list, so it also lists the other plugins the project uses. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Which to Choose? https://vuejs.org/guide/introduction.html",
+            "Vue API, SFC script setup, section 'Usage alongside normal script' https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-002",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Components use script setup with TypeScript.",
+          "rule": "The code of a component is in one `<script setup lang=\"ts\">` block, and a template-only component has no script block. A second plain `<script lang=\"ts\">` block is allowed only for named exports, and for side effects or objects that must be created once per module, and never for options that `<script setup>` can declare (`defineProps`, `defineEmits`, `defineOptions`). **MUST**.",
+          "why": "`lang=\"ts\"` is what turns on type checking of the script and of the template expressions, and a second block that declares props or emits splits one component interface over two places. Without `lang=\"ts\"` the typecheck does not read the script.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks that a `.vue` file with script has `<script setup lang=\"ts\">` and that a second `<script>` holds only named exports or a once-only side effect. A planted `<script setup>` with no `lang=\"ts\"` and `let n = 1; n = 'a'` was not reported by Oxlint 1.99.0 or by `vue-tsc` 3.4.5 on TypeScript 6.0.3.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, SFC script setup, usage alongside normal script https://vuejs.org/api/sfc-script-setup.html",
+            "Vue guide, Using Vue with TypeScript https://vuejs.org/guide/typescript/overview.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-003",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "One component per file.",
+          "rule": "Each component is declared in its own `.vue` file. A helper component that only one parent uses still gets its own file, and a script does not build a second component with a render function or `h()`. An `h()` call that renders one table cell or one column is not a second component. **SHOULD**.",
+          "why": "a file that holds two components hides one of them from file search and from the import list, for example an `OrderRow` defined at the bottom of `OrderList.vue`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a second component declared in the script of another one, which no tool reports. `VSFC-001` already reports `defineComponent`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, component files https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-004",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Component files are named in PascalCase.",
+          "rule": "A `.vue` file is named in PascalCase after the component, as in `UserCard.vue`, so the file name matches the name used in `import` and in the template. A file whose name is an address or is fixed by the framework keeps that name: a Nuxt page such as `pages/index.vue`, `app.vue` and `error.vue` (the Nuxt rules cover them). The style guide accepts kebab-case as a second choice, if a project uses it everywhere. This pack picks one. **SHOULD**.",
+          "why": "one casing makes an import and a file search predictable, and the style guide notes that PascalCase completes best in editors. On macOS and Windows a rename that changes only case needs `git mv`, because the file system treats both names as one file.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the case of each new `.vue` file name. The guard row of `VSFC-005` accepts both casings, so it does not decide this. A row for it would have to skip the files the framework names.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, single-file component filename casing https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-005",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A component name has two or more words.",
+          "rule": "A component name has at least two words, as in `UserCard` or `OrderList`, so it cannot clash with an HTML element. The root `App` component is an exception, and so is a file whose name is an address or is fixed by the framework (see `VSFC-004`), such as a Nuxt `pages/index.vue` or `error.vue`. In Nuxt the name is the one built from the folders and the file: `components/base/Button.vue` is `BaseButton`. A page or layout file, and a component copied in by a UI kit generator (such as shadcn-vue in `components/ui/`), keep their names. **MUST**.",
+          "why": "HTML elements have one word, so a two-word name cannot clash with an element that exists today or is added later. A one-word name such as `Item` can start to clash the day HTML adds an `<item>` element.",
+          "checks": [
+            {
+              "tool": "repo guard test",
+              "coverage": "guard-test row `VSFC-005` in `guard-rows.md` of this skill (one-word component name). It judges the file names under `components/` in `src/`. A UI kit file such as `components/ui/button/Button.vue` needs an allowlist entry, not an `except` glob, so a new one-word component there is still reported. It misses a component outside such a folder and a name set with `defineOptions({ name })`. It does not fit a Nuxt app with the default `srcDir`: see the file.",
+              "status": "verified"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority A rules, use multi-word component names https://vuejs.org/style-guide/rules-essential.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-006",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "No component name that an HTML element or a Vue built-in already has.",
+          "rule": "A component name is not the name of an HTML element (`A`, `Button`) and not the name of a Vue built-in component (`Transition`, `KeepAlive`, `Teleport`). A component copied in by a UI kit generator (such as shadcn-vue in `components/ui/`) keeps the kit's name. **MUST NOT**.",
+          "why": "a built-in component can be used in any template without registration, so `<Transition>` always means the built-in and a component with that name cannot be told apart from it. An HTML element name is a one-word name, and the style guide gives the clash with elements as the reason for two-word names.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/no-reserved-component-names` with `disallowVueBuiltInComponents` and `disallowVue3BuiltInComponents` set to `true` (Oxlint 1.99.0). It reports a name set with `defineOptions({ name: 'A' })` and `defineOptions({ name: 'Transition' })`. It does not read the file name or `app.component('Button', ...)`; the guard row `VSFC-005` covers a one-word file name under `components/`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, Built-in Components https://vuejs.org/api/built-in-components.html",
+            "Vue style guide, priority A rules, use multi-word component names https://vuejs.org/style-guide/rules-essential.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-007",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Component names go from the general word to the specific one.",
+          "rule": "A component name starts with the highest-level word and ends with the modifying words: `SearchButtonClear` and `SearchInputQuery`, not `ClearSearchButton` and `QuerySearchInput`. **SHOULD**.",
+          "why": "editors sort files by name, so all the components of one area (`Search...`) stand next to each other in the file tree.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the names of new components. No tool can tell which word is the highest-level one in a project.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, order of words in component names https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-008",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Component names use full words.",
+          "rule": "A component name is made of full words, not abbreviations: `StudentDashboardSettings`, not `SdSettings`. **SHOULD**.",
+          "why": "editor completion makes a long name cheap to type, and an abbreviation such as `UProfOpts` must be decoded by every new reader.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the names of new components. A list of allowed abbreviations is not part of this pack.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, full-word component names https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-009",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A child component of one parent starts with the parent name.",
+          "rule": "A component that only makes sense inside one parent carries the parent's name as a prefix: `TodoList` and `TodoListItem`, `SearchSidebar` and `SearchSidebarNavigation`. In a plain Vue project the files stay in one folder and are not nested in a folder per parent. In Nuxt the folder is part of the name (`components/base/Button.vue` is `BaseButton`), and a UI kit keeps its own layout (`ui/button/`). **SHOULD**.",
+          "why": "the relation shows in the file list: the child sits next to its parent, and the name says that nothing else should use it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the name of a new component that has a single parent. `VSFC-007` sets the word order inside the name.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, tightly coupled component names https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-010",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MAY",
+          "title": "Base components share one prefix.",
+          "rule": "Presentational components that apply the app's own styling (`BaseButton`, `BaseTable`) may all begin with one prefix, such as `Base`, `App` or `V`. The project picks one prefix and uses it for every base component. **MAY**.",
+          "why": "the base components list together in an editor, and a prefix saves a choice of an arbitrary name for a plain wrapper such as `MyButton`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks that a new base component uses the prefix the project chose. A base component holds no global state, for example from a Pinia store.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, base component names https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Script setup",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSFC-011",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "Compiler macros are not imported.",
+          "rule": "`defineProps`, `defineEmits`, `defineModel`, `defineOptions`, `defineSlots` and `defineExpose` are used as the macros they are and are not imported from `vue`. **MUST NOT**.",
+          "why": "the compiler replaces a macro call and removes it, so an import of the same name is dead code that suggests a runtime function exists.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/no-import-compiler-macros` (Oxlint 1.99.0) reports `import { defineProps } from 'vue'` and stays silent on a file that does not import a macro. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, SFC script setup, defineProps and defineEmits https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-012",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "No value is exported from script setup.",
+          "rule": "A `<script setup>` block exports no value. `export type` and `export interface` are allowed. Constants and functions that other files need go in a plain `<script>` block with a named export, or in a `.ts` file. **MUST NOT**.",
+          "why": "`<script setup>` compiles to a function body that runs per component instance, so an ES module export in it is a compile error. For example `export const MAX = 5` has to live in a module-level block.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/no-export-in-script-setup` (Oxlint 1.99.0) reports `export const x = 1` inside `<script setup>` and accepts `export type` and `export interface` (the compiler accepts them too). Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, SFC script setup, usage alongside normal script https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-013",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "defineExpose is called before any await.",
+          "rule": "`defineExpose` is called before the first `await` of the `<script setup>` block, and a component exposes only what a parent needs through a template ref. **MUST**.",
+          "why": "a call after an `await` is not part of what the parent gets: in a planted `<script setup>` with `await` before `defineExpose({ late: 2 })`, mounted under `<Suspense>` (Vue 3.5.48), the parent's template ref had no `late`.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/no-expose-after-await` (Oxlint 1.99.0) reports `defineExpose` after a top-level `await` and accepts the call before it. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, SFC script setup, defineExpose https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-014",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "defineOptions declares only what a macro does not.",
+          "rule": "`defineOptions` is used for `name`, `inheritAttrs` and custom options. Props, emits, slots and exposed values are declared with `defineProps`, `defineEmits`, `defineSlots` and `defineExpose`. **MUST**.",
+          "why": "each kind of option has its own macro with typing, so a second way to declare the same thing is not needed. The Vue compiler already rejects `props` and `emits` in `defineOptions`.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/valid-define-options` (Oxlint 1.99.0) reports `defineOptions({ props: ... })` and accepts `defineOptions({ inheritAttrs: false })`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, SFC script setup, defineOptions https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Props and emits",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSFC-015",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Props are declared with a TypeScript type.",
+          "rule": "A component declares its props with a type argument: `defineProps<Props>()`, with `type Props = { ... }` (TS-005 sets `type` over `interface`) or an inline literal. The array form `defineProps(['status'])` and the runtime object form are not used. Two cases keep the runtime form, each with a disable comment that names the reason: a conditional type for the whole props object, which the compiler cannot read from a type argument, and a custom check that runs at run time, such as a `validator`. **MUST**.",
+          "why": "the type is both the documentation of the component and the check that a caller passes the right values. The array form names the props and nothing else.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/define-props-declaration` with the option `type-based` (Oxlint 1.99.0) reports the array form and the runtime object form and accepts `defineProps<Props>()` with a `type` or an `interface`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority A rules, use detailed prop definitions https://vuejs.org/style-guide/rules-essential.html",
+            "Vue guide, TypeScript with Composition API, typing component props https://vuejs.org/guide/typescript/composition-api.html",
+            "Vue guide, Props https://vuejs.org/guide/components/props.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-016",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "defineProps and defineEmits are each called once, in one form.",
+          "rule": "`defineProps` and `defineEmits` are each called once, at the top level of `<script setup>`, with a type argument or a runtime argument and never both, and a runtime argument does not read a local variable. **MUST**.",
+          "why": "the macros are hoisted out of the setup function, so two calls cannot be merged and a local variable is not in scope there.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/valid-define-props` and `vue/valid-define-emits` (Oxlint 1.99.0). The first reports a second `defineProps` call and a call with both a type argument and a runtime argument. The second reports a second `defineEmits` call, a call with both a type argument and a runtime argument, and a runtime argument that reads a local variable. The Vue compiler reports a runtime argument of `defineProps` that reads a local variable at build time. A macro call inside a function is reported by neither Oxlint nor the compiler. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Component Events, declaring emitted events https://vuejs.org/guide/components/events.html",
+            "Vue API, SFC script setup, defineProps and defineEmits https://vuejs.org/api/sfc-script-setup.html",
+            "Vue guide, Props https://vuejs.org/guide/components/props.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-017",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Prop names are camelCase in the declaration and kebab-case in templates.",
+          "rule": "A prop is declared in camelCase (`greetingText`) and passed in kebab-case in a template (`greeting-text=\"hi\"`). One project does not mix the two ways of passing. **SHOULD**.",
+          "why": "a camelCase name is a valid JavaScript identifier, so the template reads it without quotes, and kebab-case matches how HTML attributes are written. The style guide accepts both casings at the call site if a project keeps one.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/prop-name-casing` with the default `camelCase` (Oxlint 1.99.0) reports `'greeting-text'` and `greeting_text` in the declaration. It does not read templates. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks that templates pass props in kebab-case. No rule reads the call site.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, prop name casing https://vuejs.org/style-guide/rules-strongly-recommended.html",
+            "Vue guide, Props, prop name casing https://vuejs.org/guide/components/props.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-018",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A required prop has no default.",
+          "rule": "A prop that is required has no default value. A prop with a default is optional: it is marked with `?`. **MUST NOT**.",
+          "why": "a default is used only when the prop is absent, so a required prop with a default describes two contradicting contracts: the caller must pass it and need not.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/no-required-prop-with-default` (Oxlint 1.99.0) reports a destructure default, a `withDefaults` default and a runtime `required: true` with `default`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Props, prop validation https://vuejs.org/guide/components/props.html",
+            "Vue guide, TypeScript with Composition API, props default values https://vuejs.org/guide/typescript/composition-api.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-019",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "No reserved prop names.",
+          "rule": "A prop is not named `key` or `ref`. **MUST NOT**.",
+          "why": "Vue handles `key` and `ref` itself as special attributes: in a planted component with a prop named `key`, a parent that passed `key=\"abc\"` left `props.key` undefined (Vue 3.5.48).",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/no-reserved-props` (Oxlint 1.99.0) reports `key` and `ref` in `defineProps<{ key: string; ref: string }>()`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, Built-in Special Attributes https://vuejs.org/api/built-in-special-attributes.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-020",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A default for an array or an object is a fresh value per component.",
+          "rule": "With `withDefaults`, a default for an array or an object is returned by a function: `withDefaults(defineProps<Props>(), { labels: () => ['one'] })`. A default in a destructure needs no function. **SHOULD**.",
+          "why": "a plain array or object in `withDefaults` is one shared value, so a change made in one component instance shows in every other one.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the `withDefaults` call. The Vue docs state the rule and no Oxlint rule reads it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, TypeScript with Composition API, props default values https://vuejs.org/guide/typescript/composition-api.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-021",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A component does not change a prop.",
+          "rule": "A component does not assign to a prop and does not change the object or array a prop points to. It copies the value into a `ref` for a local start value, builds a `computed` for a derived value, or emits an event so the parent makes the change. This is the Vue form of TSDESIGN-002 (do not mutate inputs): the props are the input. **MUST NOT**.",
+          "why": "a prop flows down from the parent, and a child that changes it, or its nested fields, changes parent state in a way the parent cannot see: `props.todo.text = 'x'` in a child changes the `todo` of the list that owns it.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports an assignment to a prop in script and in the template (TS2540, read-only property). No tsconfig option is needed. It does not report `props.todo.text = 'x'`.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a changed field of an object or array prop, which the type checker accepts.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Props, one-way data flow https://vuejs.org/guide/components/props.html",
+            "Vue style guide, priority D rules, implicit parent-child communication https://vuejs.org/style-guide/rules-use-with-caution.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-022",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Emitted events are declared with a TypeScript type.",
+          "rule": "A component declares the events it emits with a type argument: `defineEmits<{ change: [id: number] }>()`. The named tuple form (Vue 3.3 and later) is the pack's form, and the call signature form is accepted. A custom check of the payload at run time keeps the runtime object form, with a disable comment that names the reason. **MUST**.",
+          "why": "the type is the contract of the component to its parents, and `vue-tsc` then reports `emit('change', 'x')` and an event that is not declared.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vue/define-emits-declaration` with the option `type-based` (Oxlint 1.99.0) reports the array form and the runtime object form and accepts the named tuple form and the call signature form. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a payload of the wrong type and an event name that is not declared.",
+              "status": "verified"
+            }
+          ],
+          "sources": [
+            "Vue guide, TypeScript with Composition API, typing component emits https://vuejs.org/guide/typescript/composition-api.html",
+            "Vue guide, Component Events, declaring emitted events https://vuejs.org/guide/components/events.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-023",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Events are emitted in camelCase and listened to in kebab-case.",
+          "rule": "A component emits an event in camelCase (`increaseBy`), and a parent listens with the kebab-case form in a template (`@increase-by`). The `v-model` events keep the `update:` form (`update:modelValue`). **SHOULD**.",
+          "why": "Vue converts between the two casings, and kebab-case in a template matches how the HTML attributes around it are written.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the listener casing in templates. No rule reads the call site.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Component Events, emitting and listening to events https://vuejs.org/guide/components/events.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-024",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "A component does not reach into its parent or its children.",
+          "rule": "Components talk through props down and events up. A component does not read or write `$parent`, `$root` or the parent instance, and a parent does not read a child's state through a template ref. A child may expose a method on purpose with `defineExpose`, such as `focus()`, and the parent may call it. **SHOULD NOT**.",
+          "why": "a component that reaches its parent works only under that parent, and the flow of data cannot be read from the component alone. For example a `TodoItem` that filters `$parent.todos` breaks when it is placed anywhere else.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `$parent`, `$root` and template refs that read child fields. No Oxlint rule or guard row covers them.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority D rules, implicit parent-child communication https://vuejs.org/style-guide/rules-use-with-caution.html",
+            "Vue guide, Props https://vuejs.org/guide/components/props.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Slots",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSFC-025",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component that passes data to a slot declares its slots.",
+          "rule": "A component that passes props to a slot, or whose parents depend on a slot being there, declares its slots with `defineSlots<{ default(props: { item: Item }): unknown }>()`. The return type is `unknown` (TS-002 forbids `any`; the compiler ignores the return type). **SHOULD**.",
+          "why": "the declaration is the written contract of the slot: it names the slot props in one place and checks them in the child. `vue-tsc` also checks a parent's slot props without it, from the `<slot>` tags of the template.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports, once `defineSlots` is written, a slot prop of the wrong type in the child and a wrong use of the slot prop in a parent. A slot that is not declared is still checked from its `<slot>` tags, but the contract is then implicit.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks that a component with a scoped slot has the declaration.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, TypeScript with Composition API, typing component slots https://vuejs.org/guide/typescript/composition-api.html",
+            "Vue API, SFC script setup, defineSlots https://vuejs.org/api/sfc-script-setup.html",
+            "Vue guide, Slots https://vuejs.org/guide/components/slots.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-026",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A slot function receives one props object.",
+          "rule": "Code that calls a slot function passes at most one argument, an object with the slot props, and not several arguments: `slots.item({ item, index })`, never `slots.item(item, index)`. **MUST**.",
+          "why": "a scoped slot receives one props object, which the parent reads with `v-slot=\"{ item, index }\"`, so a second argument has no name to arrive under.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports, with `defineSlots`, a second argument (TS2554). Oxlint `vue/no-multiple-slot-args` (1.99.0) reads only Options API `render` functions and stayed silent on `<script setup>`, so it is not the check.",
+              "status": "verified"
+            }
+          ],
+          "sources": [
+            "Vue guide, Slots, scoped slots https://vuejs.org/guide/components/slots.html",
+            "Vue guide, TypeScript with Composition API, typing component slots https://vuejs.org/guide/typescript/composition-api.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "v-model",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSFC-027",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component with v-model uses defineModel.",
+          "rule": "A component that supports `v-model` declares it with `defineModel()` (or `defineModel('name')` for a named model). It does not write a `modelValue` prop and an `update:modelValue` emit by hand, unless the component must emit the update without changing its own value first, and a comment says why. A wrapper around a UI kit component that forwards the kit's props and emits is exempt. **SHOULD**.",
+          "why": "`defineModel` expands to exactly that prop and event pair, so the hand-written pair is the same contract with more code, and it is the way Vue documents for versions before 3.4.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `modelValue` in `defineProps` and `update:modelValue` in `defineEmits`. No Oxlint rule reads them.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Component v-model https://vuejs.org/guide/components/v-model.html",
+            "Vue API, SFC script setup, defineModel https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-028",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "A model has no default.",
+          "rule": "`defineModel` is called without a `default`. The parent that binds the model sets its first value. A default is allowed when the component also works without `v-model`. **SHOULD NOT**.",
+          "why": "if the parent passes no value, the child shows its default while the parent still holds `undefined`, so the two are out of sync: the parent's `ref()` is empty and the child's model is `1`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `defineModel({ default: ... })`. No Oxlint rule reads it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, SFC script setup, defineModel https://vuejs.org/api/sfc-script-setup.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Templates",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSFC-029",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Every v-for has a key.",
+          "rule": "An element with `v-for` has a `:key` with a stable id of the item, such as `:key=\"user.id\"`. On `<template v-for>` the key sits on the `<template>` tag. A `<template v-for>` that fills a slot (`<template v-for=\"(_, name) in $slots\" #[name]=\"props\">`) needs no key. The loop index is not a key for a list built from data. A static list or a skeleton, whose items are never reordered, filtered or inserted, may use the index or the loop number (`v-for=\"n in 3\" :key=\"n\"`). `VUI-042` repeats this exception for the `vue-ui` family. **MUST**.",
+          "why": "without a key Vue patches the elements in place, so the state of a child component or the focus of an input stays on the wrong row after a sort. The key is required on a component.",
+          "checks": [
+            {
+              "tool": "repo guard test",
+              "coverage": "guard-test row `VSFC-029` in `guard-rows.md` of this skill (a loop has a key). It does not judge whether the key is stable, so `:key=\"index\"` passes.",
+              "status": "verified"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority A rules, use keyed v-for https://vuejs.org/style-guide/rules-essential.html",
+            "Vue guide, List Rendering, maintaining state with key https://vuejs.org/guide/essentials/list.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-030",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "No v-if and v-for on one element.",
+          "rule": "An element has no `v-if` or `v-else-if` together with `v-for`. To filter a list, loop over a `computed` list that is already filtered. To hide the whole list, put the `v-if` on a wrapping element, or on an element inside `<template v-for>`. **MUST NOT**.",
+          "why": "Vue checks the condition before the loop, so the condition cannot read the loop variable: `<li v-for=\"user in users\" v-if=\"user.isActive\">` throws \"Cannot read properties of undefined (reading 'isActive')\" when it renders.",
+          "checks": [
+            {
+              "tool": "repo guard test",
+              "coverage": "guard-test row `VSFC-030` in `guard-rows.md` of this skill (a loop has no condition on the same element). It does not report `v-else`, which takes no expression.",
+              "status": "verified"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority A rules, avoid v-if with v-for https://vuejs.org/style-guide/rules-essential.html",
+            "Vue guide, List Rendering, v-for with v-if https://vuejs.org/guide/essentials/list.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-031",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Component styles are scoped.",
+          "rule": "A style block of a component is scoped: `<style scoped>`, CSS modules, or a class convention such as BEM with a component prefix. Global styles live in the app's global stylesheet, the root component or a layout. A component without a style block has nothing to scope. A component library prefers a class convention to `scoped`. **MUST**.",
+          "why": "an unscoped `.btn-close { ... }` applies to every element with that class in the app, so an edit to one component restyles another.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the `<style>` block of a new component. A guard row for `<style>` without `scoped` or `module` would need an allowlist for the global layout files.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority A rules, use component-scoped styling https://vuejs.org/style-guide/rules-essential.html",
+            "Vue API, SFC CSS features, scoped css https://vuejs.org/api/sfc-css-features.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-032",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "Scoped styles do not use element selectors.",
+          "rule": "A selector in a `<style scoped>` block is a class, not an element: `.button-close`, not `button`. A `:deep()` selector over rendered HTML (such as the output of a Markdown renderer), and attribute and state selectors (`[disabled]`, `:hover`), are exempt. **SHOULD NOT**.",
+          "why": "Vue rewrites each selector with an attribute (`button[data-v-f3f3eg9]`), and many element-plus-attribute selectors match slower than class-plus-attribute ones.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the selectors of a scoped style block.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority D rules, element selectors with scoped https://vuejs.org/style-guide/rules-use-with-caution.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-033",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A template expression is simple.",
+          "rule": "An expression in a template is a name, a property access or a short call, a comparison (`count > 0`), a negation (`!open`), two conditions joined by `&&` or `||`, a ternary, an object or array for `:class` or `:style`, and a one-step handler (`@click=\"n++\"`). A longer expression goes to a `computed` value or a function and is named there. **SHOULD**.",
+          "why": "a template should describe what is shown, not how a value is built: `{{ normalizedFullName }}` instead of a `split`, `map` and `join` chain inside the braces.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the template expressions. No tool decides how long is too long.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, simple expressions in templates https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-034",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component with no content is self-closing.",
+          "rule": "In a `.vue` template a component without content is written self-closed: `<UserCard />`, not `<UserCard></UserCard>`. **SHOULD**.",
+          "why": "a self-closed tag says that the component has no content and is meant to have none.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the templates. The formatter leaves `<UserCard></UserCard>` as it is (Oxfmt 0.84.0), and the pack adds no guard row for this style rule.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, self-closing components https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-035",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Component names are PascalCase in templates and in script.",
+          "rule": "A component is written in PascalCase in a template (`<UserCard />`) and in script (`import UserCard from './UserCard.vue'`). Custom elements (web components), `<component>` and `<slot>` keep their own names. **SHOULD**.",
+          "why": "PascalCase stands apart from the one-word names of HTML elements, and it is the casing the editor completes from the import.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the templates. The formatter does not change the casing (Oxfmt 0.84.0), and the pack adds no guard row for this style rule.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, component name casing in templates https://vuejs.org/style-guide/rules-strongly-recommended.html",
+            "Vue style guide, priority B rules, component name casing in js/jsx https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-036",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Attribute values are quoted.",
+          "rule": "A non-empty attribute value is in quotes: `type=\"text\"` and `:style=\"{ width: sidebarWidth + 'px' }\"`. **SHOULD**.",
+          "why": "an unquoted value pushes writers to avoid spaces in values, which makes them harder to read.",
+          "checks": [
+            {
+              "tool": "Oxfmt",
+              "coverage": "the formatter, not a rule: `oxfmt --check` (Oxfmt 0.84.0) fails on a `.vue` file with `type=text` and writes `type=\"text\"` when it formats. The pack adds no guard row for this style rule: the formatter is the check.",
+              "status": "verified"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, quoted attribute values https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-037",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Directive shorthands are used everywhere.",
+          "rule": "A template writes `:` for `v-bind:`, `@` for `v-on:` and `#` for `v-slot:`, and never mixes the long and the short form in one project. A directive with no argument (`v-bind=\"obj\"`, `v-on=\"obj\"`, `v-slot=\"{ item }\"`) has no short form and is exempt. **SHOULD**.",
+          "why": "the shorthands are shorter, and they are what the project generator and the docs write.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the templates. The formatter leaves `v-bind:value` as it is (Oxfmt 0.84.0), and the pack adds no guard row for this style rule.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority B rules, directive shorthands https://vuejs.org/style-guide/rules-strongly-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSFC-038",
+          "family": "vue-components",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "The blocks of a component are in one order.",
+          "rule": "The top-level blocks of a `.vue` file are in this order: `<script setup>`, `<template>`, `<style>`. **SHOULD**.",
+          "why": "one order makes every component read the same way, and the style block is last because a component has at least one of the other two.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the order of the blocks of a new file.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue style guide, priority C rules, single-file component top-level element order https://vuejs.org/style-guide/rules-recommended.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
