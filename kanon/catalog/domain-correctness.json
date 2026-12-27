@@ -85,7 +85,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags `date_default_timezone_get()` and `date_default_timezone_set()`.",
+              "coverage": "Flags `date_default_timezone_get()` and `date_default_timezone_set()`. Review conversions to or from a business-local time that name no zone or a literal zone; a plain `->format()` on a UTC value is not a finding.",
               "status": "draft"
             }
           ],
@@ -243,6 +243,7 @@
             "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker",
             "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: a date column is the default answer, and the real failure is DC-007.",
           "status": "deprecated"
         },
         {
@@ -310,6 +311,7 @@
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: no check can tell a mixed-up edge from an intended one; DC-011 holds the part that can be checked.",
           "status": "deprecated"
         },
         {
@@ -454,7 +456,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review a read of a remaining count followed by a separate write of count minus n, decrements with no guard, and two basket lines for one product that are each compared with the stock on their own; check that the claim is conditional or locked and refused when short; a test that fires two claims at the same moment.",
+              "coverage": "Review a read of a remaining count followed by a separate write of count minus n, decrements with no guard, and two basket lines for one product that are both compared with the stock before either is taken; check that the claim is conditional or locked and refused when short; a test that fires two claims at the same moment.",
               "status": "draft"
             }
           ],
@@ -501,6 +503,7 @@
             "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
             "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: an edge case of DC-013; example moved to DC-013.",
           "status": "deprecated"
         },
         {
@@ -512,7 +515,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review transitions written as read-then-update with no condition on the current status, and second attempts that overwrite the first timestamp; a test that fires the trigger twice at the same moment.",
+              "coverage": "Review transitions written as read-then-update with neither a condition on the current status nor a lock, and second attempts that overwrite the first timestamp; a test that fires the trigger twice at the same moment.",
               "status": "draft"
             }
           ],
@@ -830,7 +833,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review each failure path and the late-callback path for a release of every hold taken that has no end instant of its own; a test that delivers the authorisation after the stock hold expired.",
+              "coverage": "Review each failure path and the late-callback path for a release of every hold taken, except a hold that this system itself ends at a stored end instant; a success message that arrives after the cancel is always released, voided or refunded; a test that delivers the authorisation after the stock hold expired.",
               "status": "draft"
             }
           ],
@@ -933,7 +936,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review order, refund and payout endpoints with no key, or a key checked by lookup-then-insert; a test that sends the same request twice at once and once with changed content.",
+              "coverage": "Review order, payment, refund and payout endpoints with no key, or a key checked by lookup-then-insert; a test that sends the same request twice at once and once with changed content.",
               "status": "draft"
             }
           ],
@@ -1030,6 +1033,7 @@
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: it would report every mail and every HTTP call; the parts that can be checked are DC-023 and DC-034.",
           "status": "deprecated"
         },
         {
@@ -1074,7 +1078,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review reminders queued with no recipient and occurrence key, and send paths that do not re-read the booking.",
+              "coverage": "Review reminders and notices queued with no recipient and occurrence key, and send paths that do not re-read the record.",
               "status": "draft"
             }
           ],
@@ -1253,6 +1257,7 @@
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: DC-016 and DC-027 already find the same line.",
           "status": "deprecated"
         },
         {
@@ -1407,6 +1412,7 @@
             "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: three demands in one rule, mostly not visible in code; the part about older values is DC-027.",
           "status": "deprecated"
         },
         {
@@ -1820,6 +1826,7 @@
             "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: dividing and comparing gives the right answer; the error comes from multiplying by a decimal literal, which this text does not name.",
           "status": "deprecated"
         },
         {
@@ -1845,6 +1852,7 @@
             "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
             "Build a Fridge Log for a Fish Stall https://codyssey.dev/projects/build-a-fridge-log-for-a-fish-stall"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: a column type does not show whether the value is summed or compared exactly.",
           "status": "deprecated"
         },
         {
@@ -1864,6 +1872,7 @@
             "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
           ],
+          "lane_note": "Rejected 2026-12-27 (#368), never active: correct arithmetic, but it belongs to report queries and not to this family.",
           "status": "deprecated"
         },
         {
@@ -2129,7 +2138,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review for a reconciliation job per external money holder, a check that reads only the system's own view, and a test that plants a fault.",
+              "coverage": "Review for a reconciliation job per external money holder, a check that reads only the system's own view with the same code that produced it, and a test that plants a fault.",
               "status": "draft"
             }
           ],
