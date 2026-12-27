@@ -781,7 +781,9 @@ function run(argv, options) {
           throw new Error(`${from} sets runtime ${overlay.runtime}, a ${wanted.framework} runtime, but this is a ${args.framework} audit: fix the key or the audit`);
         }
         const lacking = wanted.families.filter((f) => !have.has(f));
-        if (lacking.length > 0) {
+        if (lacking.length > 0 && !lacking.some((f) => args.familyList.includes(f))) {
+          notes.push(`runtime ${overlay.runtime} is set in ${from}, but the rules of ${wanted.skill} are not installed: no runtime family was audited`);
+        } else if (lacking.length > 0) {
           throw new Error(`${from} sets runtime ${overlay.runtime}, but the --references folders hold no rules for ${lacking.join(', ')}: pass the references folder of ${wanted.skill}`);
         }
         runtimeSource = from;

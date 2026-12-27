@@ -369,8 +369,11 @@ def framework_families(kanon, framework, applicable=None, runtime=None):
     when the runtime belongs to this framework and the family has a row in families.json.
     """
     names = {family["family"] for family in kanon["families"]}
-    if runtime in RUNTIMES and RUNTIMES[runtime][0] == framework:
-        return framework_families(kanon, framework, applicable) | (names & {RUNTIMES[runtime][1]})
+    if isinstance(runtime, str) and runtime in RUNTIMES and RUNTIMES[runtime][0] == framework:
+        own = {RUNTIMES[runtime][1]}
+        # The shared families a runtime family includes hold rules the runtime's reference carries too.
+        shared = {name for row in kanon["families"] if row["family"] in own for name in row.get("include", [])}
+        return framework_families(kanon, framework, applicable) | (names & (own | shared))
     if framework == "nextjs":
         conditional = NEXTJS_CONDITIONAL if applicable is None else NEXTJS_CONDITIONAL & set(applicable)
         return names & (set(NEXTJS_CORE) | conditional)
@@ -793,6 +796,8 @@ def check_work(work, repo, kanon_root):
     touched = set()
     framework = report["framework"] if report and report["framework"] in FRAMEWORKS else None
     runtime = parsed.get("runtime") if parsed is not None else None
+    if not isinstance(runtime, str):
+        runtime = None
     if framework and runtime in RUNTIMES and RUNTIMES[runtime][0] != framework:
         add(f"{OVERLAY} runtime", f"{runtime} is a {RUNTIMES[runtime][0]} runtime, but the report says Framework: {framework}")
         runtime = None

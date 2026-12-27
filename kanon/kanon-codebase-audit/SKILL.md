@@ -63,7 +63,7 @@ git show <head-sha>:.ai/kanon.yml > <scratch>/kanon.yml
 
 Check the exit code of `git show`, not the file. On failure there is no file at HEAD, but the redirect leaves an empty scratch file: delete it, do not pass `--kanon-yml` in step 6, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If `findings.mjs` cannot parse the file it stops and names the line: report that line and stop.
 
-**The runtime axis.** As in `kanon-pr-audit` ("The runtime axis" in its step 3): a Laravel or Symfony app gets a runtime family only when the `.ai/kanon.yml` read above has a `runtime:` key, read at HEAD. With no key, run `node <pr-skill>/scripts/runtime-signals.mjs --framework laravel|symfony --repo <repo> --head <head-sha>` and pass the line it prints, if any, as one more `--note` in step 6. It only proposes a value; no runtime family is audited without the key.
+**The runtime axis.** As in `kanon-pr-audit` ("The runtime axis" in its step 3): a Laravel or Symfony app gets a runtime family only when the `.ai/kanon.yml` read above has a `runtime:` key, read at HEAD. With no key, run `node <pr-skill>/scripts/runtime-signals.mjs --framework laravel|symfony --repo <repo> --head <head-sha>` and add the argument it prints, if any, exactly as printed to the call in step 6 (a ready `--note '...'`, shell-quoted). It only proposes a value; no runtime family is audited without the key.
 
 ### 4. Plan the reads
 

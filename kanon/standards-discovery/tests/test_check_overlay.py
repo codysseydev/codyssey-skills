@@ -370,6 +370,22 @@ class SchemaMutations(Golden):
         self.assertNotIn("octane-swoole", module.silent_set(kanon, "symfony", set(), runtime="symfony-frankenphp-worker"))
         self.assertEqual(module.silent_set(kanon, "symfony", {"symfony"}, runtime="symfony-frankenphp-worker"), {"php-core", "symfony-frankenphp-worker"})
 
+    def test_a_bare_runtime_key_is_a_problem_not_a_crash(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime:\n")
+        self.assertProblem("runtime")
+
+    def test_a_shared_family_is_a_family_of_the_runtime_that_includes_it(self):
+        module = co()
+        rows = [
+            {"family": "octane-swoole", "prefix": "OSW", "reference": "x", "include": ["runtime-common"]},
+            {"family": "octane-roadrunner", "prefix": "ORR", "reference": "y", "include": ["runtime-common"]},
+            {"family": "runtime-common", "prefix": "RT", "shared": True},
+        ]
+        kanon = {"families": rows}
+        self.assertEqual(module.framework_families(kanon, "laravel", runtime="octane-swoole") & {"runtime-common", "octane-swoole", "octane-roadrunner"}, {"runtime-common", "octane-swoole"})
+        self.assertNotIn("runtime-common", module.framework_families(kanon, "laravel"))
+        self.assertNotIn("runtime-common", module.framework_families(kanon, "symfony", runtime="octane-swoole"))
+
     @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
     def test_runtimes_match_findings_runtimes(self):
         findings = os.path.join(REPO_ROOT, "kanon", "kanon-pr-audit", "scripts", "findings.mjs")

@@ -4,20 +4,40 @@
 //
 //   node runtime-signals.mjs --framework laravel|symfony --repo <dir> (--head <sha> | --worktree)
 //
-// Prints one line, meant for a `--note` of findings.mjs, or nothing when no signal was found. Exit 0, 2 on bad input.
+// Prints one ready argument, `--note '<text>'`, for findings.mjs (the text can hold a file name of the audited repo, so
+// control characters are escaped and the text is shell-quoted), or nothing when no signal was found. Exit 0, 2 on bad input.
 // The signals and what each one proves are in references/runtime-signals.md.
-import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { git, quote } from './app-router.mjs';
+import { proseText } from './findings.mjs';
 
 const READ_LIMIT = 512 * 1024;
 // Files whose text is read. A path matches when its base name does.
 const CANDIDATES = [/^composer\.(json|lock)$/, /^Dockerfile/, /\.dockerfile$/, /^(docker-)?compose[^/]*\.ya?ml$/, /^Caddyfile/, /^\.env(\.[a-z]+)*$/, /^(index|worker|frankenphp-worker)\.php$/, /^\.rr\.ya?ml$/];
 
 function gitOut(repo, args) {
-  const r = spawnSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-C', repo, ...args], { maxBuffer: 1 << 28 });
+  const r = git(repo, args);
   return r.status === 0 ? r.stdout.toString('utf8') : null;
+}
+
+// The package names a composer.json requires, or a composer.lock installs. Raw text is not read: a lock file holds the
+// require-dev block of every package, so Octane's own dev packages would look like the project's.
+function composerNames(files) {
+  const names = new Set();
+  for (const [name, text] of files) {
+    if (!/^composer\.(json|lock)$/.test(path.posix.basename(name))) continue;
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    for (const key of ['require', 'require-dev']) for (const pkg of Object.keys(data?.[key] ?? {})) names.add(pkg);
+    for (const key of ['packages', 'packages-dev']) for (const item of Array.isArray(data?.[key]) ? data[key] : []) if (typeof item?.name === 'string') names.add(item.name);
+  }
+  return names;
 }
 
 // { files: Map path -> text, names: Set of every path } at a commit or in the working tree. A working-tree read
@@ -60,22 +80,24 @@ export function proposal({ framework, files, names }) {
   const add = (key, evidence) => {
     if (evidence !== undefined && hit[key] === undefined) hit[key] = evidence;
   };
-  const docker = /^(Dockerfile|.*\.dockerfile|(docker-)?compose.*\.ya?ml)$/;
+  const docker = /^(Dockerfile.*|.*\.dockerfile|(docker-)?compose.*\.ya?ml)$/;
+  const packages = composerNames(files);
+  const composerFile = [...files.keys()].find((n) => /^composer\.(json|lock)$/.test(path.posix.basename(n)));
   add('frankenphp', has(files, docker, /dunglas\/frankenphp|php\/frankenphp/));
   add('frankenphp', has(files, /^Caddyfile/, /^\s*(php_server|php)\b|^\s*frankenphp\s*\{/m));
   add('frankenphp', has(files, docker, /FRANKENPHP_CONFIG|CADDY_GLOBAL_OPTIONS|octane:frankenphp/));
   add('worker', has(files, /^Caddyfile/, /^\s*worker\b/m));
   add('worker', has(files, docker, /FRANKENPHP_CONFIG\s*[=:]\s*["']?\s*worker|FRANKENPHP_WORKER/));
   add('worker', has(files, /\.php$/, /frankenphp_handle_request\s*\(/));
-  add('octane', has(files, /^composer\.(json|lock)$/, /"laravel\/octane"/) ?? (names.has('config/octane.php') ? 'config/octane.php' : undefined));
+  add('octane', packages.has('laravel/octane') ? composerFile : names.has('config/octane.php') ? 'config/octane.php' : undefined);
   add('octane-frankenphp', [...names].find((n) => n.endsWith('public/frankenphp-worker.php')) ?? has(files, docker, /octane:frankenphp|--server=frankenphp/) ?? has(files, /^\.env/, /^OCTANE_SERVER=frankenphp/m));
   add('octane-swoole', has(files, docker, /pecl install (open)?swoole|--server=(open)?swoole/) ?? has(files, /^\.env/, /^OCTANE_SERVER=(open)?swoole/m));
-  add('octane-roadrunner', has(files, docker, /--server=roadrunner/) ?? has(files, /^\.env/, /^OCTANE_SERVER=roadrunner/m) ?? has(files, /^composer\.(json|lock)$/, /"spiral\/roadrunner-http"/));
-  add('legacy-symfony-runtime', has(files, /^composer\.(json|lock)$/, /"runtime\/frankenphp-symfony"/));
+  add('octane-roadrunner', has(files, docker, /--server=roadrunner/) ?? has(files, /^\.env/, /^OCTANE_SERVER=roadrunner/m) ?? (packages.has('spiral/roadrunner-http') && packages.has('spiral/roadrunner-cli') ? composerFile : undefined));
+  add('legacy-symfony-runtime', packages.has('runtime/frankenphp-symfony') ? composerFile : undefined);
 
   const found = (list) => list.filter((k) => hit[k] !== undefined);
   const cite = (list) => found(list).map((k) => `${k}: ${hit[k]}`).join('; ');
-  const how = 'Add `runtime: <value>` (and `mode: canon-first` when the file has no mode) to .ai/kanon.yml to audit the runtime rules; this run audits no runtime family.';
+  const how = 'To audit the runtime rules add "runtime: <value>" (and "mode: canon-first" when the file has no mode) to .ai/kanon.yml; this run audits no runtime family.';
   const head = 'Runtime not declared in .ai/kanon.yml.';
 
   if (framework === 'laravel' && hit.octane !== undefined) {
@@ -112,7 +134,7 @@ function main(argv) {
   }
   try {
     const line = proposal({ framework: args.framework, ...readRepo({ repo: args.repo, head: args.head, worktree: args.worktree }) });
-    if (line !== null) console.log(line);
+    if (line !== null) console.log(`--note ${quote(proseText(line))}`);
     return 0;
   } catch (error) {
     console.error(`runtime-signals.mjs: ${error.message}`);

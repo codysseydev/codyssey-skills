@@ -1802,8 +1802,12 @@ test('runtime: a runtime family needs the key, the matching framework and its re
   assert.equal(wrongFramework.code, 2);
   assert.match(wrongFramework.errors, /a symfony runtime, but this is a laravel audit/);
   const noRefs = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n', refs: [coreRefs, phpRefs, laravelRefs], families: 'orchestration-di', input: '' });
-  assert.equal(noRefs.code, 2);
-  assert.match(noRefs.errors, /hold no rules for octane-swoole: pass the references folder of laravel-octane-swoole-kanon/);
+  assert.equal(noRefs.code, 0, noRefs.errors);
+  assert.ok(noRefs.out.run.notes.includes('runtime octane-swoole is set in .ai/kanon.yml at b, but the rules of laravel-octane-swoole-kanon are not installed: no runtime family was audited'));
+  assert.equal(noRefs.out.run.runtime, 'octane-swoole');
+  const asked = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n', refs: [coreRefs, phpRefs, laravelRefs] });
+  assert.equal(asked.code, 2);
+  assert.match(asked.errors, /hold no rules for octane-swoole: pass the references folder of laravel-octane-swoole-kanon/);
   const badValue = audit(t, { yml: 'mode: canon-first\nruntime: swoole\n' });
   assert.equal(badValue.code, 2);
   assert.match(badValue.errors, /line 2: runtime must be one of/);
@@ -1835,9 +1839,15 @@ test('runtime signals: they only propose, and say so when the repo cannot tell',
   assert.match(octaneOnly, /Octane found \(composer\.json\), but no file names the server, and the config default is roadrunner; the repo cannot tell the runtime/);
   assert.match(octaneOnly, /this run audits no runtime family/);
 
+  // A lock file lists Octane's own require-dev block: that is not the project's RoadRunner.
+  const lock = JSON.stringify({ packages: [{ name: 'laravel/octane', 'require-dev': { 'spiral/roadrunner-http': '^3', 'spiral/roadrunner-cli': '^2' } }], 'packages-dev': [] });
+  assert.match(of('laravel', { 'composer.lock': lock }), /no file names the server/);
+  assert.match(of('laravel', { 'composer.lock': lock.replace('"packages-dev":[]', '"packages-dev":[{"name":"spiral/roadrunner-http"},{"name":"spiral/roadrunner-cli"}]') }), /signals point to octane-roadrunner/);
+  assert.match(of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', 'Dockerfile.prod': 'RUN pecl install swoole\n' }), /signals point to octane-swoole \(Dockerfile\.prod\)/);
+
   const swoole = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', Dockerfile: 'RUN pecl install swoole\n' });
   assert.match(swoole, /signals point to octane-swoole \(Dockerfile\)/);
-  const conflict = of('laravel', { 'composer.json': '"laravel/octane"', Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env': 'OCTANE_SERVER=frankenphp\n' });
+  const conflict = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env': 'OCTANE_SERVER=frankenphp\n' });
   assert.match(conflict, /signals for octane-frankenphp, octane-swoole conflict/);
 
   const worker = of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php @frontController {\n  worker {\n    file ./public/index.php\n  }\n}\n' });
@@ -1846,7 +1856,7 @@ test('runtime signals: they only propose, and say so when the repo cannot tell',
   assert.match(classic, /signals point to symfony-frankenphp-classic\. Classic is only a guess/);
   assert.match(of('laravel', { Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to laravel-frankenphp-classic/);
   assert.match(of('laravel', { Caddyfile: '#worker /app/w.php\nphp_server\nworker /app/w.php\n' }), /no runtime value covers a Laravel app on a hand-written worker/);
-  assert.match(of('symfony', { 'composer.json': '"runtime/frankenphp-symfony"', Caddyfile: 'php_server\n' }), /old worker setup that Symfony 8 cannot install/);
+  assert.match(of('symfony', { 'composer.json': '{"require":{"runtime/frankenphp-symfony":"^1"}}', Caddyfile: 'php_server\n' }), /old worker setup that Symfony 8 cannot install/);
 });
 
 test('runtime signals: the script reads a commit and prints nothing when there is no signal', () => {
@@ -1856,7 +1866,13 @@ test('runtime signals: the script reads a commit and prints nothing when there i
   after(() => { rmSync(some, { recursive: true, force: true }); rmSync(none, { recursive: true, force: true }); });
   const found = run(some, 'symfony');
   assert.equal(found.status, 0, found.stderr);
-  assert.match(found.stdout, /^Runtime not declared in \.ai\/kanon\.yml\. FrankenPHP found/);
+  assert.match(found.stdout, /^--note 'Runtime not declared in \.ai\/kanon\.yml\. FrankenPHP found/);
+  assert.ok(!found.stdout.includes('`'));
+  const odd = makeRepo({ 'Dockerfile': 'FROM dunglas/frankenphp\n', "Caddyfile": "php_server\n", "it's\u0001.php": '<?php\n' });
+  after(() => rmSync(odd, { recursive: true, force: true }));
+  const quoted = run(odd, 'symfony');
+  assert.equal(quoted.status, 0, quoted.stderr);
+  assert.equal(quoted.stdout.trim().split('\n').length, 1);
   const quiet = run(none, 'laravel');
   assert.deepEqual([quiet.status, quiet.stdout], [0, '']);
   assert.equal(spawnSync('node', [path.join(here, 'runtime-signals.mjs'), '--framework', 'php', '--repo', some, '--head', 'HEAD'], { encoding: 'utf8' }).status, 2);

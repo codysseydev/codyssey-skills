@@ -60,6 +60,7 @@ function makeRoot(t) {
   });
   const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon', 'catalog', 'families.json'), 'utf8'));
   for (const row of rows) {
+    if (row.shared) continue;
     if (row.view === undefined && !existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
     mkdirSync(path.join(root, path.dirname(row.reference)), { recursive: true });
     cpSync(path.join(repoRoot, row.reference), path.join(root, row.reference));
@@ -701,7 +702,7 @@ const spans = (text) => (text.match(/`[^`]+`/g) ?? []).map((s) => s.replace(/\s+
 // The families of `root` that have a catalog file, with their prefix-table row.
 const convertedRows = (root) =>
   readJson(root, 'kanon/catalog/families.json').filter((row) =>
-    existsSync(path.join(root, 'kanon', 'catalog', `${row.family}.json`))
+    !row.shared && existsSync(path.join(root, 'kanon', 'catalog', `${row.family}.json`))
   );
 
 // Checks every converted family of `root` against `<fixturesDir>/<family>.base.md` and against the
@@ -881,7 +882,7 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
       `${name}.md is named by a Kanon SKILL.md but missing`
     );
   }
-  for (const f of families) {
+  for (const f of families.filter((r) => !r.shared)) {
     assert.ok(named.has(f.family), `${f.family} is not named by a Kanon SKILL.md`);
     assert.ok(existsSync(path.join(repoRoot, f.reference)), `${f.reference} is missing`);
   }
@@ -907,7 +908,7 @@ test('language-agnostic IDs: the catalog and the generated references agree, cor
   const rows = readJson(repoRoot, 'kanon/catalog/families.json');
   const expected = [];
   const preMove = new Map();
-  for (const row of rows.filter((r) => r.view === undefined)) {
+  for (const row of rows.filter((r) => r.view === undefined && !r.shared)) {
     const catalog = readJson(repoRoot, `kanon/catalog/${row.family}.json`);
     const { text, ids } = render(catalog);
     const lines = text.split('\n');
@@ -924,7 +925,7 @@ test('language-agnostic IDs: the catalog and the generated references agree, cor
   assert.ok(expected.length >= 13, `${expected.length} language-agnostic entries`);
   const view = rows.find((r) => r.view === 'language-agnostic');
   assert.deepEqual(idsIn(read(repoRoot, view.reference)).sort(), [...expected].sort());
-  for (const row of rows.filter((r) => r.view === undefined)) {
+  for (const row of rows.filter((r) => r.view === undefined && !r.shared)) {
     const generated = new Set(idsIn(read(repoRoot, row.reference)));
     for (const id of expected) assert.ok(!generated.has(id), `${id} is rendered in ${row.reference}`);
   }
@@ -1070,11 +1071,12 @@ test('every generated reference starts with the header naming its catalog file a
       assert.match(viewLines[2], /^# /, row.reference);
       continue;
     }
-    if (!existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
+    if (row.shared || !existsSync(path.join(repoRoot, 'kanon', 'catalog', `${row.family}.json`))) continue;
     const lines = read(repoRoot, row.reference).split('\n');
     // A family with `paths` starts with its frontmatter, which ends at the second `---`; the header follows it.
     const at = readJson(repoRoot, `kanon/catalog/${row.family}.json`).paths ? lines.indexOf('---', 1) + 2 : 0;
-    assert.equal(lines[at], headerFor(row.family), row.reference);
+    const files = [row.family, ...(row.include ?? [])];
+    assert.equal(lines[at], headerFor(row.family).replace(/ from kanon\/catalog\/[^ ]+\.json in /, ` from ${files.map((f) => `kanon/catalog/${f}.json`).join(' and ')} in `), row.reference);
     assert.equal(lines[at + 1], '', row.reference);
     assert.match(lines[at + 2], /^# /, row.reference);
   }
@@ -1428,7 +1430,7 @@ test('index.md ID map and the Next.js catalog list the same IDs; CF-020 is depre
   const mapIds = [...mapText.matchAll(/^\| ([A-Z]+-\d{3}) \|/gm)].map((m) => m[1]);
   assert.equal(new Set(mapIds).size, mapIds.length, 'duplicate row in the ID map');
   const rows = readJson(repoRoot, 'kanon/catalog/families.json').filter((r) =>
-    r.reference.startsWith('kanon/nextjs-kanon/references/')
+    r.reference?.startsWith('kanon/nextjs-kanon/references/')
   );
   assert.equal(rows.length, 18);
   const catalog = new Map();
