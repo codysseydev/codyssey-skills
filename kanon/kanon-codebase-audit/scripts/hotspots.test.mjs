@@ -1351,7 +1351,7 @@ const MAPPED = 'use Doctrine\\ORM\\Mapping as ORM;\n\n#[ORM\\Entity]\n';
 // file, content, the Symfony auditors that must get it
 const SYMFONY_TREE = [
   ['src/Controller/OrderController.php', "namespace App\\Controller;\n\nfinal class OrderController extends AbstractController {}", ['controllers', 'http-api', 'authorization', 'isolation']],
-  ['src/Entity/Order.php', `namespace App\\Entity;\n\n${MAPPED}class Order {}`, ['domain', 'persistence', 'messenger', 'isolation']],
+  ['src/Entity/Order.php', `namespace App\\Entity;\n\n${MAPPED}class Order {}`, ['domain', 'persistence', 'messenger', 'testing', 'isolation']],
   ['src/Repository/OrderRepository.php', 'namespace App\\Repository;\n\nclass OrderRepository {}', ['persistence', 'performance', 'isolation']],
   ['src/MessageHandler/CancelOrderHandler.php', 'namespace App\\MessageHandler;\n\n#[AsMessageHandler]\nfinal class CancelOrderHandler {}', ['messenger', 'domain', 'authorization', 'console', 'isolation']],
   ['src/Command/ExpireOrders.php', "namespace App\\Command;\n\n#[AsCommand(name: 'app:expire')]\nfinal class ExpireOrders {}", ['console', 'messenger', 'isolation']],
@@ -1367,8 +1367,9 @@ const SYMFONY_TREE = [
   // One folder per feature: the file name or the text has to tell the family.
   ['src/Billing/PayInvoice/PayInvoiceController.php', "namespace Billing\\PayInvoice;\n\n#[Route('/api/x')]\nfinal class PayInvoiceController {}", ['controllers', 'http-api', 'authorization', 'isolation']],
   ['src/Billing/PayInvoice/PayInvoiceCommandHandler.php', 'namespace Billing\\PayInvoice;\n\nfinal class PayInvoiceCommandHandler {}', ['messenger', 'domain', 'authorization', 'console', 'isolation']],
+  ['src/Billing/PayInvoice/PayInvoice.php', 'namespace Billing\\PayInvoice;\n\n#[AsMessageHandler]\nfinal class PayInvoice { public function __invoke(): void { $this->eventBus->dispatch($event, [new DispatchAfterCurrentBusStamp()]); } }', ['messenger', 'authorization', 'testing', 'isolation']],
   ['src/Billing/ShowInvoice/ShowInvoiceQueryHandler.php', 'namespace Billing\\ShowInvoice;\n\nfinal class ShowInvoiceQueryHandler {}', ['messenger', 'di', 'performance', 'isolation']],
-  ['src/Billing/Invoice.php', `namespace Billing;\n\n${MAPPED}class Invoice {}`, ['domain', 'persistence', 'isolation']],
+  ['src/Billing/Invoice.php', `namespace Billing;\n\n${MAPPED}class Invoice {}`, ['domain', 'persistence', 'testing', 'isolation']],
   ['src/Billing/InvoiceVoter.php', 'namespace Billing;\n\nfinal class InvoiceVoter {}', ['authorization', 'isolation']],
   ['src/Billing/InvoiceAccess.php', 'namespace Billing;\n\nfinal class InvoiceAccess extends Voter {}', ['authorization', 'isolation']],
   ['src/Billing/DoctrineInvoices.php', 'namespace Billing;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal class DoctrineInvoices {}', ['persistence', 'isolation']],
