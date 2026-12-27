@@ -192,15 +192,17 @@ const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other:
 
 // `files` is every file of the tree, `changed` the changed ones, `read(file)` a file's text at the audited head and
 // `readBase(file)` its text where the diff starts, '' when it is not there.
-// `missing` are the skills of NODE_SKILLS that are not installed, `links` the changed files left out as symbolic links.
-export function planAudit({ files, changed, read, readBase, forced = [], scope, missing = [], links = [] }) {
+// `missing` are the skills of NODE_SKILLS that are not installed. Left out of `changed`: `links`, the symbolic links,
+// `submodules`, and `notText`, the names that are not UTF-8.
+export function planAudit({ files, changed, read, readBase, forced = [], scope, missing = [], links = [], submodules = [], notText = [] }) {
   const unreadable = [];
   const manifests = new Map();
   for (const file of files) {
     if (path.posix.basename(file) !== 'package.json' || IGNORED.some((re) => re.test(file))) continue;
+    const text = read(file);
     let pkg = null;
     try {
-      pkg = JSON.parse(read(file));
+      pkg = JSON.parse(text);
     } catch {
       unreadable.push(file);
     }
@@ -245,8 +247,12 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const generated = [];
   const newlyMarked = [];
   const output = new Map();
+  let ignored = 0;
   for (const file of [...changed].sort()) {
-    if (IGNORED.some((re) => re.test(file))) continue;
+    if (IGNORED.some((re) => re.test(file))) {
+      ignored += 1;
+      continue;
+    }
     const dir = ownerOf(file, dirs);
     if (dir === null) {
       outside.push(file);
@@ -303,6 +309,9 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   if (generated.length > 0) notes.push(`Generated, skipped: ${spans(generated)}`);
   if (newlyMarked.length > 0) notes.push(`Marked as generated in this change, so audited all the same: ${spans(newlyMarked)}`);
   if (links.length > 0) notes.push(`Symbolic links, skipped: ${spans(links)}`);
+  if (submodules.length > 0) notes.push(`Submodules, not looked into: ${spans(submodules)}`);
+  if (notText.length > 0) notes.push(`File names that are not UTF-8, not audited: ${spans(notText)}`);
+  if (ignored > 0) notes.push(`Under node_modules/ or .claude/worktrees/, or a *.tsbuildinfo file, skipped: ${count(ignored)}`);
   if (output.size > 0) notes.push(`In an output folder, skipped: ${list([...output].map(([folder, n]) => `${nameSpan(folder)} (${count(n)})`))}`);
   if (unreadable.length > 0) notes.push(`Unreadable package.json, passed over: ${spans(unreadable)}`);
   const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
@@ -366,22 +375,28 @@ function shellWord(text) {
 }
 
 // The audited repository can have a git configuration of its own. These options keep git from running the programs it
-// names for a diff, a text conversion, a file watcher or a hook. `--text` shows the lines of a file that its attributes
-// or a NUL byte make binary.
+// names for a diff, a text conversion, a file watcher or a hook, and from looking into a submodule, which has its own.
+// `--text` shows the lines of a file that its attributes or a NUL byte make binary.
 const SAFE_GIT = [...Object.entries(GIT_ENV).map(([key, value]) => `${key}=${value}`), 'git', ...GIT_OPTIONS].join(' ');
-const NO_PROGRAMS = '--no-ext-diff --no-textconv';
+const NO_PROGRAMS = ['--no-ext-diff', '--no-textconv'];
+const DIFF_OPTIONS = [...NO_PROGRAMS, '--submodule=short', '--ignore-submodules=dirty'];
+
+// A file with a NUL byte is binary, for example an image. One of these stays text: a change must not hide its code that way.
+const TEXT_FILE = globToRegExp(CODE.replace('}', ',json,yaml,yml,sql,md}'));
+const isBinary = (file, text) => !TEXT_FILE.test(file) && text.includes('\0');
 
 // The commands that show a file, ready to paste: a pull request chooses its file names, so none is left for the auditor to quote.
-function commandsFor(file, { base, head, untracked }) {
-  if (path.posix.basename(file) === 'pnpm-lock.yaml') return [];
-  const numbered = head === null ? `cat -n -- ${shellWord(`./${file}`)}` : `${SAFE_GIT} show ${NO_PROGRAMS} ${shellWord(`${head}:${file}`)} | cat -n`;
+function commandsFor(file, { base, head, untracked, binary }) {
+  if (path.posix.basename(file) === 'pnpm-lock.yaml' || binary.has(file)) return [];
+  const numbered = head === null ? `cat -n -- ${shellWord(`./${file}`)}` : `${SAFE_GIT} show ${NO_PROGRAMS.join(' ')} ${shellWord(`${head}:${file}`)} | cat -n`;
   if (untracked.has(file)) return [numbered];
-  return [`${SAFE_GIT} --literal-pathspecs diff ${NO_PROGRAMS} --text ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
+  return [`${SAFE_GIT} --literal-pathspecs diff ${DIFF_OPTIONS.join(' ')} --text ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
 }
 
-export function buildPrompt({ family, files, packages, repo, base, head, untracked, prBody }) {
-  const commands = files.flatMap((file) => commandsFor(file, { base, head, untracked }));
+export function buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody }) {
+  const commands = files.flatMap((file) => commandsFor(file, { base, head, untracked, binary }));
   const suffix = (file) => {
+    if (binary.has(file)) return ' (binary, not shown)';
     if (untracked.has(file)) return ' (untracked, every line is new)';
     if (path.posix.basename(file) === 'pnpm-lock.yaml') return ' (changed; do not read its diff, it can run to thousands of lines)';
     return '';
@@ -457,19 +472,23 @@ export function linkCheck(repo) {
   return isLink;
 }
 
-// git runs a clean filter to compare a file of the working tree, and has no option against it. Switching a filter off
-// would show every file it changes as changed. So a filter that the repository's own configuration defines stops the
-// audit, except the standard commands of Git LFS.
+// git runs a clean filter to compare a file of the working tree, and has no option against it. With a filter switched
+// off, git compares its stored output with the file itself, so a file whose time or size differs from the index shows
+// as changed. So a filter that the repository's own configuration defines stops the audit, except the standard commands
+// of Git LFS, and an extension of Git LFS, which those commands start, stops it too.
 const GIT_LFS = /^git-lfs (?:clean (?:-- )?%f|filter-process)$/;
 
 function refuseFilters(repo) {
-  const found = git(repo, ['config', '--show-scope', '--includes', '-z', '--get-regexp', '^filter\\..*\\.(clean|process)$']);
-  if (found.status > 1) throw new Error(`git config failed in ${repo}`); // 1: no such key
-  const fields = names(found.stdout);
-  for (let i = 0; i < fields.length; i += 2) {
+  const found = git(repo, ['config', '--list', '--show-scope', '--includes', '-z']);
+  if (found.status !== 0) throw new Error(`git config failed in ${repo}`);
+  const fields = found.stdout.toString('latin1').split('\0'); // one character per byte: a name need not be UTF-8
+  for (let i = 0; i + 1 < fields.length; i += 2) {
     const [key, ...value] = fields[i + 1].split('\n');
-    if (['global', 'system'].includes(fields[i]) || GIT_LFS.test(value.join('\n'))) continue;
-    throw new InputError(`the git configuration of the repository defines a filter program, ${nameSpan(key.split('.').slice(1, -1).join('.'))}, that git would run on the working tree: commit the changes and pass --head`);
+    const [, filter, extension] = /^(?:filter\.(.*)\.(?:clean|process)|lfs\.extension\.(.*)\.clean)$/is.exec(key) ?? [];
+    const name = filter ?? extension;
+    if (name === undefined || ['global', 'system'].includes(fields[i])) continue;
+    if (filter !== undefined && GIT_LFS.test(value.join('\n'))) continue;
+    throw new InputError(`the git configuration of the repository defines a filter program, ${nameSpan(Buffer.from(name, 'latin1').toString('utf8'))}, that git would run on the working tree: if you trust it, commit the changes and pass --head`);
   }
 }
 
@@ -477,6 +496,27 @@ function gitNames(repo, args) {
   const result = git(repo, args);
   if (result.status !== 0) throw new Error(`git ${args[0]} failed in ${repo}: ${result.stderr.toString('utf8').split('\n')[0]}`);
   return names(result.stdout);
+}
+
+// A partial clone fetches the contents of a file when git first needs them, and the commands of the prompts do not fetch.
+// Asks git for the contents they need, so that a missing one stops the plan and not each auditor.
+function needContents(repo, range) {
+  const found = git(repo, ['diff', '--shortstat', ...DIFF_OPTIONS, range, '--']);
+  if (found.status !== 0) throw new InputError(`git cannot read the contents of the changed files: in a partial clone, run \`git diff --stat ${range}\` once, which fetches them`);
+}
+
+// The text of a file in a commit, '' when the commit has no such file.
+function textAt(repo, commit, file) {
+  const found = git(repo, ['cat-file', 'blob', `${commit}:${file}`]);
+  if (found.status === 0) return found.stdout.toString('utf8');
+  const entry = git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', commit, '--', file]);
+  if (entry.status === 0 && !/^\d+ blob /.test(entry.stdout.toString('utf8'))) return ''; // not there, or a submodule
+  throw new InputError(`cannot read ${JSON.stringify(file)} at ${commit}: in a partial clone, check out that commit first`);
+}
+
+// The submodules of the working tree. git compares one by the commit it is at, not by its files.
+function submodulesOf(repo) {
+  return [...new Set(gitNames(repo, ['ls-files', '-s', '-z']).filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1)))];
 }
 
 function run(argv) {
@@ -498,24 +538,27 @@ function run(argv) {
 
   if (head === null) refuseFilters(repo);
   const untracked = new Set(head === null ? gitNames(repo, ['ls-files', '-z', '--others', '--exclude-standard']) : []);
-  const range = head === null ? [base] : [`${base}...${head}`];
-  const listed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', '--no-ext-diff', '--ignore-submodules=dirty', ...range, '--']), ...untracked])];
+  const range = head === null ? base : `${base}...${head}`;
+  const listed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', ...DIFF_OPTIONS, range, '--']), ...untracked])];
+  needContents(repo, range);
+  const submodules = head === null ? submodulesOf(repo) : [];
+  const notText = listed.filter((file) => file.includes('\uFFFD')); // no command can name such a file
   const isLink = head === null ? linkCheck(repo) : () => false; // `git show` of a link prints the path it points to
-  const changed = listed.filter((file) => !isLink(file));
+  // Links are left out here and in `files` below, so `read` never sees one.
+  const changed = listed.filter((file) => !isLink(file) && !submodules.includes(file) && !notText.includes(file));
   const read = (file) => {
-    // A submodule has no text.
-    if (head !== null) return git(repo, ['cat-file', 'blob', `${head}:${file}`]).stdout.toString('utf8');
+    if (head !== null) return textAt(repo, head, file);
     try {
-      return lstatSync(path.join(repo, file)).isFile() && !isLink(file) ? readFileSync(path.join(repo, file), 'utf8') : '';
+      return lstatSync(path.join(repo, file)).isFile() ? readFileSync(path.join(repo, file), 'utf8') : '';
     } catch {
       return '';
     }
   };
   const from = head === null ? base : git(repo, ['merge-base', base, head]).stdout.toString('utf8').trim();
-  const readBase = (file) => git(repo, ['cat-file', 'blob', `${from}:${file}`]).stdout.toString('utf8');
+  const readBase = (file) => textAt(repo, from, file);
   const plan = planAudit({
     files: (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file)), changed, read, readBase, forced: args.node,
-    links: listed.filter(isLink).sort(),
+    links: listed.filter(isLink).sort(), submodules, notText,
     missing: NODE_SKILLS.filter((skill) => !isInstalled(skill)),
     scope: head === null ? 'committed, uncommitted and untracked changes' : 'committed changes',
   });
@@ -524,10 +567,11 @@ function run(argv) {
   mkdirSync(prompts, { recursive: true });
   for (const family of FRAMEWORK_FAMILIES.node) rmSync(path.join(prompts, `${family}.md`), { force: true });
   const dirs = new Set(plan.packages.map((p) => p.dir));
+  const binary = new Set([...new Set(Object.values(plan.families).flat())].filter((file) => isBinary(file, read(file))));
   for (const [family, files] of Object.entries(plan.families)) {
     const owners = new Set(files.map((file) => ownerOf(file, dirs)));
     const packages = plan.packages.filter((p) => owners.has(p.dir));
-    writeFileSync(path.join(prompts, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, prBody }));
+    writeFileSync(path.join(prompts, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody }));
   }
   writeFileSync(path.join(out, 'plan.json'), `${JSON.stringify({ base, head: head ?? 'working tree', ...plan }, null, 2)}\n`);
 
@@ -540,7 +584,7 @@ function run(argv) {
   ];
   if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
   else if (plan.next) {
-    const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links)/.test(note));
+    const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
     if (kept.length > 0) lines.push('Argument for findings.mjs in the Next.js run:', noteArgs(kept));
   }
   console.log(lines.join('\n'));

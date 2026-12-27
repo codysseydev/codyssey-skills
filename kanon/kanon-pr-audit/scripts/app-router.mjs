@@ -37,13 +37,15 @@ const CORE_PARTS = ['types-and-tests.md', 'ui-a11y-seo.md', 'design-principles.m
 
 export class InputError extends Error {}
 
-// The repo is untrusted: no GIT_* variable of the caller reaches git, and the repo's fsmonitor, hooks and split index never run.
-// The commands that node-packages.mjs writes into a prompt use the same settings.
+// The repo is untrusted: no GIT_* variable of the caller reaches git, and the repo's pager, fsmonitor, hooks and split index never run.
+// The commands that node-packages.mjs writes into a prompt use the same settings. `lazyFetch` lets git fetch an object that a
+// partial clone does not have.
 export const GIT_ENV = { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
-export const GIT_OPTIONS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
-export function git(repo, args) {
+export const GIT_OPTIONS = ['--no-pager', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
+export function git(repo, args, { lazyFetch = false } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   Object.assign(env, GIT_ENV);
+  if (lazyFetch) delete env.GIT_NO_LAZY_FETCH;
   const result = spawnSync('git', [...GIT_OPTIONS, '-C', repo, ...args], { maxBuffer: 1 << 30, env });
   if (result.error) throw result.error;
   return result;

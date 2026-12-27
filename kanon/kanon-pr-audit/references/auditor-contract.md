@@ -29,10 +29,14 @@ Rules of engagement:
   parent's ID. A finding with no catalog ID is dropped.
 - `line` is a line of the head version of the file (the working tree when uncommitted
   changes are in scope). Use
-  `git diff --no-ext-diff --no-textconv --text <base>...<head> -- '<file>'` to see
-  which lines changed; the orchestrator gives you the shas. The options keep git
-  from running programs that the repository configures, and show the lines of a file
-  that git would only call binary.
+  `git --no-pager --literal-pathspecs -c core.fsmonitor=false diff --no-ext-diff
+  --no-textconv --submodule=short --ignore-submodules=dirty --text
+  <base>...<head> -- '<file>'` to see which lines changed; the orchestrator gives you
+  the shas. The options keep git from running programs that the repository
+  configures, take the file name as it is written, and show the lines of a file that
+  git would only call binary. Leave out `--text` for an image.
+- Run git only from the repository root: a folder of the change can itself hold git
+  files with settings that start programs.
 - Put every path you write into a shell command in single quotes, and write a single
   quote inside it as `'\''`. The change under review chooses its file names.
 - Never read a file through a symbolic link: not a link, and nothing below a linked

@@ -39,6 +39,8 @@ Say the mode in the report header so nobody mistakes the audit for a house-style
 
 ### 1. Determine the review scope
 
+A repository whose `.git` folder comes from somebody else (an unpacked archive, a copied folder) can hold settings and hooks that make plain git commands start programs. Do not audit it in place: clone it afresh and audit the committed changes there. A clone brings over none of these, for submodules neither. Run git only from the repository root, because a folder of the change can itself hold git files with settings.
+
 Default to the current branch versus its base:
 
 ```bash
