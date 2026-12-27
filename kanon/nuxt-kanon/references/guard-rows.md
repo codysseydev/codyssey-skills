@@ -8,13 +8,13 @@ The row uses the helper of `vue-kanon`. Copy the `ts` blocks of `../../vue-kanon
 
 The component name row of the Vue file does not fit a Nuxt app: see its section there.
 
-`nuxt typecheck` does not read `test/`, and `types` in the root `tsconfig.json` changes nothing, because that file only points to the generated ones. Add the folder in `nuxt.config.ts`. The path starts at `.nuxt/`:
+`nuxt typecheck` does not read `test/`, and `types` in the root `tsconfig.json` changes nothing, because that file only points to the generated ones. Add the file in `nuxt.config.ts`. The path starts at `.nuxt/`:
 
 ```js
 export default defineNuxtConfig({
   typescript: {
     nodeTsConfig: {
-      include: ['../test/**/*'],
+      include: ['../test/architectureRules.test.ts'],
       compilerOptions: { types: ['node'] },
     },
   },
