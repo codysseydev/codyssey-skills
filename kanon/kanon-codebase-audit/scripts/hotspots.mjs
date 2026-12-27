@@ -30,7 +30,9 @@ class InputError extends Error {}
 
 let FRAMEWORK_FAMILIES = null;
 let APP_ROUTER = null;
-let isGenerated = null; // the marker of kanon-pr-audit, one definition for both audits
+// The marker of kanon-pr-audit and the places where it does not count, one definition for both audits.
+let isGenerated = null;
+let alwaysAudited = null;
 
 // ---- scope -----------------------------------------------------------------------------
 // For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
@@ -479,8 +481,9 @@ export function plan(args) {
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
   // Findings in a generated file cannot be fixed by hand. There is no earlier version to check the marker against, as the
-  // PR audit does, so the report names every file that was skipped for it.
-  const generated = scoped.filter((f) => isGenerated(blobs.get(f.sha).toString('utf8')));
+  // PR audit does, so the report names every file that was skipped for it, and in some places the marker does not count.
+  const marked = scoped.filter((f) => isGenerated(blobs.get(f.sha).toString('utf8')));
+  const generated = marked.filter((f) => !alwaysAudited(f.path));
   const tree = scoped.filter((f) => !generated.includes(f));
   const { counts, newest } = churn(repo, since, new Set(scoped.map((f) => f.path)));
   const cut = Math.min(tree.length, Math.max(MIN_HOTSPOTS, Math.ceil((args.topPercent / 100) * tree.length)));
@@ -511,6 +514,7 @@ export function plan(args) {
     deep_count: files.filter((f) => f.decision === 'deep').length,
     in_scope_count: tree.length,
     generated: generated.map((f) => ({ path: f.path, commits: counts.get(f.path) ?? 0 })),
+    marked_not_skipped: marked.filter((f) => alwaysAudited(f.path)).map((f) => f.path),
     shallow,
     dirty,
     ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections, app_router: appRouter } } : {}),
@@ -532,6 +536,7 @@ export function plan(args) {
 
 // ---- report ----------------------------------------------------------------------------
 const FALLBACK_LABEL = 'routed by family fallback, not rule detect';
+const READ_LABEL = { deep: 'deep read', 'pre-filtered': 'pre-filtered, not verified', none: 'no read' };
 const UNUSUAL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069`]/;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -580,6 +585,12 @@ export function renderCoverage(coverage) {
     if (generated.length === 0) out.push('None.');
     else out.push('The comments at the top of these files say that a tool writes them, so no auditor read them and they are not in the counts above. Nothing else confirms it: a hand-written file with such a comment is skipped too, so check the names.', '');
     for (const f of generated) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')})`);
+  }
+
+  const kept = coverage.marked_not_skipped ?? [];
+  if (kept.length > 0) {
+    const read = new Map(files.map((f) => [f.path, READ_LABEL[f.decision]]));
+    out.push('', `Marked as generated, in a place where the comment does not count, so planned like any other file: ${kept.map((file) => `${nameSpan(file)} (${read.get(file)})`).join(', ')}.`);
   }
 
   const fallbackFamilies = Object.entries(coverage.fallback_families ?? {});
@@ -660,7 +671,11 @@ export async function main(argv) {
       return 1;
     }
     APP_ROUTER = await import(urls[0].href);
-    ({ isGenerated } = await import(urls[1].href));
+    ({ isGenerated, alwaysAudited } = await import(urls[1].href));
+    if (alwaysAudited === undefined) {
+      console.error('hotspots.mjs: the kanon-pr-audit skill is too old: its scripts/changes.mjs has no alwaysAudited. Install the current kanon-pr-audit next to kanon-codebase-audit');
+      return 1;
+    }
     ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
     const args = parseArgs(argv);
     if (args.command === 'plan') {

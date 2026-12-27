@@ -4,7 +4,7 @@
 //   node changes.mjs --repo <root> --base <sha> (--head <sha> | --worktree)
 //
 // The audit of every stack leaves out a generated file only when it had its marker where the diff starts, so that a
-// change cannot take its own file out of the audit. node-packages.mjs applies this itself. For the other stacks this
+// change cannot take its own file out of the audit, and never in the places of ALWAYS_AUDITED. node-packages.mjs applies this itself. For the other stacks this
 // script prints which changed files to leave out, git pathspecs that do it, and the --note arguments for findings.mjs.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { isUtf8 } from 'node:buffer';
@@ -51,18 +51,26 @@ export function isGenerated(text) {
   return THIS_FILE.test(header) || close.some((pair) => GENERATED.test(pair) && DO_NOT_EDIT.test(pair));
 }
 
-// 'before': the file had its marker where the diff starts. 'now': this change brought it. null: no marker.
+// The places, from the root of the repository, where a marker takes no file out of either audit. Nothing verifies a marker,
+// and what stands here is often written by hand and decides who gets in, what runs and with which secrets.
+export const ALWAYS_AUDITED = [/^\.github\/workflows\//, /^routes\//, /^config\//, /^next\.config\.[^/]+$/];
+export const alwaysAudited = (file) => ALWAYS_AUDITED.some((place) => place.test(file));
+
+// 'before': the file had its marker where the diff starts. 'now': this change brought it. 'ignored': the file had it, in
+// a place where it does not count. null: no marker. Only a file marked 'before' is left out.
 export function markedSince(file, read, readBase) {
   if (!isGenerated(read(file))) return null;
-  return isGenerated(readBase(file)) ? 'before' : 'now';
+  if (!isGenerated(readBase(file))) return 'now';
+  return alwaysAudited(file) ? 'ignored' : 'before';
 }
 
-// `kept` says what became of a newly marked file.
-export function generatedNotes(before, now, kept) {
+// `kept` says what became of the marked files that are not skipped.
+export function generatedNotes(before, now, ignored, kept) {
   const spans = (files) => files.map(nameSpan).join(', ');
   return [
     ...(before.length > 0 ? [`Generated, skipped: ${spans(before)}`] : []),
     ...(now.length > 0 ? [`Marked as generated in this change, so ${kept}: ${spans(now)}`] : []),
+    ...(ignored.length > 0 ? [`Marked as generated, in a place where the comment does not count, so ${kept}: ${spans(ignored)}`] : []),
   ];
 }
 
@@ -207,14 +215,14 @@ function run(argv) {
   const repo = topLevel(args.repo);
   const base = commitOf(repo, 'base', args.base);
   const { changed, read, readBase } = changesOf(repo, base, args.worktree ? null : commitOf(repo, 'head', args.head));
-  const before = [];
-  const now = [];
+  const marks = { before: [], now: [], ignored: [] };
   for (const file of changed.filter((name) => !NEVER_AUDITED.test(name)).sort()) {
     const marked = markedSince(file, read, readBase);
-    if (marked !== null) (marked === 'before' ? before : now).push(file);
+    if (marked !== null) marks[marked].push(file);
   }
   // This script does not know which files a stack audits, so the note does not say that these were audited.
-  const notes = generatedNotes(before, now, 'not left out for it').map(proseText);
+  const { before, now, ignored } = marks;
+  const notes = generatedNotes(before, now, ignored, 'not left out for it').map(proseText);
   if (notes.length === 0) {
     console.log('No generated file in this change: leave none out, and add no note.');
     return 0;

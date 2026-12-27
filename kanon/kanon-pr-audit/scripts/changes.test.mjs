@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isGenerated } from './changes.mjs';
+import { alwaysAudited, isGenerated } from './changes.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'changes.mjs');
@@ -138,6 +138,20 @@ for (const [stack, ext, dir] of [['PHP', 'php', 'app'], ['Next.js', 'ts', 'src/l
   });
 }
 
+test('the places where a marker does not count, at the root of the repository only', () => {
+  for (const file of ['.github/workflows/ci.yml', 'routes/web.php', 'routes/api/v1.php', 'config/app.php', 'config/packages/security.yaml', 'next.config.ts', 'next.config.mjs']) assert.equal(alwaysAudited(file), true, file);
+  for (const file of ['app/config/a.php', 'src/routes/a.ts', 'src/routes.ts', 'configs/a.php', 'x/.github/workflows/ci.yml', '.github/dependabot.yml', 'web/next.config.ts', 'next.config.d/a.ts', 'next-config.ts', 'xroutes/a.php']) assert.equal(alwaysAudited(file), false, file);
+});
+
+test('a marker that a file had before the change does not count in such a place', () => {
+  const before = { 'app/Client.php': marker.php, 'config/app.php': marker.php, '.github/workflows/ci.yml': '# @generated\n', 'config/new.php': '<?php\n' };
+  const repo = repoWith(before);
+  commit(repo.dir, { ...Object.fromEntries(Object.entries(before).map(([file, text]) => [file, `${text}# more\n`])), 'config/new.php': marker.php });
+  const lines = generatedIn(repo).trimEnd().split('\n');
+  const notes = ['Generated, skipped: `app/Client.php`', 'Marked as generated in this change, so not left out for it: `config/new.php`', 'Marked as generated, in a place where the comment does not count, so not left out for it: `.github/workflows/ci.yml`, `config/app.php`'];
+  assert.deepEqual(lines, [...notes, "Pathspecs that leave the skipped files out: ':(exclude,top,literal)app/Client.php'", 'Arguments for findings.mjs:', notes.map((note) => `--note '${note}'`).join(' ')]);
+});
+
 test('the note claims no audit of a file that may be out of scope, such as TypeScript in a PHP app', () => {
   const repo = repoWith({ 'composer.json': '{}\n' });
   commit(repo.dir, { 'resources/js/api.ts': marker.ts });
@@ -233,6 +247,7 @@ test('the skill and fan-out.md leave a file out only when the script lists it', 
   const step1 = skill.slice(skill.indexOf('### 1. Determine'), skill.indexOf('### 2. Find'));
   assert.match(step1, /node <skill>\/scripts\/changes\.mjs --repo "\$PWD" --base <base-sha> --head <head-sha>/);
   assert.match(step1, /never because of what a file says about itself/);
+  assert.match(step1, /`ALWAYS_AUDITED`/);
   assert.match(step1, /> <scratch>\/generated\.txt/);
   assert.match(step1, /fails in any other way, or prints nothing,/);
   assert.match(step1, /--note 'Generated files not checked, so all were audited'/);
