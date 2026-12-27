@@ -4,9 +4,9 @@ The rule files of `vue-kanon`, the id scheme, the format every rule entry follow
 
 ## Source
 
-The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the seven rule files below from it, so they are never edited by hand. This index is not generated.
+The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the rule files below from it, so they are never edited by hand. This index is not generated.
 
-The rule issues (#388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the seven catalog files are proposed, not yet confirmed by the owner.
+The rule issues (#388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the catalog files are proposed, not yet confirmed by the owner.
 
 ## Layers
 
@@ -25,10 +25,11 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-security.md` | `vue-security` | `VSEC` | `v-html`, URL and attribute binding, untrusted content |
 | `vue-testing.md` | `vue-testing` | `VTEST` | Vitest, Vue Test Utils, component test boundaries |
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
+| `vue-access.md` | `vue-access` | `VACCESS` | redirects and URLs from the API, the auth session, route guards, gated content, headers, third-party scripts, consent |
 
 `guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
 
-Three more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384), `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
+Two more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384) and `vue-design` (`VDESIGN`, #385). `vue-access` (`VACCESS`, #386) is in the table.
 
 `nuxt-kanon` owns the prefixes `NUXT`, `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. `NUXT` is a strict prefix of the other four. Ids stay unique because the letters of an id end at the hyphen.
 
@@ -38,7 +39,7 @@ The names, families and prefixes were confirmed by the owner on 2026-12-18.
 
 Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. A prefix matches `^[A-Z]+$`. An id is never reused, also when its rule is dropped. A rule cites another rule by its id.
 
-`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. The planned `VUI`, `VDESIGN` and `VACCESS` end with `UI`, `DESIGN` and `ACCESS` in the same way. Match on the whole id, from its first letter to the hyphen.
+`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. `VACCESS`, and the planned `VUI` and `VDESIGN`, end with `ACCESS`, `UI` and `DESIGN` in the same way. Match on the whole id, from its first letter to the hyphen.
 
 ## Entry format
 
@@ -148,3 +149,22 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+
+### `vue-access.md`
+
+| id | title | From |
+|---|---|---|
+| `VACCESS-001` | One helper decides every redirect target. | `ACCESS-001` |
+| `VACCESS-002` | Encode every `?redirect=` value you build. | `ACCESS-002` |
+| `VACCESS-003` | A URL from the API is scheme-checked before it goes into `href`, `window.open` or `location`. | `ACCESS-003` |
+| `VACCESS-004` | Read a token from the URL once, then remove it from the address bar. | `ACCESS-004` |
+| `VACCESS-005` | One module owns the browser auth flag. | `ACCESS-005` |
+| `VACCESS-006` | No session token or credential in browser storage. | `ACCESS-006` |
+| `VACCESS-007` | Client route guards are UX only; the API enforces access. | `ACCESS-007` |
+| `VACCESS-008` | Sign-out, sign-in and session expiry remove every app-prefixed storage key except a short keep-list. | `ACCESS-008` |
+| `VACCESS-009` | One API client sends credentials and the CSRF header, and replays once after a CSRF failure. | `ACCESS-009` |
+| `VACCESS-010` | Content access is decided by the API response; the client never infers it from an HTTP status or from client state. | `ACCESS-010` |
+| `VACCESS-011` | A new third-party script, frame or connect origin goes into the CSP in the same change. | `ACCESS-011` |
+| `VACCESS-012` | A password is never copied outside the form. | `ACCESS-013` |
+| `VACCESS-013` | Every third-party script has a recorded integrity decision. | `ACCESS-014` |
+| `VACCESS-014` | Optional tracking and storage run only after consent, through one module. | `ACCESS-015` |

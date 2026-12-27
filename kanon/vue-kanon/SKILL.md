@@ -151,6 +151,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | A Pinia store, or a component that uses one | `references/vue-state.md` |
 | The route table, a navigation guard, a lazy route, a link | `references/vue-routing.md` |
 | `v-html`, a bound URL or attribute, content that a user or another system wrote | `references/vue-security.md` |
+| A redirect target, the auth session, a route guard that gates content, response headers, third-party scripts, consent | `references/vue-access.md` |
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
 | The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
@@ -224,9 +225,9 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 
 ## Status
 
-- The seven rule files are generated from the catalog and hold only their scope and section
-  headings today. #388 to #394 add the entries to the catalog. A rule shows in its file once
-  its entry is `active`.
+- The rule files are generated from the catalog and hold only their scope and section
+  headings today. #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
+  entries as `candidate`. A rule shows in its file once its entry is `active`.
 - `kanon-pr-audit` does not know Vue or Nuxt yet, so it does not read this skill. In a
   repo with no root `composer.json` and no `next` it stops and audits nothing. #399 adds
   both.
