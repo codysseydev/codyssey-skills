@@ -1790,6 +1790,38 @@ test('without transcripts the report says so, for every auditor or for the one',
   assert.match(one, /^- php-core: no numbers$/m);
 });
 
+test('the verdict line names the auditors that were shown none of their lines, with and without findings', (t) => {
+  const entry = (family, added, unseen, over = {}) => ({ family, transcript: true, added, unseen, files: unseen > 0 ? [{ file: 'app/A.php', unseen }] : [], ...over });
+  const line = (report) => /^\*\*Verdict:\*\* (.*)$/m.exec(report)[1];
+  const verdict = (shown, over) => {
+    const { status, stderr, report } = withShown(t, shown === undefined ? undefined : { families: shown }, over);
+    assert.equal(status, 0, stderr);
+    return line(report);
+  };
+  const compliant = 'canon-compliant';
+  assert.equal(verdict([entry('testing', 9, 0), entry('php-core', 4, 0)]), compliant, 'all shown');
+  assert.equal(verdict([entry('testing', 9, 8), entry('php-core', 4, 0)]), compliant, 'one line shown');
+  assert.equal(verdict([entry('testing', 0, 0), entry('php-core', 0, 0, { not_counted: ['app/B.php'] })]), compliant, 'no countable lines');
+  assert.equal(verdict([entry('testing', 9, null), entry('php-core', 9, null, { transcript: false })]), compliant, 'not counted');
+  assert.equal(verdict(undefined), compliant, 'no counts at all');
+  assert.equal(verdict([entry('core', 9, 9)]), compliant, 'an auditor that is not of this run');
+  const one = 'but the code of 1 auditor was not shown to it (testing), so this does not cover its rules';
+  const both = 'but the code of 2 auditors was not shown to them (testing, php-core), so this does not cover their rules';
+  assert.equal(verdict([entry('testing', 9, 9), entry('php-core', 4, 0)]), `${compliant}, ${one}`);
+  assert.equal(verdict([entry('testing', 9, 9), entry('php-core', 4, 4)]), `${compliant}, ${both}`);
+  const many = ['core', 'architecture', 'php-core', 'performance', 'isolation', 'testing'];
+  assert.equal(verdict(many.map((family) => entry(family, 1, 1)), { families: many.join(',') }), `${compliant}, but the code of 6 auditors was not shown to them, so this does not cover their rules`);
+
+  const finding = { id: 'TEST-001', family: 'testing', kind: 'finding', severity: 'high', keyword: 'MUST', overlay: null, file: 'app/A.php', line: 1, why: 'w', fix: 'f' };
+  const run = { base: 'a', head: 'b', mode: 'canon-first', mode_source: 'default', framework: 'laravel', families_audited: ['testing', 'php-core'], notes: [] };
+  const withFinding = (shown, dropped = []) => line(renderReport({ run, findings: [finding], dropped }, null, shown));
+  const counted = '1 finding (1 high / 0 med / 0 low)';
+  assert.equal(withFinding([entry('testing', 9, 0)]), counted);
+  assert.equal(withFinding([entry('testing', 9, 9)]), `${counted}, ${one}`);
+  assert.equal(withFinding([entry('testing', 9, 9)], [{ id: 'X-1', file: 'a', line: 1, reason: 'r' }]), `${counted}, 1 dropped (see Dropped), ${one}`);
+  assert.equal(withFinding(undefined), counted, 'the codebase audit has no counts');
+});
+
 test('no such section when no auditor ran, or when the audit has no change to look at', (t) => {
   assert.doesNotMatch(withShown(t, undefined, { families: 'none' }).report, /never shown/);
   assert.doesNotMatch(withShown(t, undefined, { base: 'def456', head: 'def456' }).report, /never shown/, 'the codebase audit passes one commit twice');
