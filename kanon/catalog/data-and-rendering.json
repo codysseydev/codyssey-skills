@@ -14,6 +14,7 @@
     "src/features/**/types/**",
     "src/features/**/*.tsx",
     "src/components/**/*.tsx",
+    "package.json",
     "next.config.*",
     "vite.config.ts",
     ".env.example",
@@ -579,7 +580,7 @@
           "scope": "nextjs",
           "keyword": "MUST NOT",
           "title": "A form field is read in render with `useWatch`, never with `watch()`.",
-          "rule": "A component or hook that needs the live value of a field calls `useWatch({ control, name })`. It does not call `watch('x')`, `watch()` or `form.watch('x')` to get a value. The subscription form `watch((values) => ...)` in an effect is allowed, and so is `getValues('x')` in an event handler. `getValues('x')` in render goes stale the same way. `formState.errors` read in a child component through `useFormContext()` or a `form` prop never updates: read it with `useFormState({ control })`. **MUST NOT** for a `watch` that comes through a custom hook, `useFormContext()` or a prop; **SHOULD NOT** for one taken directly from `useForm()` in the same component. A form that also resets gets DATA-073 in the same change.",
+          "rule": "A component or hook that needs the live value of a field calls `useWatch({ control, name })`. It does not call `watch('x')`, `watch()` or `form.watch('x')` to get a value. The subscription form `watch((values) => ...)` in an effect is allowed, and so is `getValues('x')` in an event handler. `getValues('x')` is not read in render either, wherever the form comes from. A child component that gets the form through `useFormContext()` or a `form` prop reads `errors`, `isDirty` and every other form state with `useFormState({ control })`, because `formState` never updates there. Reading `formState` in the component that calls `useForm()` works, and so does passing `errors` to a child as a prop. **MUST NOT** for these two and for a `watch` that comes through a custom hook, `useFormContext()` or a prop; **SHOULD NOT** for a `watch` taken directly from `useForm()` in the same component. A form that also resets gets DATA-073 in the same change.",
           "condition": "the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.",
           "why": "the compiler caches the result of `watch('x')`, so the component keeps the first value and never shows the new one. The compiler skips a component that calls the `watch` it took directly from `useForm()`, so that shape works only through an exemption in the compiler. The same call in a custom form hook, behind `useFormContext()` or on a form object passed as a prop is compiled and goes stale. The fault shows in `next build` and in `next dev` while `reactCompiler` is on, and not in a Vitest run that has no compiler. Checked with next 16.5.3, react 19.3.1, babel-plugin-react-compiler 1.0.0 and react-hook-form 7.94.0.",
           "checks": [
@@ -609,7 +610,7 @@
           "checks": [
             {
               "tool": "guard test",
-              "coverage": "guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true` in its arguments. The row sees only files that import `react-hook-form`. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.",
+              "coverage": "guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true`, `keepValues: true` or `keepDirtyValues: true` in its arguments. The row sees only files that import `react-hook-form`. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.",
               "status": "draft"
             }
           ],
