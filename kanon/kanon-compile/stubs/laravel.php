@@ -8,8 +8,13 @@
 //
 // Needed by:
 //   AUTH-001  Illuminate\Http\Request (input, get, query, post, __get)
+//   AUTH-005  Illuminate\Foundation\Http\FormRequest
 //   AUTH-003  App\Teams\Team\Team, Eloquent Model::query(), Model::__callStatic() and Builder::find()
 //   AUTH-004  abort(), abort_if(), abort_unless(), response(), ResponseFactory, Illuminate\Http\JsonResponse and Response
+//   HTTP-004  Eloquent Model, Illuminate\Container\Attributes\Authenticated and CurrentUser
+//   MD-001, MD-002, PERF-003  Eloquent Model with its own $casts, $fillable, $guarded and $with, so a rule that takes the
+//             inherited property for one of the model trips on every model here as in a project
+//   MD-022    App\Billing\Invoice\Invoice
 //   HTTP-009  Illuminate\Foundation\Http\FormRequest (isMethod() is declared on the Symfony Request in symfony.php)
 //   INT-011, PERS-007  env(), config()
 //   MD-032    Illuminate\Database\Eloquent\Model, Illuminate\Database\Eloquent\ModelNotFoundException
@@ -147,6 +152,18 @@ namespace Illuminate\Contracts\Container {
     }
 }
 
+namespace Illuminate\Container\Attributes {
+    // Real: implements Illuminate\Contracts\Container\ContextualAttribute.
+    #[\Attribute(\Attribute::TARGET_PARAMETER)]
+    class Authenticated
+    {
+        public function __construct(public ?string $guard = null) {}
+    }
+
+    #[\Attribute(\Attribute::TARGET_PARAMETER)]
+    class CurrentUser extends Authenticated {}
+}
+
 namespace Illuminate\Database {
     class RecordsNotFoundException extends \RuntimeException {}
 }
@@ -184,6 +201,17 @@ namespace Illuminate\Database\Eloquent {
     // forwards to a new instance's __call, which forwards to the Builder.
     abstract class Model
     {
+        protected $casts = [];
+
+        /** @var array<int, string> */
+        protected $fillable = [];
+
+        /** @var array<string>|bool */
+        protected $guarded = ['*'];
+
+        /** @var array */
+        protected $with = [];
+
         /**
          * @return \Illuminate\Database\Eloquent\Builder<static>
          */

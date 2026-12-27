@@ -65,9 +65,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a static getInstance() method on any class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace Booking\\Rates;\n\nfinal class ExchangeRates\n{\n    private static ?self $instance = null;\n\n    public static function getInstance(): self\n    {\n        return self::$instance ??= new self();\n    }\n}",
+            "good": "namespace Booking\\Rates;\n\n// Registered once in the container, which hands out the shared instance.\nfinal readonly class ExchangeRates\n{\n    public function __construct(private RateSource $source) {}\n\n    public function rateFor(string $currency): string\n    {\n        return $this->source->rateFor($currency);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
           ],
@@ -655,7 +659,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a trait declared in application code.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -967,7 +971,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a non-backed enum, a case name that is not UPPER_CASE, or an enum class name ending in `Enum`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

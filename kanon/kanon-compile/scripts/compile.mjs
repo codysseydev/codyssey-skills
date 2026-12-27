@@ -563,7 +563,7 @@ function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
     {
       tool: 'PHPStan',
       spec: specs.phpstan,
-      provable: (entrySpec) => Boolean(entrySpec.disallowed || entrySpec.identifiers),
+      provable: (entrySpec) => Boolean(entrySpec.disallowed || entrySpec.identifiers || entrySpec.rules),
       prove: (item, entrySpec, others) => proveStanEntry(item, shared, entrySpec, runners.phpstan ?? runPhpstan, others),
       binMissing: () => runners.phpstan === undefined && !existsSync(phpstanBin()),
     },
@@ -761,12 +761,15 @@ function phpstanCommand(root, options) {
   const { params, problems } = paramsOf(options);
   if (problems.length > 0) return { lines: problems, code: 1 };
   const catalog = loadCatalog(root);
-  const { neon, skipped, items, checks, levelNote, compiled, missing } = compileStan(catalog, loadSpecs(root).phpstan, params, options.stack, options.only);
+  const rulesOut = options.out.replace(/(\.neon)?$/, '-rules.php');
+  const { neon, rules, skipped, items, checks, levelNote, compiled, missing } = compileStan(catalog, loadSpecs(root).phpstan, params, options.stack, options.only, path.basename(rulesOut));
   if (options.only) {
     const named = namedProblems({ only: options.only, catalog, tool: 'PHPStan', stack: options.stack, compiled, missing });
     if (named.length > 0) return { lines: named, code: 1 };
   }
-  return writeOrCompare(options, neon, `${items} item(s) from ${checks} check(s)`, [...skipped, ...(levelNote ? [levelNote] : [])]);
+  const classes = rules === undefined ? { lines: [], code: 0 } : writeOrCompare({ ...options, out: rulesOut }, rules, `the rule classes of ${options.out}`);
+  const main = writeOrCompare(options, neon, `${items} item(s) from ${checks} check(s)`, [...skipped, ...(levelNote ? [levelNote] : []), ...classes.lines]);
+  return { lines: main.lines, code: Math.max(main.code, classes.code) };
 }
 
 function deptracCommand(root, options) {

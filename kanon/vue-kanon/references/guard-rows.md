@@ -299,60 +299,13 @@ guardRow({
 
 Misses: a project with `.vue` files and no `vue-tsc` at all. `vue-tsc` in `optionalDependencies` or `peerDependencies`. A `vue-tsc` version outside 3.4.x, and an exact version that was never published. A TypeScript version forced by `overrides` in `pnpm-workspace.yaml`. A `package.json` in a folder above the guard test, such as the workspace root.
 
-## An image has an alt text, and a click handler sits on a button or a link
-
-Two rows for the rules `VUI-023` and `VUI-020` of `vue-ui`. Oxlint cannot check either: it reads no template. Both patterns sit in one start tag, so the tag reader of the rows above is enough. The `ts` block below uses `VUE_FILES`, `INSTALLED`, `START_TAG` and `attributesOf` from the block of the `v-html` row.
-
-`VUI-023`: every `<img>` has an `alt`. An empty `alt=""` counts, because it marks a decorative image. `:alt` and `v-bind:alt` count. In a Nuxt app with `@nuxt/image` the row also reads `<NuxtImg>`, which takes `alt` like a native `<img>` (https://nuxt.com/modules/image/usage/nuxt-img, read 2026-12-27). `<NuxtPicture>` is not read: its page does not say how it handles `alt`. A tag with an object spread, such as `v-bind="imageProps"`, is not reported, because the spread may hold the `alt`.
-
-`VUI-020`: a `<div>` or `<span>` has no click listener. `@click`, `v-on:click` and their modifiers (`@click.stop`) count. A listener on a `<button>`, an `<a>` or a `<RouterLink>` is fine.
-
-```ts
-const IMAGE_TAG = /^<(?:img|NuxtImg|nuxt-img)(?=[\s/>])/;
-const STATIC_TAG = /^<(?:div|span)(?=[\s/>])/;
-const CLICK_LISTENER = /^(?:@|v-on:)click(?:\.[^\s=]+)*$/;
-
-guardRow({
-  id: 'VUI-023',
-  files: VUE_FILES,
-  except: INSTALLED,
-  pattern: START_TAG,
-  judge: (match, file) => {
-    if (!IMAGE_TAG.test(match[0])) return null;
-    const names = [...attributesOf(match).keys()];
-    return names.some((name) => ['alt', ':alt', 'v-bind:alt', 'v-bind'].includes(name)) ? null : file;
-  },
-  allowlist: [],
-  fix: 'Add an alt that says what the image shows, or alt="" when it only decorates the page.',
-});
-
-guardRow({
-  id: 'VUI-020',
-  files: VUE_FILES,
-  except: INSTALLED,
-  pattern: START_TAG,
-  judge: (match, file) => {
-    if (!STATIC_TAG.test(match[0])) return null;
-    return [...attributesOf(match).keys()].some((name) => CLICK_LISTENER.test(name)) ? file : null;
-  },
-  allowlist: [],
-  fix: 'Use a <button type="button"> for an action and an <a> or <RouterLink> for a navigation, instead of a click listener on a <div> or <span>.',
-});
-```
-
-Misses for `VUI-023`: whether the text of the `alt` says anything useful, so `alt="image"` passes. An `<input type="image">`, which needs an `alt` too. An image written with `h('img', ...)` or in a render function. A `<picture>` with `<source>` elements and no `<img>`.
-
-Misses for `VUI-020`: a listener written as `v-on="{ click: open }"` or with a dynamic event name, `@[event]`. A listener on another element that is not interactive, such as `<li>`, `<p>` or `<td>`. A `<div role="button" tabindex="0" @click>`: it is reported on purpose, because the rule asks for a `<button>`. A listener that only closes a layer on a click on its backdrop (`@click.self`) is reported too: put it in the allowlist with the reason, and keep the Escape key working.
-
 ## Row index
 
-| Row | Files scanned | Rule area | Id or placeholder |
+| Row | Files scanned | Rule area | Placeholder id |
 |---|---|---|---|
 | `v-html` | `.vue` files | security | `VSEC-xxx-v-html` |
 | `v-for` without a key | `.vue` files | components | `VSFC-xxx-v-for-key` |
 | one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-xxx-multi-word-name` |
 | typecheck pin | every `package.json` | tooling | `VTOOL-xxx-typecheck-pin` |
-| image without `alt` | `.vue` files | ui | `VUI-023` |
-| click listener on a `div` or `span` | `.vue` files | ui | `VUI-020` |
 
 A rule that has a row here names it in its `Check:` line.
