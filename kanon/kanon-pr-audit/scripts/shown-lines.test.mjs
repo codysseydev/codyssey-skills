@@ -379,6 +379,6 @@ test('the skill runs the script and passes its numbers to the report', () => {
   assert.match(skill, /\[--shown-lines <scratch>\/shown\.json\]/);
   assert.match(skill, /^git -c core\.quotePath=false diff --name-only --diff-filter=d <base>\.\.\.HEAD$/m);
   assert.match(skill, /`git -c core\.quotePath=false diff --name-only --diff-filter=d <base>` lists/);
-  assert.match(skill, /leave out the transcript that the message names and run it again/);
+  assert.match(skill, /leave out the transcript that the message names and run it again, until it names none/);
   assert.match(skill, /only the transcripts of the auditors of this run/);
 });
