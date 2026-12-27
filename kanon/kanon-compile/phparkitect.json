@@ -217,16 +217,23 @@
     "SYM-010": {
       "rules": [
         {
-          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}],
-          "should": [{"NotResideInTheseNamespaces": ["*\\Controller", "*\\Controllers", "*\\Handler", "*\\Handlers"]}]
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}],
+          "should": [
+            {
+              "NotResideInOneOfTheseNamespacesExactly": [
+                "*\\Controller", "*\\Controllers", "*\\Handler", "*\\Handlers", "*\\MessageHandler", "*\\MessageHandlers",
+                "*\\CommandHandler", "*\\CommandHandlers", "*\\QueryHandler", "*\\QueryHandlers"
+              ]
+            }
+          ]
         },
         {
-          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"HaveNameMatching": ["*Command"]}],
-          "should": [{"NotResideInTheseNamespaces": ["*\\Message", "*\\Messages", "*\\Command", "*\\Commands"]}]
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}, {"HaveNameMatching": ["*Command"]}],
+          "should": [{"NotResideInOneOfTheseNamespacesExactly": ["*\\Message", "*\\Messages", "*\\Command", "*\\Commands"]}]
         },
         {
-          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"HaveNameMatching": ["*Query"]}],
-          "should": [{"NotResideInTheseNamespaces": ["*\\Message", "*\\Messages", "*\\Query", "*\\Queries"]}]
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}, {"HaveNameMatching": ["*Query"]}],
+          "should": [{"NotResideInOneOfTheseNamespacesExactly": ["*\\Message", "*\\Messages", "*\\Query", "*\\Queries"]}]
         }
       ],
       "proof_params": {"modules": ["Billing", "Orders"]}

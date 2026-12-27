@@ -805,7 +805,7 @@
               {
                 "position": 1,
                 "name": "format",
-                "value": "Y-m-d\\TH:i:sP"
+                "typeString": "'Y-m-d\\TH:i:sP'|'c'|'Y-m-d'"
               }
             ]
           }
@@ -924,7 +924,7 @@
       "draft": "Needs a custom PHPStan rule. It reads the attributes of each constructor parameter typed HttpClientInterface and reports one without #[Target]."
     },
     "SYM-095": {
-      "draft": "Needs a custom PHPStan rule and the entity_namespaces parameter of SYM-027. It reads the property types of each class with #[AsMessageHandler]."
+      "draft": "Needs a custom PHPStan rule and the entity_namespaces parameter of SYM-027. It reads the property types of each class with #[AsMessageHandler] and reports an entity type."
     },
     "SYM-096": {
       "disallowed": {

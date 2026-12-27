@@ -172,7 +172,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags `getenv()` and reads of `$_ENV` and `$_SERVER` in any class outside `Framework\\` that is not a PHPUnit test case. It also flags them in code outside a class, such as a bootstrap file or a plain function, so keep those files out of the analysed paths. Does not check that a value reaches the class through a `%env(...)%` parameter or the secrets vault.",
+              "coverage": "Flags `getenv()` and reads of `$_ENV` and `$_SERVER` in any class outside `Framework\\` that is not a PHPUnit test case. Every class that extends or implements something from `Framework\\` is exempt too. A write to `$_ENV` and a test helper that is not a test case are reported. It also flags them in code outside a class, such as a bootstrap file or a plain function, so keep those files out of the analysed paths. Does not check that a value reaches the class through a `%env(...)%` parameter or the secrets vault.",
               "status": "verified"
             }
           ],
@@ -523,7 +523,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Reports a module class under a `Controller` or `Handler` namespace, and a class named `*Command` or `*Query` under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class that merely shares the noun, such as an entity `Chat\\Message\\Message`, is not reported. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
+              "coverage": "Reports a module class that sits directly under a `Controller`, `Handler`, `MessageHandler`, `CommandHandler` or `QueryHandler` namespace, and a `*Command` or `*Query` class directly under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class deeper under such a folder, a module named `Messages`, a domain folder `Chat\\Message\\EditMessage` and test classes are not reported. A Monolog handler in a folder `Handler` is reported. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
               "status": "verified"
             }
           ]
@@ -1941,7 +1941,7 @@
           "checks": [
             {
               "tool": "PHPUnit",
-              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that the module route files are imported as `<module>-routes.php` with the `/api` prefix set in the importing file. The test is not written yet.",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that the module route files are imported as `<module>-routes.php` with the `/api` prefix set in the importing file. The test is not written yet and would fail on the template today: `/api` is written in each controller's `#[Route]`, not in the importing file.",
               "status": "draft"
             }
           ]
@@ -2691,7 +2691,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM`, so `'c'` (the same output) and a date-only `'Y-m-d'` are reported too (a plain date field has two ways out under the rule text: `\\DATE_ATOM`, which prints midnight, or the default `DateTimeNormalizer`); the config cannot carry a union of allowed formats. Does not see the default `DateTimeNormalizer` or a format held in a variable, and does not cover dates built outside a `*Resource`.",
+              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM`, `'c'` or `'Y-m-d'`. An unknown string variable and a local wrong format are reported. `'Y-m-d'` used on a real timestamp is not found, and neither is `date_format()`. Does not see the default `DateTimeNormalizer`, and does not cover dates built outside a `*Resource`.",
               "status": "verified"
             }
           ]
@@ -4887,7 +4887,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a property of a `#[AsMessageHandler]` class that holds a Doctrine entity (a type in `entity_namespaces`), or any property that is not promoted and readonly. Does not follow an entity kept in an array.",
+              "coverage": "Reports a property of a `#[AsMessageHandler]` class that holds a Doctrine entity (a type in `entity_namespaces`). Does not follow an entity kept in an array or a property of another type.",
               "status": "draft"
             }
           ]
