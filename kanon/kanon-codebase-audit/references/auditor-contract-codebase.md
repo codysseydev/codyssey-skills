@@ -35,6 +35,9 @@ Rules of engagement:
   `line` is a line of that file at HEAD.
 - Put every path you write into a shell command in single quotes, and write a single
   quote inside it as `'\''`. The repository under audit chooses its file names.
+- Never write a value from a file into a finding: a compose file, a Dockerfile or an
+  `.env.example` can hold a key, a password or a token. Name the file and the line,
+  and say what is wrong in your own words.
 - If you cannot point to the exact rule and the exact line, do not report it.
 - Do NOT drop a real violation because it is low-severity or "only structural";
   those are the point of this review.

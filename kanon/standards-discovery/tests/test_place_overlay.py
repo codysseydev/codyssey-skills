@@ -332,6 +332,21 @@ class PlaceUsesPlumbing(Placement):
         self.assertEqual((code, out["result"]), (0, "placed"), out)
         self.assertEqual(git(self.repo, "show", "sd/probe:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
 
+    def test_a_runtime_key_of_the_committed_overlay_survives_a_rerun(self):
+        put(self.repo, ".ai/kanon.yml", "mode: canon-first\nruntime: octane-swoole\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "chore: overlay")
+        self.rebuild_work()
+        self.assertNotIn("runtime", read(self.work, ".ai/kanon.yml"))
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        placed = git(self.repo, "show", "sd/probe:.ai/kanon.yml")
+        self.assertIn("runtime: octane-swoole", placed.splitlines())
+        # The work file is not touched, and a rerun of the same placement is a no-op.
+        self.assertNotIn("runtime", read(self.work, ".ai/kanon.yml"))
+        code, again, _ = self.place_yes()
+        self.assertEqual(again["result"], "already-placed", again)
+
     def test_a_placed_file_already_identical_at_read_at_is_not_a_change(self):
         for rel in (".ai/kanon.yml", ".ai/rules/project/testing.md"):
             put(self.repo, rel, read(self.work, rel))

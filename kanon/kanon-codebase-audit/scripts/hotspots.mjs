@@ -505,11 +505,15 @@ export function plan(args) {
   const all = listTree(repo);
   if (nextjs) appRouter = APP_ROUTER.appRouterFolder(all.map((f) => f.path));
   const matchers = nextjs ? nextjsPathMatchers(routes) : [];
-  const scoped = all.filter((f) => inScope(f.path, args.framework, matchers, runtime));
-  const blobs = readBlobs(repo, [...new Set([...scoped, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
+  const candidates = all.filter((f) => inScope(f.path, args.framework, matchers, runtime));
+  const blobs = readBlobs(repo, [...new Set([...candidates, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
+  // The key adds server and container files to the scope. Such a file is ranked only when a family of the declared
+  // runtime routes it: a file no family reads would take a place from a PHP file that one does.
+  const routedByRuntime = (f) => routeFile(f.path, blobs.get(f.sha).toString('utf8'), rules, fallbacks, nextjs).families.some(({ family }) => runtimeFamilies.includes(family));
+  const scoped = runtime === null ? candidates : candidates.filter((f) => inScope(f.path, args.framework, matchers, null) || routedByRuntime(f));
   // Findings in a generated file cannot be fixed by hand. There is no earlier version to check the marker against, as the
   // PR audit does, so the report names every file that was skipped for it.
   const generated = scoped.filter((f) => isGenerated(blobs.get(f.sha).toString('utf8')));
@@ -537,7 +541,7 @@ export function plan(args) {
   return {
     head,
     framework: args.framework,
-    ...(runtime === null ? {} : { runtime }),
+    ...(runtime === null ? {} : { runtime, runtime_audited: runtimeFamilies.some((family) => deep[family] !== undefined) }),
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
@@ -605,7 +609,10 @@ export function renderCoverage(coverage) {
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
   if (coverage.dirty) out.push('', 'An in-scope file differs from HEAD (edited, missing, replaced by a symlink, or not a regular file). Only content at HEAD was read; the working-tree versions were excluded.');
 
-  if (coverage.runtime !== undefined) out.push('', `Runtime: ${coverage.runtime}, from .ai/kanon.yml. Server and container files (Caddyfile, .rr.yaml, Dockerfile, compose files, .env.example, .env.dist) and worker entry scripts under public/ are in scope.`);
+  if (coverage.runtime !== undefined) {
+    out.push('', `Runtime: ${coverage.runtime}, from the file given with --kanon-yml. Server and container files that a family of this runtime routes (Caddyfile, .rr.yaml, Dockerfile, compose files, .env.example, .env.dist) and the worker entry scripts under public/ are ranked with the rest.`);
+    if (coverage.runtime_audited === false) out.push('', `No file was routed to a family of ${coverage.runtime}, so its rules were not audited. Either no file of the project matches them or the family has no rules yet.`);
+  }
 
   if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
 

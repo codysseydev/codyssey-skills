@@ -25,6 +25,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -121,6 +122,22 @@ def in_the_way_at(repo, sha, files):
     return None
 
 
+RUNTIME_LINE = re.compile(rb"^runtime:[ \t]*([A-Za-z0-9-]+)[ \t]*\r?$", re.M)
+
+
+def placed_bytes(repo, read_at, rel, src):
+    """The bytes to place for rel. A `runtime` line of the committed overlay at read_at survives: discovery
+    never writes the key (the owner sets it), so a rerun must not delete it."""
+    data = read_bytes(src)
+    if rel != OVERLAY or RUNTIME_LINE.search(data):
+        return data
+    shown = git(repo, "cat-file", "blob", f"{read_at}:{rel}", check=False)
+    kept = RUNTIME_LINE.search(shown.stdout) if shown.returncode == 0 else None
+    if kept is None:
+        return data
+    return data + (b"" if data.endswith(b"\n") or not data else b"\n") + b"runtime: " + kept.group(1) + b"\n"
+
+
 def place_on_branch(repo, work, branch, subject, read_at):
     """One commit on a new branch, parent read_at, made with plumbing on a temporary index.
 
@@ -131,7 +148,7 @@ def place_on_branch(repo, work, branch, subject, read_at):
     if exists:
         same = all(
             (shown := git(repo, "cat-file", "blob", f"refs/heads/{branch}:{rel}", check=False)).returncode == 0
-            and shown.stdout == read_bytes(src)
+            and shown.stdout == placed_bytes(repo, read_at, rel, src)
             for rel, src in files
         )
         if same:
@@ -144,7 +161,7 @@ def place_on_branch(repo, work, branch, subject, read_at):
         index = os.path.join(scratch, "index")
         git(repo, "read-tree", read_at, index=index)
         for rel, src in files:
-            blob = text_of(git(repo, "hash-object", "-w", "--no-filters", "--stdin", input=read_bytes(src)))
+            blob = text_of(git(repo, "hash-object", "-w", "--no-filters", "--stdin", input=placed_bytes(repo, read_at, rel, src)))
             git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}", index=index)
         tree = text_of(git(repo, "write-tree", index=index))
         listed = git(repo, "diff-tree", "-r", "-z", "--no-renames", "--name-only", read_at, tree, index=index)
