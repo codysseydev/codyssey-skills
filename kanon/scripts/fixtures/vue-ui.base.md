@@ -4,7 +4,7 @@ paths:
   - '**/*.css'
   - '**/*.scss'
   - '**/*.ts'
-  - 'index.html'
+  - '**/index.html'
   - '**/public/**'
   - 'app/**'
   - 'nuxt.config.*'

@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-// The PHPStan rules of the Kanon checks that spaze/phpstan-disallowed-calls cannot express. The source is
-// kanon/kanon-compile/rules/phpstan-rules.php; the file next to a generated Kanon neon is a copy. Do not edit the copy.
+// The PHPStan rules of the Kanon checks that spaze/phpstan-disallowed-calls cannot express. Change them in
+// kanon/kanon-compile/rules/phpstan-rules.php; kanon-compile writes the copies in projects.
 //
 // The neon lists this file under `includes` and registers the classes as services, so they need no Composer autoload
 // entry. PHPStan reads an included PHP file as config and may read it several times in one run: the classes are
@@ -81,10 +81,19 @@ if (! class_exists(KanonRule::class, false)) {
             return (new ObjectType($ancestor))->isSuperTypeOf(new ObjectType($class))->yes();
         }
 
-        /** The text of a constant string argument, null when the argument is absent or null, false when it cannot be read. */
-        protected static function text(AttributeReflection $attribute, string $argument): string|false|null
+        /**
+         * The text of a constant string argument, null when the argument is absent or null, false when it cannot be read.
+         * A subclass of the attribute `base` may set the argument in a constructor of its own, so an absent one is not read.
+         */
+        protected static function text(AttributeReflection $attribute, string $argument, string $base): string|false|null
         {
             $type = $attribute->getArgumentTypes()[$argument] ?? null;
+            if ($type === null) {
+                $class = (new ObjectType($attribute->getName()))->getClassReflection();
+                if ($class?->hasConstructor() && strcasecmp($class->getConstructor()->getDeclaringClass()->getName(), $base) !== 0) {
+                    return false;
+                }
+            }
             if ($type === null || $type->isNull()->yes()) {
                 return null;
             }
@@ -188,7 +197,7 @@ if (! class_exists(KanonRule::class, false)) {
         {
             $found = [];
             foreach ($node->stmts as $case) {
-                if ($case instanceof EnumCase && preg_match('/^[A-Z][A-Z0-9_]*$/D', (string) $case->name) !== 1) {
+                if ($case instanceof EnumCase && preg_match('/^[A-Z_][A-Z0-9_]*$/D', (string) $case->name) !== 1) {
                     $found["{$enum} has the case {$case->name}."] = $case->getStartLine();
                 }
             }
@@ -254,15 +263,21 @@ if (! class_exists(KanonRule::class, false)) {
     }
 
     /**
-     * A class with a matching name declares a method besides its constructor. A class that carries `unlessAttribute` is left out.
+     * A class with a matching name declares a method besides its constructor. A class that carries `unlessAttribute` is left
+     * out, and so are the methods the interface `unlessRequiredBy` declares, on a class that implements it.
      *
      * @extends KanonRule<InClassMethodNode>
      */
     final class ConstructorOnlyRule extends KanonRule
     {
         /** @param list<string> $classes */
-        public function __construct(string $identifier, string $message, private readonly array $classes, private readonly ?string $unlessAttribute = null)
-        {
+        public function __construct(
+            string $identifier,
+            string $message,
+            private readonly array $classes,
+            private readonly ?string $unlessAttribute = null,
+            private readonly ?string $unlessRequiredBy = null,
+        ) {
             parent::__construct($identifier, $message);
         }
 
@@ -281,6 +296,9 @@ if (! class_exists(KanonRule::class, false)) {
             if ($this->unlessAttribute !== null && self::attributes($class->getAttributes(), $this->unlessAttribute) !== []) {
                 return [];
             }
+            if ($this->unlessRequiredBy !== null && $class->getAncestorWithClassName($this->unlessRequiredBy)?->hasNativeMethod($method)) {
+                return [];
+            }
 
             return [$this->error("{$class->getDisplayName()} declares {$method}().", $node->getStartLine())];
         }
@@ -289,7 +307,7 @@ if (! class_exists(KanonRule::class, false)) {
     /**
      * A parameter of a class with a matching name has a native type that names `type` or a subclass, also in a nullable or a
      * union. `method` is `actions` (every method the framework can route to) or one method name. A parameter that carries
-     * `unlessAttribute` is left out.
+     * `unlessAttribute` is left out, unless that is the attribute `butNotAttribute`.
      *
      * @extends KanonRule<InClassMethodNode>
      */
@@ -303,6 +321,7 @@ if (! class_exists(KanonRule::class, false)) {
             private readonly string $method,
             private readonly string $type,
             private readonly ?string $unlessAttribute = null,
+            private readonly ?string $butNotAttribute = null,
         ) {
             parent::__construct($identifier, $message);
         }
@@ -322,7 +341,9 @@ if (! class_exists(KanonRule::class, false)) {
             }
             $errors = [];
             foreach ($method->getOnlyVariant()->getParameters() as $i => $parameter) {
-                if ($this->unlessAttribute !== null && self::attributes($parameter->getAttributes(), $this->unlessAttribute) !== []) {
+                $attributes = $parameter->getAttributes();
+                if ($this->unlessAttribute !== null && self::attributes($attributes, $this->unlessAttribute) !== []
+                    && ($this->butNotAttribute === null || self::attributes($attributes, $this->butNotAttribute) === [])) {
                     continue;
                 }
                 foreach ($parameter->getNativeType()->getReferencedClasses() as $name) {
@@ -374,61 +395,19 @@ if (! class_exists(KanonRule::class, false)) {
 
     /**
      * A message handler, a class with #[AsMessageHandler] on itself or on a method, has other public methods than __invoke(),
-     * inherited ones included. The constructor does not count. A handler whose attributes all name `exceptBus` is left out.
+     * inherited ones included. The constructor does not count, nor do the methods the interface `unlessRequiredBy` declares, on
+     * a class that implements it. A handler whose attributes all name `exceptBus`, or a bus that cannot be read, is left out.
      *
      * @extends KanonRule<InClassNode>
      */
     final class HandlerMethodsRule extends KanonRule
     {
-        public function __construct(string $identifier, string $message, private readonly string $attribute, private readonly string $exceptBus)
-        {
-            parent::__construct($identifier, $message);
-        }
-
-        public function getNodeType(): string
-        {
-            return InClassNode::class;
-        }
-
-        public function processNode(Node $node, Scope $scope): array
-        {
-            $class = $node->getClassReflection();
-            $attributes = $class->getAttributes();
-            $public = [];
-            foreach ($class->getNativeReflection()->getMethods() as $native) {
-                $method = $class->getNativeMethod($native->getName());
-                array_push($attributes, ...$method->getAttributes());
-                if ($method->isPublic() && strcasecmp($method->getName(), '__construct') !== 0) {
-                    $public[] = $method->getName();
-                }
-            }
-            $handles = array_any(
-                self::attributes($attributes, $this->attribute),
-                fn (AttributeReflection $a): bool => self::text($a, 'bus') !== $this->exceptBus,
-            );
-            if (! $handles || array_map(strtolower(...), $public) === ['__invoke']) {
-                return [];
-            }
-            $list = $public === [] ? 'none' : implode(', ', array_map(static fn (string $name): string => "{$name}()", $public));
-
-            return [$this->error("The public methods of {$class->getDisplayName()} are: {$list}.", $node->getStartLine())];
-        }
-    }
-
-    /**
-     * __invoke() of a handler on `bus` does not return what the bus asks for: `class` (a class or an interface, not
-     * nullable) or `void`. Reads the native return type.
-     *
-     * @extends KanonRule<InClassNode>
-     */
-    final class HandlerReturnRule extends KanonRule
-    {
         public function __construct(
             string $identifier,
             string $message,
             private readonly string $attribute,
-            private readonly string $bus,
-            private readonly string $returns,
+            private readonly string $exceptBus,
+            private readonly ?string $unlessRequiredBy = null,
         ) {
             parent::__construct($identifier, $message);
         }
@@ -441,12 +420,62 @@ if (! class_exists(KanonRule::class, false)) {
         public function processNode(Node $node, Scope $scope): array
         {
             $class = $node->getClassReflection();
-            if (! $class->hasNativeMethod('__invoke')) {
+            $required = $this->unlessRequiredBy === null ? null : $class->getAncestorWithClassName($this->unlessRequiredBy);
+            $attributes = $class->getAttributes();
+            $public = [];
+            foreach ($class->getNativeReflection()->getMethods() as $native) {
+                $method = $class->getNativeMethod($native->getName());
+                array_push($attributes, ...$method->getAttributes());
+                if ($method->isPublic() && strcasecmp($method->getName(), '__construct') !== 0 && ! $required?->hasNativeMethod($method->getName())) {
+                    $public[] = $method->getName();
+                }
+            }
+            $handles = array_any(
+                self::attributes($attributes, $this->attribute),
+                fn (AttributeReflection $a): bool => ! in_array(self::text($a, 'bus', $this->attribute), [$this->exceptBus, false], true),
+            );
+            if (! $handles || array_map(strtolower(...), $public) === ['__invoke']) {
+                return [];
+            }
+            $list = $public === [] ? 'none' : implode(', ', array_map(static fn (string $name): string => "{$name}()", $public));
+
+            return [$this->error("The public methods of {$class->getDisplayName()} are: {$list}.", $node->getStartLine())];
+        }
+    }
+
+    /**
+     * __invoke() of a handler on `bus` does not return what the bus asks for: `class` (a class or an interface, not
+     * nullable) or `void`. Reads the native return type. A class that implements `unlessImplements` is left out.
+     *
+     * @extends KanonRule<InClassNode>
+     */
+    final class HandlerReturnRule extends KanonRule
+    {
+        public function __construct(
+            string $identifier,
+            string $message,
+            private readonly string $attribute,
+            private readonly string $bus,
+            private readonly string $returns,
+            private readonly ?string $unlessImplements = null,
+        ) {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return InClassNode::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $class = $node->getClassReflection();
+            if (! $class->hasNativeMethod('__invoke') || ($this->unlessImplements !== null && $class->implementsInterface($this->unlessImplements))) {
                 return [];
             }
             $method = $class->getNativeMethod('__invoke');
             $attributes = self::attributes([...$class->getAttributes(), ...$method->getAttributes()], $this->attribute);
-            if (! array_any($attributes, fn (AttributeReflection $a): bool => self::text($a, 'bus') === $this->bus)) {
+            if (! array_any($attributes, fn (AttributeReflection $a): bool => self::text($a, 'bus', $this->attribute) === $this->bus)) {
                 return [];
             }
             $type = $method->getOnlyVariant()->getNativeReturnType();
@@ -465,14 +494,15 @@ if (! class_exists(KanonRule::class, false)) {
     }
 
     /**
-     * A route attribute has no name, or a name that is neither three segments nor one. Reads the route as Symfony loads it:
-     * with routes on methods, the attribute on the class only gives a prefix. A name that is not a constant is left out.
+     * One demand on a route attribute: `named` (it has a name) or `segments` (the name has three segments or one). Reads the
+     * route as Symfony loads it: with routes on methods, the attribute on the class only gives a prefix. A name that cannot be
+     * read is left out.
      *
      * @extends KanonRule<InClassNode>
      */
     final class RouteNameRule extends KanonRule
     {
-        public function __construct(string $identifier, string $message, private readonly string $attribute)
+        public function __construct(string $identifier, string $message, private readonly string $attribute, private readonly string $demand)
         {
             parent::__construct($identifier, $message);
         }
@@ -494,7 +524,7 @@ if (! class_exists(KanonRule::class, false)) {
             foreach ($class->getNativeReflection()->getMethods() as $native) {
                 foreach (self::attributes($class->getNativeMethod($native->getName())->getAttributes(), $this->attribute) as $route) {
                     $onMethods = true;
-                    $prefix = $onClass === [] ? '' : (self::text($onClass[0], 'name') ?? '');
+                    $prefix = $onClass === [] ? '' : (self::text($onClass[0], 'name', $this->attribute) ?? '');
                     $errors[] = $this->check($route, $prefix, "{$class->getDisplayName()}::{$native->getName()}()", self::lineOf($node, $native->getName()));
                 }
             }
@@ -509,15 +539,15 @@ if (! class_exists(KanonRule::class, false)) {
 
         private function check(AttributeReflection $route, string|false $prefix, string $where, int $line): ?IdentifierRuleError
         {
-            $name = self::text($route, 'name');
-            if ($name === null) {
-                return $this->error("The route of {$where} has no name.", $line);
-            }
-            if ($name === false || $prefix === false || preg_match('/^[\w-]+(\.[\w-]+\.[\w-]+)?$/D', $prefix.$name) === 1) {
-                return null;
-            }
+            $name = self::text($route, 'name', $this->attribute);
+            $found = match ($this->demand) {
+                'named' => $name === null ? 'has no name' : null,
+                'segments' => is_string($name) && $prefix !== false && preg_match('/^[\w-]+(\.[\w-]+\.[\w-]+)?$/D', $prefix.$name) !== 1
+                    ? "is named {$prefix}{$name}" : null,
+                default => throw new \InvalidArgumentException("Unknown demand {$this->demand}."),
+            };
 
-            return $this->error("The route of {$where} is named {$prefix}{$name}.", $line);
+            return $found === null ? null : $this->error("The route of {$where} {$found}.", $line);
         }
     }
 }
