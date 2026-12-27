@@ -523,7 +523,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Reports a module class that sits directly under a `Controller`, `Handler`, `MessageHandler`, `CommandHandler` or `QueryHandler` namespace, and a `*Command` or `*Query` class directly under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class deeper under such a folder, a module named `Messages`, a domain folder `Chat\\Message\\EditMessage` and test classes are not reported. A Monolog handler in a folder `Handler` is reported. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
+              "coverage": "Reports a module class that sits directly under a `Controller`, `Handler`, `MessageHandler`, `CommandHandler` or `QueryHandler` namespace, and a `*Command` or `*Query` class directly under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class deeper under such a folder, a slice inside a module named `Messages`, a domain folder `Chat\\Message\\EditMessage` and test classes are not reported. A class directly in a folder `Controller`, `Handler`, `Command` or `Query` is reported even where that word is a noun of the domain, and so is a Monolog handler in a folder `Handler`. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
               "status": "verified"
             }
           ]
