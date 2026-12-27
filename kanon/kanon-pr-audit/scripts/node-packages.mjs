@@ -15,10 +15,10 @@
 // folders next to kanon-pr-audit. Beside a Next.js app at the root, typescript-kanon and node-kanon may be missing: the
 // packages that need them are then named as not audited, so the Next.js audit goes on.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { InputError, frontmatterPaths, git, names, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
+import { GIT_ENV, GIT_OPTIONS, InputError, frontmatterPaths, git, names, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, proseText } from './findings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -181,25 +181,33 @@ const isGenerated = (text) => {
   return /@generated\b/.test(head) || (/\bgenerated\b/i.test(head) && /\bdo not (?:edit|modify|change)\b/i.test(head));
 };
 
+// Not shown to an auditor, and named in a note: an image, a font, an archive and the like that holds a NUL byte. The
+// byte alone is not enough: a change could add one to hide the lines of any other file.
+const BINARY_NAME = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|br|zst|mp[34]|webm|ogg|wav|mov|wasm)$/i;
+const isBinary = (file, text) => BINARY_NAME.test(file) && text.includes('\0');
+
 const NOT_AUDITED = {
   nextjs: 'Next.js: only an app at the repository root is audited',
   'next-and-nest': 'lists both `next` and `@nestjs/core`: ask the user which pack applies',
   vue: 'Vue or Nuxt: this audit does not know Vue yet',
-  nestjs: 'NestJS: the rules of nestjs-kanon are not written yet',
+  nestjs: 'NestJS: the audit does not read the rules of nestjs-kanon yet',
 };
 const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJS', vue: 'Vue', nestjs: 'NestJS' };
 const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other: 'not audited' };
 
-// `files` is every file of the tree, `changed` the changed ones, `read(file)` a file's text at the audited head.
-// `missing` are the skills of NODE_SKILLS that are not installed.
-export function planAudit({ files, changed, read, forced = [], scope, missing = [] }) {
+// `files` is every file of the tree, `changed` the changed ones, `read(file)` a file's text at the audited head and
+// `readBase(file)` its text where the diff starts, '' when it is not there.
+// `missing` are the skills of NODE_SKILLS that are not installed. Left out of `changed`: `links`, the symbolic links,
+// `submodules`, and `notText`, the names that are not UTF-8.
+export function planAudit({ files, changed, read, readBase, forced = [], scope, missing = [], links = [], submodules = [], notText = [] }) {
   const unreadable = [];
   const manifests = new Map();
   for (const file of files) {
     if (path.posix.basename(file) !== 'package.json' || IGNORED.some((re) => re.test(file))) continue;
+    const text = read(file);
     let pkg = null;
     try {
-      pkg = JSON.parse(read(file));
+      pkg = JSON.parse(text);
     } catch {
       unreadable.push(file);
     }
@@ -233,7 +241,7 @@ export function planAudit({ files, changed, read, forced = [], scope, missing = 
   if (missing.length > 0 && !besideNext && [...packages.values()].some((p) => p.kind === 'node' || p.kind === 'typescript')) {
     throw new InputError(`cannot audit a Node or TypeScript package: install ${missing.join(' and ')} next to kanon-pr-audit`);
   }
-  const notInstalled = `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so ${missing.length === 1 ? 'its' : 'their'} rules were not checked`;
+  const notInstalled = `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the TypeScript and Node rules were not checked`;
   const whyNot = ({ kind }) => NOT_AUDITED[kind] ?? (missing.length > 0 && (kind === 'node' || kind === 'typescript') ? notInstalled : null);
 
   const families = Object.fromEntries(FRAMEWORK_FAMILIES.node.map((family) => [family, []]));
@@ -242,9 +250,14 @@ export function planAudit({ files, changed, read, forced = [], scope, missing = 
   const outside = [];
   const unreviewed = [];
   const generated = [];
+  const newlyMarked = [];
   const output = new Map();
+  let ignored = 0;
   for (const file of [...changed].sort()) {
-    if (IGNORED.some((re) => re.test(file))) continue;
+    if (IGNORED.some((re) => re.test(file))) {
+      ignored += 1;
+      continue;
+    }
     const dir = ownerOf(file, dirs);
     if (dir === null) {
       outside.push(file);
@@ -261,8 +274,12 @@ export function planAudit({ files, changed, read, forced = [], scope, missing = 
     touched.get(dir).push(file);
     if (whyNot(found) !== null) continue;
     if (globToRegExp(CODE).test(file) && isGenerated(read(file))) {
-      generated.push(file);
-      continue;
+      // Only a marker that was there before counts: a change must not take its own file out of the audit.
+      if (isGenerated(readBase(file))) {
+        generated.push(file);
+        continue;
+      }
+      newlyMarked.push(file);
     }
     if (!matchers.has(dir)) {
       const routes = found.kind === 'other' ? {} : routesFor(found.kind, found.src, found.root);
@@ -277,6 +294,7 @@ export function planAudit({ files, changed, read, forced = [], scope, missing = 
   const audited = covered.filter((p) => whyNot(p) === null);
   const nextRun = besideNext ? (touched.get('.') ?? []) : [];
   const notAudited = covered.filter((p) => whyNot(p) !== null && !(p.dir === '.' && besideNext)).map((p) => ({ dir: p.dir, kind: p.kind, why: whyNot(p), files: touched.get(p.dir) }));
+  const binary = [...new Set(Object.values(families).flat())].filter((file) => isBinary(file, read(file))).sort();
   const idle = audited.some((p) => p.kind === 'node') ? NODE_FAMILIES.filter((family) => families[family].length === 0) : [];
   for (const family of Object.keys(families)) if (families[family].length === 0) delete families[family];
   const isRun = Object.keys(families).length > 0
@@ -284,21 +302,29 @@ export function planAudit({ files, changed, read, forced = [], scope, missing = 
 
   const list = (items) => (items.length === 0 ? 'none' : items.join(', '));
   const count = (n) => `${n} changed file${n === 1 ? '' : 's'}`;
+  // The audited repository chooses these names, so each one stays inside a code span.
+  const spans = (names) => list(names.map(nameSpan));
   const notes = [
-    `Packages: ${list(audited.map((p) => `${p.dir} (${KIND_NAMES[p.kind]}: ${p.why})`))}`,
-    `Not audited: ${list(notAudited.map((n) => `${n.dir} (${n.why}, ${count(n.files.length)})`))}`,
+    `Packages: ${list(audited.map((p) => `${nameSpan(p.dir)} (${KIND_NAMES[p.kind]}: ${p.why})`))}`,
+    `Not audited: ${list(notAudited.map((n) => `${nameSpan(n.dir)} (${n.why}, ${count(n.files.length)})`))}`,
     `Scope: ${scope}`,
-    `Unreviewed (no rule file covers them): ${list(unreviewed)}`,
+    `Unreviewed (no rule file covers them): ${spans(unreviewed)}`,
   ];
   if (nextRun.length > 0) notes.push(`In the Next.js run: the app at the repository root, ${count(nextRun.length)}`);
-  if (outside.length > 0) notes.push(`Outside every package (no package.json above them): ${list(outside)}`);
-  if (generated.length > 0) notes.push(`Generated, skipped: ${list(generated)}`);
-  if (output.size > 0) notes.push(`In an output folder, skipped: ${list([...output].map(([folder, n]) => `${folder} (${count(n)})`))}`);
-  if (unreadable.length > 0) notes.push(`Unreadable package.json, passed over: ${list(unreadable)}`);
+  if (outside.length > 0) notes.push(`Outside every package (no package.json above them): ${spans(outside)}`);
+  if (generated.length > 0) notes.push(`Generated, skipped: ${spans(generated)}`);
+  if (newlyMarked.length > 0) notes.push(`Marked as generated in this change, so audited all the same: ${spans(newlyMarked)}`);
+  if (links.length > 0) notes.push(`Symbolic links, skipped: ${spans(links)}`);
+  if (binary.length > 0) notes.push(`Binary files, not shown to the auditors: ${spans(binary)}`);
+  if (submodules.length > 0) notes.push(`Submodules, not looked into: ${spans(submodules)}`);
+  if (notText.length > 0) notes.push(`File names that are not UTF-8, not audited: ${spans(notText)}`);
+  if (ignored > 0) notes.push(`Under node_modules/ or .claude/worktrees/, or a *.tsbuildinfo file, skipped: ${count(ignored)}`);
+  if (output.size > 0) notes.push(`In an output folder, skipped: ${list([...output].map(([folder, n]) => `${nameSpan(folder)} (${count(n)})`))}`);
+  if (unreadable.length > 0) notes.push(`Unreadable package.json, passed over: ${spans(unreadable)}`);
   const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
-  if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${list(flat.map((p) => p.dir))}`);
+  if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${spans(flat.map((p) => p.dir))}`);
   if (idle.length > 0) notes.push(`Applicable, not audited (no files routed): ${list(idle)}`);
-  return { run: isRun, next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, notes: notes.map(proseText) };
+  return { run: isRun, next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(proseText) };
 }
 
 // ---- prompts -------------------------------------------------------------------------------
@@ -355,17 +381,25 @@ function shellWord(text) {
   return `$'${escaped}'`;
 }
 
+// The audited repository can have a git configuration of its own. These options keep git from running the programs it
+// names for a diff, a text conversion, a file watcher or a hook, and from looking into a submodule, which has its own.
+// `--text` shows the lines of a file that its attributes or a NUL byte make binary.
+const SAFE_GIT = [...Object.entries(GIT_ENV).map(([key, value]) => `${key}=${value}`), 'git', ...GIT_OPTIONS].join(' ');
+const NO_PROGRAMS = ['--no-ext-diff', '--no-textconv'];
+const DIFF_OPTIONS = [...NO_PROGRAMS, '--submodule=short', '--ignore-submodules=dirty'];
+
 // The commands that show a file, ready to paste: a pull request chooses its file names, so none is left for the auditor to quote.
-function commandsFor(file, { base, head, untracked }) {
-  if (path.posix.basename(file) === 'pnpm-lock.yaml') return [];
-  const numbered = head === null ? `cat -n -- ${shellWord(`./${file}`)}` : `git show ${shellWord(`${head}:${file}`)} | cat -n`;
+function commandsFor(file, { base, head, untracked, binary }) {
+  if (path.posix.basename(file) === 'pnpm-lock.yaml' || binary.has(file)) return [];
+  const numbered = head === null ? `cat -n -- ${shellWord(`./${file}`)}` : `${SAFE_GIT} show ${NO_PROGRAMS.join(' ')} ${shellWord(`${head}:${file}`)} | cat -n`;
   if (untracked.has(file)) return [numbered];
-  return [`git --literal-pathspecs diff ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
+  return [`${SAFE_GIT} --literal-pathspecs diff ${DIFF_OPTIONS.join(' ')} --text ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
 }
 
-export function buildPrompt({ family, files, packages, repo, base, head, untracked, prBody }) {
-  const commands = files.flatMap((file) => commandsFor(file, { base, head, untracked }));
+export function buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody }) {
+  const commands = files.flatMap((file) => commandsFor(file, { base, head, untracked, binary }));
   const suffix = (file) => {
+    if (binary.has(file)) return ' (binary, not shown)';
     if (untracked.has(file)) return ' (untracked, every line is new)';
     if (path.posix.basename(file) === 'pnpm-lock.yaml') return ' (changed; do not read its diff, it can run to thousands of lines)';
     return '';
@@ -429,10 +463,63 @@ function realFolder(given) {
   return path.join(realpathSync(dir), ...rest);
 }
 
+// Says whether a file of the working tree is a symbolic link or sits below one. git stores a link as the path it points
+// to and lists nothing below it; reading through it would show a file that is not in the repository.
+export function linkCheck(repo) {
+  const seen = new Map();
+  const isLink = (file) => {
+    if (file === '.') return false;
+    if (!seen.has(file)) seen.set(file, isLink(path.posix.dirname(file)) || (lstatSync(path.join(repo, file), { throwIfNoEntry: false })?.isSymbolicLink() ?? false));
+    return seen.get(file);
+  };
+  return isLink;
+}
+
+// git runs a clean filter to compare a file of the working tree, and has no option against it. With a filter switched
+// off, git compares its stored output with the file itself, so a file whose time or size differs from the index shows
+// as changed. So a filter that the repository's own configuration defines stops the audit, except the standard commands
+// of Git LFS, and an extension of Git LFS, which those commands start, stops it too.
+const GIT_LFS = /^git-lfs (?:clean (?:-- )?%f|filter-process)$/;
+
+function refuseFilters(repo) {
+  const found = git(repo, ['config', '--list', '--show-scope', '--includes', '-z']);
+  if (found.status !== 0) throw new Error(`git config failed in ${repo}`);
+  const fields = found.stdout.toString('latin1').split('\0'); // one character per byte: a name need not be UTF-8
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [key, ...value] = fields[i + 1].split('\n');
+    const [, filter, extension] = /^(?:filter\.(.*)\.(?:clean|process)|lfs\.extension\.(.*)\.clean)$/is.exec(key) ?? [];
+    const name = filter ?? extension;
+    if (name === undefined || ['global', 'system'].includes(fields[i])) continue;
+    if (filter !== undefined && GIT_LFS.test(value.join('\n'))) continue;
+    throw new InputError(`the git configuration of the repository defines a filter program, ${nameSpan(Buffer.from(name, 'latin1').toString('utf8'))}, that git would run on the working tree: if you trust it, commit the changes and pass --head`);
+  }
+}
+
 function gitNames(repo, args) {
   const result = git(repo, args);
   if (result.status !== 0) throw new Error(`git ${args[0]} failed in ${repo}: ${result.stderr.toString('utf8').split('\n')[0]}`);
   return names(result.stdout);
+}
+
+// A partial clone fetches the contents of a file when git first needs them, and the commands of the prompts do not fetch.
+// Asks git for the contents they need, so that a missing one stops the plan and not each auditor.
+function needContents(repo, range) {
+  const found = git(repo, ['diff', '--shortstat', ...DIFF_OPTIONS, range, '--']);
+  if (found.status !== 0) throw new InputError(`git cannot read the contents of the changed files: in a partial clone, run \`git diff --stat ${range}\` once, which fetches them`);
+}
+
+// The text of a file in a commit, '' when the commit has no such file.
+function textAt(repo, commit, file) {
+  const found = git(repo, ['cat-file', 'blob', `${commit}:${file}`]);
+  if (found.status === 0) return found.stdout.toString('utf8');
+  const entry = git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', commit, '--', file]);
+  if (entry.status === 0 && !/^\d+ blob /.test(entry.stdout.toString('utf8'))) return ''; // not there, or a submodule
+  throw new InputError(`cannot read ${JSON.stringify(file)} at ${commit}: in a partial clone, check out that commit first`);
+}
+
+// The submodules of the working tree. git compares one by the commit it is at, not by its files.
+function submodulesOf(repo) {
+  return [...new Set(gitNames(repo, ['ls-files', '-s', '-z']).filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1)))];
 }
 
 function run(argv) {
@@ -452,20 +539,29 @@ function run(argv) {
     }
   }
 
+  if (head === null) refuseFilters(repo);
   const untracked = new Set(head === null ? gitNames(repo, ['ls-files', '-z', '--others', '--exclude-standard']) : []);
-  const range = head === null ? [base] : [`${base}...${head}`];
-  const changed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', '--no-ext-diff', ...range, '--']), ...untracked])];
+  const range = head === null ? base : `${base}...${head}`;
+  const listed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', ...DIFF_OPTIONS, range, '--']), ...untracked])];
+  needContents(repo, range);
+  const submodules = head === null ? submodulesOf(repo) : [];
+  const notText = listed.filter((file) => file.includes('\uFFFD')); // no command can name such a file
+  const isLink = head === null ? linkCheck(repo) : () => false; // `git show` of a link prints the path it points to
+  // Links are left out here and in `files` below, so `read` never sees one.
+  const changed = listed.filter((file) => !isLink(file) && !submodules.includes(file) && !notText.includes(file));
   const read = (file) => {
-    // A submodule has no text, and neither has a link to a folder.
-    if (head !== null) return git(repo, ['cat-file', 'blob', `${head}:${file}`]).stdout.toString('utf8');
+    if (head !== null) return textAt(repo, head, file);
     try {
-      return readFileSync(path.join(repo, file), 'utf8');
+      return lstatSync(path.join(repo, file)).isFile() ? readFileSync(path.join(repo, file), 'utf8') : '';
     } catch {
       return '';
     }
   };
+  const from = head === null ? base : git(repo, ['merge-base', base, head]).stdout.toString('utf8').trim();
+  const readBase = (file) => textAt(repo, from, file);
   const plan = planAudit({
-    files: head === null ? worktreeFiles(repo) : treeFiles(repo, head), changed, read, forced: args.node,
+    files: (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file)), changed, read, readBase, forced: args.node,
+    links: listed.filter(isLink).sort(), submodules, notText,
     missing: NODE_SKILLS.filter((skill) => !isInstalled(skill)),
     scope: head === null ? 'committed, uncommitted and untracked changes' : 'committed changes',
   });
@@ -474,10 +570,11 @@ function run(argv) {
   mkdirSync(prompts, { recursive: true });
   for (const family of FRAMEWORK_FAMILIES.node) rmSync(path.join(prompts, `${family}.md`), { force: true });
   const dirs = new Set(plan.packages.map((p) => p.dir));
+  const binary = new Set(plan.binary);
   for (const [family, files] of Object.entries(plan.families)) {
     const owners = new Set(files.map((file) => ownerOf(file, dirs)));
     const packages = plan.packages.filter((p) => owners.has(p.dir));
-    writeFileSync(path.join(prompts, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, prBody }));
+    writeFileSync(path.join(prompts, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody }));
   }
   writeFileSync(path.join(out, 'plan.json'), `${JSON.stringify({ base, head: head ?? 'working tree', ...plan }, null, 2)}\n`);
 
@@ -489,7 +586,10 @@ function run(argv) {
     ...families.map((family) => `${family}: ${plan.families[family].length} file(s), ${path.join(prompts, `${family}.md`)}`),
   ];
   if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  else if (plan.next && plan.not_audited.length > 0) lines.push('Argument for findings.mjs in the Next.js run:', noteArgs(plan.notes.filter((note) => note.startsWith('Not audited: '))));
+  else if (plan.next) {
+    const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
+    if (kept.length > 0) lines.push('Argument for findings.mjs in the Next.js run:', noteArgs(kept));
+  }
   console.log(lines.join('\n'));
   return 0;
 }

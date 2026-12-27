@@ -3,6 +3,8 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "prove-recipe.py")
+# No background git maintenance in the test repositories, see tests/gitconfig.
+os.environ["GIT_CONFIG_GLOBAL"] = os.path.join(HERE, "..", "..", "..", "tests", "gitconfig")
 spec = importlib.util.spec_from_file_location("prove_recipe", SCRIPT)
 pr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pr)

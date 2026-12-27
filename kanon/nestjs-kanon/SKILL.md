@@ -71,16 +71,15 @@ The `node-kanon` stack holds, except where the pack-internal clash list override
 Nest adds:
 
 - **Framework**: `@nestjs/core` 12.x.
-- **TypeScript**: `tsc` 7 `--noEmit` is the typecheck. `nest build` builds with the
-  TypeScript 6 the Nest CLI depends on (`@nestjs/cli` 12.0.15 depends on
-  `typescript ~6.0.2`). Checked on 2026-12-19 in a scratch app from `nest new`
-  (`@nestjs/core` 12.7.3, TypeScript 7.1.2): `tsc --noEmit` passed with
-  `emitDecoratorMetadata` and `experimentalDecorators` on, and the result is recorded on
-  #271. The check did not cover a `tsconfig` older than the one `nest new` generates
-  (`baseUrl`, CommonJS), Vitest and Oxlint under TypeScript 7, or `nest build` with
-  TypeScript 7.
-- **Build**: decorator metadata is emitted by `tsc` or SWC. Nest code is not run through
-  Node type stripping, which cannot run decorators.
+- **TypeScript**: 7.x for the typecheck and the build, with no 6.x in `package.json`
+  (NTOOL-013).
+- **Build**: `tsc -p tsconfig.build.json`, which emits the decorator metadata
+  (NESTTOOL-005). `nest build` and `nest start` are not used until a released
+  `@nestjs/cli` builds with TypeScript 7: 12.1.0 does not, and
+  https://github.com/nestjs/nest-cli/pull/3820 is the open change for it (checked on
+  2026-12-27). This replaces the decision of 2026-12-19 on #271, where `nest build`
+  compiled with the CLI's own TypeScript 6. Nest code is not run through Node type
+  stripping, which cannot run decorators.
 - **Persistence**: TypeORM 1.x through `@nestjs/typeorm`.
 - **Validation**: `StandardSchemaValidationPipe` with Zod. class-validator with
   `ValidationPipe` is a documented swap.
@@ -143,15 +142,12 @@ column is a summary in this pack's words.
 
 | item | upstream says | status | overriding pack rule | how the pack reads it |
 |---|---|---|---|---|
-| 8 | a service throws Nest HTTP exceptions such as `NotFoundException` | overridden (owner decision 2026-12-19) | error mapping at the HTTP edge: `node-http.md` (NHTTP, #277), Nest form in `nestjs-http.md` (NESTHTTP, #285) | a service or handler throws a domain error; an exception filter at the HTTP edge maps it to a status code |
-| 12 | to read the table of another feature, register its repository in your own module with `TypeOrmModule.forFeature` instead of importing that feature's module | overridden (owner decision 2026-12-09) | Nest pillar 2 and strict module isolation (`node-kanon` pillar 3); `nestjs-persistence.md` (NESTPERS, #286) | only the module that owns an entity registers it; another module calls the owner's exported facade |
-| 23 | an interface and an injection token only where a second implementation or a test seam exists | overridden (owner decision 2026-12-19) | dependency injection over globals (`node-kanon` pillar 4); `node-isolation.md` (NISO, #276), Nest form in `nestjs-modules.md` (NESTMOD, #283) | a dependency is injected as a contract: an interface and its token |
-| 26 | Nest file names, with the unit test next to the code (`notes.service.spec.ts`) | overridden (owner decision 2026-12-19) | test placement from TYPES-017 in `nextjs-kanon`, the source of the idea; Nest form in `nestjs-testing.md` (NESTTEST, #287) | a unit test lives in a `tests/` folder next to the code it covers, not as a `.spec.ts` file beside it; the other Nest file names are not overridden |
-| 33 | instrument the app with NestJS Observe from the first day | dropped (owner decision 2026-12-19) | none | the canon does not require a hosted product; the pack neither requires nor forbids it |
-| 40 | no command and query split, layered ports and adapters, or repositories over repositories in a small app | overridden (owner decision 2026-12-09) | command and query handlers (`node-kanon` pillar 2); `node-architecture.md` (NARCH, #275), Nest form in `nestjs-handlers.md` (NESTHAND, #284) | every use case is a command or query handler, registered as a provider, from the first slice |
-
-The rows name a file and its planned prefix, not a rule id: the rule issues assign the
-ids. Each rule issue puts its id in the row when it writes the rule.
+| 8 | a service throws Nest HTTP exceptions such as `NotFoundException` | overridden (owner decision 2026-12-19) | error mapping at the HTTP edge: NHTTP-008, Nest form NESTHTTP-009 and NESTHTTP-010 | a service or handler throws a domain error; an exception filter at the HTTP edge maps it to a status code |
+| 12 | to read the table of another feature, register its repository in your own module with `TypeOrmModule.forFeature` instead of importing that feature's module | overridden (owner decision 2026-12-09) | Nest pillar 2 and strict module isolation (`node-kanon` pillar 3); NISO-004, Nest form NESTMOD-003 and NESTPERS-002 | only the module that owns an entity registers it; another module calls the owner's exported facade |
+| 23 | an interface and an injection token only where a second implementation or a test seam exists | overridden (owner decision 2026-12-19) | dependency injection over globals (`node-kanon` pillar 4); NISO-010, Nest form NESTMOD-005 | a dependency is injected as a contract: a `type` and its token |
+| 26 | Nest file names, with the unit test next to the code (`notes.service.spec.ts`) | overridden (owner decision 2026-12-19) | test placement from TYPES-017 in `nextjs-kanon`, the source of the idea; Nest form NESTTEST-003 | a unit test lives in a `tests/` folder next to the code it covers, not as a `.spec.ts` file beside it; the other Nest file names are not overridden |
+| 33 | instrument the app with NestJS Observe from the first day | overridden (owner decision 2026-12-27) | NESTTOOL-002 | an app has NestJS Observe only when the project chose it |
+| 40 | no command and query split, layered ports and adapters, or repositories over repositories in a small app | overridden (owner decision 2026-12-09) | command and query handlers (`node-kanon` pillar 2); NARCH-003, Nest form NESTHAND-001 | every use case is a command or query handler, registered as a provider, from the first slice |
 
 ## Clash list, pack-internal
 
@@ -159,18 +155,22 @@ Rules of a lower layer that do not hold as written in a Nest app, and what repla
 
 | lower rule | why it does not hold in Nest | Nest rule |
 |---|---|---|
-| `import type` for type-only imports (`node-kanon` fixed stack, Modules; TSTOOL-011 in `typescript-kanon`) | the class of an injected dependency is read at runtime from the emitted `design:paramtypes` metadata; `import type` erases the import, so the injection fails | a class that is injected keeps a value import; written in `nestjs-tooling.md` (NESTTOOL, #288) |
-| `erasableSyntaxOnly` (`node-kanon` fixed stack, Modules) | constructor parameter properties (`constructor(private readonly notes: NotesService)`) are not erasable syntax (https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html), and Node type stripping does not transform decorators (https://nodejs.org/api/typescript.html) | overridden (owner decision 2026-12-09): parameter properties and decorator metadata are the named exception, and Nest code is built by `tsc` or SWC; written in `nestjs-tooling.md` (NESTTOOL, #288) |
+| `import type` for type-only imports (`node-kanon` fixed stack, Modules; TSTOOL-011 in `typescript-kanon`) | the class of an injected dependency is read at runtime from the emitted `design:paramtypes` metadata; `import type` erases the import, so the injection fails | NESTMOD-006: a class that is injected keeps a value import. NESTTOOL-008: Oxlint `typescript/consistent-type-imports` is off |
+| `erasableSyntaxOnly` (`node-kanon` fixed stack, Modules) | constructor parameter properties (`constructor(private readonly notes: NotesService)`) are not erasable syntax (https://www.typescriptlang.org/tsconfig/erasableSyntaxOnly.html), and Node type stripping does not transform decorators (https://nodejs.org/api/typescript.html) | overridden (owner decision 2026-12-09): parameter properties and decorator metadata are the named exception, and Nest code is built by `tsc` (NESTTOOL-003, NESTTOOL-005) |
+| a constructor parameter typed as a contract alone (NISO-010) | Nest finds the provider by a run-time value, and a `type` has none | NESTMOD-005: the contract's token in `@Inject()`; a handler of the same module is injected by its class; `new Logger(...)` is allowed in a field |
+| 400 for a required body that is empty (NHTTP-009) | the pipe gets `{}` or `undefined` for an empty body, depending on the headers of the request, and cannot tell it from a wrong body | NESTHTTP-009: an empty body answers 422 |
+| a logged error includes its causes (NREL-006, NSEC-020) | `@nestjs/event-emitter` catches the error of a listener and logs its message and stack, not the `cause` | NESTHAND-007: accepted for a listener; work that must happen goes through an outbox |
+| the module test sits in the module and imports only types and `contracts.ts` of another module (NTEST-006) | a Nest module names the class of its neighbour in `imports`, and the test needs that class to replace it | NESTTEST-004: the test is `test/<module>.module.test.ts`, and it loads the neighbour's `index.ts` |
 
 ## Companions
 
 - `node-kanon` sits below this skill and must be installed next to it.
-- `kanon-pr-audit` finds NestJS packages and does not audit them yet: it needs the rule
-  entries of this skill first (#289).
+- `kanon-pr-audit` finds NestJS packages and does not audit them yet: it does not read
+  the rules of this skill (#289).
 - The canon covers standards, not correctness: keep using normal judgment (and
   /code-review) for bugs and security.
 
 ## Status
 
-The six reference files hold their scope and section headings. The rule entries come
-from #283 to #288; until then the files have none.
+All six rule files hold their rules. The rules are prose for now: they are not in the Kanon
+catalog, and no audit reads them yet (#289).

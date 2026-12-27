@@ -21,6 +21,8 @@ const { duplicateKeys, render, renderView } = await import('./catalog.mjs');
 const repoRoot = path.resolve(here, '..', '..');
 const script = path.join(here, 'catalog.mjs');
 const fixtures = path.join(here, 'fixtures');
+// No background git maintenance in the test repositories, see tests/gitconfig.
+const gitconfig = path.join(here, '..', '..', 'tests', 'gitconfig');
 const ORCH_REF = 'kanon/laravel-kanon/references/orchestration-di.md';
 const ORCH_JSON = 'kanon/catalog/orchestration-di.json';
 const DETECT = 'kanon/kanon-codebase-audit/references/detect.json';
@@ -88,7 +90,7 @@ function find(cat, id) {
 function git(dir, ...args) {
   return execFileSync('git', ['-C', dir, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1' },
   });
 }
 

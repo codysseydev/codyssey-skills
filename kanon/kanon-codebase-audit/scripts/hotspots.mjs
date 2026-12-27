@@ -625,13 +625,13 @@ export async function main(argv) {
       console.error('hotspots.mjs: the kanon-pr-audit skill is missing: install it next to kanon-codebase-audit (needs ../../kanon-pr-audit/scripts/findings.mjs)');
       return 1;
     }
-    ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
     const appRouterUrl = new URL('../../kanon-pr-audit/scripts/app-router.mjs', import.meta.url);
     if (!existsSync(appRouterUrl)) {
       console.error('hotspots.mjs: the kanon-pr-audit skill is too old: it has no scripts/app-router.mjs. Install the current kanon-pr-audit next to kanon-codebase-audit');
       return 1;
     }
     APP_ROUTER = await import(appRouterUrl.href);
+    ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);

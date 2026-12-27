@@ -14,10 +14,10 @@
 // absolute path of an overlay kept outside the repo. It needs --kanon-yml.
 //
 // Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
-import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { git } from './app-router.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.json');
@@ -39,8 +39,8 @@ export const FRAMEWORK_FAMILIES = {
     'axios', 'cmdk', 'heroicons', 'mutation-testing', 'plausible', 'radix', 'sentry', 'syntax-highlighting', 'turnstile',
     'untrusted-content', 'cloudflare',
   ],
-  // typescript-kanon and node-kanon are prose, not catalog entries. There is no nestjs list: the rule files of
-  // nestjs-kanon hold no rules yet, and every family listed here must have one.
+  // typescript-kanon and node-kanon are prose, not catalog entries. There is no nestjs list:
+  // the audit does not read the rules of nestjs-kanon yet (#289).
   node: [
     'core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling',
     'node-architecture', 'node-isolation', 'node-http', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
@@ -416,7 +416,15 @@ export function readAuditorLines(text, file) {
 // Families present in the loaded references.
 export const loadedFamilies = (rules) => new Set([...rules.values()].map((r) => r.family));
 
-const GIT_MAX_BUFFER = 1024 * 1024 * 1024;
+// What git prints, or null when it fails.
+function gitText(repo, args) {
+  try {
+    const result = git(repo, args, { lazyFetch: true });
+    return result.status === 0 ? result.stdout.toString('utf8') : null;
+  } catch {
+    return null; // git is not installed, or an auditor cited a path with a NUL byte
+  }
+}
 
 // Splits file text into lines: "\n" ends a line, a trailing "\r" is dropped, a final newline adds no line.
 export function splitLines(text) {
@@ -431,17 +439,8 @@ export function splitLines(text) {
 export function checkRepo({ repo, head, worktree }) {
   if (!existsSync(repo) || !statSync(repo).isDirectory()) throw new Error(`--repo ${repo} is not a directory`);
   if (worktree) return;
-  const git = (args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  try {
-    git(['rev-parse', '--git-dir']);
-  } catch {
-    throw new Error(`--repo ${repo} is not a git repository`);
-  }
-  try {
-    git(['rev-parse', '--verify', '--quiet', `${head}^{commit}`]);
-  } catch {
-    throw new Error(`--head ${head} is not a commit in ${repo}`);
-  }
+  if (gitText(repo, ['rev-parse', '--git-dir']) === null) throw new Error(`--repo ${repo} is not a git repository`);
+  if (gitText(repo, ['rev-parse', '--verify', '--quiet', `${head}^{commit}`]) === null) throw new Error(`--head ${head} is not a commit in ${repo}`);
 }
 
 const escapes = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
@@ -464,16 +463,8 @@ export function makeLineReader({ repo, head, worktree }) {
         return { reason: 'cited file is not in the working tree' };
       }
     }
-    try {
-      const text = execFileSync('git', ['-C', root, 'cat-file', 'blob', `${head}:${rel.split(path.sep).join('/')}`], {
-        encoding: 'utf8',
-        maxBuffer: GIT_MAX_BUFFER,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      return { lines: splitLines(text) };
-    } catch {
-      return { reason: `cited file is not at ${head}` };
-    }
+    const text = gitText(root, ['cat-file', 'blob', `${head}:${rel.split(path.sep).join('/')}`]);
+    return text === null ? { reason: `cited file is not at ${head}` } : { lines: splitLines(text) };
   };
   return (file) => {
     if (!cache.has(file)) cache.set(file, read(file));
