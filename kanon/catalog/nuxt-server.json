@@ -1,0 +1,45 @@
+{
+  "family": "nuxt-server",
+  "title": "Nuxt server",
+  "paths": [
+    "server/**",
+    "shared/**"
+  ],
+  "render_notes": true,
+  "intro": [
+    "The `server/` folder of a Nuxt app, which Nitro runs: routes, validation, runtime config, server middleware and server utils. The rules apply only where the folder exists: a frontend-only app may have none.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Routes",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Validation",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Runtime config",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Server middleware",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Server utils",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}

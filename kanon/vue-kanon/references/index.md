@@ -10,7 +10,7 @@ The rule issues (#388 to #394) add the entries to the catalog. A rule shows in i
 
 ## Layers
 
-`vue-kanon` is layer 3. It sits above `core-kanon` (layer 1) and `typescript-kanon` (layer 2) and below `nuxt-kanon` (planned, #381).
+`vue-kanon` is layer 3. It sits above `core-kanon` (layer 1) and `typescript-kanon` (layer 2) and below `nuxt-kanon`.
 
 A rule of a lower layer is cited by its id and never restated here. Where a lower rule needs a Vue form, the entry that cites it adds one line saying what the rule means in Vue code, as `SYM-001` does in `symfony-kanon`.
 
@@ -25,6 +25,8 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-security.md` | `vue-security` | `VSEC` | `v-html`, URL and attribute binding, untrusted content |
 | `vue-testing.md` | `vue-testing` | `VTEST` | Vitest, Vue Test Utils, component test boundaries |
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
+
+`guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
 
 Three more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384), `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
 
@@ -106,7 +108,7 @@ Proposed, not yet confirmed by the owner:
 | `vite.config.ts` | the Vite config |
 | `vitest.config.ts` | the Vitest config |
 
-A Nuxt project uses `app/` in place of `src/`; `nuxt-kanon` will say so (#381).
+A Nuxt project uses `app/` in place of `src/`; `nuxt-kanon` says so.
 
 ## Id map
 
