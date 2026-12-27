@@ -8,7 +8,6 @@
 // Doctrine\DBAL Connection   SYM-027 (beginTransaction, commit).
 // Doctrine\ORM\EntityRepository, Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository   SYM-059 (find), SYM-096 (findAll).
 // Doctrine\ORM\Mapping OneToMany, ManyToOne, OneToOne, ManyToMany   SYM-098 (fetch: 'EAGER').
-// Doctrine\ORM\Mapping GeneratedValue   SYM-079 (strategy).
 // Doctrine\Persistence ObjectManager   SYM-027 (flush), SYM-111 (persist).
 // Doctrine\Persistence ObjectManager, ObjectRepository and Doctrine\Common\Collections\Selectable are the real parents.
 
@@ -270,12 +269,5 @@ namespace Doctrine\ORM\Mapping {
             public readonly bool $orphanRemoval = false,
             public readonly string|null $indexBy = null,
         ) {}
-    }
-
-    #[Attribute(Attribute::TARGET_PROPERTY)]
-    final class GeneratedValue implements MappingAttribute
-    {
-        /** @phpstan-param 'AUTO'|'SEQUENCE'|'IDENTITY'|'NONE'|'CUSTOM' $strategy */
-        public function __construct(public readonly string $strategy = 'AUTO') {}
     }
 }

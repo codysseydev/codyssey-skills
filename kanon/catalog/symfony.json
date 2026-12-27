@@ -4062,8 +4062,8 @@
             ]
           },
           "examples": {
-            "bad": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\Mapping as ORM;\n\n#[ORM\\Entity]\nclass Invoice\n{\n    #[ORM\\Id]\n    #[ORM\\GeneratedValue]\n    #[ORM\\Column]\n    private ?int $id = null;\n}",
-            "good": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Bridge\\Doctrine\\Types\\UuidType;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[ORM\\Entity]\nclass Invoice\n{\n    #[ORM\\Id]\n    #[ORM\\Column(type: UuidType::NAME)]\n    private Uuid $id;\n\n    public function __construct(Uuid $id)\n    {\n        $this->id = $id;\n    }\n}\n\n// In the controller: new CreateOrderCommand(Uuid::v7()->toRfc4122(), ...)"
+            "bad": "#[ORM\\Id]\n#[ORM\\GeneratedValue]\n#[ORM\\Column]\nprivate ?int $id = null;",
+            "good": "#[ORM\\Id]\n#[ORM\\Column(type: UuidType::NAME)]\nprivate Uuid $id;\n\npublic function __construct(Uuid $id)\n{\n    $this->id = $id;\n}\n\n// In the controller: new CreateOrderCommand(Uuid::v7()->toRfc4122(), ...)"
           },
           "provenance": [
             {
@@ -4093,14 +4093,7 @@
             }
           ],
           "lane_note": "Laravel counterpart: MD-014 (non-enumerable public ids) and PERS-005 (non-enumerable primary keys).",
-          "status": "active",
-          "checks": [
-            {
-              "tool": "PHPStan",
-              "coverage": "Reports every `#[ORM\\GeneratedValue]` except `strategy: 'NONE'`, so a database-generated integer id and an ORM-generated `CUSTOM` id are both reported, also on an entity that is never exposed. Does not check that an id column is a ULID or UUIDv7, or a migration that adds an auto-increment column.",
-              "status": "verified"
-            }
-          ]
+          "status": "active"
         },
         {
           "id": "SYM-080",

@@ -900,25 +900,6 @@
     "SYM-078": {
       "draft": "Needs a custom PHPStan rule."
     },
-    "SYM-079": {
-      "disallowed": {
-        "disallowedAttributes": [
-          {
-            "attribute": "Doctrine\\ORM\\Mapping\\GeneratedValue",
-            "allowParamsAnywhere": [
-              {
-                "position": 1,
-                "name": "strategy",
-                "value": "NONE"
-              }
-            ],
-            "probe": [
-              "'IDENTITY'"
-            ]
-          }
-        ]
-      }
-    },
     "SYM-080": {
       "draft": "Needs a custom PHPStan rule."
     },
