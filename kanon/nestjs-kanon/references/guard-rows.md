@@ -14,6 +14,11 @@ Why: Nest reads classes while a file loads, in `@OnEvent(OrderPlaced.name)` and 
 
 The ORM import row of the node file does not list `@nestjs/typeorm`. A Nest module file imports `TypeOrmModule` from it to register its entities, and the `forFeature` row below checks that call.
 
+Two rows of the node file fail in a Nest app that follows the canon:
+
+- Leave out the `NTOOL-005` row. The app is built, and its imports end in `.js`.
+- Give the `NISO-013` row the allowlist entry `{ key: 'src/persistence/migration-data-source.ts', reason: 'The TypeORM CLI reads this export (NESTPERS-007).' }`.
+
 ## A module exports only its facades
 
 Every name in the `exports` array of a module file under `src/modules/` ends in `Facade`, as the class in `<name>.facade.ts` does. The allowlist key is `billing -> GetCreditLimitHandler`, with every other name of the array in alphabetical order.

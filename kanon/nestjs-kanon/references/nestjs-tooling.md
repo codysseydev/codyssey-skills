@@ -34,16 +34,16 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: with `strictPropertyInitialization` off and `any` allowed, each feature adds code that a later change has to repair together with the setting.
   - Source: NestJS documentation, First steps https://docs.nestjs.com/first-steps
   - From: NTOOL-001
-- `NESTTOOL-002` **No `@nestjs/observe` unless the project chose it.** It is the client of a hosted product. An app that did not choose it has no `@nestjs/observe` dependency, no `ObserveModule` in `AppModule`, no `instrument` option in `src/main.ts` and no Observe section in `AGENTS.md`. The flag `--no-observe` of `nest new` leaves out all of it but the section in `AGENTS.md`, which is deleted by hand. **SHOULD NOT**.
+- `NESTTOOL-002` **No `@nestjs/observe` unless the project chose it.** It is the client of a hosted product. An app that did not choose it has no `@nestjs/observe` dependency, no `ObserveModule` in `AppModule`, no `instrument` option in `src/main.ts` and no Observe section in `AGENTS.md`. The flag `--no-observe` of `nest new` leaves out the code and the dependency. The Observe sections that it still writes to `AGENTS.md` and `README.md` are deleted by hand. **SHOULD NOT**.
   - Why: the generated `AppModule` reads the keys from `process.env` with a made-up default, which NISO-014 forbids, and the generated `AGENTS.md` tells an agent to ask the user to link the app to the service. Where the app sends its errors and traces is the project's decision.
   - Source: NestJS documentation, Observability https://docs.nestjs.com/observability/overview
   - From: new
 
 ## TypeScript and decorator metadata
 
-- `NESTTOOL-003` **`tsconfig.json` turns on decorators and their metadata, and leaves `erasableSyntaxOnly` out.** The Nest form of NTOOL-001 and the exception to NTOOL-002: `experimentalDecorators` and `emitDecoratorMetadata` are on. The exception covers decorators and constructor parameter properties. An `enum` and a `namespace` with runtime code stay out, as NTOOL-002 says. The other options of NTOOL-001 hold. `rewriteRelativeImportExtensions` stays on for the files in `scripts/`, which Node runs from source and which import each other with `.ts` (TSTOOL-008). **MUST**.
+- `NESTTOOL-003` **`tsconfig.json` turns on decorators and their metadata, and leaves `erasableSyntaxOnly` out.** The Nest form of NTOOL-001 and the exception to NTOOL-002: `experimentalDecorators` and `emitDecoratorMetadata` are on. The exception covers decorators and constructor parameter properties. An `enum` and a `namespace` with runtime code stay out, as NTOOL-002 says. The other options of NTOOL-001 hold. `rewriteRelativeImportExtensions` stays on for the files in `scripts/`, which Node runs from source and which import each other with `.ts` (TSTOOL-008). Those files still need `erasableSyntaxOnly`, so a project with a `scripts/` folder adds `scripts/tsconfig.json` with the option on, and the `typecheck` script also runs `tsc -p scripts/tsconfig.json`. **MUST**.
   - Why: Nest reads the classes of the constructor parameters from the metadata. Without it the app still starts, every parameter without `@Inject()` is `undefined`, and the first request fails. `tsx` and the type stripping of Node emit no metadata.
-  - Check: `tsc` reports a parameter decorator when `experimentalDecorators` is missing (TS1206). The endpoint tests of NTEST-007 fail without `emitDecoratorMetadata`. Review covers `enum` and `namespace`.
+  - Check: `tsc` reports a parameter decorator when `experimentalDecorators` is missing (TS1206). The endpoint tests of NTEST-007 fail without `emitDecoratorMetadata`. `tsc -p scripts/tsconfig.json` reports an `enum`, a `namespace` or a parameter property in a script (TS1294). Review covers `enum` and `namespace` in `src/`.
   - Source: TSConfig reference, emitDecoratorMetadata https://www.typescriptlang.org/tsconfig/emitDecoratorMetadata.html
   - From: NTOOL-002
 - `NESTTOOL-004` **`strictPropertyInitialization` stays on.** It comes with `strict` (TS-001), and the line that `nest new` writes to turn it off is deleted. A column of an ORM entity is written `id!: string` or `declare id: string`, because the ORM fills it. So is a field of a DTO class in a project that keeps class-validator (NESTHTTP-005), which the pipe fills. No other class uses `!` on a field. **MUST**.
@@ -128,6 +128,16 @@ These files replace the ones of the same name in "Config to copy" of `node-kanon
     "types": ["node"]
   },
   "include": ["src", "test", "scripts", "vitest.config.ts"]
+}
+```
+
+`scripts/tsconfig.json`, only in a project that has a `scripts/` folder. Its `typecheck` script is then `tsc --noEmit && tsc -p scripts/tsconfig.json`:
+
+```json
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "erasableSyntaxOnly": true },
+  "include": ["."]
 }
 ```
 

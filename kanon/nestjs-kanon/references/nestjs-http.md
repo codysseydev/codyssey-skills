@@ -101,7 +101,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Guards
 
-- `NESTHTTP-006` **A guard decides whether the caller may use the route, and nothing else.** It checks the session or token, puts the verified principal on the request, or compares the role of the principal with the role the route asks for. It loads no order, changes nothing and reads no body. Whether the caller may touch this record is part of the lookup in the handler (NSEC-017). **MUST**.
+- `NESTHTTP-006` **A guard decides whether the caller may use the route, and nothing else.** It checks the session or token, puts the verified principal on the request, or compares the role of the principal with the role the route asks for. It loads no order, changes nothing and reads no body. A guard that looks up the session takes a contract, and `AppModule` builds it from the facade of the module that owns the sessions: `{ provide: APP_GUARD, inject: [IdentityFacade], useFactory: (identity: IdentityFacade) => new SessionGuard(identity) }`. Whether the caller may touch this record is part of the lookup in the handler (NSEC-017). **MUST**.
   - Why: a guard runs only for HTTP, and before the pipes. "A shipped order cannot be cancelled" in a guard does not hold for the queue consumer that cancels orders, and the guard sees a body that no schema has checked.
 
     ```ts
@@ -133,7 +133,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Exception filters
 
-- `NESTHTTP-009` **One global exception filter answers every error.** The Nest form of NHTTP-008, NHTTP-009 and NHTTP-010: a class with an empty `@Catch()`, registered as `APP_FILTER`. No other class has `@Catch()`, and `@UseFilters()` is not used. A status that Nest itself raises, such as 404 for an unknown route, is kept and gets a message of the project. One case departs from NHTTP-009: an empty body answers 422 and not 400, because the JSON parser turns it into `{}` before the pipe sees it. **MUST**.
+- `NESTHTTP-009` **One global exception filter answers every error.** The Nest form of NHTTP-008, NHTTP-009 and NHTTP-010: a class with an empty `@Catch()`, registered as `APP_FILTER`. No other class has `@Catch()`, and `@UseFilters()` is not used. A status that Nest itself raises, such as 404 for an unknown route, is kept and gets a message of the project. One case departs from NHTTP-009: an empty body answers 422 and not 400, because the pipe gets `{}` or `undefined` for it, depending on the headers of the request, and cannot tell it from a wrong body. **MUST**.
   - Why: a second filter gives some errors another body. With two filters under `APP_FILTER`, the one registered last is asked first, so moving a line in `AppModule` can change the response of the API.
 
     ```ts
@@ -155,7 +155,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     const statusByKind: Record<ErrorKind, number> = { not_found: 404, conflict: 409, forbidden: 403 };
 
     const messageByStatus: Partial<Record<number, string>> = {
-      400: 'The request body is not valid JSON.',
+      400: 'The request could not be read.',
       401: 'Please sign in.',
       403: 'You may not do this.',
       404: 'This address does not exist.',

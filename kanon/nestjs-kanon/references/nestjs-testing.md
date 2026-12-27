@@ -62,7 +62,9 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
       providers: [
         {
           provide: BillingFacade,
-          useValue: { creditLimit: async () => ({ amountInCents: 5000 }) },
+          useValue: {
+            creditLimit: async () => ({ amountInCents: 5000 }),
+          } satisfies Pick<BillingFacade, 'creditLimit'>,
         },
       ],
       exports: [BillingFacade],
@@ -93,13 +95,13 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: NestJS documentation, Testing https://docs.nestjs.com/fundamentals/testing
   - From: NTEST-006
 - `NESTTEST-005` **A provider is replaced by its token, with a fake that has a type.** The Nest form of NTEST-002: `overrideProvider(ORDER_REPOSITORY).useValue(new InMemoryOrders())`. `useMocker()` and a mock generated for every missing provider are not used. **SHOULD**.
-  - Why: `useValue()` accepts any object, so a fake written inline is not checked against the contract. `new InMemoryOrders()` implements `OrderRepository`, and `tsc` reports the method it lacks. With `useMocker()`, a provider that the module forgot is filled with a mock, and the test that should find it passes.
+  - Why: `useValue()` accepts any object, so a fake written inline is checked only when it ends in `satisfies` and the contract. `new InMemoryOrders()` implements `OrderRepository`, and `tsc` reports the method it lacks. With `useMocker()`, a provider that the module forgot is filled with a mock, and the test that should find it passes.
   - Source: NestJS documentation, Testing https://docs.nestjs.com/fundamentals/testing
   - From: NTEST-002
 
 ## End-to-end tests
 
-- `NESTTEST-006` **An endpoint test starts `AppModule` and sends requests with Supertest.** The Nest form of NTEST-007. The app comes from `createNestApplication()` with the same options as in `src/main.ts`, `init()` runs and `listen()` does not, and the requests go to `app.getHttpServer()`. Every such test closes its app. **MUST**.
+- `NESTTEST-006` **An endpoint test starts `AppModule` and sends requests with Supertest.** The Nest form of NTEST-007. The app comes from `createNestApplication()` with the same options as in `src/main.ts`, `init()` runs and `listen()` does not, and the requests go to `app.getHttpServer()`. Every such test closes its app, and test files that run at the same time use separate databases (NTEST-010). **MUST**.
   - Why: the global pipe, guard and filter are providers of `AppModule` (NESTHTTP-002), so the test sends its request through them. An app that is not closed keeps its database connections, and they add up over the test files. The example assumes that `AppModule` also registers the guard of the app, and that the environment of the test names a test database with the migrations applied (NTEST-009).
 
     ```ts

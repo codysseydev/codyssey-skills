@@ -130,7 +130,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Check: guard row NESTMOD-009 in `guard-rows.md`, for the injection of `REQUEST`.
   - Source: NestJS documentation, Events https://docs.nestjs.com/application/events
   - From: NARCH-005
-- `NESTHAND-007` **A failing listener is logged and does not fail the publisher.** `@OnEvent()` keeps its default `suppressErrors: true`. The order is already saved when the listener runs, so its failure is not an answer to the request. A reaction that must not be lost, such as an invoice the law asks for, is a row in an outbox that is saved with the change (NARCH-010), not an in-process listener. **SHOULD**.
+- `NESTHAND-007` **A failing listener is logged and does not fail the publisher.** `@OnEvent()` keeps its default `suppressErrors: true`. The order is already saved when the listener runs, so its failure is not an answer to the request. The package logs the message and the stack of the error, but not its `cause`, which NREL-006 and NSEC-020 want in the log. Work that must happen, such as an invoice the law asks for, needs something durable: a row in an outbox that is saved with the change (NARCH-010), not an in-process listener. **SHOULD**.
   - Why: with `suppressErrors: false` the client gets a 500 for an order that is saved, and it sends the order again. An in-process event exists only in memory, so a crash between the commit and the listener loses it.
   - Source: NestJS documentation, Transactional outbox https://docs.nestjs.com/reliability/outbox
   - From: NARCH-010
