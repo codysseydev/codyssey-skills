@@ -14,6 +14,10 @@
       "description": "required marks a client repo: the factory's AI policy check (check-policy.py) needs an AI policy record before it reads the code. It does not change which rule wins; mode does that. The only allowed value is required, and the key is optional.",
       "enum": ["required"]
     },
+    "runtime": {
+      "description": "The PHP worker runtime the project runs on. Setting it switches the runtime families of that runtime on in kanon-pr-audit and kanon-codebase-audit; without the key no runtime family is audited, whatever the repo's files show. A person adds it: standards-discovery only proposes a value and never writes the key. The value names the runtime and the family: octane-swoole, octane-roadrunner and octane-frankenphp (Laravel Octane), symfony-frankenphp-worker (Symfony on FrankenPHP in worker mode), laravel-frankenphp-classic and symfony-frankenphp-classic (FrankenPHP without a worker).",
+      "enum": ["octane-swoole", "octane-roadrunner", "octane-frankenphp", "symfony-frankenphp-worker", "laravel-frankenphp-classic", "symfony-frankenphp-classic"]
+    },
     "overlay": {
       "description": "One entry per Kanon rule the project adopts, changes or switches off. A bare overlay: key is null to YAML readers, so the list has at least one item.",
       "type": "array",

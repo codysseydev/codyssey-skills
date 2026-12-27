@@ -2,7 +2,7 @@
 // Kanon codebase audit planner: picks the churn hotspots at HEAD, routes files to families, writes coverage.json and coverage.md.
 //
 //   node hotspots.mjs plan --repo <dir> --framework laravel|symfony|php|nextjs --detect <detect.json> --routes <family-routes.json>
-//     [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
+//     [--kanon-yml <file>] [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
 //   node hotspots.mjs contract --framework laravel|symfony|php|nextjs --out <contract.txt>
 //
@@ -22,6 +22,10 @@ export const NEXTJS_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.css'];
 export const NEXTJS_ROOTS = ['src/', 'app/'];
 export const NEXTJS_ROOT_CONFIG = [/^[^/]+\.config\.[^/]+$/, /^tsconfig[^/]*\.json$/, /^package\.json$/, /^wrangler\.jsonc$/];
 export const NEXTJS_EXCLUDED_FILES = ['pnpm-lock.yaml'];
+// With a `runtime` key in .ai/kanon.yml the server and container files are in scope too, and so are the worker entry
+// scripts under public/, which SKIP_SEGMENTS would otherwise skip. Without the key none of this applies.
+export const RUNTIME_FILES = [/^Caddyfile[^/]*$/, /^\.rr\.ya?ml$/, /^Dockerfile[^/]*$/, /^[^/]+\.dockerfile$/, /^(?:docker-)?compose[^/]*\.ya?ml$/, /^\.env\.(?:example|dist)$/];
+export const RUNTIME_WORKER_ENTRIES = ['public/frankenphp-worker.php', 'public/index.php'];
 export const DEFAULT_TOP_PERCENT = 20;
 export const MIN_HOTSPOTS = 10;
 export const WINDOW_MONTHS = 12;
@@ -29,6 +33,8 @@ export const WINDOW_MONTHS = 12;
 class InputError extends Error {}
 
 let FRAMEWORK_FAMILIES = null;
+let RUNTIMES = null;
+let parseKanonYml = null;
 let APP_ROUTER = null;
 let isGenerated = null; // the marker of kanon-pr-audit, one definition for both audits
 
@@ -36,13 +42,17 @@ let isGenerated = null; // the marker of kanon-pr-audit, one definition for both
 // For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
 // Under src/ and app/ a file needs one of the source extensions; a file elsewhere is in scope when it is a root
 // config file or a rule file's `paths:` names it.
-export function inScope(file, framework = 'php', pathMatchers = []) {
+export function inScope(file, framework = 'php', pathMatchers = [], runtime = null) {
   if (framework === 'nextjs') {
     const segments = file.split('/');
     if (segments.some((segment) => NEXTJS_SKIP_SEGMENTS.includes(segment))) return false;
     if (NEXTJS_EXCLUDED_FILES.includes(segments.at(-1))) return false;
     if (NEXTJS_ROOTS.some((root) => file.startsWith(root))) return NEXTJS_EXTENSIONS.some((ext) => file.endsWith(ext));
     return NEXTJS_ROOT_CONFIG.some((re) => re.test(file)) || pathMatchers.some((re) => re.test(file));
+  }
+  if (runtime !== null) {
+    if (RUNTIME_WORKER_ENTRIES.includes(file)) return true;
+    if (!file.split('/').some((segment) => SKIP_SEGMENTS.includes(segment)) && RUNTIME_FILES.some((re) => re.test(path.posix.basename(file)))) return true;
   }
   if (file.split('/').some((segment) => SKIP_SEGMENTS.includes(segment))) return false;
   return file.endsWith('.php') || SCOPE_FILES.includes(file) || SCOPE_PREFIXES.some((p) => file.startsWith(p));
@@ -203,7 +213,7 @@ function churn(repo, since, present) {
 
 // ---- args ------------------------------------------------------------------------------
 const FLAGS = {
-  plan: ['repo', 'framework', 'detect', 'routes', 'since', 'top-percent', 'out'],
+  plan: ['repo', 'framework', 'detect', 'routes', 'kanon-yml', 'since', 'top-percent', 'out'],
   report: ['coverage', 'out'],
   contract: ['framework', 'out'],
 };
@@ -308,6 +318,10 @@ function compileFallbacks(routes, framework, noDetect, families, appFolder = nul
     if (families.has(family) && noDetect.has(family) && Array.isArray(table[family])) {
       fallbacks.set(family, APP_ROUTER.routeGlobs(table[family], appFolder).map(globToRegExp));
     }
+  }
+  // Runtime families have their own table, `runtime`, keyed by family: they belong to no framework list.
+  for (const [family, globs] of Object.entries(routes?.runtime ?? {})) {
+    if (families.has(family) && noDetect.has(family) && Array.isArray(globs)) fallbacks.set(family, globs.map(globToRegExp));
   }
   return fallbacks;
 }
@@ -450,17 +464,35 @@ export function pickHotspots(ranked, counts, cut, framework) {
   return [...above, ...tier.filter((f) => chosen.has(f))];
 }
 
+// The runtime of the `runtime` key in the file of --kanon-yml, or null. The family set of an audit without the key is unchanged.
+function runtimeOf(args) {
+  if (args['kanon-yml'] === undefined) return null;
+  let overlay;
+  try {
+    overlay = parseKanonYml(readFileSync(args['kanon-yml'], 'utf8'));
+  } catch (error) {
+    throw new InputError(`--kanon-yml ${args['kanon-yml']}: ${error.message}`);
+  }
+  if (overlay.runtime === null) return null;
+  if (RUNTIMES[overlay.runtime].framework !== args.framework) {
+    throw new InputError(`--kanon-yml sets runtime ${overlay.runtime}, a ${RUNTIMES[overlay.runtime].framework} runtime, but --framework is ${args.framework}`);
+  }
+  return overlay.runtime;
+}
+
 export function plan(args) {
   const repo = path.resolve(args.repo);
   const detect = readJson(args.detect, 'detect file');
   const routes = readJson(args.routes, 'routes file');
   const nextjs = args.framework === 'nextjs';
   let appRouter = null;
+  const runtime = runtimeOf(args);
+  const runtimeFamilies = runtime === null ? [] : RUNTIMES[runtime].families;
   const compile = (families) => {
     const compiled = compileRules(detect, families);
     return { ...compiled, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families, appRouter?.folder) };
   };
-  let compiled = nextjs ? null : compile(new Set(FRAMEWORK_FAMILIES[args.framework]));
+  let compiled = nextjs ? null : compile(new Set([...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies]));
 
   checkRepo(repo);
   const head = gitText(repo, ['rev-parse', 'HEAD']);
@@ -473,11 +505,15 @@ export function plan(args) {
   const all = listTree(repo);
   if (nextjs) appRouter = APP_ROUTER.appRouterFolder(all.map((f) => f.path));
   const matchers = nextjs ? nextjsPathMatchers(routes) : [];
-  const scoped = all.filter((f) => inScope(f.path, args.framework, matchers));
-  const blobs = readBlobs(repo, [...new Set([...scoped, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
+  const candidates = all.filter((f) => inScope(f.path, args.framework, matchers, runtime));
+  const blobs = readBlobs(repo, [...new Set([...candidates, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
+  // The key adds server and container files to the scope. Such a file is ranked only when a family of the declared
+  // runtime routes it: a file no family reads would take a place from a PHP file that one does.
+  const routedByRuntime = (f) => routeFile(f.path, blobs.get(f.sha).toString('utf8'), rules, fallbacks, nextjs).families.some(({ family }) => runtimeFamilies.includes(family));
+  const scoped = runtime === null ? candidates : candidates.filter((f) => inScope(f.path, args.framework, matchers, null) || routedByRuntime(f));
   // Findings in a generated file cannot be fixed by hand. There is no earlier version to check the marker against, as the
   // PR audit does, so the report names every file that was skipped for it.
   const generated = scoped.filter((f) => isGenerated(blobs.get(f.sha).toString('utf8')));
@@ -505,6 +541,7 @@ export function plan(args) {
   return {
     head,
     framework: args.framework,
+    ...(runtime === null ? {} : { runtime, runtime_audited: runtimeFamilies.some((family) => deep[family] !== undefined) }),
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
@@ -571,6 +608,11 @@ export function renderCoverage(coverage) {
   if (win.full_history) out.push('', 'The repository is younger than the window: the window is the full history.');
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
   if (coverage.dirty) out.push('', 'An in-scope file differs from HEAD (edited, missing, replaced by a symlink, or not a regular file). Only content at HEAD was read; the working-tree versions were excluded.');
+
+  if (coverage.runtime !== undefined) {
+    out.push('', `Runtime: ${coverage.runtime}, from the file given with --kanon-yml. Server and container files that a family of this runtime routes (Caddyfile, .rr.yaml, Dockerfile, compose files, .env.example, .env.dist) and the worker entry scripts under public/ are ranked with the rest.`);
+    if (coverage.runtime_audited === false) out.push('', `No file was routed to a family of ${coverage.runtime}, so its rules were not audited. Either no file of the project matches them or the family has no rules yet.`);
+  }
 
   if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
 
@@ -661,7 +703,7 @@ export async function main(argv) {
     }
     APP_ROUTER = await import(urls[0].href);
     ({ isGenerated } = await import(urls[1].href));
-    ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
+    ({ FRAMEWORK_FAMILIES, RUNTIMES, parseKanonYml } = await import(findingsUrl.href));
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);

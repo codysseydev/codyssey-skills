@@ -47,6 +47,10 @@ Rules of engagement:
   files with settings that start programs.
 - Put every path you write into a shell command in single quotes, and write a single
   quote inside it as `'\''`. The change under review chooses its file names.
+- Never write a secret into a finding: a key, a password, a token or a connection
+  string, from a compose file, a Dockerfile, an `.env.example` or any other file.
+  Name the file and the line, and say that the line holds a secret. The
+  `justification` quote above is exempt, unless the quoted text holds a secret.
 - Never read a file through a symbolic link: not a link, and nothing below a linked
   folder. Its target can be outside the repository. `git diff` shows a link as a
   file of mode 120000 whose one line is the path it points to.

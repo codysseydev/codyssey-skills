@@ -381,6 +381,130 @@ test('framework php: the plain-PHP fixture exits 0 and its class is routed to ph
   assert.equal(entry(coverage, 'src/Clock.php').decision, 'deep');
 });
 
+// ---- the runtime axis --------------------------------------------------------------------
+test('runtime: worker entry scripts, Caddyfile and .rr.yaml are in scope only with the key; public/build/app.js never', () => {
+  const files = ['public/frankenphp-worker.php', 'public/index.php', 'Caddyfile', 'docker/Caddyfile.dev', '.rr.yaml', 'Dockerfile', 'compose.yaml', '.env.example', '.env', 'public/build/app.js', 'public/other.php', 'vendor/x/Caddyfile'];
+  const without = files.filter((f) => inScope(f, 'laravel'));
+  assert.deepEqual(without, []);
+  assert.deepEqual(files.filter((f) => inScope(f, 'laravel', [], 'octane-frankenphp')), ['public/frankenphp-worker.php', 'public/index.php', 'Caddyfile', 'docker/Caddyfile.dev', '.rr.yaml', 'Dockerfile', 'compose.yaml', '.env.example']);
+});
+
+test('runtime: plan with a kanon-yml that sets the key adds the files and routes the family; without the key the plan is the same', () => {
+  const dir = initRepo();
+  commit(dir, {
+    'composer.json': '{}\n', 'config/octane.php': php('return [];'), 'app/A.php': php('class A {}'), 'Caddyfile': 'worker x\n', '.rr.yaml': '\n',
+    'public/frankenphp-worker.php': php('frankenphp_handle_request(fn() => 1);'), 'public/build/app.js': 'x\n',
+  }, '2025-06-30T12:00:00Z', 'initial');
+  const detect = writeJson('detect-runtime.json', { generated: 'test', rules: [{ id: 'OFP-001', family: 'octane-frankenphp', keyword: 'MUST' }] });
+  const yml = (text) => {
+    const file = path.join(fresh('yml'), 'kanon.yml');
+    writeFileSync(file, text);
+    return file;
+  };
+  const plain = plan(dir, [], { detect, routes: realRoutes }).coverage;
+  const noKey = plan(dir, ['--kanon-yml', yml('mode: canon-first\n')], { detect, routes: realRoutes }).coverage;
+  assert.deepEqual(noKey, plain);
+  assert.equal(plain.runtime, undefined);
+  assert.ok(!plain.files.some((f) => f.path === 'Caddyfile'));
+
+  const keyed = plan(dir, ['--kanon-yml', yml('mode: canon-first\nruntime: octane-frankenphp\n')], { detect, routes: realRoutes }).coverage;
+  assert.equal(keyed.runtime, 'octane-frankenphp');
+  const names = keyed.files.map((f) => f.path);
+  for (const file of ['public/frankenphp-worker.php', 'Caddyfile']) assert.ok(names.includes(file), file);
+  // No family of this runtime routes .rr.yaml, so it is not ranked; build output never is.
+  assert.ok(!names.includes('.rr.yaml'));
+  assert.ok(!names.includes('public/build/app.js'));
+  assert.deepEqual(keyed.families['octane-frankenphp'], ['Caddyfile', 'config/octane.php', 'public/frankenphp-worker.php']);
+
+  const out = path.join(fresh('out'), 'c.json');
+  const bad = cli(['plan', '--repo', dir, '--framework', 'symfony', '--detect', detect, '--routes', realRoutes, '--kanon-yml', yml('runtime: octane-frankenphp\nmode: canon-first\n'), '--out', out]);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /a laravel runtime, but --framework is symfony/);
+});
+
+const yml = (text) => {
+  const file = path.join(fresh('yml'), 'kanon.yml');
+  writeFileSync(file, text);
+  return file;
+};
+const runtimeRules = [
+  { id: 'OSW-001', family: 'octane-swoole', keyword: 'MUST' }, { id: 'ORR-001', family: 'octane-roadrunner', keyword: 'MUST' }, { id: 'SFW-001', family: 'symfony-frankenphp-worker', keyword: 'MUST' },
+  { id: 'LFC-001', family: 'laravel-frankenphp-classic', keyword: 'MUST' }, { id: 'SFC-001', family: 'symfony-frankenphp-classic', keyword: 'MUST' },
+];
+const CLASSIC_LARAVEL = ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml'];
+const runtimeFiles = {
+  'composer.json': '{}\n', 'config/octane.php': php('return [];'), 'config/services.yaml': 'x: 1\n', 'src/Kernel.php': php('class Kernel {}'), 'app/A.php': php('class A {}'), 'Caddyfile': 'worker x\n', '.rr.yaml': '\n', Dockerfile: 'FROM x\n',
+  'compose.yaml': 'x: 1\n', '.env.example': 'A=1\n', 'public/index.php': php('echo 1;'), 'public/frankenphp-worker.php': php('echo 2;'),
+};
+
+test('runtime: each runtime routes its own files and only those are ranked', () => {
+  const dir = initRepo();
+  commit(dir, runtimeFiles, '2025-06-30T12:00:00Z', 'initial');
+  const detect = writeJson('detect-runtimes.json', { generated: 'test', rules: runtimeRules });
+  const of = (framework, runtime) => plan(dir, ['--kanon-yml', yml(`mode: canon-first\nruntime: ${runtime}\n`)], { framework, detect, routes: realRoutes }).coverage;
+  const served = (coverage, family) => coverage.families[family] ?? [];
+
+  const swoole = of('laravel', 'octane-swoole');
+  assert.deepEqual(served(swoole, 'octane-swoole'), ['.env.example', 'Dockerfile', 'compose.yaml', 'config/octane.php']);
+  for (const file of ['Caddyfile', '.rr.yaml', 'public/index.php', 'public/frankenphp-worker.php']) assert.ok(!swoole.files.some((f) => f.path === file), file);
+
+  const roadrunner = of('laravel', 'octane-roadrunner');
+  assert.ok(served(roadrunner, 'octane-roadrunner').includes('.rr.yaml'));
+  assert.ok(!roadrunner.files.some((f) => f.path === 'Caddyfile'));
+
+  const worker = of('symfony', 'symfony-frankenphp-worker');
+  assert.deepEqual(served(worker, 'symfony-frankenphp-worker'), ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml', 'public/index.php', 'src/Kernel.php']);
+  assert.ok(!worker.files.some((f) => f.path === '.rr.yaml'));
+
+  const classicLaravel = of('laravel', 'laravel-frankenphp-classic');
+  assert.deepEqual(served(classicLaravel, 'laravel-frankenphp-classic'), CLASSIC_LARAVEL);
+  for (const file of ['.rr.yaml', 'public/index.php', 'public/frankenphp-worker.php']) assert.ok(!classicLaravel.files.some((f) => f.path === file), file);
+  const classicSymfony = of('symfony', 'symfony-frankenphp-classic');
+  assert.deepEqual(served(classicSymfony, 'symfony-frankenphp-classic'), ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml', 'src/Kernel.php']);
+  for (const file of ['.rr.yaml', 'public/index.php']) assert.ok(!classicSymfony.files.some((f) => f.path === file), file);
+});
+
+test('runtime: a server file no family routes takes no place in the ranking', () => {
+  const dir = initRepo();
+  const phpFiles = Array.from({ length: 12 }, (_, i) => `app/F${i}.php`);
+  commit(dir, { 'composer.json': '{}\n', Caddyfile: 'x\n', ...Object.fromEntries(phpFiles.map((f) => [f, php('class C {}')])) }, '2025-06-01T12:00:00Z', 'one');
+  for (let i = 0; i < 3; i += 1) commit(dir, { Caddyfile: `x${i}\n` }, `2025-06-0${i + 2}T12:00:00Z`, `caddy ${i}`);
+  const detect = writeJson('detect-rank.json', { generated: 'test', rules: runtimeRules });
+  const plain = plan(dir, [], { detect, routes: realRoutes }).coverage;
+  const keyed = plan(dir, ['--kanon-yml', yml('mode: canon-first\nruntime: octane-roadrunner\n')], { detect, routes: realRoutes }).coverage;
+  assert.ok(!keyed.files.some((f) => f.path === 'Caddyfile'));
+  assert.equal(keyed.in_scope_count, plain.in_scope_count);
+  assert.equal(keyed.hotspot_count, plain.hotspot_count);
+  assert.deepEqual(keyed.files.filter((f) => f.hotspot).map((f) => f.path), plain.files.filter((f) => f.hotspot).map((f) => f.path));
+  // For a runtime that routes it, the Caddyfile is the most-changed file and takes the first place.
+  const frank = plan(dir, ['--kanon-yml', yml('mode: canon-first\nruntime: octane-frankenphp\n')], { detect: writeJson('d3.json', { generated: 'test', rules: [{ id: 'OFP-001', family: 'octane-frankenphp', keyword: 'MUST' }] }), routes: realRoutes }).coverage;
+  assert.equal(frank.files.find((f) => f.path === 'Caddyfile').hotspot, true);
+});
+
+test('runtime: coverage.md names the runtime and says when no file reached its family', () => {
+  const dir = initRepo();
+  commit(dir, runtimeFiles, '2025-06-30T12:00:00Z', 'initial');
+  const detect = writeJson('detect-md.json', { generated: 'test', rules: runtimeRules });
+  const md = (runtime, repo = dir) => {
+    const { out } = plan(repo, ['--kanon-yml', yml(`mode: canon-first\nruntime: ${runtime}\n`)], { detect, routes: realRoutes });
+    const file = path.join(fresh('md'), 'coverage.md');
+    assert.equal(cli(['report', '--coverage', out, '--out', file]).status, 0);
+    return readFileSync(file, 'utf8');
+  };
+  const audited = md('octane-swoole');
+  assert.match(audited, /Runtime: octane-swoole, from the file given with --kanon-yml\./);
+  assert.doesNotMatch(audited, /rules were not audited/);
+
+  const bare = initRepo();
+  commit(bare, { 'composer.json': '{}\n', 'app/A.php': php('class A {}') }, '2025-06-30T12:00:00Z', 'initial');
+  const none = md('octane-swoole', bare);
+  assert.match(none, /No file was routed to a family of octane-swoole, so its rules were not audited\./);
+  const without = plan(bare, [], { detect, routes: realRoutes });
+  const plainMd = path.join(fresh('md'), 'plain.md');
+  cli(['report', '--coverage', without.out, '--out', plainMd]);
+  assert.doesNotMatch(readFileSync(plainMd, 'utf8'), /Runtime:/);
+});
+
 // ---- matching ----------------------------------------------------------------------------
 test('signals: call shapes shrink to the call prefix', () => {
   assert.deepEqual(classifySignal('app()'), { needle: 'app(' });

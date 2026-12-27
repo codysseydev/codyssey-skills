@@ -332,6 +332,59 @@ class PlaceUsesPlumbing(Placement):
         self.assertEqual((code, out["result"]), (0, "placed"), out)
         self.assertEqual(git(self.repo, "show", "sd/probe:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
 
+    def commit_overlay(self, text):
+        put(self.repo, ".ai/kanon.yml", text)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "chore: overlay")
+        self.rebuild_work()
+
+    def test_a_runtime_key_of_the_committed_overlay_survives_a_rerun_bare_or_quoted(self):
+        for n, written in enumerate(("octane-swoole", '"octane-swoole"', "'octane-swoole'")):
+            with self.subTest(written=written):
+                self.commit_overlay(f"mode: canon-first\nruntime: {written}\n")
+                self.assertNotIn("runtime", read(self.work, ".ai/kanon.yml"))
+                code, out, _ = self.place_yes("--branch", f"sd/q{n}")
+                self.assertEqual((code, out["result"]), (0, "placed"), out)
+                placed = git(self.repo, "show", f"sd/q{n}:.ai/kanon.yml")
+                self.assertEqual([l for l in placed.splitlines() if l.startswith("runtime")], ["runtime: octane-swoole"])
+                self.assertNotIn("runtime", read(self.work, ".ai/kanon.yml"))
+                code, again, _ = self.place_yes("--branch", f"sd/q{n}")
+                self.assertEqual(again["result"], "already-placed", again)
+
+    def test_a_runtime_key_in_the_work_overlay_is_not_replaced(self):
+        self.commit_overlay("mode: canon-first\nruntime: octane-swoole\n")
+        put(self.work, ".ai/kanon.yml", read(self.work, ".ai/kanon.yml").rstrip("\n") + "\nruntime: octane-roadrunner\n")
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        placed = git(self.repo, "show", "sd/probe:.ai/kanon.yml")
+        self.assertEqual([l for l in placed.splitlines() if l.startswith("runtime")], ["runtime: octane-roadrunner"])
+
+    def test_a_committed_runtime_that_cannot_be_read_stops_and_makes_no_branch(self):
+        for text in ("mode: canon-first\nruntime: octane-swoole # mine\n", "mode: canon-first\nruntime: swoole\n"):
+            with self.subTest(text=text):
+                self.commit_overlay(text)
+                code, out, _ = self.place_yes()
+                self.assertEqual((code, out["result"]), (1, "stop"), out)
+                self.assertIn("runtime", out["reason"])
+                self.assertNotEqual(git(self.repo, "branch", "--list", "sd/probe"), "sd/probe")
+
+    def test_an_unreadable_committed_overlay_without_a_runtime_line_is_replaced_as_before(self):
+        self.commit_overlay("mode: canon-first\nnot a key value line\n")
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        self.assertEqual(git(self.repo, "show", "sd/probe:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
+
+    def test_a_symlink_overlay_gets_its_own_message_before_the_runtime_check(self):
+        os.makedirs(os.path.join(self.repo, ".ai"), exist_ok=True)
+        os.symlink("runtime: octane-swoole # x", os.path.join(self.repo, ".ai", "kanon.yml"))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "chore: symlinked overlay")
+        self.rebuild_work()
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (1, "stop"), out)
+        self.assertIn("symlink", out["reason"])
+        self.assertNotIn("cannot be read", out["reason"])
+
     def test_a_placed_file_already_identical_at_read_at_is_not_a_change(self):
         for rel in (".ai/kanon.yml", ".ai/rules/project/testing.md"):
             put(self.repo, rel, read(self.work, rel))
