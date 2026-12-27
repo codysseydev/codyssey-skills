@@ -143,14 +143,14 @@ The rows read text, not a syntax tree. A `.vue` file is plain text to the helper
 The block starts with what the template rows share. `START_TAG` matches one start tag at a time and reads quoted values whole, so a `>` inside `v-for="x in a > b"` does not end the tag. It also consumes comments, `<script>` and `<style>` blocks and `{{ }}`, which hold no tags. The text of such a match has no attributes, so the rows let it pass.
 
 ```ts
-const VUE_FILES = ['{src,app,layers}/**/*.vue'];
+const VUE_FILES = ['*.vue', '!(node_modules)/**/*.vue'];
 const INSTALLED = ['**/node_modules/**'];
 
 const TAG_BODY = /(?:"[^"]*"|'[^']*'|[^'">])*/.source;
 const START_TAG = new RegExp(
   [
     String.raw`<!--[\s\S]*?-->`,
-    String.raw`<(script|style)\b${TAG_BODY}(?<!/)>[\s\S]*?</\1\s*>`,
+    String.raw`<(script|style)(?=[\s/>])${TAG_BODY}(?<!/)>[\s\S]*?</\1\s*>`,
     String.raw`\{\{[\s\S]*?\}\}`,
     String.raw`<[a-zA-Z][^\s/>"']*(?<attributes>${TAG_BODY})>`,
   ].join('|'),
