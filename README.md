@@ -8,7 +8,7 @@ Five folders, five different jobs:
 
 | Folder | What it is | Use it on |
 |---|---|---|
-| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`, with `node-kanon-audit` as a pointer to the audit), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), the Go rules (`go-kanon`, skeleton only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
+| `kanon/` | A fixed Laravel doctrine (`laravel-kanon`), the audit that checks a diff against it (`kanon-pr-audit`, with `laravel-kanon-audit` as a pointer to it), `kanon-drift`, which compares two findings files per rule and module, `kanon-explain`, which attaches each broken rule's why, examples and Codyssey sources to a findings file, the rules that hold in any language (`core-kanon`), the framework-agnostic PHP rules (`php-kanon`), a Symfony overlay of the Kanon (`symfony-kanon`), a Next.js Kanon (`nextjs-kanon`) and its audit (`nextjs-kanon-audit`), the TypeScript rules shared by `nextjs-kanon` and `node-kanon` (`typescript-kanon`), the Node.js backend rules (`node-kanon`, with `node-kanon-audit` as a pointer to the audit), a NestJS overlay on `node-kanon` (`nestjs-kanon`), the Vue 3 rules (`vue-kanon`), a Nuxt overlay on `vue-kanon` (`nuxt-kanon`, skeleton only), the Go rules (`go-kanon`, skeleton only), a whole-repo audit for Laravel, Symfony, plain PHP and Next.js (`kanon-codebase-audit`), `standards-discovery`, which reads a client's codebase and writes a standards report and a project overlay, and `kanon-compile`, which compiles the Kanon's PHPArkitect, PHPStan and Deptrac checks into project config | Any Laravel, Symfony, plain PHP, Next.js, Vue, Node.js or Go project of your own |
 | `general/` | Procedures that work in any Laravel project: a standards review against the project's own conventions, manual API testing with curl, and a pre-release staging smoke test | Any Laravel project, including ones with established team standards |
 | `factory/` | Stack-agnostic skills for the start of a software factory: a product brief from one sentence, a GitHub backlog from the approved brief, Event Model whiteboards from journey files, and repository bootstrap with a proven setup recipe | Any product, any stack |
 | `planning/` | Checks for plans and proposals: verify a plan's claims against the repositories it names, and pick ideas to adopt from another repository | Any project, Laravel or not |
@@ -89,6 +89,12 @@ Five folders, five different jobs:
   `vue-tooling.md`) are generated from the catalog and hold scope and headings only. #388, #389,
   #390, #391, #392, #393 and #394 add the entries to the catalog; a rule shows in its file once
   its entry is `active`. `kanon-pr-audit` does not know Vue yet (#399).
+- `nuxt-kanon`: the Nuxt 4 overlay, layer 4 above `vue-kanon`, whose rules it reads. Install it next to
+  `vue-kanon`, `typescript-kanon` and `core-kanon`. Its four rule files (`nuxt-structure.md`,
+  `nuxt-data.md`, `nuxt-server.md`, `nuxt-tooling.md`) are generated from the catalog and hold scope
+  and headings only until #395 to #398 add the entries. `references/index.md` also lists the
+  statements in upstream skills and docs that a rule could contradict. `kanon-pr-audit` does not know
+  Nuxt yet (#399).
 - `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app
   against `nextjs-kanon`: it routes each changed file by the rule files' `paths:` globs, runs
   one subagent per rule file, takes each finding's severity from the rule's keyword, and
@@ -295,12 +301,13 @@ Install `nestjs-kanon` next to `node-kanon`, `typescript-kanon` and `core-kanon`
 Install `go-kanon` next to `core-kanon`, whose `references/` it reads.
 Install `vue-kanon` next to `core-kanon` and `typescript-kanon`, because it reads files from their
 `references/` folders.
+Install `nuxt-kanon` next to `vue-kanon`, `typescript-kanon` and `core-kanon`, whose `references/` it reads.
 
 For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-writer`,
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
 `laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`node-kanon`, `node-kanon-audit`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
+`node-kanon`, `node-kanon-audit`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `nuxt-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
 run the install script from a checkout of this repo:
 
 ```
@@ -409,8 +416,8 @@ node playbooks/scripts/install.mjs --source . --project <client brain folder> --
 ```
 
 The copy carries a snapshot of the Kanon in `standards-discovery/kanon/`: the rule catalog and
-the reference files that the catalog's paths point at, except those of `vue-kanon`, which hold no
-rule yet. The skill refuses a Kanon folder inside the
+the reference files that the catalog's paths point at, except those of `vue-kanon` and
+`nuxt-kanon`, which hold no rule yet. The skill refuses a Kanon folder inside the
 repo it reads or inside its work folder, so install it in the client's brain folder (your notes for
 that client), not in the client repo and not in the work folder.
 
