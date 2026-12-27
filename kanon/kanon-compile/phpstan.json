@@ -374,7 +374,8 @@
           "rule": "ObserverSaveRule",
           "classes": [
             "*Observer"
-          ]
+          ],
+          "model": "Illuminate\\Database\\Eloquent\\Model"
         },
         {
           "rule": "ModelEventSaveRule",

@@ -89,7 +89,7 @@ export const RULE_ARGUMENTS = {
   ValidatedIntoWriteRule: { method: text },
   MiddlewareLiteralRule: { prefix: text },
   DefaultPropertyRule: { class: text, property: text, method: text, vendorNamespace: text },
-  ObserverSaveRule: { classes: ['list', true] },
+  ObserverSaveRule: { classes: ['list', true], model: text },
   ModelEventSaveRule: { class: text },
   FlushInCallbackRule: { demand: text },
 };

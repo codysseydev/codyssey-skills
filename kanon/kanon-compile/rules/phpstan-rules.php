@@ -49,6 +49,7 @@ use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
+use PHPStan\Type\NeverType;
 use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
 use PHPStan\Type\UnionType;
@@ -176,7 +177,7 @@ if (! class_exists(KanonRule::class, false)) {
                 || ($node instanceof Foreach_ && ($is($node->valueVar) || $is($node->keyVar))));
 
             return $assigned !== [] ? [] : self::find($stmts, static fn (Node $node): bool => $node instanceof MethodCall && $is($node->var)
-                && $node->name instanceof Identifier && strcasecmp($node->name->name, 'save') === 0 && $node->getArgs() === []);
+                && $node->name instanceof Identifier && strcasecmp($node->name->name, 'save') === 0);
         }
 
         /** The Eloquent model events, in lower case. */
@@ -714,8 +715,12 @@ if (! class_exists(KanonRule::class, false)) {
             $relation = new ObjectType($this->relation);
             $allRelations = $returns !== [] && ! array_any($returns, static function (ReturnStatement $return) use ($relation): bool {
                 $value = $return->getReturnNode()->expr;
+                if ($value === null) {
+                    return true;
+                }
+                $type = $return->getScope()->getType($value);
 
-                return $value === null || ! $relation->isSuperTypeOf($return->getScope()->getType($value))->yes();
+                return $type instanceof NeverType || ! $relation->isSuperTypeOf($type)->yes();
             });
 
             return $allRelations
@@ -785,7 +790,7 @@ if (! class_exists(KanonRule::class, false)) {
         /** @param list<string> $classes */
         private static function isOneOf(array $classes, Type $type): bool
         {
-            return array_any($classes, static fn (string $class): bool => (new ObjectType($class))->isSuperTypeOf($type)->yes());
+            return ! $type instanceof NeverType && array_any($classes, static fn (string $class): bool => (new ObjectType($class))->isSuperTypeOf($type)->yes());
         }
     }
 
@@ -874,15 +879,15 @@ if (! class_exists(KanonRule::class, false)) {
     }
 
     /**
-     * A method of a class named like `classes` that is named as an Eloquent model event calls `save()` on its first parameter,
-     * the model that triggered the event. Nothing is read when the method assigns to that variable.
+     * A method of a class named like `classes` that is named as an Eloquent model event and whose first parameter is declared as
+     * a `model` calls `save()` on it, the model that triggered the event. Nothing is read when the method assigns to that variable.
      *
      * @extends KanonRule<InClassMethodNode>
      */
     final class ObserverSaveRule extends KanonRule
     {
         /** @param list<string> $classes */
-        public function __construct(string $identifier, string $message, private readonly array $classes)
+        public function __construct(string $identifier, string $message, private readonly array $classes, private readonly string $model)
         {
             parent::__construct($identifier, $message);
         }
@@ -899,6 +904,10 @@ if (! class_exists(KanonRule::class, false)) {
             if (! $class->isClass() || ! self::named($class, $this->classes) || ! $method->isPublic() || ! in_array(strtolower($method->name->name), self::MODEL_EVENTS, true)) {
                 return [];
             }
+            $parameters = $node->getMethodReflection()->getOnlyVariant()->getParameters();
+            if (! isset($parameters[0]) || ! (new ObjectType($this->model))->isSuperTypeOf($parameters[0]->getNativeType())->yes()) {
+                return [];
+            }
             $model = $method->params[0]->var ?? null;
             if (! $model instanceof Variable || ! is_string($model->name)) {
                 return [];
@@ -913,7 +922,7 @@ if (! class_exists(KanonRule::class, false)) {
 
     /**
      * A model event registered with `Model::saving(function ($model) { ... })` or another event name, on a subclass of
-     * `class`, calls `save()` on the closure's first parameter. Nothing is read when the closure assigns to that variable.
+     * `class`, calls `save()` on the first parameter of its closure or arrow function. Nothing is read when it assigns to that variable.
      *
      * @extends KanonRule<StaticCall>
      */
@@ -936,14 +945,14 @@ if (! class_exists(KanonRule::class, false)) {
                 return [];
             }
             $callback = ($node->getArgs()[0] ?? null)?->value;
-            $model = $callback instanceof Closure ? ($callback->params[0]->var ?? null) : null;
-            if (! $callback instanceof Closure || ! $model instanceof Variable || ! is_string($model->name)) {
+            $model = $callback instanceof Closure || $callback instanceof ArrowFunction ? ($callback->params[0]->var ?? null) : null;
+            if (! ($callback instanceof Closure || $callback instanceof ArrowFunction) || ! $model instanceof Variable || ! is_string($model->name)) {
                 return [];
             }
 
             return array_map(
                 fn (Node $call): IdentifierRuleError => $this->error("The {$node->name->name} callback calls save() on \${$model->name}.", $call->getStartLine()),
-                self::saveCalls($callback->stmts, $model->name),
+                self::saveCalls($callback instanceof Closure ? $callback->stmts : [$callback->expr], $model->name),
             );
         }
     }
@@ -976,7 +985,8 @@ if (! class_exists(KanonRule::class, false)) {
             if (! $node->name instanceof Identifier || strcasecmp($node->name->name, 'flush') !== 0 || $class === null || $method === null) {
                 return [];
             }
-            if (! (new ObjectType('Doctrine\Persistence\ObjectManager'))->isSuperTypeOf($scope->getType($node->var))->yes()) {
+            $receiver = $scope->getType($node->var);
+            if ($receiver instanceof NeverType || ! (new ObjectType('Doctrine\Persistence\ObjectManager'))->isSuperTypeOf($receiver)->yes()) {
                 return [];
             }
             $names = match ($this->demand) {

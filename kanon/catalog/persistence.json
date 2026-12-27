@@ -278,7 +278,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a `$listen` property declared on a subclass of Laravel's `EventServiceProvider`. Event auto-discovery is not checked: Laravel 13 turns it on unless `withEvents(false)` is called.",
+              "coverage": "Reports a `$listen` property declared on a subclass of Laravel's `EventServiceProvider`. Event auto-discovery is not checked, and neither is an override of `shouldDiscoverEvents()`: Laravel 13 turns discovery on in `Application::configure()` unless `withEvents(false)` is called, and that call is in `bootstrap/app.php`.",
               "status": "verified"
             }
           ],

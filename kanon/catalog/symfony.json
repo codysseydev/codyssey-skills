@@ -3858,7 +3858,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`PrePersist`, `PostPersist`, `PreUpdate`, `PostUpdate`, `PreRemove`, `PostRemove`, `PostLoad` or `PreFlush`) and anywhere in a class with `#[AsEntityListener]`. `persist()` for the entity that triggered the callback is not reported. A listener registered in config and `#[AsDoctrineListener]` are not found.",
+              "coverage": "Reports `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`PrePersist`, `PostPersist`, `PreUpdate`, `PostUpdate`, `PreRemove`, `PostRemove`, `PostLoad` or `PreFlush`), also in a closure there, and anywhere in a class with `#[AsEntityListener]` (DoctrineBundle), including a method that Doctrine never calls. `persist()` for the entity that triggered the callback is not reported. A listener registered in config and `#[AsDoctrineListener]` are not found.",
               "status": "verified"
             }
           ],

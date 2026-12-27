@@ -3187,6 +3187,8 @@ final class Customer extends Model {
     public function lazy() { return function () { return $this->hasMany(Line::class); }; }
     public function name() { return 'x'; }
     public function nothing() { return; }
+    private static function bail(): never { exit(1); }
+    public function dies() { return self::bail(); }
     public function stream() { yield $this->hasMany(Line::class); }
 }
 final class NotAModel { public function lines() { return (new Customer)->hasMany(Line::class); } }
@@ -3268,7 +3270,8 @@ final class CustomerObserver {
             $c->save(); // = MD-008.1
         }
     }
-    public function updating(Customer $c): void { $c->touch(); $c->update(['a' => 1]); $c->saveQuietly(); $c->push(); $c->save(['touch' => false]); }
+    public function updating(Customer $c): void { $c->touch(); $c->update(['a' => 1]); $c->saveQuietly(); $c->push(); }
+    public function updated(Customer $c): void { $c->save(['touch' => false]); } // = MD-008.1
     public function created(Customer $c): void { $other = new Customer; $other->save(); }
     public function deleted(Customer $c): void { $c = Customer::query()->find(1); $c->save(); }
     public function restored(Customer $c): void { foreach ([1] as $c) { $c->save(); } }
@@ -3278,11 +3281,13 @@ final class CustomerObserver {
     public function trashed(): void {}
 }
 final class CustomerAudit { public function saved(Customer $c): void { $c->save(); } }
+final class Document { public function save(): void {} }
+final class DocumentObserver { public function saved(Document $d): void { $d->save(); } public function created($c): void { $c->save(); } }
 final class Booted extends Model {
     protected static function booted(): void {
         static::saving(function (Booted $m): void { $m->save(); }); // = MD-008.2
         static::deleting(function ($m) { $m->touch(); });
-        static::creating(fn (Booted $m) => $m->save());
+        static::creating(fn (Booted $m) => $m->save()); // = MD-008.2
         static::updating(function (Booted $m): void { $m = new Booted; $m->save(); });
         static::made(function ($m) { $m->save(); });
         static::saved('Listener@handle');

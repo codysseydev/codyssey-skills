@@ -121,7 +121,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a public method of an Eloquent model that has no native return type and returns a relation, as PHPStan types the returned expression. A PHPDoc `@return` does not count as a return type.",
+              "coverage": "Reports a public method of an Eloquent model that has no native return type and whose return statements all give a relation, as PHPStan types the returned expression: `return $this->hasMany(...)`, also with `withDefault()` or `withPivot()` after it. A PHPDoc `@return` does not count as a return type. A chain through a query method such as `->where()`, `->orderBy()` or `->latest()` is not typed as a relation and is not found, and neither is a method that returns something else on another path.",
               "status": "verified"
             }
           ],
@@ -386,7 +386,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `save()` on the model parameter in a public method of a class named `*Observer` that is named after a model event, and in the closure of `Model::saving()` or another model event on a model class. `update()`, `push()` and `saveQuietly()` are not reported, and neither is a model that is assigned to another variable or a parameter that the method assigns.",
+              "coverage": "Reports `save()`, also with arguments, on the first parameter of a model event method (`saving`, `updated` and the like) of a public method of a class named `*Observer` when that parameter is declared as an Eloquent model, and in the closure or arrow function given to `Model::saving()` or another model event. `update()`, `push()` and `saveQuietly()` are not reported, and neither is a parameter that the method assigns, a model held in another variable, or code inside a nested closure of the observer.",
               "status": "verified"
             }
           ],
