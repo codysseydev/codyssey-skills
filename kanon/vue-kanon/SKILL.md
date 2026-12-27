@@ -153,6 +153,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | `v-html`, a bound URL or attribute, content that a user or another system wrote | `references/vue-security.md` |
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
+| Styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata | `references/vue-ui.md` |
 | The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |

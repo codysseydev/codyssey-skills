@@ -25,10 +25,11 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-security.md` | `vue-security` | `VSEC` | `v-html`, URL and attribute binding, untrusted content |
 | `vue-testing.md` | `vue-testing` | `VTEST` | Vitest, Vue Test Utils, component test boundaries |
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
+| `vue-ui.md` | `vue-ui` | `VUI` | styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata |
 
 `guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
 
-Three more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384), `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
+Two more families join this table when the design and access rules are copied: `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
 
 `nuxt-kanon` owns the prefixes `NUXT`, `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. `NUXT` is a strict prefix of the other four. Ids stay unique because the letters of an id end at the hyphen.
 
@@ -38,7 +39,7 @@ The names, families and prefixes were confirmed by the owner on 2026-12-18.
 
 Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. A prefix matches `^[A-Z]+$`. An id is never reused, also when its rule is dropped. A rule cites another rule by its id.
 
-`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. The planned `VUI`, `VDESIGN` and `VACCESS` end with `UI`, `DESIGN` and `ACCESS` in the same way. Match on the whole id, from its first letter to the hyphen.
+`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. `VUI`, and the planned `VDESIGN` and `VACCESS`, end with `UI`, `DESIGN` and `ACCESS` in the same way. Match on the whole id, from its first letter to the hyphen.
 
 ## Entry format
 
@@ -148,3 +149,67 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+
+### `vue-ui.md`
+
+| id | title | From |
+|---|---|---|
+| `VUI-001` | Style with Tailwind 4 utilities and the tokens in the `@theme` block of the app's global stylesheet. | `UI-001` |
+| `VUI-002` | Corner radius follows a small set of named roles. | `UI-002` |
+| `VUI-003` | Container padding follows a small set of named roles. | `UI-003` |
+| `VUI-004` | Text color follows three roles. | `UI-004` |
+| `VUI-005` | Every utility class in source exists in the Tailwind output, and a color utility names a token defined in `@theme`. | `UI-005` |
+| `VUI-006` | A component that takes a `class` from its caller merges it with `twMerge`. | `UI-006` |
+| `VUI-007` | A call site does not restyle a primitive. | `UI-007` |
+| `VUI-008` | Z-index goes through one constants module. | `UI-008` |
+| `VUI-009` | Full-width blocks use one page-container constant, which fixes the page width and gutter. | `UI-009` |
+| `VUI-010` | Headings take their size from the base h1 to h6 scale in the app's global stylesheet. | `UI-010` |
+| `VUI-011` | Name the properties in `transition-*`; no `transition-all`. | `UI-011` |
+| `VUI-012` | The sticky header offset is one CSS variable. | `UI-012` |
+| `VUI-013` | Build mobile-first. | `UI-013` |
+| `VUI-014` | A page shell that fills the screen uses `min-h-dvh`, not `min-h-screen`. | `UI-014` |
+| `VUI-015` | A page has exactly one `<main>`, and the root component owns it. | `UI-015` |
+| `VUI-016` | Text that comes from the API wraps long unbroken words. | `UI-016` |
+| `VUI-017` | A responsive variant is one tree. | `UI-017` |
+| `VUI-018` | A skeleton occupies the final box, and column widths do not use `ch` units. | `UI-018` |
+| `VUI-019` | Fixed and sticky chrome does not hide a focused control. | `UI-019` |
+| `VUI-020` | Use semantic elements. | `UI-020` |
+| `VUI-021` | Keep one keyboard focus style. | `UI-022` |
+| `VUI-022` | Heading levels do not skip, and a page has one `h1`. | `UI-023` |
+| `VUI-023` | Every image has an `alt`. | `UI-024` |
+| `VUI-024` | Respect reduced motion with one global rule. | `UI-025` |
+| `VUI-025` | Loading and error feedback is visible and worded for the reader. | `UI-026` |
+| `VUI-026` | Run an automated accessibility check. | `UI-027` |
+| `VUI-027` | A modal moves focus in, keeps it inside, and returns it. | `UI-028` |
+| `VUI-028` | A form reports a failed submit to the keyboard and the screen reader user. | `UI-029` |
+| `VUI-029` | A view switch that does not go through the router announces itself. | `UI-030` |
+| `VUI-030` | A raw `<button>` sets `type`. | `UI-031` |
+| `VUI-031` | A message that disappears on a timer can be read at the reader's pace. | `UI-032` |
+| `VUI-032` | Text color pairs meet 4.5:1 (3:1 for large text and UI borders). | `UI-033` |
+| `VUI-033` | A pointer target is at least 24 by 24 CSS pixels, and a control a finger meets reaches 40 by 40 with one shared class. | `UI-034` |
+| `VUI-034` | A live region exists before its message does. | `UI-035` |
+| `VUI-035` | A button group that selects one option exposes the selection. | `UI-036` |
+| `VUI-036` | A skeleton or spinner announces that content is loading. | `UI-037` |
+| `VUI-037` | A disabled control states why in text. | `UI-038` |
+| `VUI-038` | A global overlay is rendered once, in the root component. | `UI-039` |
+| `VUI-039` | Use the shared primitives before hand-building a control. | `UI-040` |
+| `VUI-040` | One dialog approach across the app. | `UI-041` |
+| `VUI-041` | A new shared primitive is added to the project's component catalog. | `UI-042` |
+| `VUI-042` | Index keys only for static or skeleton lists. | `UI-044` |
+| `VUI-043` | Scroll, touch and wheel listeners that never call `preventDefault` pass `{ passive: true }`. | `UI-045` |
+| `VUI-044` | A new tab is opened safely, through one helper. | `UI-046` |
+| `VUI-045` | Internal links use `RouterLink`; an external URL is a plain `<a>`. | `UI-047` |
+| `VUI-046` | A navigation is a `RouterLink`, not a `<button>` that calls `router.push`. | `UI-048` |
+| `VUI-047` | A field that asks for a WCAG 1.3.5 input purpose sets `autocomplete`. | `UI-050` |
+| `VUI-048` | An image that can be the largest element above the fold is not lazy. | `UI-053` |
+| `VUI-049` | Files in the immutable assets folder are never replaced in place. | `UI-055` |
+| `VUI-050` | A new page type adds a default description to the description table beside the metadata builders, | `UI-058` |
+| `VUI-051` | A build that is not the production site sets `robots` to noindex and `robots.txt` to `Disallow: /`, driven by one production flag, with a test for both branches. | `UI-060` |
+| `VUI-052` | `og:image` order for detail pages: | `UI-062` |
+| `VUI-053` | Declare `1200x630` only on cards known to be that size: | `UI-063` |
+| `VUI-054` | Every static page card is wired and present. | `UI-064` |
+| `VUI-055` | A static card carries the page's own `h1` word for word | `UI-065` |
+| `VUI-056` | An embargoed detail page builds its metadata with the one teaser builder, never with the published-page builder and never by hand. | `UI-066` |
+| `VUI-057` | Embargoed items stay out of listings. | `UI-067` |
+| `VUI-058` | An aggregate file fetches its lists with `Promise.allSettled`. | `UI-068` |
+| `VUI-059` | A page that sets its own `og:image` also sets its width, height and alt text, or clears them. | `UI-061` |
