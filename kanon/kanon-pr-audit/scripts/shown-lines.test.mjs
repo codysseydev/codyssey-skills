@@ -1,7 +1,7 @@
 // node --test kanon/kanon-pr-audit/scripts/shown-lines.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -126,6 +126,48 @@ test('--worktree counts edits and untracked files; a renamed file counts in full
   assert.deepEqual([core.added, core.files], [9, [{ file: 'src/a.ts', unseen: 2 }, { file: 'src/new.ts', unseen: 4 }, { file: 'src/untracked.ts', unseen: 3 }]]);
 });
 
+test('no filter program of the repository runs, for uncommitted changes and for a commit', () => {
+  for (const kind of ['clean', 'process']) {
+    const ran = path.join(scratch, `ran-${counter++}`);
+    const program = path.join(scratch, `filter-${counter++}.sh`);
+    writeFileSync(program, `#!/bin/sh\necho x >> '${ran}'\ncat\n`, { mode: 0o755 });
+    const repo = repoWith({ '.gitattributes': '*.ts filter=x\n', 'src/a.ts': 'x\n' });
+    const other = commit(repo.dir, { 'src/a.ts': `x\n${body('line', 1)}` });
+    write(repo.dir, { 'src/a.ts': `x\n${body('line', 3)}` });
+    git(repo.dir, ['config', `filter.x.${kind}`, program]);
+    const file = transcript(result(body('line', 1)));
+    const count = (head) => ok(repo, { core: ['src/a.ts'] }, { core: file }, head).json.families[0];
+    assert.deepEqual([count(['--worktree']).added, count(['--worktree']).unseen, count(['--head', other]).unseen], [3, 2, 0]);
+    assert.equal(existsSync(ran), false, kind);
+    spawnSync('git', ['-C', repo.dir, 'diff', repo.base], { encoding: 'utf8' });
+    assert.equal(existsSync(ran), true, 'the test program does run under plain git diff');
+  }
+});
+
+test('a line counts as added once for each time it is new in the file; main going on does not matter', () => {
+  const twice = "export const same = 'same';\n";
+  const repo = repoWith({ 'src/a.ts': `${twice}${body('kept', 2)}` });
+  git(repo.dir, ['checkout', '-q', '-b', 'work']);
+  commit(repo.dir, { 'src/a.ts': `${twice}${twice}  ${twice}${body('kept', 2)}` });
+  git(repo.dir, ['checkout', '-q', 'main']);
+  repo.base = commit(repo.dir, { 'src/a.ts': `${twice}${twice}${twice}` });
+  assert.equal(ok(repo, { core: ['src/a.ts'] }, { core: transcript(result('nothing')) }, ['--head', 'work']).json.families[0].added, 2);
+});
+
+test('a link of the working tree is not read, and a changed submodule has no lines', () => {
+  const outside = path.join(scratch, `outside-${counter++}`);
+  write(outside, { 'secret.ts': body('secret', 3) });
+  const inner = repoWith({ 'a.txt': 'x\n' });
+  const repo = repoWith({ 'a.txt': 'x\n' });
+  git(repo.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.dir, 'sub']);
+  const head = commit(repo.dir, {});
+  symlinkSync(path.join(outside, 'secret.ts'), path.join(repo.dir, 'linked.ts'));
+  symlinkSync(outside, path.join(repo.dir, 'folder'));
+  const file = transcript(result('nothing'));
+  assert.equal(ok(repo, { core: ['linked.ts', 'folder/secret.ts', 'sub'] }, { core: file }, ['--worktree']).json.families[0].added, 0);
+  assert.equal(ok(repo, { core: ['sub'] }, { core: file }, ['--head', head]).json.families[0].added, 0);
+});
+
 test('an auditor without a transcript is named, with the lines it was given', () => {
   const repo = repoWith({ 'src/a.ts': 'x\n' });
   commit(repo.dir, { 'src/a.ts': `x\n${body('line', 3)}` });
@@ -164,7 +206,8 @@ test('bad input exits 2 and names the problem', () => {
     assert.match(done.stderr, message);
     assert.equal(done.json, null);
   };
-  bad(run(repo, { core: ['src/typo.ts'] }, { core: file }), /the plan names `src\/typo\.ts`, which this change does not touch/);
+  bad(run(repo, { core: ['src/typo.ts'] }, { core: file }), /the plan names `src\/typo\.ts`, which is not in the audited version/);
+  bad(run(repo, { core: ['src/typo.ts'] }, { core: file }, ['--worktree']), /which is not in the audited version/);
   bad(run(repo, files, { types: file }), /--transcript names types, which is not in the plan/);
   bad(run(repo, files, { core: path.join(scratch, 'none.jsonl') }), /cannot read the transcript of core/);
   bad(run(repo, 'x', {}), /the plan has no "families"/);

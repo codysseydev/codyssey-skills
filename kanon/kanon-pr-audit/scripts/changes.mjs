@@ -137,7 +137,7 @@ function needContents(repo, range) {
 }
 
 // The text of a file in a commit, '' when the commit has no such file.
-function textAt(repo, commit, file) {
+export function textAt(repo, commit, file) {
   const found = git(repo, ['cat-file', 'blob', `${commit}:${file}`]);
   if (found.status === 0) return found.stdout.toString('utf8');
   const entry = git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', commit, '--', file]);
@@ -149,6 +149,22 @@ function textAt(repo, commit, file) {
 function submodulesOf(repo, head) {
   return [...new Set(gitNames(repo, head === null ? ['ls-files', '-s', '-z'] : ['ls-tree', '-r', '-z', head]).filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1)))];
 }
+
+// Reads a file of the commit `head`, or of the working tree when `head` is null; '' when there is no such file. The
+// caller leaves out symbolic links of the working tree.
+export function readerOf(repo, head) {
+  return (file) => {
+    if (head !== null) return textAt(repo, head, file);
+    try {
+      return lstatSync(path.join(repo, file)).isFile() ? readFileSync(path.join(repo, file), 'utf8') : '';
+    } catch {
+      return '';
+    }
+  };
+}
+
+// The commit a change starts from.
+export const startOf = (repo, base, head) => (head === null ? base : git(repo, ['merge-base', base, head]).stdout.toString('utf8').trim());
 
 // The files a change touches, from `base` to the commit `head`, or to the working tree when `head` is null. `changed` are
 // the ones to read: `links`, `submodules` and `notText`, the names that are not UTF-8, are left out of it.
@@ -166,15 +182,8 @@ export function changesOf(repo, base, head) {
   const isLink = head === null ? linkCheck(repo) : () => false; // `git show` of a link prints the path it points to
   // Links are left out here and of the files node-packages.mjs reads, so `read` never sees one.
   const changed = listed.filter((file) => !isLink(file) && !submodules.includes(file));
-  const read = (file) => {
-    if (head !== null) return textAt(repo, head, file);
-    try {
-      return lstatSync(path.join(repo, file)).isFile() ? readFileSync(path.join(repo, file), 'utf8') : '';
-    } catch {
-      return '';
-    }
-  };
-  const from = head === null ? base : git(repo, ['merge-base', base, head]).stdout.toString('utf8').trim();
+  const read = readerOf(repo, head);
+  const from = startOf(repo, base, head);
   const readBase = (file) => textAt(repo, from, file);
   return { listed, untracked, changed, submodules, notText, isLink, read, readBase };
 }

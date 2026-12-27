@@ -7,15 +7,16 @@
 // The plan is a JSON object whose "families" maps each family to its changed files; plan.json of node-packages.mjs is one.
 // A transcript is the JSONL file of one auditor's session: one object per line, tool results inside `message.content`.
 // A line counts as shown when its text stands anywhere in a tool result, so the counts are the least that was missed.
+// It starts no program that the repository configures, in no mode.
 //
 // A transcript holds whatever the auditor read. This script prints and writes counts and file names, never a line of a
 // transcript or of the change, also in its error messages.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InputError, git, topLevel } from './app-router.mjs';
-import { DIFF_OPTIONS, changesOf, commitOf, isBinary } from './changes.mjs';
+import { commitOf, isBinary, linkCheck, readerOf, startOf, textAt } from './changes.mjs';
 import { nameSpan, shownLinesText } from './findings.mjs';
 
 // Shorter lines, such as `});` or `return;`, repeat across files, so they say nothing about what was read.
@@ -57,17 +58,16 @@ function neverShown(lines, text) {
   return missing;
 }
 
-function addedLines(repo, range, file) {
-  const diff = git(repo, ['--literal-pathspecs', 'diff', ...DIFF_OPTIONS, '--no-color', '-U0', '--text', range, '--', file]);
-  if (diff.status !== 0) throw new Error(`git diff failed in ${repo}`);
-  const added = [];
-  let inHunk = false; // before the first hunk stands `+++ <file>`
-  for (const line of diff.stdout.toString('utf8').split('\n')) {
-    if (line.startsWith('@@')) inHunk = true;
-    else if (line.startsWith('diff ')) inHunk = false;
-    else if (inHunk && line.startsWith('+')) added.push(line.slice(1));
-  }
-  return added;
+// The lines of `text` that `before` does not have, or has fewer times. It compares the two texts itself: git would run a
+// filter that the repository configures to compare a file of the working tree. A line that only moved is not counted.
+function addedLines(before, text) {
+  const left = new Map();
+  for (const line of before.split('\n')) left.set(line, (left.get(line) ?? 0) + 1);
+  return text.split('\n').filter((line) => {
+    const count = left.get(line) ?? 0;
+    if (count > 0) left.set(line, count - 1);
+    return count === 0;
+  });
 }
 
 function parseArgs(argv) {
@@ -124,15 +124,20 @@ function run(argv) {
   const plan = readPlan(args.plan);
   for (const family of args.transcripts.keys()) if (!Object.hasOwn(plan, family)) throw new InputError(`--transcript names ${family}, which is not in the plan`);
 
-  const { listed, untracked, changed, read } = changesOf(repo, base, head);
-  const range = head === null ? base : `${base}...${head}`;
+  const read = readerOf(repo, head);
+  const from = startOf(repo, base, head);
+  const isLink = head === null ? linkCheck(repo) : () => false; // a commit holds the path a link points to
+  const isThere = (file) => (head === null
+    ? lstatSync(path.join(repo, file), { throwIfNoEntry: false }) !== undefined
+    : git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', head, '--', file]).stdout.length > 0);
   const cache = new Map();
   const linesOf = (file) => {
     if (cache.has(file)) return cache.get(file);
-    if (!listed.includes(file)) throw new InputError(`the plan names ${nameSpan(file)}, which this change does not touch`);
-    // The auditors are told not to read a lockfile or an image. A link or a submodule is no text to read.
-    const skipped = !changed.includes(file) || path.posix.basename(file) === 'pnpm-lock.yaml' || isBinary(file, read(file));
-    const added = skipped ? [] : untracked.has(file) ? read(file).split('\n') : addedLines(repo, range, file);
+    if (!isThere(file)) throw new InputError(`the plan names ${nameSpan(file)}, which is not in the audited version`);
+    // The auditors are told not to read a link, a lockfile or an image.
+    const text = isLink(file) ? '' : read(file);
+    const skipped = path.posix.basename(file) === 'pnpm-lock.yaml' || isBinary(file, text);
+    const added = skipped || text === '' ? [] : addedLines(textAt(repo, from, file), text);
     cache.set(file, added.map((line) => line.trim()).filter((line) => line.length >= MIN_LENGTH));
     return cache.get(file);
   };
