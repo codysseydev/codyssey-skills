@@ -14,6 +14,7 @@
   { "family": "php-core", "prefix": "PHP", "reference": "kanon/php-kanon/references/php-core.md" },
   { "family": "reliability", "prefix": "REL", "reference": "kanon/php-kanon/references/reliability.md" },
   { "family": "domain-correctness", "prefix": "DC", "reference": "kanon/php-kanon/references/domain-correctness.md" },
+  { "family": "php-security", "prefix": "PHPSEC", "reference": "kanon/php-kanon/references/php-security.md" },
   { "family": "go-language", "prefix": "GOLANG", "reference": "kanon/go-kanon/references/go-language.md" },
   { "family": "go-errors", "prefix": "GOERR", "reference": "kanon/go-kanon/references/go-errors.md" },
   { "family": "go-isolation", "prefix": "GOISO", "reference": "kanon/go-kanon/references/go-isolation.md" },

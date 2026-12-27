@@ -1,0 +1,229 @@
+{
+  "family": "php-security",
+  "title": "PHP security",
+  "render_notes": true,
+  "intro": [
+    "Applies to: PHP code in any framework that issues codes or access tokens, sends redirects, takes card payments or writes log lines.",
+    "\"Input\" is any value that comes from outside the process while it runs: a request, a message, a file, a response of another service. A value from the configuration of the application is not input."
+  ],
+  "sections": [
+    {
+      "heading": "Codes and tokens",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "PHPSEC-001",
+          "family": "php-security",
+          "scope": "php-core",
+          "keyword": "MUST",
+          "title": "A code or token that grants access comes from a secure random source.",
+          "rule": "A code or token that grants access (an access code, a ticket code, an invitation, a reset token, an API key) **MUST** come from a secure random source: `random_bytes()`, `random_int()`, `openssl_random_pseudo_bytes()`, `Random\\Randomizer` with its default engine, or a helper built on them. It has at least 128 random bits. A shorter code is allowed only if it expires and allows only a few attempts. A ULID or a UUIDv7 is an identifier, not an access code: values made in the same millisecond can follow from each other. `mt_rand()`, `rand()`, `uniqid()` and an unkeyed hash of the time are banned for this use. An identifier that grants nothing by itself, such as an order number, is not covered, and neither is a signed token, which is protected by its key.",
+          "why": "whoever guesses the code has the access. `mt_rand()` follows from its seed, and `uniqid()` is the current time in microseconds, so an attacker who knows roughly when a code was made has few values to try (CWE-338). A short code from a good source can still be found by trying, unless it expires and the attempts are counted. A hash on top adds nothing: `md5(uniqid())` has no more possible values than `uniqid()`.",
+          "allowed_in": [
+            "an identifier that grants nothing by itself, such as an order number",
+            "a signed token or link, which is protected by its signing key",
+            "random values that nobody gains from guessing, such as test data, sampling or the jitter of a retry",
+            "a helper built on `random_bytes()` or `random_int()`, such as `Str::random()` in Laravel",
+            "a code with fewer random bits that expires and allows only a few attempts, such as a sign-in code sent by email"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `mt_rand(`, `rand(`, `uniqid(`, `lcg_value(`, `new Mt19937(`, and `md5(`, `sha1(` or `hash(` over `time()` or `microtime(`; `str_shuffle(`, `shuffle(` and `array_rand(` use the same generator as `mt_rand()`. Review whether the value grants access. Then count its random bits: 16 bytes are 128 bits, and a letter or digit out of 62 is just under 6, so `Str::random()` needs 22 characters. For a shorter code, look for the expiry and for the limit on attempts.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Booking\\Tickets;\n\nfinal readonly class TicketCodeGenerator\n{\n    public function generate(): string\n    {\n        return strtoupper(substr(md5(uniqid()), 0, 8));\n    }\n}",
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Booking\\Tickets;\n\nfinal readonly class TicketCodeGenerator\n{\n    public function generate(): string\n    {\n        return bin2hex(random_bytes(16));\n    }\n}"
+          },
+          "sources": [
+            "PHP manual, random_bytes https://www.php.net/manual/en/function.random-bytes.php",
+            "PHP manual, mt_rand https://www.php.net/manual/en/function.mt-rand.php",
+            "PHP manual, uniqid https://www.php.net/manual/en/function.uniqid.php",
+            "CWE-338, Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG) https://cwe.mitre.org/data/definitions/338.html",
+            "RFC 6749, section 10.10, Credentials-Guessing Attacks https://www.rfc-editor.org/rfc/rfc6749.html#section-10.10",
+            "Build a Weekly Mini-Course https://codyssey.dev/projects/build-a-weekly-mini-course",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Box Office for a Village Hall Show https://codyssey.dev/projects/build-a-box-office-for-a-village-hall-show",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+          ],
+          "from": "#355 OT-02",
+          "status": "candidate"
+        },
+        {
+          "id": "PHPSEC-002",
+          "family": "php-security",
+          "scope": "php-core",
+          "keyword": "SHOULD",
+          "title": "An access token expires and can be revoked.",
+          "rule": "An access token **SHOULD** have an expiry that the server checks on every use, and its holder **SHOULD** be able to revoke it, for example with a logout route that ends the token on the server. A short-lived access token that cannot be revoked, such as a JWT, is allowed when it lives at most one hour and its refresh token can be revoked. A product that hands out long-lived API keys on purpose leaves out the expiry and says so next to the setting; those keys can still be revoked. A token issued at sign-in is not such a key. A login that uses only a session cookie issues no access token.",
+          "why": "whoever holds a bearer token has the access, and a copied token looks like the original. The expiry limits how long a leaked token works, and the logout lets its owner end it at once. Deleting the token only in the client leaves it valid on the server. A stolen token that cannot be revoked stays usable until it expires, so its life is kept to one hour. Some libraries issue tokens that never expire: Laravel Sanctum does by default.",
+          "allowed_in": [
+            "an access token that cannot be revoked, such as a JWT, when it lives at most one hour and its refresh token can be revoked",
+            "long-lived API keys that the product offers on purpose, with the reason next to the setting; they can still be revoked",
+            "a login that uses only a session cookie, which issues no access token"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `'expiration' => null` in `config/sanctum.php` in a project that calls `createToken(` without an expiry; review a token table or class with no expiry field, a token lookup that does not compare the expiry with the clock, an API that issues tokens and has no logout or revoke route, and a JWT that lives longer than one hour or whose refresh token cannot be revoked.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Accounts\\Access;\n\nfinal readonly class AccessTokens\n{\n    public function __construct(private AccessTokenStore $tokens) {}\n\n    public function issue(string $userId): string\n    {\n        $plain = bin2hex(random_bytes(32));\n        $this->tokens->save(hash('sha256', $plain), $userId);\n\n        return $plain;\n    }\n\n    public function userIdFor(string $plain): ?string\n    {\n        return $this->tokens->userIdByHash(hash('sha256', $plain));\n    }\n}\n\ninterface AccessTokenStore\n{\n    public function save(string $hash, string $userId): void;\n\n    public function userIdByHash(string $hash): ?string;\n}",
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Accounts\\Access;\n\nuse DateInterval;\nuse DateTimeImmutable;\nuse Psr\\Clock\\ClockInterface;\n\nfinal readonly class AccessTokens\n{\n    public function __construct(\n        private AccessTokenStore $tokens,\n        private ClockInterface $clock,\n    ) {}\n\n    public function issue(string $userId): string\n    {\n        $plain = bin2hex(random_bytes(32));\n        $expiresAt = $this->clock->now()->add(new DateInterval('PT8H'));\n        $this->tokens->save(hash('sha256', $plain), new AccessToken($userId, $expiresAt));\n\n        return $plain;\n    }\n\n    public function userIdFor(string $plain): ?string\n    {\n        $token = $this->tokens->findByHash(hash('sha256', $plain));\n\n        if ($token === null || $token->expiresAt <= $this->clock->now()) {\n            return null;\n        }\n\n        return $token->userId;\n    }\n\n    // The logout route calls this.\n    public function revoke(string $plain): void\n    {\n        $this->tokens->deleteByHash(hash('sha256', $plain));\n    }\n}\n\nfinal readonly class AccessToken\n{\n    public function __construct(\n        public string $userId,\n        public DateTimeImmutable $expiresAt,\n    ) {}\n}\n\ninterface AccessTokenStore\n{\n    public function save(string $hash, AccessToken $token): void;\n\n    public function findByHash(string $hash): ?AccessToken;\n\n    public function deleteByHash(string $hash): void;\n}"
+          },
+          "sources": [
+            "RFC 6750, section 5.3 https://www.rfc-editor.org/rfc/rfc6750.html#section-5.3",
+            "RFC 7009, OAuth 2.0 Token Revocation https://www.rfc-editor.org/rfc/rfc7009.html",
+            "Laravel Sanctum, Token Expiration https://laravel.com/docs/13.x/sanctum#token-expiration",
+            "Symfony, How to use Access Token Authentication https://symfony.com/doc/8.1/security/access_token.html",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site"
+          ],
+          "from": "#355 OT-03, OT-07",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Redirects",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "PHPSEC-003",
+          "family": "php-security",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "title": "A redirect target from input is matched against an allowlist that the request cannot change.",
+          "rule": "A redirect target **MUST NOT** be taken from input (a query parameter, a form field) unless it is matched against an allowlist that the request cannot change (a constant, config, or the registered addresses of a client or tenant). Either the input is a key that picks one of the targets on that list, or a URL parser reads it and its scheme, host and port are compared with the list, on which the origin of the application itself may stand. A prefix check such as `str_starts_with($next, '/')` is not a match. When only the path of a checked URL is sent on, a path that starts with `//` after normalizing is refused, because a browser reads it as another host. An address that a provider's API returned to the server, such as a checkout page, is not input here.",
+          "why": "a link to the real site that ends on the site of an attacker is a good phishing link (CWE-601). Browsers read `/\\attacker.example` and `/<TAB>/attacker.example` as `https://attacker.example/`, and `parse_url()` reports no host for either, so a prefix check and a host check with `parse_url()` both let them through. A correct host is not enough either. `https://app.example//attacker.example/x` has the right host, and so has `/.//attacker.example/x` once a parser has resolved it against `https://app.example`, but the path of both is `//attacker.example/x`, and a `Location` header with only that path leads to `attacker.example`. `Uri\\WhatWg\\Url` (PHP 8.5) parses a URL the way a browser does.",
+          "allowed_in": [
+            "a target built from a route name and ids, where input fills only an id",
+            "an address that a provider's API returned to the server, such as a checkout page",
+            "a constant target",
+            "`back()` in Laravel, which sends the visitor to the page the request came from; a `Referer` header that the code reads itself is input"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags `redirect($request->input(`, `redirect($request->query(`, `redirect()->to($request->`, `redirect()->away($request->`, `$this->redirect($request->`, `new RedirectResponse($request->` and `header('Location: ' . $_GET[`; review every redirect whose target comes from a variable: where the value comes from, what it is compared with, and whether the value that was checked is the value that is sent.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Accounts\\Access;\n\nfinal readonly class SignInRedirect\n{\n    public function __construct(private string $ownHost) {}\n\n    // https://app.example//attacker.example/x has the right host and returns //attacker.example/x.\n    public function target(string $next): string\n    {\n        $url = parse_url($next);\n\n        if ($url === false || ($url['host'] ?? $this->ownHost) !== $this->ownHost) {\n            return '/';\n        }\n\n        return $url['path'] ?? '/';\n    }\n}",
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Accounts\\Access;\n\nfinal readonly class SignInRedirect\n{\n    private const TARGETS = [\n        'orders' => '/orders',\n        'settings' => '/account/settings',\n    ];\n\n    public function target(string $next): string\n    {\n        return self::TARGETS[$next] ?? '/';\n    }\n}"
+          },
+          "sources": [
+            "OWASP, Unvalidated Redirects and Forwards Cheat Sheet https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html",
+            "CWE-601, URL Redirection to Untrusted Site ('Open Redirect') https://cwe.mitre.org/data/definitions/601.html",
+            "PHP manual, Uri\\WhatWg\\Url https://www.php.net/manual/en/class.uri-whatwg-url.php",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+          ],
+          "from": "#464 OT-38",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Card data and secrets",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "PHPSEC-004",
+          "family": "php-security",
+          "scope": "php-core",
+          "keyword": "MUST NOT",
+          "title": "A full card number or a card verification code is never stored, logged or returned.",
+          "rule": "A full card number, encrypted or not, and a card verification code (CVV, CVC) **MUST NOT** be stored, logged or returned in a response. The application keeps the token of the payment provider and a display label, such as the brand, the last four digits and the expiry date. The test card numbers that a provider publishes may stand in tests.",
+          "why": "whoever reads the database, a backup, a log file or a response then has a card that can be charged. A payment provider can take the number on its own form and return a token in its place, so the application never needs the number. The PCI council forbids keeping the verification code once the payment is authorised, also in encrypted form. This rule is stricter: the application does not store it at any time.",
+          "allowed_in": [
+            "the brand, the last four digits and the expiry date",
+            "the token or customer id of the payment provider",
+            "a test card number that the provider publishes, in a test"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags the names `card_number`, `cardNumber`, `pan` (as a whole name), `cvv` and `cvc` in migrations, entities, models, request and resource classes and log calls; review whether a card field holds the full number, encrypted or not, or only a label; a stored or logged verification code is always a breach. A request field alone is not a breach; follow where the value goes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Billing\\Cards;\n\nfinal readonly class SavedCard\n{\n    public function __construct(\n        public string $customerId,\n        public string $cardNumber,\n        public string $expiry,\n    ) {}\n}",
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Billing\\Cards;\n\nfinal readonly class SavedCard\n{\n    public function __construct(\n        public string $customerId,\n        public string $providerToken,\n        public string $brand,\n        public string $lastFour,\n        public string $expiry,\n    ) {}\n}"
+          },
+          "sources": [
+            "Stripe, Integration security guide https://docs.stripe.com/security/guide",
+            "PCI Security Standards Council, FAQ on storing card verification codes https://blog.pcisecuritystandards.org/faq-can-cvc-be-stored-for-card-on-file-or-recurring-transactions",
+            "OWASP, Logging Cheat Sheet, Data to exclude https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "from": "#355 OT-04",
+          "status": "candidate"
+        },
+        {
+          "id": "PHPSEC-005",
+          "family": "php-security",
+          "scope": "php-core",
+          "keyword": "SHOULD NOT",
+          "title": "A secret is not logged.",
+          "rule": "A secret (a password, an access token, an API key, a signing secret) **SHOULD NOT** reach a log line. A log line names its fields. Do not log a request, its headers, a config array, or the request or response object of an HTTP client exception. The class and the message of such an exception, and a trace without call arguments, may be logged when the message, which often quotes the URL, holds no secret. A redact list in the logger does not replace this rule: it hides only the names on the list. The record id of a token or a key is not a secret.",
+          "why": "logs are kept longer than a request and more people read them (CWE-532). A stack trace is a second way in: with `zend.exception_ignore_args` off, which is PHP's built-in default, it holds the arguments of every call. `#[\\SensitiveParameter]` (PHP 8.2) on a parameter keeps its value out of the trace.",
+          "allowed_in": [
+            "the record id of a token or a key",
+            "the name of a header or a setting without its value",
+            "an obvious fake secret in a test"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Flags a log call (`Log::`, `$logger->`, `$this->logger->`, `error_log(`, `logger(`) with `$request->all()`, `$request->validated()`, `$request->fullUrl()`, `->headers->all()`, `getHeaders()`, `config(` of a whole array or of a secret, or a variable named like a password, token, secret or key. The check is weak: it does not see a secret inside an object or an exception message, so review what each logged value holds.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Billing\\Cards;\n\nuse Psr\\Http\\Message\\RequestInterface;\nuse Psr\\Http\\Message\\ResponseInterface;\nuse Psr\\Log\\LoggerInterface;\n\nfinal readonly class LogFailedPaymentCall\n{\n    public function __construct(private LoggerInterface $logger) {}\n\n    // The headers hold the Authorization header with the API key.\n    public function __invoke(RequestInterface $request, ResponseInterface $response): void\n    {\n        $this->logger->warning('Payment call failed', [\n            'headers' => $request->getHeaders(),\n            'status' => $response->getStatusCode(),\n        ]);\n    }\n}",
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nnamespace Billing\\Cards;\n\nuse Psr\\Http\\Message\\RequestInterface;\nuse Psr\\Http\\Message\\ResponseInterface;\nuse Psr\\Log\\LoggerInterface;\n\nfinal readonly class LogFailedPaymentCall\n{\n    public function __construct(private LoggerInterface $logger) {}\n\n    public function __invoke(RequestInterface $request, ResponseInterface $response): void\n    {\n        $this->logger->warning('Payment call failed', [\n            'method' => $request->getMethod(),\n            'host' => $request->getUri()->getHost(),\n            'status' => $response->getStatusCode(),\n        ]);\n    }\n}"
+          },
+          "sources": [
+            "CWE-532, Insertion of Sensitive Information into Log File https://cwe.mitre.org/data/definitions/532.html",
+            "OWASP, Logging Cheat Sheet, Data to exclude https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude",
+            "PHP manual, SensitiveParameter https://www.php.net/manual/en/class.sensitiveparameter.php",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+          ],
+          "from": "#464 OT-40, NSEC-020",
+          "status": "candidate"
+        }
+      ]
+    }
+  ]
+}
