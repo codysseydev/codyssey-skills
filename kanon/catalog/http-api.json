@@ -127,7 +127,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a controller action parameter typed as an Eloquent model, which is route-model binding.",
+              "coverage": "Flags a controller action parameter typed as an Eloquent model, which is route-model binding. A parameter with a container attribute such as `#[CurrentUser]` is allowed, one with `#[RouteParameter]` is not.",
               "status": "verified"
             }
           ],
