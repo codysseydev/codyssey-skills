@@ -241,6 +241,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const unreviewed = [];
   const generated = [];
   const newlyMarked = [];
+  const ignoredMarks = [];
   const output = new Map();
   let ignored = 0;
   for (const file of [...changed].sort()) {
@@ -269,6 +270,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
       continue;
     }
     if (marked === 'now') newlyMarked.push(file);
+    if (marked === 'ignored') ignoredMarks.push(file);
     if (!matchers.has(dir)) {
       const routes = found.kind === 'other' ? {} : routesFor(found.kind, found.src, found.root);
       matchers.set(dir, Object.entries(routes).map(([family, globs]) => [family, globs.map(globToRegExp)]));
@@ -300,7 +302,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   ];
   if (nextRun.length > 0) notes.push(`In the Next.js run: the app at the repository root, ${count(nextRun.length)}`);
   if (outside.length > 0) notes.push(`Outside every package (no package.json above them): ${spans(outside)}`);
-  notes.push(...generatedNotes(generated, newlyMarked, 'audited all the same'));
+  notes.push(...generatedNotes(generated, newlyMarked, ignoredMarks, 'audited all the same'));
   if (links.length > 0) notes.push(`Symbolic links, skipped: ${spans(links)}`);
   if (binary.length > 0) notes.push(`Binary files, not shown to the auditors: ${spans(binary)}`);
   if (submodules.length > 0) notes.push(`Submodules, not looked into: ${spans(submodules)}`);

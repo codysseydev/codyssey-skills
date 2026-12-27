@@ -210,7 +210,7 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 - `Not applied (condition): <id (setting found)>, ... | none`
 - `Unreviewed (no applicable rule file matches): <files> | none`
 - `Applicable, not audited (no files routed): <rule files> | none`
-- `Generated, skipped: <files>` and `Marked as generated in this change, so not left out for it: <files>`, as `scripts/changes.mjs` printed them; no line when it printed none
+- `Generated, skipped: <files>`, `Marked as generated in this change, so not taken out for it; whether an auditor reads it depends on the stack: <files>` and `Marked as generated, in a place where the comment does not count, so not taken out for it; whether an auditor reads it depends on the stack: <files>`, as `scripts/changes.mjs` printed them; no line when it printed none
 
 ## Node
 
