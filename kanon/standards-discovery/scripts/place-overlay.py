@@ -25,6 +25,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -139,6 +140,8 @@ def kept_runtime(repo, read_at, work_bytes):
     try:
         value = overlay.parse_kanon_yml(shown.stdout.decode("utf-8", "replace")).get("runtime")
     except ValueError as error:
+        if not re.search(rb"^runtime", shown.stdout, re.M):
+            return b"", None  # an unreadable file with no runtime line loses nothing: place it as main does
         return None, f"the committed {OVERLAY} at {read_at[:7]} cannot be read, so its runtime key cannot be kept: {error}"
     if not value:
         return b"", None
@@ -161,9 +164,6 @@ def place_on_branch(repo, work, branch, subject, read_at):
     Nothing touches the owner's index, working tree or HEAD, and no hook runs.
     """
     files = files_to_place(work)
-    _, unreadable = kept_runtime(repo, read_at, read_bytes(files[0][1]))
-    if unreadable:
-        return stop(reason=unreadable)
     exists = git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False).returncode == 0
     if exists:
         same = all(
@@ -177,6 +177,9 @@ def place_on_branch(repo, work, branch, subject, read_at):
     blocked = in_the_way_at(repo, read_at, files)
     if blocked:
         return stop(reason=blocked)
+    _, unreadable = kept_runtime(repo, read_at, read_bytes(files[0][1]))
+    if unreadable:
+        return stop(reason=unreadable)
     with tempfile.TemporaryDirectory(prefix="standards-discovery-") as scratch:
         index = os.path.join(scratch, "index")
         git(repo, "read-tree", read_at, index=index)

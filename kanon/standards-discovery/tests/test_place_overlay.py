@@ -368,6 +368,23 @@ class PlaceUsesPlumbing(Placement):
                 self.assertIn("runtime", out["reason"])
                 self.assertNotEqual(git(self.repo, "branch", "--list", "sd/probe"), "sd/probe")
 
+    def test_an_unreadable_committed_overlay_without_a_runtime_line_is_replaced_as_before(self):
+        self.commit_overlay("mode: canon-first\nnot a key value line\n")
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        self.assertEqual(git(self.repo, "show", "sd/probe:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
+
+    def test_a_symlink_overlay_gets_its_own_message_before_the_runtime_check(self):
+        os.makedirs(os.path.join(self.repo, ".ai"), exist_ok=True)
+        os.symlink("runtime: octane-swoole # x", os.path.join(self.repo, ".ai", "kanon.yml"))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "chore: symlinked overlay")
+        self.rebuild_work()
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (1, "stop"), out)
+        self.assertIn("symlink", out["reason"])
+        self.assertNotIn("cannot be read", out["reason"])
+
     def test_a_placed_file_already_identical_at_read_at_is_not_a_change(self):
         for rel in (".ai/kanon.yml", ".ai/rules/project/testing.md"):
             put(self.repo, rel, read(self.work, rel))
