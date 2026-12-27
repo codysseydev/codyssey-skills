@@ -794,7 +794,7 @@
               {
                 "position": 1,
                 "name": "format",
-                "typeString": "'c'|'Y-m-d\\TH:i:sP'"
+                "value": "Y-m-d\\TH:i:sP"
               }
             ]
           }

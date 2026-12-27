@@ -2691,7 +2691,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM` or `'c'` (the same output). A date-only `'Y-m-d'` is reported too. Does not see the default `DateTimeNormalizer` or a format held in a variable, and does not cover dates built outside a `*Resource`.",
+              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM`, so `'c'` (the same output) and a date-only `'Y-m-d'` are reported too; the config cannot carry a union of allowed formats. Does not see the default `DateTimeNormalizer` or a format held in a variable, and does not cover dates built outside a `*Resource`.",
               "status": "verified"
             }
           ]
