@@ -261,7 +261,7 @@
           "family": "vue-components",
           "scope": "vue",
           "keyword": "MUST NOT",
-          "title": "Nothing is exported from script setup.",
+          "title": "No value is exported from script setup.",
           "rule": "A `<script setup>` block exports no value. `export type` and `export interface` are allowed. Constants and functions that other files need go in a plain `<script>` block with a named export, or in a `.ts` file. **MUST NOT**.",
           "why": "`<script setup>` compiles to a function body that runs per component instance, so an ES module export in it is a compile error. For example `export const MAX = 5` has to live in a module-level block.",
           "checks": [
@@ -767,7 +767,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "A template expression is simple.",
-          "rule": "An expression in a template is a name, a property access or a short call, and also a comparison (`count > 0`), a negation (`!open`), a ternary, an object for `:class` (`:class=\"{ active }\"`) and a one-step handler (`@click=\"n++\"`). A longer expression goes to a `computed` value or a function and is named there. **SHOULD**.",
+          "rule": "An expression in a template is a name, a property access or a short call, a comparison (`count > 0`), a negation (`!open`), two conditions joined by `&&` or `||`, a ternary, an object or array for `:class` or `:style`, and a one-step handler (`@click=\"n++\"`). A longer expression goes to a `computed` value or a function and is named there. **SHOULD**.",
           "why": "a template should describe what is shown, not how a value is built: `{{ normalizedFullName }}` instead of a `split`, `map` and `join` chain inside the braces.",
           "checks": [
             {

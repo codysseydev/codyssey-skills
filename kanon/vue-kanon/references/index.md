@@ -129,7 +129,7 @@ One section per file. Each rule issue fills only its own table.
 | `VSFC-009` | A child component of one parent starts with the parent name. | new |
 | `VSFC-010` | Base components share one prefix. | new |
 | `VSFC-011` | Compiler macros are not imported. | new |
-| `VSFC-012` | Nothing is exported from script setup. | new |
+| `VSFC-012` | No value is exported from script setup. | new |
 | `VSFC-013` | defineExpose is called before any await. | new |
 | `VSFC-014` | defineOptions declares only what a macro does not. | new |
 | `VSFC-015` | Props are declared with a TypeScript type. | new |
