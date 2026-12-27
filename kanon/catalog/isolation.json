@@ -387,7 +387,7 @@
           ],
           "examples": {
             "bad": "namespace Admin\\Providers;\n\nuse Admin\\Listeners\\NotifyAdmins;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\nuse Web\\Orders\\Events\\OrderPlaced; // another application's event\n\nfinal class AdminEventServiceProvider extends EventServiceProvider\n{\n    protected $listen = [\n        OrderPlaced::class => [NotifyAdmins::class],\n    ];\n}",
-            "good": "namespace Admin\\Providers;\n\nuse Admin\\Events\\InvoiceVoided; // this application's own event\nuse Admin\\Listeners\\NotifyAdmins;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\n\nfinal class AdminEventServiceProvider extends EventServiceProvider\n{\n    protected $listen = [\n        InvoiceVoided::class => [NotifyAdmins::class],\n    ];\n}"
+            "good": "namespace Admin\\Providers;\n\nuse Admin\\Events\\InvoiceVoided; // this application's own event\nuse Admin\\Listeners\\NotifyAdmins;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\nuse Illuminate\\Support\\Facades\\Event;\n\nfinal class AdminEventServiceProvider extends EventServiceProvider\n{\n    public function boot(): void\n    {\n        Event::listen(InvoiceVoided::class, NotifyAdmins::class);\n    }\n}"
           },
           "status": "active"
         },

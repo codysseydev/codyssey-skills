@@ -84,6 +84,14 @@ export const RULE_ARGUMENTS = {
   HandlerMethodsRule: { attribute: text, exceptBus: text, unlessRequiredBy: ['string', false] },
   HandlerReturnRule: { attribute: text, bus: text, returns: text, unlessImplements: ['string', false] },
   RouteNameRule: { attribute: text, demand: text },
+  EmptyMethodRule: { class: text, method: text, commentCounts: ['boolean', false] },
+  RelationReturnTypeRule: { class: text, relation: text },
+  ValidatedIntoWriteRule: { method: text },
+  MiddlewareLiteralRule: { prefix: text },
+  DefaultPropertyRule: { class: text, property: text, method: text, vendorNamespace: text },
+  ObserverSaveRule: { classes: ['list', true] },
+  ModelEventSaveRule: { class: text },
+  FlushInCallbackRule: { demand: text },
 };
 // The section name expandStanEntry gives an item of an entry's `rules`.
 const RULES = 'rules';

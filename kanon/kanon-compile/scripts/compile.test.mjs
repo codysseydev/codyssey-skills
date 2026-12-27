@@ -3158,6 +3158,181 @@ use App\Orders\Order;
 final class Projector { public function __construct(private Order $order) {} public function run(): void {} }
 final readonly class EventShipped { public function __construct(public int $id) {} public function late(): bool { return true; } } // = MD-023.1
 `,
+    // MD-004 reads the type of what a public method returns, so a typed method, a private one, a closure and a count stay silent.
+    'Relations.php': String.raw`<?php
+namespace App\Rel;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\{BelongsTo, HasMany};
+final class Line extends Model {}
+trait OwnsLines { public function lines() { return $this->hasMany(Line::class); } } // = MD-012.1 MD-004.1
+final class Customer extends Model {
+    use OwnsLines;
+    public function items() { return $this->hasMany(Line::class); } // = MD-004.1
+    public function owner() { return $this->belongsTo(Customer::class); } // = MD-004.1
+    public function typed(): HasMany { return $this->hasMany(Line::class); }
+    /** @return HasMany<Line, $this> */
+    public function documented() { return $this->hasMany(Line::class); } // = MD-004.1
+    public function counted() { return $this->hasMany(Line::class)->count(); }
+    protected function hidden() { return $this->hasMany(Line::class); }
+    private function secret() { return $this->hasMany(Line::class); }
+    public static function make() { return new static; }
+    public function maybe(bool $a) { if ($a) { return $this->hasMany(Line::class); } return null; }
+    public function either(bool $a) { if ($a) { return $this->hasMany(Line::class); } return $this->belongsTo(Customer::class); } // = MD-004.1
+    public function lazy() { return function () { return $this->hasMany(Line::class); }; }
+    public function name() { return 'x'; }
+    public function nothing() { return; }
+    public function stream() { yield $this->hasMany(Line::class); }
+}
+final class NotAModel { public function lines() { return (new Customer)->hasMany(Line::class); } }
+$anonymous = new class extends Model { public function lines() { return $this->hasMany(Line::class); } }; // = MD-004.1
+`,
+    // HTTP-015 needs the receiver to be a model, a builder or a relation, and the argument to be validated() itself or a spread of it.
+    'Writes.php': String.raw`<?php
+namespace App\Writes;
+use App\Rel\Customer;
+use Illuminate\Foundation\Http\FormRequest;
+final class SaveRequest extends FormRequest { public function authorize(): bool { return true; } }
+final class Plain { public function validated(): array { return []; } public static function create(array $a): void {} public function update(array $a): void {} }
+final class SaveHandler {
+    public function __invoke(SaveRequest $request, Customer $customer, Plain $plain): void {
+        Customer::create($request->validated()); // = HTTP-015.1
+        $customer->update($request->validated()); // = HTTP-015.2
+        Customer::query()->create($request->validated()); // = HTTP-015.1
+        $customer->typed()->create([...$request->validated(), 'team_id' => 1]); // = HTTP-015.1
+        $customer->update(['total' => $request->validated('total')]);
+        $data = $request->validated();
+        $customer->update($data);
+        Plain::create($request->validated());
+        $plain->update($plain->validated());
+        $customer->update($request->all());
+        $customer->update($request->validated('payload'));
+        $customer->update($plain->validated());
+        $customer->update(array_merge($request->validated(), []));
+        Customer::create([...$request->only('total')]);
+        Customer::upsert($request->validated(), ['id']);
+    }
+}
+`,
+    // AUTH-006 reads a whole string literal in middleware(), alone or in an array, and a Middleware object.
+    'Routes.php': String.raw`<?php
+namespace App\Routes;
+use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\Route;
+final class Ability { public const PUBLISH = 'abilities:publish'; public const NAME = 'publish'; }
+final class Routes {
+    public function boot(string $dynamic): void {
+        Route::post('/a', 'X')->middleware('abilities:publish'); // = AUTH-006.1
+        Route::post('/b', 'X')->middleware(['auth:sanctum', 'ability:publish,edit']); // = AUTH-006.2
+        Route::middleware('abilities:publish')->group(fn () => null); // = AUTH-006.1
+        Route::post('/c', 'X')->middleware('abilities:'.Ability::NAME);
+        Route::post('/d', 'X')->middleware(Ability::PUBLISH);
+        Route::post('/e', 'X')->middleware('abilities:'.$dynamic);
+        Route::post('/f', 'X')->middleware("abilities:{$dynamic}");
+        Route::post('/g', 'X')->middleware('auth:sanctum');
+        Route::post('/h', 'X')->withoutMiddleware('abilities:publish');
+        $this->other('abilities:publish');
+    }
+    public function other(string $name): array { return [new Middleware('auth'), new Middleware($name)]; }
+    public static function middleware(): array {
+        return [
+            new Middleware('abilities:publish'), // = AUTH-006.1
+            new Middleware('abilities:'.Ability::NAME),
+        ];
+    }
+}
+`,
+    // PERS-009 reads the $listen property of an event service provider and nothing else.
+    'Providers.php': String.raw`<?php
+namespace App\Providers;
+use Illuminate\Foundation\Support\Providers\EventServiceProvider;
+final class ListensProvider extends EventServiceProvider { protected $listen = ['a' => ['b']]; } // = PERS-009.1
+abstract class BaseProvider extends EventServiceProvider { protected $listen = []; } // = PERS-009.1
+final class BootsProvider extends EventServiceProvider { protected $subscribe = []; protected $observers = []; public function boot(): void {} }
+final class Other { protected $listen = []; }
+`,
+    // MD-008 reads save() on the parameter of a model event method or closure, and nothing that may be another model.
+    'Observers.php': String.raw`<?php
+namespace App\Observers;
+use App\Rel\Customer;
+use Illuminate\Database\Eloquent\Model;
+final class CustomerObserver {
+    public function saved(Customer $c): void { $c->save(); } // = MD-008.1
+    public function creating(Customer $c): void {
+        if ($c->x) {
+            $c->save(); // = MD-008.1
+        }
+    }
+    public function updating(Customer $c): void { $c->touch(); $c->update(['a' => 1]); $c->saveQuietly(); $c->push(); $c->save(['touch' => false]); }
+    public function created(Customer $c): void { $other = new Customer; $other->save(); }
+    public function deleted(Customer $c): void { $c = Customer::query()->find(1); $c->save(); }
+    public function restored(Customer $c): void { foreach ([1] as $c) { $c->save(); } }
+    public function replicating(Customer $c): void { (function () use ($c) { $c->save(); })(); }
+    public function helper(Customer $c): void { $c->save(); }
+    private function saving(Customer $c): void { $c->save(); }
+    public function trashed(): void {}
+}
+final class CustomerAudit { public function saved(Customer $c): void { $c->save(); } }
+final class Booted extends Model {
+    protected static function booted(): void {
+        static::saving(function (Booted $m): void { $m->save(); }); // = MD-008.2
+        static::deleting(function ($m) { $m->touch(); });
+        static::creating(fn (Booted $m) => $m->save());
+        static::updating(function (Booted $m): void { $m = new Booted; $m->save(); });
+        static::made(function ($m) { $m->save(); });
+        static::saved('Listener@handle');
+        static::retrieved(function (): void {});
+    }
+}
+final class Registry {
+    public static function saving(callable $c): void {}
+    public function go(): void { self::saving(function ($m) { $m->save(); }); }
+}
+`,
+    // PERS-001 reads the body of the migration's own down(). A comment with words is the note, a missing down() is not read.
+    'Migrations.php': String.raw`<?php
+namespace App\Migrations;
+use Illuminate\Database\Migrations\Migration;
+final class EmptyDown extends Migration { public function up(): void {} public function down(): void {} } // = PERS-001.1
+final class StockDown extends Migration { public function down(): void { /** Reverse the migrations. */ } } // = PERS-001.1
+final class BareDown extends Migration { public function down(): void { /* */ } } // = PERS-001.1
+final class NoteDown extends Migration { public function down(): void { /* Irreversible: the rows were merged. */ } }
+final class LineNoteDown extends Migration {
+    public function down(): void
+    {
+        // Irreversible: the rows were merged.
+    }
+}
+final class MissingDown extends Migration { public function up(): void {} }
+final class BodyDown extends Migration { public function down(): void { $this->x(); } }
+final class Other { public function down(): void {} }
+abstract class BaseDown extends Migration { public function down(): void {} }
+final class InheritsDown extends BaseDown {}
+`,
+    'AnonymousMigration.php': String.raw`<?php
+use Illuminate\Database\Migrations\Migration;
+return new class extends Migration
+{
+    public function down(): void {} // = PERS-001.1
+};
+`,
+    // FIL-012 reads the property as the class ends up with it: its own, a parent's or the trait's of Filament.
+    'Widgets.php': String.raw`<?php
+namespace App\Widgets;
+use Filament\Widgets\{ChartWidget, StatsOverviewWidget, TableWidget, Widget};
+final class Polling extends StatsOverviewWidget {} // = FIL-012.1
+final class Custom extends ChartWidget { protected ?string $pollingInterval = '10s'; } // = FIL-012.1
+final class Quiet extends StatsOverviewWidget { protected ?string $pollingInterval = null; }
+final class QuietChart extends ChartWidget { protected ?string $pollingInterval = NULL; }
+final class Tabular extends TableWidget {}
+final class Plain extends Widget {}
+abstract class BaseStats extends StatsOverviewWidget {}
+abstract class QuietBase extends StatsOverviewWidget { protected ?string $pollingInterval = null; }
+final class InheritsQuiet extends QuietBase {}
+final class InheritsLoud extends BaseStats {} // = FIL-012.1
+final class Overrides extends StatsOverviewWidget { protected function getPollingInterval(): ?string { return null; } }
+final class Other { protected ?string $pollingInterval = '5s'; }
+$anonymous = new class extends StatsOverviewWidget {};
+`,
   };
   assertFindings(t, 'laravel', { event_class_names: ['*Placed', 'Event*', '*Event*'] }, files);
 });
@@ -3244,6 +3419,55 @@ use Doctrine\ORM\Mapping as ORM;
 final readonly class OrderPlaced { public function __construct(public int $id) {} }
 final readonly class CartPlaced { public function __construct(public int $id) {} public function big(): bool { return true; } } // = SYM-023.1
 }
+`,
+    // SYM-078 reads flush() on an object manager, in a lifecycle callback or in a class with #[AsEntityListener].
+    'Callbacks.php': String.raw`<?php
+namespace Orders;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Event\PostUpdateEventArgs;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Bridge\Doctrine\Attribute\AsEntityListener;
+final class Logs { public function flush(): void {} }
+final class Stamper { public function __construct(private EntityManagerInterface $em) {} public function stamp(): void { $this->em->flush(); } }
+#[AsEntityListener(event: 'postPersist', entity: Order::class)]
+final class StampListener {
+    public function __construct(private EntityManagerInterface $em, private Logs $logs) {}
+    public function postPersist(Order $order): void {
+        $this->em->persist($order);
+        $this->em->clear();
+        $this->logs->flush();
+        $this->em->flush(); // = SYM-078.2
+    }
+}
+#[ORM\Entity]
+#[ORM\HasLifecycleCallbacks]
+class Order {
+    #[ORM\PostUpdate]
+    public function stamp(PostUpdateEventArgs $args, EntityManagerInterface $em): void {
+        $args->getObjectManager()->flush(); // = SYM-078.1
+        $em->flush(); // = SYM-078.1
+        (new Logs)->flush();
+        $later = function () use ($em): void { $em->flush(); }; // = SYM-078.1
+    }
+    #[ORM\PrePersist]
+    public function number(Logs $logs): void { $logs->flush(); }
+    public function save(EntityManagerInterface $em): void { $em->flush(); }
+}
+final class PlainListener { public function __construct(private EntityManagerInterface $em) {} public function on(): void { $this->em->flush(); } }
+`,
+    // SYM-080 reads the body of the migration's own down(). A comment is no note, a missing down() is not read.
+    'Migrations.php': String.raw`<?php
+namespace DoctrineMigrations;
+use Doctrine\DBAL\Schema\Schema;
+use Doctrine\Migrations\AbstractMigration;
+final class V1 extends AbstractMigration { public function up(Schema $schema): void {} public function down(Schema $schema): void {} } // = SYM-080.1
+final class V2 extends AbstractMigration { public function up(Schema $schema): void {} public function down(Schema $schema): void { /* Irreversible: the rows were merged. */ } } // = SYM-080.1
+final class V3 extends AbstractMigration { public function up(Schema $schema): void {} public function down(Schema $schema): void { $this->throwIrreversibleMigrationException('Merged rows.'); } }
+final class V4 extends AbstractMigration { public function up(Schema $schema): void {} }
+final class V5 extends AbstractMigration { public function up(Schema $schema): void {} public function down(Schema $schema): void { $this->addSql('DROP TABLE x'); } }
+final class Other { public function down(Schema $schema): void {} }
+abstract class Base extends AbstractMigration { public function down(Schema $schema): void {} }
+final class V6 extends Base { public function up(Schema $schema): void {} }
 `,
   };
   assertFindings(t, 'symfony', { event_class_names: ['*Placed'] }, files);

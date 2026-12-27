@@ -260,6 +260,10 @@
           "allowed_in": [
             "live data is explicitly required and justified"
           ],
+          "examples": {
+            "bad": "namespace App\\Filament\\Widgets;\n\nuse Filament\\Widgets\\ChartWidget;\nuse Filament\\Widgets\\StatsOverviewWidget;\n\nfinal class InvoiceStats extends StatsOverviewWidget\n{\n}\n\nfinal class RevenueChart extends ChartWidget\n{\n    protected ?string $pollingInterval = '10s';\n}",
+            "good": "namespace App\\Filament\\Widgets;\n\nuse Filament\\Widgets\\StatsOverviewWidget;\n\nfinal class InvoiceStats extends StatsOverviewWidget\n{\n    protected ?string $pollingInterval = null;\n}"
+          },
           "detect": {
             "paths": [
               "**/*Widget.php"
@@ -274,8 +278,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a widget whose $pollingInterval is not null.",
-              "status": "draft"
+              "coverage": "Flags a concrete subclass of `Filament\\Widgets\\Widget` whose `$pollingInterval` is not null, whether the class sets a value or inherits the `'5s'` that Filament gives stats and chart widgets. A widget that overrides `getPollingInterval()` itself and an abstract base class are left out. A value set in `mount()` or a view is not read.",
+              "status": "verified"
             }
           ],
           "status": "active"

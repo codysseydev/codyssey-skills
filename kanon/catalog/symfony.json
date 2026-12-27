@@ -3858,12 +3858,12 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: flush( inside a lifecycle callback method or an entity listener class.",
-              "status": "draft"
+              "coverage": "Reports `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`PrePersist`, `PostPersist`, `PreUpdate`, `PostUpdate`, `PreRemove`, `PostRemove`, `PostLoad` or `PreFlush`) and anywhere in a class with `#[AsEntityListener]`. `persist()` for the entity that triggered the callback is not reported. A listener registered in config and `#[AsDoctrineListener]` are not found.",
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "#[AsEntityListener(event: Events::postPersist, entity: Invoice::class)]\nfinal readonly class StampInvoiceListener\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n\n    public function postPersist(Invoice $invoice): void\n    {\n        $invoice->stamp();\n        $this->entityManager->flush();\n    }\n}",
+            "bad": "#[AsEntityListener(event: Events::postPersist, entity: Invoice::class)]\nfinal readonly class StampInvoiceListener\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n\n    public function postPersist(Invoice $invoice): void\n    {\n        $invoice->stamp();\n        $this->entityManager->flush();\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\HasLifecycleCallbacks]\nclass Receipt\n{\n    #[ORM\\PostUpdate]\n    public function stamp(PostUpdateEventArgs $args): void\n    {\n        $args->getObjectManager()->flush();\n    }\n}",
             "good": "#[ORM\\Entity]\n#[ORM\\HasLifecycleCallbacks]\nclass Invoice\n{\n    #[ORM\\PrePersist]\n    public function stamp(): void\n    {\n        $this->number = InvoiceNumber::fromDate($this->issuedAt);\n    }\n}"
           },
           "provenance": [
@@ -3973,13 +3973,13 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: empty down() body with no throwIrreversibleMigrationException() call.",
-              "status": "draft"
+              "coverage": "Reports a migration whose own `down()` has an empty body, comments included. A migration without a `down()` is not reported, because Doctrine's default `down()` aborts the migration.",
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "public function down(Schema $schema): void\n{\n}",
-            "good": "public function down(Schema $schema): void\n{\n    $this->addSql('DROP TABLE reporting_subscription_label');\n}\n\n// Or, for a migration that cannot be reversed:\npublic function down(Schema $schema): void\n{\n    $this->throwIrreversibleMigrationException('Merged rows cannot be split back.');\n}"
+            "bad": "namespace DoctrineMigrations;\n\nuse Doctrine\\DBAL\\Schema\\Schema;\nuse Doctrine\\Migrations\\AbstractMigration;\n\nfinal class Version20261201120000 extends AbstractMigration\n{\n    public function up(Schema $schema): void\n    {\n        $this->addSql('CREATE TABLE reporting_subscription_label (id INT NOT NULL, PRIMARY KEY(id))');\n    }\n\n    public function down(Schema $schema): void\n    {\n    }\n}",
+            "good": "namespace DoctrineMigrations;\n\nuse Doctrine\\DBAL\\Schema\\Schema;\nuse Doctrine\\Migrations\\AbstractMigration;\n\nfinal class Version20261201120000 extends AbstractMigration\n{\n    public function up(Schema $schema): void\n    {\n        $this->addSql('CREATE TABLE reporting_subscription_label (id INT NOT NULL, PRIMARY KEY(id))');\n    }\n\n    public function down(Schema $schema): void\n    {\n        $this->addSql('DROP TABLE reporting_subscription_label');\n    }\n}\n\n// Or, for a migration that cannot be reversed:\nfinal class Version20261202090000 extends AbstractMigration\n{\n    public function up(Schema $schema): void\n    {\n        $this->addSql('UPDATE reporting_subscription_label SET name = lower(name)');\n    }\n\n    public function down(Schema $schema): void\n    {\n        $this->throwIrreversibleMigrationException('Merged rows cannot be split back.');\n    }\n}"
           },
           "provenance": [
             {

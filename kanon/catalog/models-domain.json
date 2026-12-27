@@ -108,6 +108,10 @@
           "applies_to": [
             "relationship methods"
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Customer extends Model\n{\n    public function invoices()\n    {\n        return $this->hasMany(Invoice::class);\n    }\n}",
+            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\HasMany;\n\nfinal class Customer extends Model\n{\n    public function invoices(): HasMany\n    {\n        return $this->hasMany(Invoice::class);\n    }\n}"
+          },
           "detect": {
             "signals": [
               ": HasMany",
@@ -117,8 +121,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Report a relationship method on an Eloquent model that has no native return type.",
-              "status": "draft"
+              "coverage": "Reports a public method of an Eloquent model that has no native return type and returns a relation, as PHPStan types the returned expression. A PHPDoc `@return` does not count as a return type.",
+              "status": "verified"
             }
           ],
           "status": "active"
@@ -368,6 +372,10 @@
             "model observers",
             "model events"
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Subscription;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Subscription extends Model\n{\n    protected static function booted(): void\n    {\n        static::updating(function (Subscription $subscription): void {\n            $subscription->renewed_at = now();\n            $subscription->save();\n        });\n    }\n}\n\nfinal class SubscriptionObserver\n{\n    public function saved(Subscription $subscription): void\n    {\n        $subscription->status = 'active';\n        $subscription->save();\n    }\n}",
+            "good": "namespace App\\Billing\\Subscription;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Subscription extends Model\n{\n    protected static function booted(): void\n    {\n        static::updating(function (Subscription $subscription): void {\n            $subscription->renewed_at = now();\n        });\n    }\n}\n\nfinal class SubscriptionObserver\n{\n    public function saving(Subscription $subscription): void\n    {\n        $subscription->status = 'active';\n    }\n}"
+          },
           "detect": {
             "signals": [
               "save()",
@@ -378,8 +386,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: report a `save()` call on the triggering model inside an observer or a model-event callback.",
-              "status": "draft"
+              "coverage": "Reports `save()` on the model parameter in a public method of a class named `*Observer` that is named after a model event, and in the closure of `Model::saving()` or another model event on a model class. `update()`, `push()` and `saveQuietly()` are not reported, and neither is a model that is assigned to another variable or a parameter that the method assigns.",
+              "status": "verified"
             }
           ],
           "sources": [

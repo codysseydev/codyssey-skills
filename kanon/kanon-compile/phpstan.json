@@ -226,7 +226,16 @@
       ]
     },
     "AUTH-006": {
-      "draft": "Needs a custom PHPStan rule. It inspects whether a middleware argument is a string literal."
+      "rules": [
+        {
+          "rule": "MiddlewareLiteralRule",
+          "prefix": "abilities:"
+        },
+        {
+          "rule": "MiddlewareLiteralRule",
+          "prefix": "ability:"
+        }
+      ]
     },
     "FIL-010": {
       "draft": "Needs a custom PHPStan rule. It checks the declared type of a method's first parameter."
@@ -235,7 +244,15 @@
       "draft": "Needs a custom PHPStan rule. A call ban scopes to a class, not to the getStats() method, and model calls are not resolvable without Larastan."
     },
     "FIL-012": {
-      "draft": "Needs a custom PHPStan rule. It reads the default value of a property declaration."
+      "rules": [
+        {
+          "rule": "DefaultPropertyRule",
+          "class": "Filament\\Widgets\\Widget",
+          "property": "pollingInterval",
+          "method": "getPollingInterval",
+          "vendorNamespace": "Filament\\"
+        }
+      ]
     },
     "FIL-014": {
       "draft": "Needs a custom PHPStan rule. A ban on TextInput::numeric() cannot tell an id field from another one."
@@ -267,7 +284,16 @@
       }
     },
     "HTTP-015": {
-      "draft": "Needs a custom PHPStan rule. It follows validated() into create() or update()."
+      "rules": [
+        {
+          "rule": "ValidatedIntoWriteRule",
+          "method": "create"
+        },
+        {
+          "rule": "ValidatedIntoWriteRule",
+          "method": "update"
+        }
+      ]
     },
     "HTTP-018": {
       "rules": [
@@ -331,13 +357,30 @@
       ]
     },
     "MD-004": {
-      "draft": "Needs a custom PHPStan rule. Core missingType.return flags every method, not only relationship methods."
+      "rules": [
+        {
+          "rule": "RelationReturnTypeRule",
+          "class": "Illuminate\\Database\\Eloquent\\Model",
+          "relation": "Illuminate\\Database\\Eloquent\\Relations\\Relation"
+        }
+      ]
     },
     "MD-005": {
       "draft": "Needs larastan, which this PR does not pin: PHPStan does not read the @use HasFactory generic without it."
     },
     "MD-008": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ObserverSaveRule",
+          "classes": [
+            "*Observer"
+          ]
+        },
+        {
+          "rule": "ModelEventSaveRule",
+          "class": "Illuminate\\Database\\Eloquent\\Model"
+        }
+      ]
     },
     "MD-009": {
       "draft": "Needs a custom PHPStan rule."
@@ -468,7 +511,14 @@
       ]
     },
     "PERS-001": {
-      "draft": "Needs a custom PHPStan rule. It reads the body of a migration's down() method."
+      "rules": [
+        {
+          "rule": "EmptyMethodRule",
+          "class": "Illuminate\\Database\\Migrations\\Migration",
+          "method": "down",
+          "commentCounts": true
+        }
+      ]
     },
     "PERS-004": {
       "draft": "Needs a custom PHPStan rule. It needs the table a ->foreign() call references and who owns it."
@@ -486,7 +536,13 @@
       }
     },
     "PERS-009": {
-      "draft": "Needs a custom PHPStan rule. It reads a property declaration and the provider's discovery setting."
+      "rules": [
+        {
+          "rule": "ForbiddenPropertyRule",
+          "class": "Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider",
+          "property": "listen"
+        }
+      ]
     },
     "PHP-001": {
       "disallowed": {
@@ -853,10 +909,30 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-078": {
-      "draft": "Needs a custom PHPStan rule."
+      "imports": {
+        "AsEntityListener": "Symfony\\Bridge\\Doctrine\\Attribute\\AsEntityListener",
+        "Events": "Doctrine\\ORM\\Events",
+        "PostUpdateEventArgs": "Doctrine\\ORM\\Event\\PostUpdateEventArgs"
+      },
+      "rules": [
+        {
+          "rule": "FlushInCallbackRule",
+          "demand": "lifecycle"
+        },
+        {
+          "rule": "FlushInCallbackRule",
+          "demand": "listener"
+        }
+      ]
     },
     "SYM-080": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "EmptyMethodRule",
+          "class": "Doctrine\\Migrations\\AbstractMigration",
+          "method": "down"
+        }
+      ]
     },
     "SYM-086": {
       "draft": "Needs a custom PHPStan rule: the coverage names a request body source, which a call ban cannot see."

@@ -8,7 +8,11 @@
 // Doctrine\DBAL Connection   SYM-027 (beginTransaction, commit).
 // Doctrine\ORM\EntityRepository, Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository   SYM-059 (find), SYM-096 (findAll).
 // Doctrine\ORM\Mapping OneToMany, ManyToOne, OneToOne, ManyToMany   SYM-098 (fetch: 'EAGER').
-// Doctrine\Persistence ObjectManager   SYM-027 (flush), SYM-111 (persist).
+// Doctrine\Persistence ObjectManager   SYM-027 (flush), SYM-078 (flush), SYM-111 (persist).
+// Doctrine\Persistence\Event LifecycleEventArgs, Doctrine\ORM\Event PostPersistEventArgs, PostUpdateEventArgs   SYM-078 (getObjectManager).
+// Symfony\Bridge\Doctrine\Attribute AsEntityListener, Doctrine\ORM\Mapping PrePersist, PostUpdate   SYM-078 (the attribute names the
+//   examples carry; PHPStan only reads the attributes of a class it can resolve).
+// Doctrine\Migrations AbstractMigration   SYM-080 (down).
 // Doctrine\Persistence ObjectManager, ObjectRepository and Doctrine\Common\Collections\Selectable are the real parents.
 
 namespace Doctrine\Common\Collections {
@@ -270,4 +274,73 @@ namespace Doctrine\ORM\Mapping {
             public readonly string|null $indexBy = null,
         ) {}
     }
+}
+
+namespace Doctrine\DBAL\Schema {
+    class Schema {}
+}
+
+namespace Doctrine\Migrations {
+    abstract class AbstractMigration
+    {
+        abstract public function up(\Doctrine\DBAL\Schema\Schema $schema): void;
+
+        public function down(\Doctrine\DBAL\Schema\Schema $schema): void {}
+
+        protected function addSql(string $sql, array $params = [], array $types = []): void {}
+
+        protected function throwIrreversibleMigrationException(string|null $message = null): void {}
+    }
+}
+
+namespace Doctrine\Common {
+    class EventArgs {}
+}
+
+namespace Doctrine\Persistence\Event {
+    /**
+     * @template-covariant TObjectManager of \Doctrine\Persistence\ObjectManager
+     */
+    class LifecycleEventArgs extends \Doctrine\Common\EventArgs
+    {
+        /** @phpstan-param TObjectManager $objectManager */
+        public function __construct(private readonly object $object, private readonly \Doctrine\Persistence\ObjectManager $objectManager) {}
+
+        public function getObject(): object {}
+
+        /** @phpstan-return TObjectManager */
+        public function getObjectManager(): \Doctrine\Persistence\ObjectManager {}
+    }
+}
+
+namespace Doctrine\ORM\Event {
+    /** @extends \Doctrine\Persistence\Event\LifecycleEventArgs<\Doctrine\ORM\EntityManagerInterface> */
+    final class PostPersistEventArgs extends \Doctrine\Persistence\Event\LifecycleEventArgs {}
+
+    /** @extends \Doctrine\Persistence\Event\LifecycleEventArgs<\Doctrine\ORM\EntityManagerInterface> */
+    final class PostUpdateEventArgs extends \Doctrine\Persistence\Event\LifecycleEventArgs {}
+}
+
+namespace Symfony\Bridge\Doctrine\Attribute {
+    #[\Attribute(\Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
+    class AsEntityListener
+    {
+        public function __construct(
+            public ?string $event = null,
+            public ?string $method = null,
+            public ?bool $lazy = null,
+            public ?string $entityManager = null,
+            public ?string $entity = null,
+            public ?int $priority = null,
+            public ?string $connection = null,
+        ) {}
+    }
+}
+
+namespace Doctrine\ORM\Mapping {
+    #[\Attribute(\Attribute::TARGET_METHOD)]
+    final class PrePersist implements MappingAttribute {}
+
+    #[\Attribute(\Attribute::TARGET_METHOD)]
+    final class PostUpdate implements MappingAttribute {}
 }
