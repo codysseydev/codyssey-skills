@@ -33,6 +33,7 @@ let APP_ROUTER = null;
 // The marker of kanon-pr-audit and the places where it does not count, one definition for both audits.
 let isGenerated = null;
 let alwaysAudited = null;
+let skipReason = null;
 
 // ---- scope -----------------------------------------------------------------------------
 // For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
@@ -514,7 +515,7 @@ export function plan(args) {
     hotspot_count: hotspots.size,
     deep_count: files.filter((f) => f.decision === 'deep').length,
     in_scope_count: tree.length,
-    generated: generated.map((f) => ({ path: f.path, commits: counts.get(f.path) ?? 0 })),
+    generated: generated.map((f) => ({ path: f.path, commits: counts.get(f.path) ?? 0, ...(skipReason(f.path) === null ? {} : { reason: skipReason(f.path) }) })),
     marked_not_skipped: marked.filter((f) => !generated.includes(f)).map((f) => f.path),
     shallow,
     dirty,
@@ -585,7 +586,7 @@ export function renderCoverage(coverage) {
     out.push('', `### Generated, skipped (${generated.length})`, '');
     if (generated.length === 0) out.push('None.');
     else out.push('The comments at the top of these files say that a tool writes them, so no auditor read them and they are not in the counts above. Nothing else confirms it: a hand-written file with such a comment is skipped too, so check the names.', '');
-    for (const f of generated) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')})`);
+    for (const f of generated) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')})${f.reason === undefined ? '' : `: ${f.reason}`}`);
   }
 
   const kept = coverage.marked_not_skipped ?? [];
@@ -672,7 +673,7 @@ export async function main(argv) {
       return 1;
     }
     APP_ROUTER = await import(urls[0].href);
-    ({ isGenerated, alwaysAudited } = await import(urls[1].href));
+    ({ isGenerated, alwaysAudited, skipReason } = await import(urls[1].href));
     if (alwaysAudited === undefined) {
       console.error('hotspots.mjs: the kanon-pr-audit skill is too old: its scripts/changes.mjs has no alwaysAudited. Install the current kanon-pr-audit next to kanon-codebase-audit');
       return 1;

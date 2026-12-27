@@ -7,6 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { PLANTED, REFERENCE } from '../../kanon-pr-audit/scripts/fixtures/symfony-reference/planted.mjs';
 import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1802,19 +1803,24 @@ test('a marker takes no file out of the plan in a place that is always audited, 
     + Object.keys(kept).map((file) => `\`${file}\` (${{ deep: 'deep read', none: 'no read' }[entry(coverage, file).decision]})`).join(', ') + '.');
 });
 
-test('config/reference.php is skipped and named with the comment of Symfony first, and stays in the plan otherwise', () => {
-  const symfony = '// This file is auto-generated and is for apps only. Bundles SHOULD NOT rely on its content.\n';
+test('config/reference.php is skipped and named with the reason as Symfony writes it, and stays in the plan with anything planted', () => {
+  const dir = initRepo();
+  commit(dir, { 'src/A.php': php('$x = 1;') }, '2025-01-01T12:00:00Z');
   const planned = (text) => {
-    const dir = initRepo();
-    commit(dir, { 'src/A.php': php('$x = 1;'), 'config/reference.php': text }, '2025-01-01T12:00:00Z');
-    const { coverage, out } = plan(dir, [], { framework: 'symfony' });
-    return [coverage.generated.map((f) => f.path), coverage.marked_not_skipped, entry(coverage, 'config/reference.php') !== undefined, /^- `config\/reference\.php` \(1 commit\)$/m.test(generatedSection(reportOf(out)))];
+    commit(dir, { 'config/reference.php': text }, '2025-01-02T12:00:00Z');
+    return plan(dir, [], { framework: 'symfony' });
   };
-  const file = 'config/reference.php';
-  assert.deepEqual(planned(`<?php\n\n${symfony}\nfinal class App {}\n`), [[file], [], false, true]);
-  assert.deepEqual(planned(`<?php\n\n// By hand.\n${symfony}\nfinal class App {}\n`), [[], [file], true, false]);
-  assert.deepEqual(planned('<?php\n\n// @generated\nfinal class App {}\n'), [[], [file], true, false]);
-  assert.deepEqual(planned(`<?php\n\nfinal class App {}\n${symfony}`), [[], [], true, false]);
+  const real = planned(REFERENCE);
+  assert.equal(entry(real.coverage, 'config/reference.php'), undefined);
+  assert.deepEqual(real.coverage.marked_not_skipped, []);
+  assert.match(generatedSection(reportOf(real.out)), /^- `config\/reference\.php` \(1 commit\): Symfony's generated reference, code part unchanged$/m);
+  for (const [name, text] of Object.entries(PLANTED)) {
+    const { coverage } = planned(text);
+    assert.deepEqual(coverage.generated, [], name);
+    assert.ok(entry(coverage, 'config/reference.php') !== undefined, name);
+  }
+  const { out } = planned(PLANTED['a statement at the end']);
+  assert.match(keptLine(reportOf(out)), /`config\/reference\.php` \(/);
 });
 
 test('the line about such files does not say that an auditor read a file that none read', () => {

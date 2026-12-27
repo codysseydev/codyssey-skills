@@ -62,14 +62,66 @@ export const ALWAYS_AUDITED = [
   /^(?:src\/)?(?:middleware|proxy)\.[^/]+$/, // Next.js
   /^wrangler\.(?:jsonc?|toml)$/, // Wrangler reads each of the three
 ];
-// The one exception: Symfony writes this long file itself, whenever the configuration of a bundle changes. It has to
-// start with the comment of Symfony (PhpConfigReferenceDumpPass.php).
-const SYMFONY_REFERENCE = /^<\?php\s+\/\/ This file is auto-generated and is for apps only\. Bundles SHOULD NOT rely on its content\.\r?\n/;
+// The one exception: Symfony writes this long file itself (PhpConfigReferenceDumpPass.php, one text in the branches 7.4 to 8.2). Its
+// comment can be copied, so the whole file has to be this text, byte for byte, with any docblock at each `/** */`.
+const SYMFONY_REFERENCE = String.raw`<?php
+
+// This file is auto-generated and is for apps only. Bundles SHOULD NOT rely on its content.
+
+namespace Symfony\Component\DependencyInjection\Loader\Configurator;
+
+use Symfony\Component\Config\Loader\ParamConfigurator as Param;
+
+/** */
+final class App
+{
+    /** */
+    public static function config(array $config): array
+    {
+        /** @var ConfigType $config */
+        $config = AppReference::config($config);
+
+        return $config;
+    }
+}
+
+namespace Symfony\Component\Routing\Loader\Configurator;
+
+/** */
+final class Routes
+{
+    /** */
+    public static function config(array $config): array
+    {
+        return $config;
+    }
+}
+`.split('/** */');
+
+function isSymfonyReference(text) {
+  let at = 0;
+  for (const [i, code] of SYMFONY_REFERENCE.entries()) {
+    if (i > 0) {
+      // As PHP reads it: a comment ends at the first `*/` behind its `/*`, so `/**/` is a whole one.
+      const end = text.startsWith('/*', at) ? text.indexOf('*/', at + 2) : -1;
+      if (end === -1) return false;
+      at = end + 2;
+    }
+    if (!text.startsWith(code, at)) return false;
+    at += code.length;
+  }
+  return at === text.length;
+}
+
+const SYMFONY_REFERENCE_FILE = 'config/reference.php';
 
 export function alwaysAudited(file, text) {
-  if (file === 'config/reference.php' && SYMFONY_REFERENCE.test(text)) return false;
+  if (file === SYMFONY_REFERENCE_FILE && isSymfonyReference(text)) return false;
   return ALWAYS_AUDITED.some((place) => place.test(file));
 }
+
+// Why a skipped file was skipped, when it is not only for its marker.
+export const skipReason = (file) => (file === SYMFONY_REFERENCE_FILE ? "Symfony's generated reference, code part unchanged" : null);
 
 // 'before': the file had its marker where the diff starts. 'now': this change brought it. 'ignored': the file had it, in
 // a place where it does not count. null: no marker. Only a file marked 'before' is left out.
@@ -85,7 +137,7 @@ export function markedSince(file, read, readBase) {
 export function generatedNotes(before, now, ignored, kept) {
   const spans = (files) => files.map(nameSpan).join(', ');
   return [
-    ...(before.length > 0 ? [`Generated, skipped: ${spans(before)}`] : []),
+    ...(before.length > 0 ? [`Generated, skipped: ${before.map((file) => `${nameSpan(file)}${skipReason(file) === null ? '' : ` (${skipReason(file)})`}`).join(', ')}`] : []),
     ...(now.length > 0 ? [`Marked as generated in this change, so ${kept}: ${spans(now)}`] : []),
     ...(ignored.length > 0 ? [`Marked as generated, in a place where the comment does not count, so ${kept}: ${spans(ignored)}`] : []),
   ];

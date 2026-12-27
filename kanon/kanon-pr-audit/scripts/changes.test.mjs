@@ -7,6 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { alwaysAudited, isGenerated } from './changes.mjs';
+import { PLANTED, REFERENCE } from './fixtures/symfony-reference/planted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'changes.mjs');
@@ -151,35 +152,34 @@ test('the places where a marker does not count, at the root of the repository on
   for (const file of others) assert.equal(alwaysAudited(file, '// @generated\n'), false, file);
 });
 
-const REFERENCE = MARKED['Symfony, config/reference.php (PhpConfigReferenceDumpPass.php)'];
-
-test('config/reference.php: only that path, and only with the comment of Symfony first', () => {
+test('config/reference.php: only that path, and only as Symfony writes it', () => {
   assert.equal(alwaysAudited('config/reference.php', REFERENCE), false);
-  assert.equal(alwaysAudited('config/reference.php', REFERENCE.replaceAll('\n', '\r\n')), false, 'CRLF');
   for (const file of ['config/services.php', 'config/packages/reference.php', 'config/reference.php.php', 'config/reference_php', 'routes/reference.php']) assert.equal(alwaysAudited(file, REFERENCE), true, file);
-  const other = {
-    'another marker': '<?php\n// @generated\n',
-    'the comment after another one': REFERENCE.replace('// This', '// Reviewed by hand.\n// This'),
-    'the comment after code': REFERENCE.replace('// This', 'require "x.php";\n// This'),
-    'text before the opening tag': `x${REFERENCE}`,
-    'half of the comment': REFERENCE.replace(' Bundles SHOULD NOT rely on its content.', ''),
-    'more on the line': REFERENCE.replace('its content.', 'its content. Edited by hand.'),
-    'no comment': '<?php\nreturn [];\n',
-  };
-  for (const [name, text] of Object.entries(other)) assert.equal(alwaysAudited('config/reference.php', text), true, name);
+  for (const [name, text] of Object.entries(PLANTED)) assert.equal(alwaysAudited('config/reference.php', text), true, name);
+  // Inside a docblock everything up to the first end is a comment for PHP.
+  const talk = REFERENCE.replace(' * This class provides', () => " * ?> <?php #[A] '/*' \"/**\" // <<<A \u200b\r\n * This class provides");
+  assert.notEqual(talk, REFERENCE);
+  assert.equal(alwaysAudited('config/reference.php', talk), false);
 });
 
-test('config/reference.php in a change: skipped when it had the comment of Symfony before and after, audited otherwise', () => {
-  const later = REFERENCE.replace('// This', '// Reviewed by hand.\n// This');
+test('config/reference.php in a change: skipped and named with the reason, and audited when its code was or is another', () => {
+  const repo = repoWith({ 'a.txt': '0\n' });
+  let runs = 0;
   const run = (before, after) => {
-    const repo = repoWith({ 'config/reference.php': before });
-    commit(repo.dir, { 'config/reference.php': `${after}// more\n` });
-    return generatedIn(repo).split('\n')[0];
+    const base = commit(repo.dir, { 'a.txt': `${(runs += 1)}\n`, 'config/reference.php': before });
+    commit(repo.dir, { 'config/reference.php': after });
+    return generatedIn(repo, ['--head', 'HEAD'], base);
   };
-  const ignored = 'Marked as generated, in a place where the comment does not count, so not left out for it: `config/reference.php`';
-  assert.equal(run(REFERENCE, REFERENCE), 'Generated, skipped: `config/reference.php`');
-  assert.equal(run(marker.php, REFERENCE), ignored);
-  assert.equal(run(REFERENCE, later), ignored);
+  const newer = REFERENCE.replace(' * This class provides', ' * This class still provides');
+  const reason = "Symfony's generated reference, code part unchanged";
+  assert.deepEqual(run(REFERENCE, newer).split('\n').slice(0, 2), [`Generated, skipped: \`config/reference.php\` (${reason})`, "Pathspecs that leave the skipped files out: ':(exclude,top,literal)config/reference.php'"]);
+  const ignored = /^Marked as generated, in a place where the comment does not count, so not left out for it: `config\/reference\.php`$/m;
+  for (const name of ['a statement at the end', 'a line comment ended by a closing tag', 'the shortest comment, then code, then another end', 'only the comment of Symfony']) {
+    for (const out of [run(REFERENCE, PLANTED[name]), run(PLANTED[name], REFERENCE)]) {
+      assert.match(out, ignored, name);
+      assert.doesNotMatch(out, /Generated, skipped|Pathspecs/, name);
+    }
+  }
   assert.match(run('<?php\n', REFERENCE), /^Marked as generated in this change, so not left out for it: /);
 });
 
