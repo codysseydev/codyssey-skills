@@ -181,6 +181,11 @@ const isGenerated = (text) => {
   return /@generated\b/.test(head) || (/\bgenerated\b/i.test(head) && /\bdo not (?:edit|modify|change)\b/i.test(head));
 };
 
+// Not shown to an auditor, and named in a note: an image, a font, an archive and the like that holds a NUL byte. The
+// byte alone is not enough: a change could add one to hide the lines of any other file.
+const BINARY_NAME = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|br|zst|mp[34]|webm|ogg|wav|mov|wasm)$/i;
+const isBinary = (file, text) => BINARY_NAME.test(file) && text.includes('\0');
+
 const NOT_AUDITED = {
   nextjs: 'Next.js: only an app at the repository root is audited',
   'next-and-nest': 'lists both `next` and `@nestjs/core`: ask the user which pack applies',
@@ -289,6 +294,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const audited = covered.filter((p) => whyNot(p) === null);
   const nextRun = besideNext ? (touched.get('.') ?? []) : [];
   const notAudited = covered.filter((p) => whyNot(p) !== null && !(p.dir === '.' && besideNext)).map((p) => ({ dir: p.dir, kind: p.kind, why: whyNot(p), files: touched.get(p.dir) }));
+  const binary = [...new Set(Object.values(families).flat())].filter((file) => isBinary(file, read(file))).sort();
   const idle = audited.some((p) => p.kind === 'node') ? NODE_FAMILIES.filter((family) => families[family].length === 0) : [];
   for (const family of Object.keys(families)) if (families[family].length === 0) delete families[family];
   const isRun = Object.keys(families).length > 0
@@ -309,6 +315,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   if (generated.length > 0) notes.push(`Generated, skipped: ${spans(generated)}`);
   if (newlyMarked.length > 0) notes.push(`Marked as generated in this change, so audited all the same: ${spans(newlyMarked)}`);
   if (links.length > 0) notes.push(`Symbolic links, skipped: ${spans(links)}`);
+  if (binary.length > 0) notes.push(`Binary files, not shown to the auditors: ${spans(binary)}`);
   if (submodules.length > 0) notes.push(`Submodules, not looked into: ${spans(submodules)}`);
   if (notText.length > 0) notes.push(`File names that are not UTF-8, not audited: ${spans(notText)}`);
   if (ignored > 0) notes.push(`Under node_modules/ or .claude/worktrees/, or a *.tsbuildinfo file, skipped: ${count(ignored)}`);
@@ -317,7 +324,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
   if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${spans(flat.map((p) => p.dir))}`);
   if (idle.length > 0) notes.push(`Applicable, not audited (no files routed): ${list(idle)}`);
-  return { run: isRun, next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, notes: notes.map(proseText) };
+  return { run: isRun, next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(proseText) };
 }
 
 // ---- prompts -------------------------------------------------------------------------------
@@ -380,10 +387,6 @@ function shellWord(text) {
 const SAFE_GIT = [...Object.entries(GIT_ENV).map(([key, value]) => `${key}=${value}`), 'git', ...GIT_OPTIONS].join(' ');
 const NO_PROGRAMS = ['--no-ext-diff', '--no-textconv'];
 const DIFF_OPTIONS = [...NO_PROGRAMS, '--submodule=short', '--ignore-submodules=dirty'];
-
-// A file with a NUL byte is binary, for example an image. One of these stays text: a change must not hide its code that way.
-const TEXT_FILE = globToRegExp(CODE.replace('}', ',json,yaml,yml,sql,md}'));
-const isBinary = (file, text) => !TEXT_FILE.test(file) && text.includes('\0');
 
 // The commands that show a file, ready to paste: a pull request chooses its file names, so none is left for the auditor to quote.
 function commandsFor(file, { base, head, untracked, binary }) {
@@ -567,7 +570,7 @@ function run(argv) {
   mkdirSync(prompts, { recursive: true });
   for (const family of FRAMEWORK_FAMILIES.node) rmSync(path.join(prompts, `${family}.md`), { force: true });
   const dirs = new Set(plan.packages.map((p) => p.dir));
-  const binary = new Set([...new Set(Object.values(plan.families).flat())].filter((file) => isBinary(file, read(file))));
+  const binary = new Set(plan.binary);
   for (const [family, files] of Object.entries(plan.families)) {
     const owners = new Set(files.map((file) => ownerOf(file, dirs)));
     const packages = plan.packages.filter((p) => owners.has(p.dir));

@@ -34,7 +34,8 @@ Rules of engagement:
   <base>...<head> -- '<file>'` to see which lines changed; the orchestrator gives you
   the shas. The options keep git from running programs that the repository
   configures, take the file name as it is written, and show the lines of a file that
-  git would only call binary. Leave out `--text` for an image.
+  git would only call binary. Leave out `--text` only for a file whose extension says
+  that it is an image, a font, an archive, audio or video.
 - Run git only from the repository root: a folder of the change can itself hold git
   files with settings that start programs.
 - Put every path you write into a shell command in single quotes, and write a single

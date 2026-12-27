@@ -738,17 +738,26 @@ test('scope: what the ignored paths leave out is counted, and a name that is not
   assert.ok(plan.notes.includes('File names that are not UTF-8, not audited: `src/b\uFFFD.ts`'), plan.notes.join('\n'));
 });
 
-test('prompt: an image is named and not printed; a text file of any other kind keeps its commands', () => {
+test('prompt: an image is named and not printed; a NUL byte or an attribute hides no other file', () => {
   const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
-  commit(repo.dir, { 'src/logo.png': 'PNG\0raw bytes\n', 'src/schema.prisma': 'model A {}\n', '.gitattributes': '*.prisma -diff\n' });
+  const others = ['src/schema.prisma', 'src/other.prisma', '.npmrc', '.env.example', 'src/run', 'src/seed.sh', 'src/a.toml', 'src/renamed.png'];
+  commit(repo.dir, { 'src/logo.png': 'PNG\0raw bytes\n', 'src/hidden.png': 'export const a = 1;\0\n', ...Object.fromEntries(others.map((file) => [file, 'shown = 1\0\n'])), 'src/other.prisma': 'shown = 1\n', 'src/renamed.png': 'shown = 1\n', '.gitattributes': '*.prisma -diff\n' });
   const { plan, prompt } = planOf(repo);
+  assert.ok(plan.notes.includes('Binary files, not shown to the auditors: `src/hidden.png`, `src/logo.png`'), plan.notes.join('\n'));
   const family = familiesOf(plan, 'src/logo.png')[0];
   assert.ok(family !== undefined);
   const text = prompt(family);
   assert.match(text, /^- `src\/logo\.png` \(binary, not shown\)$/m);
-  assert.doesNotMatch(text.split('\n```sh\n')[1].split('\n```\n')[0], /logo\.png/);
-  const line = text.split('\n').find((l) => l.startsWith(DIFF) && l.endsWith(" 'src/schema.prisma'"));
-  assert.match(spawnSync('bash', ['-c', line], { cwd: repo.dir, encoding: 'utf8' }).stdout, /^\+model A/m);
+  assert.doesNotMatch(text.split('\n```sh\n')[1].split('\n```\n')[0], /(?:logo|hidden)\.png/);
+  for (const file of others) {
+    const routed = familiesOf(plan, file);
+    assert.ok(routed.length > 0, file);
+    for (const name of routed) {
+      const line = prompt(name).split('\n').find((l) => l.startsWith(DIFF) && l.endsWith(` '${file}'`));
+      assert.ok(line !== undefined, `${name}: ${file}`);
+      assert.match(spawnSync('bash', ['-c', line], { cwd: repo.dir, encoding: 'utf8' }).stdout, /^\+shown = 1/m, file);
+    }
+  }
 });
 
 test('scope: a change cannot take its own file out of the audit with a generated marker', () => {
