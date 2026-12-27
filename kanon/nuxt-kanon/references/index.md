@@ -93,14 +93,14 @@ What a Nuxt app needs where a lower layer reads differently. Each row is a `cand
 
 | # | lower layer | what it says | what a Nuxt app has | settled by | status |
 |---|---|---|---|---|---|
-| a | TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. The generated files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`. They do not set `noFallthroughCasesInSwitch`, `noImplicitReturns`, `noUncheckedSideEffectImports` or `noUnusedParameters`. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | #398 | candidate |
+| a | TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. The files for `app/`, `shared/` and the config files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`, and leave out the other four flags. The file for `server/` turns on `noUncheckedIndexedAccess` only, because Nitro 2 writes it, so five of the six flags are missing there. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | #398 | candidate |
 | b | the `vue-kanon` rules that will name `import { ref } from 'vue'` (none is written yet) | a file imports what it uses from `vue` | framework APIs are auto-imported (owner decision 2026-12-18) | the Overrides table in `SKILL.md`, #395 | candidate |
-| c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. A pin that only an isolated package holds is not found there. | #398 | candidate |
+| c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. With the pins only in an isolated package it exits 1. Recommended for #398, not decided by the owner: pin `vue-tsc` and `typescript` 6.0.3 exactly in the `package.json` of the Nuxt app, and use `tsc` 7 only in `.ts`-only packages. | #398 | candidate |
 
 Sources, read on 2026-12-27 and not checked on a generated project:
 
-- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, and https://nuxt.com/docs/4.x/directory-structure/tsconfig. In that file, `noUncheckedSideEffectImports` set in `typescript.tsConfig` reaches the app config only; the other three need it in their own option (`nodeTsConfig`, `sharedTsConfig`, `serverTsConfig`).
-- Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`.
+- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27. A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and the other two need it in `sharedTsConfig` and `nodeTsConfig`.
+- Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`, and runs of `nuxt typecheck` in a Nuxt 4.7.1 app on 2026-12-27.
 
 ## Upstream statements a rule could contradict
 

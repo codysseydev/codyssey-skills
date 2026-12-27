@@ -161,5 +161,8 @@ values are listed there.
   import `nuxt/server`. The auto-imported functions of the same names are the ones of h3,
   the HTTP library under Nitro 2, and they behave differently in places, so the Nuxt docs
   advise the explicit import
-  (https://nuxt.com/docs/4.x/guide/going-further/server-imports, read 2026-12-27). That
-  goes against "framework APIs are auto-imported" above. #397 writes the rule.
+  (https://nuxt.com/docs/4.x/guide/going-further/server-imports, read 2026-12-27). Mixing
+  the two fails at runtime: a `nuxt/server` helper such as `readValidatedBody` inside an
+  auto-imported `defineEventHandler` answers with a 500 and the code `NUXT_E8012`
+  (https://nuxt.com/docs/4.x/getting-started/upgrade, read 2026-12-27). The explicit
+  import goes against "framework APIs are auto-imported" above. #397 writes the rule.
