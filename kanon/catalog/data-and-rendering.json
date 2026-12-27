@@ -746,7 +746,7 @@
           "scope": "nextjs",
           "keyword": "MUST",
           "title": "Every async flow handles loading, success and error, and shows each.",
-          "rule": "No silent failures: no empty `catch`, no swallowed rejection. A `catch` that holds only a comment is allowed when the comment says why the failure is safe to ignore. A mutation failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError` render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for rendering each state.",
+          "rule": "No silent failures: no empty `catch`, no swallowed rejection. A `catch` around one operation that holds only a comment is allowed when the comment says why the failure is safe to ignore (PHP-056 says what is not a reason). A mutation failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError` render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for rendering each state.",
           "why": "an empty `catch` hides the failure from everyone, and a failed fetch with no data shows the skeleton forever when the error is not decided first.",
           "from": "D31",
           "sources": [

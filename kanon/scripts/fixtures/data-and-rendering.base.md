@@ -464,8 +464,8 @@ implementation.
 ## Loading, success and error
 
 - **DATA-049. Every async flow handles loading, success and error, and shows each.** No
-  silent failures: no empty `catch`, no swallowed rejection. A `catch` that holds only a
-  comment is allowed when the comment says why the failure is safe to ignore. A mutation
+  silent failures: no empty `catch`, no swallowed rejection. A `catch` around one operation that holds only a
+  comment is allowed when the comment says why the failure is safe to ignore (PHP-056 says what is not a reason). A mutation
   failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError`
   render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for
   rendering each state.

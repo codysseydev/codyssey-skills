@@ -257,7 +257,7 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Fail loudly, with a named error",
-          "rule": "An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed. **SHOULD**.",
+          "rule": "An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed, with the one exception of PHP-056: a `catch` around one operation whose comment says why the failure is safe to ignore. \"Ignore errors\" is not a reason. **SHOULD**.",
           "items": [
             "An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`."
           ],
@@ -268,7 +268,11 @@
             "Throw a Domain Exception, Not a Framework One https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one"
           ],
           "from": "P9",
-          "status": "active"
+          "status": "active",
+          "examples": {
+            "good": "export function rememberTheme(theme: string): void {\n  try {\n    localStorage.setItem('acme_theme', theme);\n  } catch {\n    // The page works with the default theme, so a browser that blocks storage loses nothing else.\n  }\n}",
+            "bad": "export function rememberTheme(theme: string): void {\n  try {\n    localStorage.setItem('acme_theme', theme);\n  } catch {}\n}\n\nexport async function saveProfile(input: ProfileInput): Promise<void> {\n  try {\n    await api.put('/profile', input);\n    await refreshSession();\n    rememberTheme(input.theme);\n  } catch {\n    // ignore errors\n  }\n}"
+          }
         },
         {
           "id": "DESIGN-013",

@@ -71,7 +71,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Errors and outcomes
 
-- `TSDESIGN-008` **Fail loudly, with a named error** An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed. **SHOULD**.
+- `TSDESIGN-008` **Fail loudly, with a named error** An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed, with the one exception of PHP-056: a `catch` around one operation whose comment says why the failure is safe to ignore. "Ignore errors" is not a reason. **SHOULD**.
   - An outcome the user's input causes is the exception: TSDESIGN-009 returns it as a discriminated union from a pure function.
   - Why: a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a repository throws `NotFoundError` when a lookup finds no row, the caller turns that case into a 404 response and rethrows every other error.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
