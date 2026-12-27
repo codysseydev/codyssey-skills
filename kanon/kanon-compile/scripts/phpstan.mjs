@@ -78,12 +78,12 @@ export const RULE_ARGUMENTS = {
   EnumRule: { demand: text },
   OwnMethodRule: { class: text, method: text },
   ForbiddenStaticMethodRule: { method: text },
-  ConstructorOnlyRule: { classes: ['list', true], unlessAttribute: ['string', false] },
-  ParameterTypeRule: { classes: ['list', true], method: text, type: text, unlessAttribute: ['string', false] },
+  ConstructorOnlyRule: { classes: ['list', true], unlessAttribute: ['string', false], unlessRequiredBy: ['string', false] },
+  ParameterTypeRule: { classes: ['list', true], method: text, type: text, unlessAttribute: ['string', false], butNotAttribute: ['string', false] },
   ArrayReturnRule: { classes: ['list', true] },
-  HandlerMethodsRule: { attribute: text, exceptBus: text },
-  HandlerReturnRule: { attribute: text, bus: text, returns: text },
-  RouteNameRule: { attribute: text },
+  HandlerMethodsRule: { attribute: text, exceptBus: text, unlessImplements: ['string', false] },
+  HandlerReturnRule: { attribute: text, bus: text, returns: text, unlessImplements: ['string', false] },
+  RouteNameRule: { attribute: text, demand: text },
 };
 // The section name expandStanEntry gives an item of an entry's `rules`.
 const RULES = 'rules';
@@ -680,6 +680,12 @@ function clashLines(rows) {
 
 // ---- compile -----------------------------------------------------------------------------
 
+// The class name patterns of a rules item that PHPStan would not read as text: neon takes `@name` for a service and
+// `A::B` for a constant, and a class name holds neither.
+const patternLines = (id, { section, item }) => (section !== RULES ? [] : Object.values(item).filter(Array.isArray).flat()
+  .filter((pattern) => /[@:]/.test(pattern))
+  .map((pattern) => `${id}: "${pattern}" is not a class name pattern, it must not hold "@" or ":"`));
+
 // The items of the active entries in the stack whose PHPStan check is verified. An item identical to one already
 // emitted is dropped, and its ID joins the comment of the one that holds it. Items that would replace each other in
 // PHPStan are an error.
@@ -692,6 +698,7 @@ export function compileStan(catalog, stanSpec, params, stack, only, rulesFile = 
   const skipped = [];
   const compiled = new Set();
   const missing = new Map();
+  const unreadable = [];
   let level;
   for (const id of [...catalog.byTool.PHPStan.keys()].sort()) {
     if (only && !only.has(id)) continue;
@@ -711,6 +718,7 @@ export function compileStan(catalog, stanSpec, params, stack, only, rulesFile = 
     if (absent.length > 0) missing.set(id, absent);
     for (const it of items) {
       compiled.add(id);
+      unreadable.push(...patternLines(id, it));
       const key = JSON.stringify([it.section, emittedItem(it, '', '')]);
       const first = emitted.get(key);
       const text = becauseText(id, entry.rule);
@@ -725,6 +733,7 @@ export function compileStan(catalog, stanSpec, params, stack, only, rulesFile = 
       sections.push(row);
     }
   }
+  if (unreadable.length > 0) throw new Error(unreadable.join('\n'));
   const clashes = clashLines(sections);
   if (clashes.length > 0) throw new Error(clashes.join('\n'));
   return {

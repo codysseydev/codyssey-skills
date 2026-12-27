@@ -249,7 +249,8 @@
           ],
           "method": "actions",
           "type": "Illuminate\\Database\\Eloquent\\Model",
-          "unlessAttribute": "Illuminate\\Container\\Attributes\\Authenticated"
+          "unlessAttribute": "Illuminate\\Contracts\\Container\\ContextualAttribute",
+          "butNotAttribute": "Illuminate\\Container\\Attributes\\RouteParameter"
         }
       ]
     },
@@ -387,7 +388,8 @@
           "rule": "ConstructorOnlyRule",
           "classes": [
             "{event_class_names}"
-          ]
+          ],
+          "unlessRequiredBy": "Illuminate\\Contracts\\Broadcasting\\ShouldBroadcast"
         }
       ],
       "proof_params": {
@@ -659,7 +661,8 @@
         {
           "rule": "HandlerMethodsRule",
           "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
-          "exceptBus": "event.bus"
+          "exceptBus": "event.bus",
+          "unlessImplements": "Symfony\\Component\\Messenger\\Handler\\BatchHandlerInterface"
         }
       ]
     },
@@ -669,13 +672,15 @@
           "rule": "HandlerReturnRule",
           "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
           "bus": "query.bus",
-          "returns": "class"
+          "returns": "class",
+          "unlessImplements": "Symfony\\Component\\Messenger\\Handler\\BatchHandlerInterface"
         },
         {
           "rule": "HandlerReturnRule",
           "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
           "bus": "command.bus",
-          "returns": "void"
+          "returns": "void",
+          "unlessImplements": "Symfony\\Component\\Messenger\\Handler\\BatchHandlerInterface"
         }
       ]
     },
@@ -732,7 +737,13 @@
       "rules": [
         {
           "rule": "RouteNameRule",
-          "attribute": "Symfony\\Component\\Routing\\Attribute\\Route"
+          "attribute": "Symfony\\Component\\Routing\\Attribute\\Route",
+          "demand": "named"
+        },
+        {
+          "rule": "RouteNameRule",
+          "attribute": "Symfony\\Component\\Routing\\Attribute\\Route",
+          "demand": "segments"
         }
       ]
     },

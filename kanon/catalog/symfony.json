@@ -776,7 +776,7 @@
             },
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: exactly one public method, named `__invoke`.",
+              "coverage": "Custom rule: exactly one public method, named `__invoke`. Listeners on `event.bus` and classes that implement `BatchHandlerInterface` are left out.",
               "status": "verified"
             }
           ],
@@ -812,7 +812,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Return type of `__invoke` on `query.bus` handlers is a class, not `array`; on `command.bus` handlers it is `void`.",
+              "coverage": "Return type of `__invoke` on `query.bus` handlers is a class, not `array`; on `command.bus` handlers it is `void`. Classes that implement `BatchHandlerInterface` are left out.",
               "status": "verified"
             }
           ],
@@ -1110,7 +1110,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: an event class declares no method besides the constructor.",
+              "coverage": "Custom rule: an event class declares no method besides the constructor. Doctrine entities are left out.",
               "status": "verified"
             },
             {
@@ -1722,7 +1722,7 @@
             }
           ],
           "examples": {
-            "bad": "#[Route('/api/orders', methods: ['POST'])]\nfinal readonly class CreateOrderController {}",
+            "bad": "#[Route('/api/orders', methods: ['POST'])]\nfinal readonly class CreateOrderController {}\n\n#[Route('/api/orders/{id}', name: 'orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController {}",
             "good": "#[Route('/api/orders', name: 'commerce.orders.create', methods: ['POST'])]\nfinal readonly class CreateOrderController {}"
           },
           "provenance": [

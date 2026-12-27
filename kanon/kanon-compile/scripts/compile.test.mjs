@@ -2968,6 +2968,19 @@ test('phpstan: the rule classes are a second file, written and included only whe
   assert.match(readFileSync(out, 'utf8'), /classes:\n +- '\*Event'\n +- '\*Placed'\n/);
 });
 
+test('phpstan: a class name pattern that neon reads as a service or a constant is named and nothing is written', (t) => {
+  const { root, out, classes, compile } = rulesRoot(t);
+  for (const pattern of ['@name', 'Foo::BAR']) {
+    writeFileSync(path.join(root, 'params.json'), JSON.stringify({ events: ['*Event', pattern] }));
+    const run = compile();
+    assert.equal(run.code, 1, run.out);
+    assert.ok(`${run.out}${run.err}`.includes(`X-003: "${pattern}" is not a class name pattern, it must not hold "@" or ":"`), run.out + run.err);
+    assert.equal(existsSync(out) || existsSync(classes), false);
+  }
+  writeFileSync(path.join(root, 'params.json'), JSON.stringify({ events: ['*Event', 'Order?laced', 'App\\*'] }));
+  assert.equal(compile().code, 0);
+});
+
 test('phpstan --check compares the neon and the rule classes', (t) => {
   const { out, classes, compile } = rulesRoot(t);
   const missing = compile('--check');
@@ -3052,6 +3065,8 @@ final class Lookalike { public function getInstance(): self { return $this; } pu
 final class Singleton { public static function GetInstance(): self { return new self; } } // = PHP-002.1
 enum Good: string { case A = 'a'; case B_2 = 'b'; const Lower = 'x'; }
 enum GoodInt: int { case ONE = 1; }
+enum Factor: string { case _2FA = '2fa'; case __ = 'none'; }
+enum LowerFactor: string { case _2fa = '2fa'; } // = MD-017.2
 enum Menum: string { case A = 'a'; }
 enum StatusEnum: string { case OPEN = 'open'; } // = MD-017.3
 enum Status { case OPEN; } // = MD-017.1
@@ -3061,9 +3076,10 @@ namespace App\Other { trait Shared {} } // = MD-012.1
 `,
     'Http.php': String.raw`<?php
 namespace App\Orders;
-use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Container\Attributes\{CurrentUser, RouteParameter};
 use Illuminate\Foundation\Http\FormRequest;
-#[\Attribute] final class RouteParameter { public function __construct(public string $name) {} }
+#[\Attribute] final class CurrentTeam implements \Illuminate\Contracts\Container\ContextualAttribute {}
+#[\Attribute] final class Audited {}
 final class OrderResource {}
 final class OkRequest extends FormRequest { public function authorize(): bool { return true; } }
 final class NoAuthorizeRequest extends FormRequest { public function rules(): array { return []; } } // = AUTH-005.1
@@ -3086,6 +3102,9 @@ final class OrderController {
     /** @return array<string, int> */
     public function documented() { return []; } // = HTTP-018.1
     public function untyped($order) { return $order; }
+    public function team(#[CurrentTeam] Order $order): OrderResource { return new OrderResource(); }
+    public function audited(#[Audited] Order $order): OrderResource { return new OrderResource(); } // = HTTP-004.1
+    public function both(#[CurrentTeam] Order $team, Order $order): OrderResource { return new OrderResource(); } // = HTTP-004.1
     public function all(): iterable { return []; }
 }
 final class OrderPresenter { public function show(Order $order): array { return []; } }
@@ -3098,6 +3117,25 @@ final class Promotes extends Base { public function __construct(private readonly
 final class Declares extends Base { protected array $body = []; }
 final class Takes extends Base { public function __construct(array $body, private readonly int $amount) {} }
 final class NotSaloon { public function __construct(private readonly array $body) {} }
+`,
+    'Broadcasting.php': String.raw`<?php
+namespace Illuminate\Contracts\Broadcasting {
+interface ShouldBroadcast { public function broadcastOn(); }
+interface ShouldBroadcastNow extends ShouldBroadcast {}
+}
+namespace App\Orders\Broadcasts {
+use Illuminate\Contracts\Broadcasting\{ShouldBroadcast, ShouldBroadcastNow};
+final readonly class OrderPlaced implements ShouldBroadcast { public function __construct(public int $id) {} public function broadcastOn(): array { return []; } }
+final readonly class CartPlaced implements ShouldBroadcastNow { public function __construct(public int $id) {} public function broadcastOn(): array { return []; } }
+final readonly class SilentPlaced { public function __construct(public int $id) {} public function broadcastOn(): array { return []; } } // = MD-023.1
+final readonly class CustomPlaced implements ShouldBroadcast {
+    public function __construct(public int $id) {}
+    public function broadcastOn(): array { return []; }
+    public function broadcastAs(): string { return 'order.placed'; } // = MD-023.1
+    public function broadcastWith(): array { return ['id' => $this->id]; } // = MD-023.1
+    public function broadcastWhen(): bool { return $this->id > 1; } // = MD-023.1
+}
+}
 `,
     'Events.php': String.raw`<?php
 namespace App\Orders\Events;
@@ -3126,9 +3164,14 @@ final readonly class EventShipped { public function __construct(public int $id) 
 
 test('real PHPStan: the Symfony rule classes report the planted violations and nothing else', { skip: PHPSTAN_MISSING }, (t) => {
   const files = {
+    'Batch.php': String.raw`<?php
+namespace Symfony\Component\Messenger\Handler;
+interface BatchHandlerInterface { public function flush(bool $force): void; }
+`,
     'Handlers.php': String.raw`<?php
 namespace Orders;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
+use Symfony\Component\Messenger\Handler\BatchHandlerInterface;
 final class Cmd {}
 final class Qry {}
 final class Res {}
@@ -3151,8 +3194,15 @@ final class TwoEventsListener { #[AsMessageHandler(bus: 'event.bus')] public fun
 abstract class Base { public function helper(): void {} public function __invoke(Cmd $c): array { return []; } }
 #[AsMessageHandler(bus: 'command.bus')] final class InheritCommandHandler extends Base {} // = SYM-016.1 SYM-017.2
 trait Flushes { public function flush(bool $force): void {} }
-#[AsMessageHandler(bus: 'command.bus')] final class BatchCommandHandler { use Flushes; public function __invoke(Cmd $c): void {} } // = SYM-016.1
+#[AsMessageHandler(bus: 'command.bus')] final class FlushingCommandHandler { use Flushes; public function __invoke(Cmd $c): void {} } // = SYM-016.1
 #[AsMessageHandler(bus: 'command.bus')] final class EmptyCommandHandler {} // = SYM-016.1
+#[AsMessageHandler(bus: 'command.bus')] final class BatchCommandHandler implements BatchHandlerInterface { use Flushes; public function __invoke(Cmd $c, ?object $ack = null): mixed { return 1; } }
+#[AsMessageHandler(bus: 'query.bus')] final class BatchQueryHandler implements BatchHandlerInterface { use Flushes; public function __invoke(Qry $q, ?object $ack = null): mixed { return 1; } }
+#[AsMessageHandler(bus: 'command.bus')] final class MixedCommandHandler { public function __invoke(Cmd $c, ?object $ack = null): mixed { return 1; } } // = SYM-017.2
+#[\Attribute] final class AsListener extends AsMessageHandler { public function __construct() { parent::__construct(bus: 'event.bus'); } }
+#[\Attribute] final class AsHandler extends AsMessageHandler {}
+#[AsListener] final class SubclassListener { public function __invoke(Cmd $c): void {} public function other(): void {} }
+#[AsHandler] final class SubclassHandler { public function __invoke(Cmd $c): void {} public function other(): void {} } // = SYM-016.1
 final class NoHandler { public function a(): void {} public function b(): array { return []; } }
 `,
     'Routes.php': String.raw`<?php
@@ -3163,17 +3213,21 @@ final class Names { public const SHOW = 'orders.order.show'; }
 #[Route('/a', 'home')] final class HomeController { public function __invoke(): void {} }
 #[Route('/a', name: Names::SHOW)] final class ConstantController { public function __invoke(): void {} }
 #[Route('/a')] final class NoNameController { public function __invoke(): void {} } // = SYM-034.1
-#[Route('/a', name: 'orders.show')] final class TwoSegmentsController { public function __invoke(): void {} } // = SYM-034.1
-#[Route('/a', name: 'a.b.c')] #[Route('/b', name: 'a.b.c.d')] final class TwoRoutesController { public function __invoke(): void {} } // = SYM-034.1
+#[Route('/a', name: 'orders.show')] final class TwoSegmentsController { public function __invoke(): void {} } // = SYM-034.2
+#[\Attribute] final class ShowRoute extends Route { public function __construct(string $path) { parent::__construct($path, name: 'orders.order.show'); } }
+#[\Attribute] final class PlainRoute extends Route {}
+#[ShowRoute('/a')] final class SubclassNameController { public function __invoke(): void {} }
+#[PlainRoute('/a')] final class SubclassNoNameController { public function __invoke(): void {} } // = SYM-034.1
+#[Route('/a', name: 'a.b.c')] #[Route('/b', name: 'a.b.c.d')] final class TwoRoutesController { public function __invoke(): void {} } // = SYM-034.2
 #[Route('/a', name: 'orders.')] final class PrefixController {
     #[Route('/b', name: 'order.show')] public function b(): void {}
     #[Route('/c')] public function c(): void {} // = SYM-034.1
-    #[Route('/d', name: 'show')] public function d(): void {} // = SYM-034.1
+    #[Route('/d', name: 'show')] public function d(): void {} // = SYM-034.2
 }
 #[Route('/a')] final class PathPrefixController { #[Route('/b', name: 'orders.order.list')] public function b(): void {} }
 abstract class ThingRoutes { #[Route('/b', name: 'thing.show')] public function b(): void {} }
 #[Route('/a', name: 'orders.')] final class OrderThingController extends ThingRoutes {}
-#[Route('/a', name: 'orders.x.')] final class LongThingController extends ThingRoutes {} // = SYM-034.1
+#[Route('/a', name: 'orders.x.')] final class LongThingController extends ThingRoutes {} // = SYM-034.2
 final class PlainController { public function name(): string { return 'x'; } }
 `,
     'Events.php': String.raw`<?php
