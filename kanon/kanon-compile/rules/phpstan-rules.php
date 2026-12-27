@@ -2,8 +2,8 @@
 
 declare(strict_types=1);
 
-// The PHPStan rules of the Kanon checks that spaze/phpstan-disallowed-calls cannot express. The source is
-// kanon/kanon-compile/rules/phpstan-rules.php; the file next to a generated Kanon neon is a copy. Do not edit the copy.
+// The PHPStan rules of the Kanon checks that spaze/phpstan-disallowed-calls cannot express. Change them in
+// kanon/kanon-compile/rules/phpstan-rules.php; kanon-compile writes the copies in projects.
 //
 // The neon lists this file under `includes` and registers the classes as services, so they need no Composer autoload
 // entry. PHPStan reads an included PHP file as config and may read it several times in one run: the classes are
