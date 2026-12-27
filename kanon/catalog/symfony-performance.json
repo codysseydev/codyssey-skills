@@ -1,0 +1,187 @@
+{
+  "family": "symfony-performance",
+  "title": "Symfony: Performance",
+  "intro": [
+    "Applies to: Doctrine queries, repositories, query handlers, reports, fetch modes on associations."
+  ],
+  "sections": [
+    {
+      "heading": "Performance",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-096",
+          "family": "symfony-performance",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A query **MUST NOT** load a whole table and filter it in PHP (`findAll()` (`doctrine/orm`) then `array_filter()`); the condition **MUST** go into the DQL or `QueryBuilder`.",
+          "detect": {
+            "signals": [
+              "findAll()",
+              "array_filter("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: flags findAll() called on a repository in product code.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Invoice;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class OverdueInvoices\n{\n    public function __construct(private ServiceEntityRepository $invoices) {}\n\n    /** @return list<Invoice> */\n    public function at(\\DateTimeImmutable $now): array\n    {\n        $overdue = array_filter(\n            $this->invoices->findAll(),\n            static fn (Invoice $invoice): bool => $invoice->isOverdue($now),\n        );\n\n        return $overdue;\n    }\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class OverdueInvoices\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    /** @return list<Invoice> */\n    public function at(\\DateTimeImmutable $now): array\n    {\n        return $this->entityManager->createQueryBuilder()\n            ->select('i')->from(Invoice::class, 'i')\n            ->where('i.dueAt < :now')->andWhere('i.paidAt IS NULL')\n            ->setParameter('now', $now)\n            ->getQuery()->getResult();\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/src/EntityRepository.php",
+              "quote": "Finds all entities in the repository.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://www.php.net/manual/en/function.array-filter.php",
+              "quote": "Iterates over each value in the array passing them to the callback function.",
+              "package": "php"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "DQL stands for Doctrine Query Language and is an Object",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/query-builder.rst",
+              "quote": "A ``QueryBuilder`` provides an API that is designed for",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: PERF-001 (filter in the database).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-097",
+          "family": "symfony-performance",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "Filtering on an association **SHOULD** use a DQL (`doctrine/orm`) join, an `EXISTS` subquery or `COUNT` so the database decides; fetching every association row to filter in PHP **SHOULD NOT** be used.",
+          "detect": {
+            "signals": [
+              "->filter(",
+              "->matching("
+            ]
+          },
+          "examples": {
+            "bad": "$shipped = $order->lines()->filter(\n    static fn (OrderLine $line): bool => $line->isShipped(),\n)->count(); // loads every line first",
+            "good": "return (int) $this->entityManager->createQuery(\n    'SELECT COUNT(l.id) FROM Billing\\Order\\OrderLine l WHERE l.orderId = :id AND l.status = :status',\n)->setParameters(['id' => $orderId, 'status' => LineStatus::Shipped])->getSingleScalarResult();"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "**Regular Joins**: Used to limit the results and/or compute",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "``EXISTS`` and ``NOT EXISTS`` in combination with a sub-select",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "$query = $em->createQuery('SELECT COUNT(u.id) FROM Entities\\User u');",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/working-with-associations.rst",
+              "quote": "the filtering API can work on the SQL level to make optimized access to",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: PERF-002 (filter on a relation in the database).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-098",
+          "family": "symfony-performance",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A mapping **MUST NOT** declare `fetch: 'EAGER'` (`doctrine/orm`) on an association; associations **MUST** be loaded per query with a fetch join (`SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l`).",
+          "detect": {
+            "signals": [
+              "fetch: 'EAGER'",
+              "EAGER"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: flags fetch: 'EAGER' in #[ORM\\OneToMany], #[ORM\\ManyToOne], #[ORM\\OneToOne] and #[ORM\\ManyToMany] arguments. PHPArkitect cannot read attribute arguments.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Order;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order', fetch: 'EAGER')]\n    private Collection $lines; // loaded on every query, read or not\n\n    #[ORM\\ManyToOne(Customer::class, [], 'EAGER')]\n    private Customer $customer;\n\n    #[ORM\\OneToOne(Invoice::class, null, null, [], 'EAGER')]\n    private Invoice $invoice;\n\n    #[ORM\\ManyToMany(Tag::class, null, null, [], 'EAGER')]\n    private Collection $tags;\n}",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal class Order\n{\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\n    private Collection $lines;\n}\n\nfinal readonly class OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    // the repository joins them for the one query that reads them\n    public function withLines(string $id): mixed\n    {\n        return $this->entityManager->createQuery(\n            'SELECT o, l FROM Billing\\Order\\Order o JOIN o.lines l WHERE o.id = :id',\n        );\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/attributes-reference.rst",
+              "quote": "**fetch**: One of LAZY, EXTRA_LAZY or EAGER.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/working-with-objects.rst",
+              "quote": "and these associations are mapped as EAGER, they will automatically",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "\"fetch join\" as soon as fields of the joined entity appear in the",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: PERF-003 (no `$with` default).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-099",
+          "family": "symfony-performance",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "List and report queries **SHOULD** select only the columns they use (`SELECT NEW ResultClass(...)` (`doctrine/orm`) or a scalar select), and an aggregate report **SHOULD** be one `GROUP BY` query, never a PHP loop over entities.",
+          "detect": {
+            "signals": [
+              "SELECT NEW",
+              "GROUP BY"
+            ]
+          },
+          "examples": {
+            "bad": "$totals = [];\nforeach ($this->orders->findAll() as $order) {\n    $totals[$order->customerId()] = ($totals[$order->customerId()] ?? 0) + $order->total();\n}",
+            "good": "return $this->entityManager->createQuery(\n    'SELECT NEW Billing\\Report\\CustomerTotal(o.customerId, SUM(o.total))\n     FROM Billing\\Order\\Order o GROUP BY o.customerId',\n)->getResult();"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "Using the ``NEW`` operator you can construct Data Transfer Objects (DTOs) directly from DQL queries.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "This approach involves determining exactly which columns you really need,",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "$query = $em->createQuery('SELECT u, count(g.id) FROM Entities\\User u JOIN u.groups g GROUP BY u.id');",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: PERF-005, PERF-006 (select needed columns, aggregate in one query).",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,297 @@
+{
+  "family": "symfony-isolation",
+  "title": "Symfony: Module Isolation",
+  "intro": [
+    "Applies to: module folders and namespaces, imports, associations and foreign keys between modules, listeners on another module's events, application surfaces."
+  ],
+  "sections": [
+    {
+      "heading": "Module isolation",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-100",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Product code **MUST** be organised into modules listed in `modules.php`, one root namespace per business capability (`Billing\\`, `Orders\\`), not into framework-type namespaces (`Service\\`, `Repository\\`, `Action\\`) at the product root.",
+          "detect": {
+            "paths": [
+              "modules.php"
+            ],
+            "signals": [
+              "namespace App\\Service",
+              "namespace App\\Repository",
+              "namespace App\\Controller",
+              "namespace App\\Entity",
+              "namespace App\\Command",
+              "namespace App\\EventSubscriber",
+              "namespace App\\Form",
+              "namespace App\\Security",
+              "namespace App\\Message",
+              "namespace App\\MessageHandler",
+              "namespace App\\Action",
+              "namespace App\\EventListener",
+              "namespace App\\Middleware",
+              "namespace App\\RemoteEvent",
+              "namespace App\\Webhook",
+              "namespace App\\Scheduler",
+              "namespace App\\Serializer",
+              "namespace App\\Twig",
+              "namespace App\\Validator"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a class in a Service, Repository or Action namespace outside Framework\\, or in a root namespace missing from modules.php.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Service; // framework-type folder at the product root\n\nfinal class InvoiceService\n{\n}",
+            "good": "namespace Billing\\IssueInvoice; // one module, one slice folder\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/hexagonal-vs-clean-vs-vertical-slice-architecture",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
+          "lane_note": "Laravel counterpart: ARCH-001 (modules, not type folders).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-101",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A module **MUST NOT** import another module's classes (entities, enums, messages, handlers, services or value objects), except a published domain event and an interface the consuming module owns that the providing module implements (SYM-102); `Framework\\` is allowed from every module. A module's tests **MAY** also import another module's `Tests\\*Factory` and the entity type its methods return, so they can seed the rows that module reads (SYM-074, SYM-111); every other cross-module import from tests is banned.",
+          "allowed_in": [
+            "pure infrastructure in the shared `Framework\\` namespace",
+            "a published domain event",
+            "an interface the consuming module owns that the providing module implements",
+            "in a module's tests: another module's Tests\\*Factory and the entity type its methods return"
+          ],
+          "detect": {
+            "signals": [
+              "use Orders\\",
+              "use Billing\\"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed. A second rule per module covers its classes under a Tests namespace: they may also import the classes in cross_module_test_allowed and any class or namespace that matches *\\Tests\\*Factory. That is looser than the Deptrac check (a helper class inside a namespace that ends in Factory passes here; the Deptrac check flags it), so run both tools. Without cross_module_test_allowed the second rule is skipped.",
+              "status": "verified"
+            },
+            {
+              "tool": "Deptrac",
+              "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed. A module's classes under a Tests namespace form their own tests and factories layers: tests may import other modules' Tests\\*Factory classes and the entity classes listed in cross_module_test_allowed; every other cross-module import from tests is flagged, and production classes may not import a factory or an entity listed in cross_module_test_allowed from another module.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal class Invoice\n{\n    private function __construct(private int $totalInCents) {}\n\n    public static function forOrder(Order $order): self\n    {\n        return new self($order->totalInCents());\n    }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // banned in tests too: another module's handler\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    private PlaceOrderCommandHandler $placeOrder;\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals; // allowed: interface the consuming module owns\n\nfinal readonly class BillingOrderTotals implements OrderTotals\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testItInvoicesAPaidOrder(): void\n    {\n        // allowed in a test: another module's test factory and the entity type it returns\n        $order = \\Orders\\Order\\Tests\\OrderFactory::new()->paid()->create();\n        self::assertInstanceOf(\\Orders\\Order\\Order::class, $order);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
+          "lane_note": "Laravel counterpart: ISO-001 (no cross-module imports).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-102",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Cross-module collaboration **MUST** go through a contract (interface) defined by the consuming module and implemented by the providing module, or through a published domain event, never through any other import; a module **MUST** own its copy of any value object it needs, and a slice **MUST** live in the module that owns the capability.",
+          "detect": {
+            "signals": [
+              "implements",
+              "DomainEvent"
+            ]
+          },
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\OrderRepository; // direct import across modules\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // another module's handler\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private PlaceOrderCommandHandler $placeOrder) {}\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\ninterface OrderTotals // defined by the consumer\n{\n    public function totalInCentsFor(string $orderId): int;\n}\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals;\n\nfinal readonly class BillingOrderTotals implements OrderTotals // implemented by the provider\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}"
+          },
+          "lane_note": "Laravel counterpart: ISO-002, ISO-003, ISO-004, ARCH-011 (contract or event, consumer defines it, no shared kernel, slice in the owning context).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a production class of one module that imports a class of another module, except the classes listed as published events or consumer-owned interfaces (the same rule as SYM-101). Does not check that a listed class is a consumer-owned interface or a published event, that a module keeps its own copy of a value object, or that a slice sits in the module that owns the capability.",
+              "status": "verified"
+            }
+          ]
+        },
+        {
+          "id": "SYM-103",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Cross-module references **MUST** be plain columns holding the other module's id, never a Doctrine association (`ManyToOne` (`doctrine/orm`), `OneToMany`, `OneToOne`, `ManyToMany`) to another module's entity and never a database foreign key across modules.",
+          "detect": {
+            "signals": [
+              "#[ORM\\ManyToOne",
+              "#[ORM\\OneToMany",
+              "#[ORM\\OneToOne",
+              "#[ORM\\ManyToMany",
+              "addForeignKeyConstraint"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "The association target is an import of another module, so the module rules catch it. A cross-module foreign key in a migration is not covered.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Invoice;\n\nuse Members\\Member\\Member;\n\nfinal class Invoice\n{\n    #[ORM\\ManyToOne(targetEntity: Member::class)]\n    private Member $member;\n}",
+            "good": "namespace Billing\\Invoice;\n\nuse Symfony\\Component\\Uid\\Ulid;\n\nfinal class Invoice\n{\n    #[ORM\\Column(type: 'ulid')]\n    private Ulid $memberId; // the other module's id, no association\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/association-mapping.rst",
+              "quote": "- ManyToOne - Many instances of the current Entity refer to One instance of the referred Entity.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/association-mapping.rst",
+              "quote": "- OneToMany - One instance of the current Entity has Many instances (references) to the referred Entity.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/association-mapping.rst",
+              "quote": "- OneToOne - One instance of the current Entity refers to One instance of the referred Entity.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/attributes-reference.rst",
+              "quote": "Defines that the annotated instance variable holds a many-to-many relationship",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ISO-005, PERS-004 (cross-module references are plain ids).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-104",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Data another module owns but this module needs at runtime **MUST** be materialized on this module's own table and kept in sync by an event listener, not fetched across modules per request; a call through a consumer-owned contract (SYM-102) and a read-only query under SYM-074 are the two exceptions to materializing.",
+          "detect": {
+            "signals": [
+              "#[AsMessageHandler(bus: 'event.bus')]"
+            ]
+          },
+          "examples": {
+            "bad": "namespace Billing\\Invoice;\n\nfinal readonly class InvoiceRenderer\n{\n    public function render(Invoice $invoice): string\n    {\n        $name = $this->members->nameOf($invoice->memberId); // cross-module call on every render\n    }\n}",
+            "good": "#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class SyncBillingContactOnContactRenamedListener\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(ContactRenamed $event): void // the Contacts module's published event (SYM-101)\n    {\n        // event.bus has no doctrine_transaction: the command updates Billing's own table\n        $this->commandBus->dispatch(new RenameBillingContactCommand($event->memberId, $event->name));\n    }\n}"
+          },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace"
+          ],
+          "lane_note": "Laravel counterpart: ISO-008 (materialize data you need from another module).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-105",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Once a second application exists, application namespaces **MUST NOT** import from each other, in either direction.",
+          "applies_to": [
+            "projects with two or more applications (for example a public site and an admin panel)"
+          ],
+          "detect": {
+            "signals": [
+              "use Admin\\",
+              "use Web\\"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "One rule per application namespace, both directions.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Admin\\Member;\n\nuse Web\\Member\\MemberRepository; // another application's class\n\nfinal readonly class SuspendMemberController\n{\n    public function __construct(private MemberRepository $members) {}\n}",
+            "good": "namespace Admin\\Member;\n\nuse Framework\\Bus\\CommandBus; // shared module code is reached through the bus\n\nfinal readonly class SuspendMemberController\n{\n    public function __construct(private CommandBus $commandBus) {}\n}"
+          },
+          "lane_note": "Laravel counterpart: ISO-009 (applications do not import each other).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-106",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Once a second application exists, an application **MUST NOT** register a listener on another application's event (by attribute, tag or string FQCN).",
+          "applies_to": [
+            "projects with two or more applications (for example a public site and an admin panel)"
+          ],
+          "detect": {
+            "signals": [
+              "#[AsMessageHandler(bus: 'event.bus')]",
+              "#[AsEventListener(event:"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "The event class import in the listener is caught by the application-import rule. A string FQCN in a tag or attribute argument is not covered.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Admin\\Audit;\n\nuse Web\\Member\\MemberJoined; // listens to the other application's event\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoinedListener\n{\n    public function __invoke(MemberJoined $event): void {}\n}",
+            "good": "namespace Admin\\Audit;\n\nuse Members\\Member\\MemberJoined; // a module event, not Web's\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordMemberJoinedListener\n{\n    public function __invoke(MemberJoined $event): void {}\n}"
+          },
+          "lane_note": "Laravel counterpart: ISO-011 (no cross-application event subscriptions).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-107",
+          "family": "symfony-isolation",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Once a second application exists, every side effect of an application's action **MUST** be handled by that application's own listeners, and an application **MUST NOT** dispatch another application's domain events to reuse its cascades.",
+          "applies_to": [
+            "projects with two or more applications (for example a public site and an admin panel)"
+          ],
+          "detect": {
+            "signals": [
+              "use Web\\",
+              "use Admin\\"
+            ]
+          },
+          "examples": {
+            "bad": "namespace Admin\\Order;\n\nuse Web\\Order\\OrderPlaced;\n\nfinal readonly class PlaceOrderByStaffCommandHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlaced($command->orderId)); // borrows the Web application's mail cascade\n    }\n}",
+            "good": "namespace Admin\\Order;\n\nfinal readonly class PlaceOrderByStaffCommandHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlacedByStaff($command->orderId)); // Admin's own event, Admin's own listeners\n    }\n}"
+          },
+          "lane_note": "Laravel counterpart: ISO-012 (own side effects, no reuse of another application's cascades).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a class of one application that imports a class of another application, which covers dispatching another application's domain event. Does not see a foreign event built through a factory in a shared namespace.",
+              "status": "verified"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

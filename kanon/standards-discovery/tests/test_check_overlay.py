@@ -360,7 +360,7 @@ class SchemaMutations(Golden):
 
     def test_runtime_families_join_only_their_own_framework_and_only_with_the_key(self):
         module = co()
-        rows = [{"family": f, "prefix": p} for f, p in (("octane-swoole", "OSW"), ("symfony-frankenphp-worker", "SFW"), ("php-core", "PHP"), ("symfony", "SYM"))]
+        rows = [{"family": f, "prefix": p} for f, p in (("octane-swoole", "OSW"), ("symfony-frankenphp-worker", "SFW"), ("php-core", "PHP"), ("symfony-di", "SYM"))]
         kanon = {"families": rows}
         self.assertNotIn("octane-swoole", module.silent_set(kanon, "laravel", set()))
         self.assertNotIn("octane-swoole", module.silent_set(kanon, "symfony", set(), runtime="octane-swoole"))
@@ -368,7 +368,7 @@ class SchemaMutations(Golden):
         self.assertIn("octane-swoole", module.silent_set(kanon, "laravel", set(), runtime="octane-swoole"))
         self.assertIn("symfony-frankenphp-worker", module.silent_set(kanon, "symfony", set(), runtime="symfony-frankenphp-worker"))
         self.assertNotIn("octane-swoole", module.silent_set(kanon, "symfony", set(), runtime="symfony-frankenphp-worker"))
-        self.assertEqual(module.silent_set(kanon, "symfony", {"symfony"}, runtime="symfony-frankenphp-worker"), {"php-core", "symfony-frankenphp-worker"})
+        self.assertEqual(module.silent_set(kanon, "symfony", {"symfony-di"}, runtime="symfony-frankenphp-worker"), {"php-core", "symfony-frankenphp-worker"})
 
     def test_a_bare_runtime_key_is_a_problem_not_a_crash(self):
         self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime:\n")
@@ -920,18 +920,21 @@ class SilentOn(Golden):
         self.assertProblem("Silent on", "orchestration-di")
 
     def test_symfony_listed_for_laravel_fails(self):
-        self.edit("standards-report.md", "- http-api\n", "- http-api\n- symfony\n")
-        self.assertProblem("Silent on", "symfony")
+        self.edit("standards-report.md", "- http-api\n", "- http-api\n- symfony-di\n")
+        self.assertProblem("Silent on", "symfony-di")
 
     def test_an_entry_outside_the_reports_framework_fails(self):
         self.edit("standards-report.md", "Framework: laravel", "Framework: symfony")
         self.assertProblem("overlay[0]", "ORCH-011", "not a symfony family")
 
-    def test_the_symfony_set_is_symfony_php_core_and_reliability(self):
+    def test_the_symfony_set_is_the_12_topic_families_php_core_and_reliability(self):
         module = co()
         kanon = module.load_kanon(REPO_ROOT)
-        self.assertEqual(module.silent_set(kanon, "symfony", set()), {"symfony", "php-core", "reliability"})
-        self.assertNotIn("symfony", module.silent_set(kanon, "laravel", set()))
+        silent = module.silent_set(kanon, "symfony", set())
+        self.assertEqual(silent, set(module.SYMFONY_FAMILIES))
+        self.assertEqual(len({name for name in silent if name.startswith("symfony-")}), 12)
+        self.assertTrue({"php-core", "reliability"} <= silent)
+        self.assertFalse({name for name in module.silent_set(kanon, "laravel", set()) if name.startswith("symfony")})
         self.assertEqual(len(module.silent_set(kanon, "laravel", set())), 13)
 
 
@@ -1130,7 +1133,7 @@ class NextjsOverlayAndReport(NextjsGolden):
     def test_the_other_frameworks_family_sets_do_not_change(self):
         kanon = co().load_kanon(REPO_ROOT)
         self.assertEqual(len(co().framework_families(kanon, "laravel")), 13)
-        self.assertEqual(co().framework_families(kanon, "symfony"), {"symfony", "php-core", "reliability"})
+        self.assertEqual(co().framework_families(kanon, "symfony"), set(co().SYMFONY_FAMILIES))
         self.assertEqual(len(co().framework_families(kanon, "nextjs")), 18)
         self.assertEqual(co().framework_families(kanon, "nextjs", set()), NEXTJS_CORE)
 

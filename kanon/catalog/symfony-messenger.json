@@ -1,0 +1,1192 @@
+{
+  "family": "symfony-messenger",
+  "title": "Symfony: Messenger Slices",
+  "intro": [
+    "Applies to: commands, queries, events, their handlers and listeners, the Messenger buses, the folder of a slice."
+  ],
+  "sections": [
+    {
+      "heading": "Writes",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-002",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Writes **MUST** go through a Symfony Messenger (`symfony/messenger` 4.1+) command dispatched to one handler, so every write shares one transaction and validation path through the bus's `doctrine_transaction` (`doctrine/doctrine-bundle`) and `validation` middleware. This is the Symfony counterpart of the Laravel command/handler slice (`architecture.md` in the `laravel-kanon` skill).",
+          "why": "every write shares one transaction and validation path",
+          "detect": {
+            "paths": [
+              "config/packages/messenger.*"
+            ],
+            "signals": [
+              "->persist(",
+              "->flush(",
+              "doctrine_transaction",
+              "->executeStatement("
+            ]
+          },
+          "sources": [
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Messenger provides a message bus with the ability to send messages and then handle them immediately in your application",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Introduced the component as experimental",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/HandleTrait.php",
+              "quote": "Dispatches the given message, expecting to be handled by a single handler",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "wraps all handlers in a single Doctrine transaction",
+              "package": "symfony/doctrine-bridge"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Add the ``validation`` middleware if you need to validate the message object",
+              "package": "symfony/messenger 4.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ARCH-005 (command/handler write slice) and ARCH-009 (explicit handler wiring) in `architecture.md`.",
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "heading": "Messenger slices",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-009",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A read-only context (reporting projection, query layer) **MUST NOT** contain a message dispatched on `command.bus`, its handler, or a domain event it emits; it reacts to events with listeners and answers queries.",
+          "applies_to": [
+            "Read-only contexts"
+          ],
+          "detect": {
+            "paths": [
+              "**/Reporting/**/*Command.php",
+              "**/Reporting/**/*CommandHandler.php"
+            ],
+            "signals": [
+              "#[AsMessageHandler(bus: 'command.bus')]"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a `*Command` class or a `command.bus` handler inside a namespace on a read-only list (the list is configuration; event dispatch is not visible to the check).",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Reporting\\Revenue\\RecalculateRevenue;\n\nfinal readonly class RecalculateRevenueCommand\n{\n    public function __construct(public Uuid $accountId) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class RecalculateRevenueCommandHandler { /* ... */ }",
+            "good": "namespace Reporting\\Revenue\\GetRevenue;\n\nfinal readonly class GetRevenueQuery\n{\n    public function __construct(public Uuid $accountId) {}\n}\n\n#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetRevenueQueryHandler\n{\n    public function __invoke(GetRevenueQuery $query): RevenueResult { /* ... */ }\n}"
+          },
+          "lane_note": "Laravel counterpart: ARCH-003, ARCH-012 (read-only contexts, no write command in reporting).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-010",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every capability **MUST** ship as a vertical slice (message, handler, `*Controller`, `*Request`, `*Resource` in one folder), and a module **SHOULD NOT** group slices under domain folders (`Lifecycle/`, `Queries/`) before about ten slices; names carry the suffix `{Action}Command`, `{Action}Query`, `{Action}CommandHandler`, `{Action}QueryHandler`, `{Action}Controller`, `{Action}Request`, `{Action}Resource` or `{Action}ConsoleCommand`, with no `*Job`.",
+          "applies_to": [
+            "Modules"
+          ],
+          "detect": {
+            "paths": [
+              "**/*Command.php",
+              "**/*Query.php",
+              "**/*Handler.php",
+              "**/*Controller.php",
+              "**/*Request.php",
+              "**/*Resource.php"
+            ]
+          },
+          "examples": {
+            "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Request/IssueInvoiceRequest.php\nnamespace Billing\\Request;\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/Message/IssueInvoiceCommand.php\nnamespace Billing\\Message;\nfinal readonly class IssueInvoiceCommand {}\nfinal readonly class GetInvoiceQuery {}\n\n// Billing/Handler/IssueInvoiceCommandHandler.php\nnamespace Billing\\Handler;\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/Resource/IssueInvoiceResource.php\nnamespace Billing\\Resource;\nfinal readonly class IssueInvoiceResource {}",
+            "good": "// Billing/IssueInvoice/IssueInvoiceController.php\nnamespace Billing\\IssueInvoice;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/IssueInvoiceRequest.php\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/IssueInvoice/IssueInvoiceCommand.php\nfinal readonly class IssueInvoiceCommand {}\n\n// Billing/IssueInvoice/GetInvoiceQuery.php\nfinal readonly class GetInvoiceQuery {}\n\n// Billing/IssueInvoice/IssueInvoiceCommandHandler.php\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/IssueInvoice/IssueInvoiceResource.php\nfinal readonly class IssueInvoiceResource {}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
+          "lane_note": "Laravel counterpart: ARCH-005, ARCH-010 (vertical slice, no premature grouping), plus the suffix note.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a module class that sits directly under a `Controller`, `Handler`, `MessageHandler`, `CommandHandler` or `QueryHandler` namespace, and a `*Command` or `*Query` class directly under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class deeper under such a folder, a slice inside a module named `Messages`, a domain folder `Chat\\Message\\EditMessage` and test classes are not reported. A class directly in a folder `Controller` or `Handler` is reported even where that word is a noun of the domain, and so is a Monolog handler in a folder `Handler`; in a folder `Command` or `Query` only classes named `*Command` or `*Query` are reported. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
+              "status": "verified"
+            }
+          ]
+        },
+        {
+          "id": "SYM-011",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Slice pieces **MUST** be co-located in that slice's folder, and code **MUST NOT** be scattered across type-named folders (`Controller/`, `Request/`, `Resource/`, `Enum/`, `Event/`, `Entity/`, `Repository/`, `Message/`, `Dto/`) inside a module; a project with no `modules.php` falls under SYM-100, not this rule.",
+          "applies_to": [
+            "Modules"
+          ],
+          "detect": {
+            "paths": [
+              "**/Controller/**",
+              "**/Request/**",
+              "**/Resource/**",
+              "**/Enum/**",
+              "**/Event/**",
+              "**/Entity/**",
+              "**/Repository/**",
+              "**/Message/**",
+              "**/Dto/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a class whose namespace has one of those segments inside a module outside `Framework\\`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\n\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Enum/InvoiceStatus.php\nnamespace Billing\\Enum;\n\nenum InvoiceStatus {}\n\n// Billing/Event/InvoiceIssued.php\nnamespace Billing\\Event;\n\nfinal readonly class InvoiceIssued {}\n\n// Billing/Entity/Invoice.php\nnamespace Billing\\Entity;\n\nclass Invoice {}\n\n// Billing/Repository/InvoiceRepository.php\nnamespace Billing\\Repository;\n\nfinal readonly class InvoiceRepository {}",
+            "good": "namespace Billing\\IssueInvoice;\n\n// Billing/IssueInvoice/IssueInvoiceController.php\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/InvoiceStatus.php\nenum InvoiceStatus: string\n{\n    case ISSUED = 'issued';\n}\n\n// Billing/IssueInvoice/InvoiceIssued.php\nfinal readonly class InvoiceIssued {}\n\n// Billing/IssueInvoice/Invoice.php\nclass Invoice {}\n\n// Billing/IssueInvoice/InvoiceRepository.php\nfinal readonly class InvoiceRepository {}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
+          ],
+          "lane_note": "Laravel counterpart: ARCH-006, ARCH-007 (folder half) (co-location, entity concept folders).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-012",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every command and query **MUST** have exactly one handler, bound to its bus explicitly with `#[AsMessageHandler(bus: 'command.bus')]` (`symfony/messenger` 5.4+) or `#[AsMessageHandler(bus: 'query.bus')]`; Messenger has no bus option enforcing one handler (`HandleTrait` checks it only for its own caller), so a project **MUST** run a check (the PHPStan rule in the catalog, or an architecture test) that fails when one message class has two handlers.",
+          "applies_to": [
+            "Commands and queries"
+          ],
+          "detect": {
+            "signals": [
+              "#[AsMessageHandler",
+              "command.bus",
+              "query.bus"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: a handler class without `#[AsMessageHandler(bus: ...)]`, or one message class handled by two handlers, fails. Messenger has no bus option for this.",
+              "status": "draft"
+            },
+            {
+              "tool": "PHPArkitect",
+              "coverage": "A class with `#[AsMessageHandler]` must name a bus (HaveAttribute exists; the one-handler count needs a custom expression).",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}\n\n// a second handler for the same command\n#[AsMessageHandler]\nfinal readonly class AuditInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}",
+            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}\n\n// one handler per command; the audit runs as a listener on event.bus"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Attribute/AsMessageHandler.php",
+              "quote": "Name of the bus from which this handler can receive messages, by default all buses.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Add `AsMessageHandler` attribute for declaring message handlers on PHP 8.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "By default, each handler will be available to handle messages on *all* of your buses.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Each message can have multiple handlers, and when a message is consumed *all* of its handlers are called.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "It also ensures that exactly one handler is registered.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Added `HandleTrait` leveraging a message bus instance to return a single",
+              "package": "symfony/messenger 5.4+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ARCH-009, PERS-009 (explicit handler wiring, no auto-discovery).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-013",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A message handler **MUST NOT** be a pass-through whose body only dispatches an event with no preceding mutation.",
+          "applies_to": [
+            "Message handlers"
+          ],
+          "detect": {
+            "signals": [
+              "->dispatch(new"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule on the `__invoke()` body (does not exist yet): body is one `dispatch()` call with no write before it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelSubscriptionCommandHandler\n{\n    public function __construct(#[Target('event.bus')] private MessageBusInterface $eventBus) {}\n\n    public function __invoke(CancelSubscriptionCommand $command): void\n    {\n        $this->eventBus->dispatch(new SubscriptionCancelled($command->subscriptionId));\n    }\n}",
+            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelSubscriptionCommandHandler\n{\n    public function __construct(\n        private SubscriptionRepository $subscriptions,\n        #[Target('event.bus')] private MessageBusInterface $eventBus,\n    ) {}\n\n    public function __invoke(CancelSubscriptionCommand $command): void\n    {\n        $this->subscriptions->get($command->subscriptionId)->cancel();\n        $this->eventBus->dispatch(new SubscriptionCancelled($command->subscriptionId), [new DispatchAfterCurrentBusStamp()]);\n    }\n}"
+          },
+          "lane_note": "Laravel counterpart: ISO-013 (no pass-through handler).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-014",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Application-layer classes (handlers, listeners, console commands) **MUST** be orchestrators that resolve dependencies, delegate to an entity or domain-service method, and dispatch; they **MUST NOT** hold business logic, mutate entity state directly, create related rows inline, or call an external system directly, where directly means without an injected port (calling an injected framework port such as `MailerInterface` or an HTTP client behind a gateway is not direct); guard clauses and payload parsing **MAY** stay; a mail call is SYM-020's, do not re-report it under this rule.",
+          "applies_to": [
+            "Message handlers",
+            "Listeners",
+            "Console commands"
+          ],
+          "detect": {
+            "paths": [
+              "**/*Handler.php",
+              "**/*Listener.php",
+              "**/*Subscriber.php"
+            ],
+            "signals": [
+              "#[AsMessageHandler",
+              "#[AsEventListener",
+              "#[AsCommand",
+              "extends Command\n",
+              "EventSubscriberInterface",
+              "Command $command)"
+            ]
+          },
+          "examples": {
+            "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    if ($subscription->status === SubscriptionStatus::Cancelled) {\n        throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $subscription->id->toRfc4122()));\n    }\n    $subscription->status = SubscriptionStatus::Cancelled;\n    $subscription->cancelledAt = $this->clock->now();\n}",
+            "good": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n\n    $subscription->cancel($this->clock->now());\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
+          "lane_note": "Laravel counterpart: ORCH-001 to ORCH-004 (orchestrator pattern).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-015",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Controllers, handlers, listeners, messages (`*Command`, `*Query`), events, `*Request` and `*Resource` DTOs **MUST** be `final readonly class` (PHP 8.2+); entities and console commands extending a non-readonly base **MAY** drop `readonly`.",
+          "applies_to": [
+            "Controllers",
+            "Handlers",
+            "Listeners",
+            "Messages",
+            "Events",
+            "DTOs"
+          ],
+          "allowed_in": [
+            "`#[ORM\\Entity]` classes",
+            "Console commands extending a non-readonly base"
+          ],
+          "detect": {
+            "signals": [
+              "final readonly class"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes with these suffixes must be final and readonly; skip classes with `#[ORM\\Entity]`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "class IssueInvoiceCommand\n{\n    public function __construct(public Uuid $invoiceId) {}\n}\n\nclass IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void { /* ... */ }\n}",
+            "good": "final readonly class IssueInvoiceCommand\n{\n    public function __construct(public Uuid $invoiceId) {}\n}\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __invoke(IssueInvoiceCommand $command): void { /* ... */ }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
+          ],
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "As of PHP 8.2.0, a class can be marked with the readonly modifier.",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "A readonly class can be extended if, and only if, the child class is also a readonly class.",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Console/Command/Command.php",
+              "quote": "class Command implements SignalableCommandInterface",
+              "package": "symfony/console"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/architecture.rst",
+              "quote": "An entity class can be final or read-only when you use :ref:`native lazy objects <reference-native-lazy-objects>`.",
+              "package": "doctrine/orm 3.5+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/UPGRADE.md",
+              "quote": "Deprecate not using native lazy objects on PHP 8.4+",
+              "package": "doctrine/orm 3.5+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-012 (final readonly classes).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-016",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A message handler **MUST** be named `{Action}CommandHandler` or `{Action}QueryHandler` and expose exactly one public method, `__invoke(Message)`.",
+          "applies_to": [
+            "Message handlers"
+          ],
+          "detect": {
+            "signals": [
+              "#[AsMessageHandler",
+              "__invoke"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Handler classes match `*CommandHandler` or `*QueryHandler` (HaveNameMatching); the single public method needs a custom expression.",
+              "status": "verified"
+            },
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: exactly one public method, named `__invoke`. Listeners on `event.bus` are left out, and `flush()` is allowed on a handler that implements `BatchHandlerInterface`, which requires it.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'command.bus', method: 'handle')]\nfinal readonly class CreateInvoiceHandler\n{\n    public function handle(CreateInvoiceCommand $command): void { /* ... */ }\n\n    public function rollback(Uuid $invoiceId): void { /* ... */ }\n}",
+            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
+          ],
+          "lane_note": "Laravel counterpart: ORCH-019 (one public handler method).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-017",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A query handler **MUST** return a typed `*Result` DTO, never an array, and a command handler **MUST** return nothing (`void`), so the caller creates the id and puts it in the command.",
+          "applies_to": [
+            "Query handlers",
+            "Command handlers"
+          ],
+          "detect": {
+            "paths": [
+              "**/*Handler.php"
+            ],
+            "signals": [
+              "#[AsMessageHandler"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Return type of `__invoke` on `query.bus` handlers is a class, not `array`; on `command.bus` handlers it is `void`. Classes that implement `BatchHandlerInterface` are left out: their `__invoke` returns the number of pending messages.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetInvoiceSummaryQueryHandler\n{\n    public function __invoke(GetInvoiceSummaryQuery $query): array { /* ... */ }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): int { /* ... */ }\n}",
+            "good": "#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetInvoiceSummaryQueryHandler\n{\n    public function __invoke(GetInvoiceSummaryQuery $query): InvoiceSummaryResult { /* ... */ }\n}\n\n// the caller creates the id: new CreateInvoiceCommand(Uuid::v7(), ...)\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreateInvoiceCommandHandler\n{\n    public function __invoke(CreateInvoiceCommand $command): void { /* ... */ }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+          ],
+          "lane_note": "Laravel counterpart: ORCH-020 (typed Result DTOs).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-018",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Domain events **MUST** be dispatched from the application layer on `event.bus`, and an entity **MUST NOT** dispatch events or receive an `EventDispatcherInterface` (`symfony/event-dispatcher`) or a message bus.",
+          "applies_to": [
+            "Entities",
+            "Domain events"
+          ],
+          "detect": {
+            "signals": [
+              "EventDispatcherInterface",
+              "MessageBusInterface",
+              "#[ORM\\Entity]"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes with `#[ORM\\Entity]` must not depend on `EventDispatcherInterface`, `MessageBusInterface`, `CommandBus` or `QueryBus`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    public function cancel(MessageBusInterface $eventBus): void\n    {\n        $this->status = SubscriptionStatus::Cancelled;\n        $eventBus->dispatch(new SubscriptionCancelled($this->id));\n    }\n}",
+            "good": "#[ORM\\Entity]\nclass Subscription\n{\n    public function cancel(): void\n    {\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}\n\n// the handler dispatches SubscriptionCancelled on event.bus after calling cancel()"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/EventDispatcher/EventDispatcherInterface.php",
+              "quote": "The EventDispatcherInterface is the central point of Symfony's event listener system.",
+              "package": "symfony/event-dispatcher"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/MessageBusInterface.php",
+              "quote": "Dispatches the given message.",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Introduced the component as experimental",
+              "package": "symfony/messenger 4.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-026 (events from the application layer).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-019",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Audit and history records **MUST NOT** be written inline in handlers or entity methods; a state change **MUST** dispatch a domain event and a dedicated `final readonly` (PHP 8.2+) listener on `event.bus` **MUST** record it. One exception: a history row that the application itself reads back to decide something (a status history that a later step checks, ledger entries that a balance is counted from) is state, not an audit record or a side effect. It has to be written in the same `command.bus` transaction as the change, so a crash keeps both or neither. The exception needs code of the application that reads these rows to decide a later business change; reading them to show, report, export, prune or archive them does not count, but counting a balance from them does.",
+          "applies_to": [
+            "Message handlers",
+            "Entities",
+            "Listeners"
+          ],
+          "detect": {
+            "paths": [
+              "**/*Audit*.php",
+              "**/*History*.php"
+            ],
+            "signals": [
+              "new AuditEntry(",
+              "new AuditLog(",
+              "new HistoryEntry("
+            ]
+          },
+          "examples": {
+            "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    $subscription->cancel();\n    $this->auditEntries->add(new AuditEntry($subscription->id, 'cancelled'));\n}",
+            "good": "namespace Billing\\RecordAudit;\n\nuse Billing\\CancelSubscription\\SubscriptionCancelled;\nuse Framework\\Bus\\CommandBus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class SubscriptionCancelledAuditListener\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    // event.bus has no doctrine_transaction, so a command on command.bus persists and flushes\n    public function __invoke(SubscriptionCancelled $event): void\n    {\n        $this->commandBus->dispatch(new RecordAuditEntryCommand(Uuid::v7(), $event->subscriptionId, 'cancelled'));\n    }\n}\n\nnamespace Billing\\SpendCredits;\n\nuse Billing\\CreditAccount\\CreditAccountRepository;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\n\n// State, not an audit record: spend() adds up the ledger entries, refuses to go below zero and adds the new entry,\n// and the doctrine_transaction middleware saves everything or nothing.\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class SpendCreditsCommandHandler\n{\n    public function __construct(private CreditAccountRepository $accounts) {}\n\n    public function __invoke(SpendCreditsCommand $command): void\n    {\n        // The lock stops two spends from reading the same balance; spend() loads the entries after it is taken.\n        $this->accounts->getForUpdate($command->accountId)->spend($command->credits);\n    }\n}\n\nnamespace Billing\\CreditAccount;\n\nuse Doctrine\\DBAL\\LockMode;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineCreditAccountRepository implements CreditAccountRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    // PESSIMISTIC_WRITE needs an open transaction; doctrine_transaction opens it before the handler runs.\n    public function getForUpdate(Uuid $id): CreditAccount\n    {\n        return $this->entityManager->find(CreditAccount::class, $id, LockMode::PESSIMISTIC_WRITE)\n            ?? throw new CreditAccountNotFound($id);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "As of PHP 8.2.0, a class can be marked with the readonly modifier.",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "It might also be a good idea to separate actions from reactions by introducing an **event bus**.",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "For example, you might add ``doctrine_transaction`` middleware to a command bus but not to a query bus",
+              "package": "symfony/doctrine-bridge"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-027 (audit through a listener).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-020",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Mail that follows a domain change **MUST** be sent from a listener through `MailerInterface` (`symfony/mailer` 4.3+), with `SendEmailMessage` routed to the async transport, never inline from a handler; a console command whose output is the mail **MAY** send it through `MailerInterface`, as long as `SendEmailMessage` is routed to the async transport; this rule owns a mail call, so SYM-014 and SYM-091 do not re-report it.",
+          "applies_to": [
+            "Listeners",
+            "Mail",
+            "Console commands"
+          ],
+          "detect": {
+            "signals": [
+              "MailerInterface",
+              "SendEmailMessage"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes depending on `MailerInterface` must be listeners or `*ConsoleCommand` classes; handlers and controllers must not depend on it.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->mailer->send((new Email())->to($command->customerEmail)->subject('Invoice')->text('...'));\n    }\n}",
+            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private InvoiceRepository $invoices,\n        #[Target('event.bus')] private MessageBusInterface $eventBus,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n        $this->eventBus->dispatch(\n            new InvoiceIssued($command->invoiceId, $command->customerEmail),\n            [new DispatchAfterCurrentBusStamp()],\n        );\n    }\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __construct(private MailerInterface $mailer) {}\n\n    public function __invoke(InvoiceIssued $event): void\n    {\n        $this->mailer->send((new Email())->to($event->customerEmail)->subject('Invoice')->text('...'));\n    }\n}\n\n#[AsCommand(name: 'app:stock-digest')]\nfinal readonly class StockDigestConsoleCommand\n{\n    public function __construct(private StockDigest $digest, private MailerInterface $mailer) {}\n\n    public function __invoke(#[Argument] string $recipient): int\n    {\n        // the mail is the command's output, not a side effect of a domain change\n        $this->mailer->send((new Email())->to($recipient)->subject('Stock digest')->text($this->digest->render()));\n\n        return Command::SUCCESS;\n    }\n}\n// messenger.yaml routing: 'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/mailer.html",
+              "quote": "To improve performance, you can use :doc:`Messenger </messenger>` to send the messages later via a Messenger transport.",
+              "package": "symfony/mailer 4.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/mailer.html",
+              "quote": "a :class:`Symfony\\\\Component\\\\Mailer\\\\Messenger\\\\SendEmailMessage` message will be dispatched through the default message bus (``messenger.default_bus``).",
+              "package": "symfony/mailer 4.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/mailer.html",
+              "quote": "'Symfony\\Component\\Mailer\\Messenger\\SendEmailMessage': async",
+              "package": "symfony/mailer 4.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Mailer/CHANGELOG.md",
+              "quote": "Added the component.",
+              "package": "symfony/mailer 4.3+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-028 (mail through a queued listener).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-021",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Messages and events **MUST NOT** hold Doctrine entities; they **MUST** carry ids, scalars, value objects or a small DTO.",
+          "applies_to": [
+            "Commands",
+            "Queries",
+            "Events"
+          ],
+          "detect": {
+            "signals": [
+              "#[ORM\\Entity]"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Message and event classes must not depend on classes with `#[ORM\\Entity]` (PHPStan custom rule is the alternative for constructor types).",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "final readonly class SubscriptionCancelled\n{\n    public function __construct(public Subscription $subscription) {}\n}",
+            "good": "final readonly class SubscriptionCancelled\n{\n    public function __construct(public Uuid $subscriptionId) {}\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
+          "lane_note": "Laravel counterpart: ORCH-032, MD-022 (jobs and events carry ids, not models).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-022",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Events **MUST** be past-tense facts dispatched on `event.bus` with `DispatchAfterCurrentBusStamp` (`symfony/messenger`), so listeners run after the command's transaction commits and never run if the handler throws.",
+          "why": "so listeners run after the command's transaction commits and never run if the handler throws",
+          "applies_to": [
+            "Domain events"
+          ],
+          "detect": {
+            "signals": [
+              "DispatchAfterCurrentBusStamp"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Event naming per the owner's call (D22); the stamp itself is not visible to PHPArkitect.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "$subscription->cancel();\n\n// no stamp: listeners run inside the command's transaction, before commit\n$this->eventBus->dispatch(new SubscriptionCancelled($command->subscriptionId));",
+            "good": "$subscription->cancel();\n\n// listeners run after the command's transaction commits\n$this->eventBus->dispatch(\n    new SubscriptionCancelled($command->subscriptionId),\n    [new DispatchAfterCurrentBusStamp()],\n);"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "If the ``RegisterUserHandler`` encounters an exception, the ``UserRegistered`` event will never be handled.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "The ``dispatch_after_current_bus`` middleware is enabled by default.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Middleware/DispatchAfterCurrentBusMiddleware.php",
+              "quote": "handled after the Doctrine transaction has been committed.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Removed the exception when dispatching a message with a `DispatchAfterCurrentBusStamp` and not in a context of another dispatch call",
+              "package": "symfony/messenger"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-021 (past-tense events, after the state change).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-023",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Events **MUST** be `final readonly` (PHP 8.2+), constructor only, with no query or business helper methods.",
+          "applies_to": [
+            "Domain events"
+          ],
+          "detect": {
+            "paths": [
+              "**/Event/**",
+              "**/Events/**",
+              "**/*Event.php",
+              "**/*Created.php",
+              "**/*Updated.php",
+              "**/*Changed.php",
+              "**/*Deleted.php",
+              "**/*Cancelled.php",
+              "**/*Completed.php",
+              "**/*Placed.php",
+              "**/*Paid.php",
+              "**/*Issued.php",
+              "**/*Registered.php",
+              "**/*Published.php"
+            ],
+            "signals": [
+              "extends Event\n",
+              "Contracts\\EventDispatcher\\Event;"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: an event class declares no method besides the constructor. Doctrine entities are left out.",
+              "status": "verified"
+            },
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Event classes are final and readonly; skip `#[ORM\\Entity]`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "class InvoiceIssued\n{\n    public function __construct(public Uuid $invoiceId, public int $totalInCents) {}\n\n    public function isLarge(): bool\n    {\n        return $this->totalInCents > 100_000;\n    }\n}",
+            "good": "final readonly class InvoiceIssued\n{\n    public function __construct(public Uuid $invoiceId, public int $totalInCents) {}\n}\n\n// the listener decides whether the total is large"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
+          ],
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "As of PHP 8.2.0, a class can be marked with the readonly modifier.",
+              "package": "php 8.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-023 (events are pure data).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-024",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Commands, queries and events **MUST** use separate Messenger (`symfony/messenger` 4.1+) buses (`command.bus`, `query.bus`, `event.bus`), each with its own middleware.",
+          "applies_to": [
+            "Messenger configuration"
+          ],
+          "detect": {
+            "signals": [
+              "command.bus",
+              "query.bus",
+              "event.bus"
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class IssueInvoiceController\n{\n    public function __construct(private MessageBusInterface $bus) {}\n\n    public function __invoke(IssueInvoiceRequest $request): Response\n    {\n        $this->bus->dispatch(new IssueInvoiceCommand(/* ... */));\n        $summary = $this->bus->dispatch(new GetInvoiceSummaryQuery(/* ... */));\n    }\n}",
+            "good": "#[Route('/invoices', name: 'billing.invoice.issue', methods: ['POST'])]\nfinal readonly class IssueInvoiceController\n{\n    public function __construct(private CommandBus $commandBus, private QueryBus $queryBus) {}\n\n    public function __invoke(#[MapRequestPayload] IssueInvoiceRequest $request): Response\n    {\n        $this->commandBus->dispatch(new IssueInvoiceCommand(/* ... */));\n        $summary = $this->queryBus->ask(new GetInvoiceSummaryQuery(/* ... */));\n\n        return new JsonResponse(IssueInvoiceResource::from($summary), Response::HTTP_CREATED);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "as many as you want, creating \"command\", \"query\" or \"event\" buses and controlling",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "bus but not to a query bus, since read operations do not need the overhead",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Introduced the component as experimental",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v4.1.0/src/Symfony/Bundle/FrameworkBundle/DependencyInjection/Configuration.php",
+              "quote": "'messenger.bus.default' => array('default_middleware' => true, 'middleware' => array())",
+              "package": "symfony/framework-bundle"
+            }
+          ],
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a constructor parameter typed `MessageBusInterface` that carries no `#[Target]` outside `Framework\\`, because the default bus then serves commands, queries and events together. Does not check `messenger.yaml` for the three buses and their middleware.",
+              "status": "draft"
+            },
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, boots the test kernel and asserts that `command.bus`, `query.bus` and `event.bus` are three separate buses (the template config defines them). The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-025",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "The event bus **MUST** set `allow_no_handlers: true` (`symfony/framework-bundle`) and register one `#[AsMessageHandler(bus: 'event.bus')]` (`symfony/messenger` 5.4+) handler per listener.",
+          "applies_to": [
+            "Event listeners",
+            "Messenger configuration"
+          ],
+          "detect": {
+            "signals": [
+              "allow_no_handlers",
+              "#[AsMessageHandler(bus: 'event.bus')]"
+            ]
+          },
+          "examples": {
+            "bad": "// messenger.yaml: event.bus has no allow_no_handlers, so dispatching an event nobody handles throws NoHandlerForMessageException\n// no bus named: this listener is also registered on command.bus and query.bus\n#[AsMessageHandler]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __invoke(InvoiceIssued $event): void { /* ... */ }\n}",
+            "good": "// messenger.yaml: framework.messenger.buses.event.bus.default_middleware.allow_no_handlers: true\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class InvoiceIssuedMailListener\n{\n    public function __invoke(InvoiceIssued $event): void { /* ... */ }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "# set \"allow_no_handlers\" to true (default is false) to allow having",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v6.2.0/src/Symfony/Bundle/FrameworkBundle/DependencyInjection/Configuration.php",
+              "quote": "'default_middleware' => ['enabled' => true, 'allow_no_handlers' => false, 'allow_no_senders' => true]",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Attribute/AsMessageHandler.php",
+              "quote": "Name of the bus from which this handler can receive messages, by default all buses.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v5.4.0/src/Symfony/Component/Messenger/Attribute/AsMessageHandler.php",
+              "quote": "public ?string $bus = null,",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Add `AsMessageHandler` attribute for declaring message handlers on PHP 8.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "an **event bus**. The event bus could have zero or more subscribers.",
+              "package": "symfony/messenger 5.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Middleware/HandleMessageMiddleware.php",
+              "quote": "throw new NoHandlerForMessageException(\\sprintf('No handler for message \"%s\".', $context['class']));",
+              "package": "symfony/messenger 5.4+"
+            }
+          ],
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `*Listener` class whose `#[AsMessageHandler]` does not name `bus: 'event.bus'`. Does not check `allow_no_handlers` in `messenger.yaml`.",
+              "status": "draft"
+            },
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `allow_no_handlers: true` on `event.bus` (the template config sets it). The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-026",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "The command bus **SHOULD** include the `validation` middleware (`symfony/messenger`), with `Assert` constraints (`symfony/validator`) on command classes that no `*Request` validates (console, scheduler, consumers), so a constraint is declared once and invalid input never reaches a handler.",
+          "applies_to": [
+            "Commands",
+            "Messenger configuration"
+          ],
+          "detect": {
+            "signals": [
+              "validation",
+              "#[Assert\\"
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class ImportInvoicesCommand // dispatched by a console command, no *Request validates it\n{\n    public function __construct(public Uuid $batchId, public int $limit) {}\n}\n\n// handler: if ($command->limit <= 0) { throw new InvalidArgumentException(); }",
+            "good": "final readonly class ImportInvoicesCommand // dispatched by a console command, no *Request validates it\n{\n    public function __construct(\n        public Uuid $batchId,\n        #[Assert\\Positive]\n        public int $limit,\n    ) {}\n}\n// messenger.yaml: command.bus middleware: [validation, doctrine_transaction]"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Add the ``validation`` middleware if you need to validate the message",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v4.1.0/src/Symfony/Component/Messenger/Middleware/ValidationMiddleware.php",
+              "quote": "class ValidationMiddleware implements MiddlewareInterface",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Middleware/ValidationMiddleware.php",
+              "quote": "throw new ValidationFailedException($message, $violations, $envelope);",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "use Symfony\\Component\\Validator\\Constraints as Assert;",
+              "package": "symfony/validator"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Validator/CHANGELOG.md",
+              "quote": "enabled the validator to load constraints from PHP attributes",
+              "package": "symfony/validator"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/scheduler.html",
+              "quote": "The scheduler component manages task scheduling within your PHP application, like",
+              "package": "symfony/scheduler 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Scheduler/CHANGELOG.md",
+              "quote": "Add the component as experimental",
+              "package": "symfony/scheduler 6.3+"
+            }
+          ],
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that `command.bus` lists the `validation` middleware (the template config does). Does not check the `Assert` constraints on command classes. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-027",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every write **MUST** run in one transaction opened by the `doctrine_transaction` middleware (`doctrine/doctrine-bundle`) on `command.bus`; handlers, controllers, aggregates and domain services **MUST NOT** open, commit or flush a transaction themselves.",
+          "applies_to": [
+            "Command handlers",
+            "Controllers",
+            "Aggregates",
+            "Domain services"
+          ],
+          "detect": {
+            "signals": [
+              "wrapInTransaction(",
+              "->flush()",
+              "beginTransaction("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Flags `flush()`, `wrapInTransaction()`, `beginTransaction()` and `commit()` calls in handlers, controllers, entities and domain services.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private InvoiceRepository $invoices,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->entityManager->wrapInTransaction(function () use ($command): void {\n            $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n        });\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        // command.bus runs doctrine_transaction: it flushes and commits after this returns\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk",
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform",
+            "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "# wraps all handlers in a single Doctrine transaction",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "# handlers do not need to call flush() and an error",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/1.10.0/Resources/config/messenger.xml",
+              "quote": "the \"doctrine_transaction\" shortcut in message buses middleware config",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
+              "quote": "Wraps all handlers in a single doctrine transaction.",
+              "package": "symfony/doctrine-bridge"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
+              "quote": "$entityManager->getConnection()->beginTransaction();",
+              "package": "symfony/doctrine-bridge"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
+              "quote": "$entityManager->getConnection()->commit();",
+              "package": "symfony/doctrine-bridge"
+            }
+          ],
+          "status": "active"
+        },
+        {
+          "id": "SYM-028",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A `catch (DomainException)` (PHP 8.0+) around `dispatch()` (`symfony/messenger` 4.3+) **MUST NOT** be used, because Messenger wraps handler exceptions in `HandlerFailedException`; code dispatching on a synchronous bus **MUST** unwrap it so the domain exception reaches the exception listener.",
+          "why": "so the domain exception reaches the exception listener",
+          "applies_to": [
+            "Synchronous buses",
+            "Dispatch callers"
+          ],
+          "detect": {
+            "signals": [
+              "HandlerFailedException",
+              "getWrappedExceptions("
+            ]
+          },
+          "examples": {
+            "bad": "try {\n    $this->commandBus->dispatch($command);\n} catch (SubscriptionAlreadyCancelled $e) {\n    // never runs: the exception arrives as a HandlerFailedException\n}",
+            "good": "public function dispatch(object $command): void\n{\n    try {\n        $this->bus->dispatch($command);\n    } catch (HandlerFailedException $e) {\n        throw $e->getPrevious() ?? $e;\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Middleware/HandleMessageMiddleware.php",
+              "quote": "throw new HandlerFailedException($envelope, $exceptions);",
+              "package": "symfony/messenger 4.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Exception/HandlerFailedException.php",
+              "quote": "class HandlerFailedException extends RuntimeException implements WrappedExceptionsInterface",
+              "package": "symfony/messenger 4.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "[BC BREAK] A `HandlerFailedException` exception will be thrown if one or more handler fails.",
+              "package": "symfony/messenger 4.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/MessageBusInterface.php",
+              "quote": "public function dispatch(object $message, array $stamps = []): Envelope;",
+              "package": "symfony/messenger 4.3+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration80.new-features.php",
+              "quote": "It is now possible to write catch (Exception) to catch an exception without storing it in a variable.",
+              "package": "php 8.0+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/class.domainexception.php",
+              "quote": "Exception thrown if a value does not adhere to a defined valid data domain.",
+              "package": "php"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-024 (second sentence only).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `catch` of a class listed in `domain_exception_names` in a `try` whose body calls `dispatch()` on a bus. Does not check that a synchronous bus wrapper unwraps `HandlerFailedException`.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-029",
+          "family": "symfony-messenger",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A handler **MUST NOT** populate an entity from a command or request DTO wholesale (serializer `OBJECT_TO_POPULATE` (`symfony/serializer`), ObjectMapper (`symfony/object-mapper` 7.3+) mapping onto an existing object, array hydration); it **MUST** list the fields it writes.",
+          "applies_to": [
+            "Message handlers"
+          ],
+          "detect": {
+            "signals": [
+              "OBJECT_TO_POPULATE",
+              "ObjectMapper",
+              "->map("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: flag `OBJECT_TO_POPULATE`, `ObjectMapperInterface::map()` and array hydration inside handler classes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "public function __invoke(UpdateInvoiceCommand $command): void\n{\n    $invoice = $this->invoices->get($command->invoiceId);\n    $this->objectMapper->map($command, $invoice);\n}",
+            "good": "public function __invoke(UpdateInvoiceCommand $command): void\n{\n    $invoice = $this->invoices->get($command->invoiceId);\n    $invoice->changeDueDate($command->dueDate);\n    $invoice->rename($command->reference);\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractNormalizer.php",
+              "quote": "public const OBJECT_TO_POPULATE = 'object_to_populate';",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/serializer.html",
+              "quote": "The serializer can also be used to update an existing object.",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/object_mapper.html",
+              "quote": "a class name (to create a new instance) or an existing object (to update it).",
+              "package": "symfony/object-mapper 7.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/object_mapper.html",
+              "quote": "Provide an existing object instance as the second argument to update it::",
+              "package": "symfony/object-mapper 7.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/7.3/object_mapper.html",
+              "quote": "The ObjectMapper component was introduced in Symfony 7.3 as an",
+              "package": "symfony/object-mapper 7.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/ObjectMapper/CHANGELOG.md",
+              "quote": "The component is not marked as `@experimental` anymore",
+              "package": "symfony/object-mapper 7.3+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-015 (no validated() spread into create or update).",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

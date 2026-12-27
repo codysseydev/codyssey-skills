@@ -48,7 +48,7 @@ node <skill>/scripts/drift.mjs \
 The report prints a `Warning:` line when the two runs are not like for like:
 
 - The mode differs (canon-first against project-first).
-- A family was audited in one run only. Its rows are marked `(audited in <label> only)` and keep their counts.
+- A family was audited in one run only. Its rows are marked `(audited in <label> only)` and keep their counts. The Symfony rules were one family, `symfony`, before they were split into 12 topic families, so a run from before the split against one from after it prints this for `symfony` and for the topic families, although the same rules were audited. Findings are matched by rule ID, so the totals are still comparable.
 - Either run has suggestions, or the mode differs: a finding that turned into a suggestion counts as fixed.
 
 Say these warnings when you present the report. A drop in findings after one of them may come from a narrower audit, not from fixes.

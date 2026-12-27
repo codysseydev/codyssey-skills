@@ -42,7 +42,7 @@ const repoRoot = path.resolve(here, '..', '..', '..');
 const script = path.join(here, 'compile.mjs');
 
 // A stack takes an entry only from its families, so each test scope gets a family of its stack.
-const FAMILY_OF_SCOPE = { laravel: 'architecture', filament: 'filament', 'php-core': 'php-core', symfony: 'symfony', 'language-agnostic': 'php-core', nextjs: 'tooling' };
+const FAMILY_OF_SCOPE = { laravel: 'architecture', filament: 'filament', 'php-core': 'php-core', symfony: 'symfony-di', 'language-agnostic': 'php-core', nextjs: 'tooling' };
 function entry(id, tool = 'PHPArkitect', extra = {}) {
   const made = { id, rule: `Rule ${id}.`, scope: 'laravel', status: 'active', checks: [{ tool, coverage: 'c', status: 'draft' }], ...extra };
   return { family: FAMILY_OF_SCOPE[made.scope], ...made };
@@ -475,8 +475,10 @@ test('stack filter: an entry of a Next.js family is in the nextjs stack only, an
   assert.deepEqual(stacksOf({ family: 'php-core', scope: 'nextjs' }), []);
   assert.deepEqual(stacksOf({ family: 'architecture', scope: 'language-agnostic' }), ['laravel']);
   assert.deepEqual(stacksOf({ family: 'php-core', scope: 'language-agnostic' }), ['laravel', 'symfony', 'php']);
-  assert.deepEqual(stacksOf({ family: 'symfony', scope: 'symfony' }), ['symfony']);
-  assert.deepEqual(stacksOf({ family: 'symfony', scope: 'laravel' }), []);
+  for (const family of ['symfony-di', 'symfony-testing']) {
+    assert.deepEqual(stacksOf({ family, scope: 'symfony' }), ['symfony'], family);
+    assert.deepEqual(stacksOf({ family, scope: 'laravel' }), [], family);
+  }
 
   const tooling = loadCatalog(repoRoot).all.filter(({ entry: e }) => e.family === 'tooling');
   assert.equal(tooling.length, 12);

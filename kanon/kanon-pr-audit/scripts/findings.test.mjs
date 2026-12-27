@@ -403,15 +403,17 @@ test('a rule line with no keyword is not usable and its finding is dropped', (t)
   assert.match(result.dropped[0].reason, /no MUST, SHOULD or MAY keyword/);
 });
 
-test('departures.md in symfony-kanon/references holds no rule line, so every SYM rule still comes from symfony.md', (t) => {
+test('departures.md in symfony-kanon/references holds no rule line, so every SYM rule comes from a topic file of the Symfony families', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-refs-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(path.join(dir, 'departures.md'), readFileSync(path.join(symfonyRefs, 'departures.md'), 'utf8'));
   assert.equal(parseRules([dir]).size, 0);
   const symfony = parseRules([symfonyRefs]);
-  assert.equal(symfony.get('SYM-030').family, 'symfony');
+  assert.equal(symfony.get('SYM-030').family, 'symfony-controllers');
   assert.equal(symfony.get('SYM-030').keyword, 'MUST NOT');
-  for (const [id, rule] of symfony) assert.equal(rule.family, 'symfony', id);
+  const topics = FRAMEWORK_FAMILIES.symfony.filter((family) => family.startsWith('symfony-'));
+  assert.equal(topics.length, 12);
+  assert.deepEqual([...new Set([...symfony.values()].map((rule) => rule.family))].sort(), [...topics].sort());
 });
 
 test('module derivation', () => {
@@ -529,9 +531,9 @@ test('D1: --families is required, validated against the framework, and stored wi
   const noFamilies = quietly(() => main(base(dir)));
   assert.equal(noFamilies.value, 2);
   assert.ok(noFamilies.messages.some((m) => m.includes('--families')));
-  const bad = quietly(() => main(base(dir, ['--families', 'orchestration-di,symfony'])));
+  const bad = quietly(() => main(base(dir, ['--families', 'orchestration-di,symfony-di'])));
   assert.equal(bad.value, 2);
-  assert.ok(bad.messages.some((m) => m.includes('"symfony"')));
+  assert.ok(bad.messages.some((m) => m.includes('"symfony-di"')));
   assert.equal(main(base(dir, ['--families', 'orchestration-di,php-core'])), 0);
   const result = JSON.parse(readFileSync(path.join(dir, 'findings.json'), 'utf8'));
   assert.deepEqual(result.run.families_audited, ['orchestration-di', 'php-core']);
@@ -564,7 +566,7 @@ test('D2: project-first with no findings says "no findings", canon-first says "c
 
 test('M1: references that lack a family of the framework are an error naming the families', (t) => {
   const dir = scratch(t);
-  const symfony = quietly(() => main(['--families', 'symfony', '--framework', 'symfony', ...base(dir).slice(2)]));
+  const symfony = quietly(() => main(['--families', 'symfony-di', '--framework', 'symfony', ...base(dir).slice(2)]));
   assert.equal(symfony.value, 2);
   assert.ok(symfony.messages.some((m) => m.includes('symfony') && m.includes('hold no rules')));
   const noCore = quietly(() => cli(withoutRefs(base(dir), [coreRefs])));
@@ -583,7 +585,7 @@ test('M1: references that lack a family of the framework are an error naming the
   const laravel = quietly(() => cli([...withoutRefs(args, [phpRefs, laravelRefs]), '--references', partial]));
   assert.equal(laravel.value, 2);
   assert.ok(laravel.messages.some((m) => m.includes('architecture') && m.includes('orchestration-di')));
-  assert.ok(loadedFamilies(rules).has('symfony'));
+  assert.ok(loadedFamilies(rules).has('symfony-testing'));
 });
 
 test('M1: a verdict with drops says so', () => {
@@ -1120,7 +1122,7 @@ test('keyword: a Laravel and a Symfony rule with several bold keywords take the 
   const bad = buildFindings({ framework: 'laravel', rules, overlay: null, lines: [{ ...line, keyword: 'NOPE' }], base: 'b', head: 'h', modeSource: 's' });
   assert.equal(bad.findings.length, 0);
   assert.match(bad.dropped[0].reason, /is not a bold keyword of/);
-  const sym = [...rules].find(([, r]) => r.family === 'symfony' && r.keywords.length > 1);
+  const sym = [...rules].find(([, r]) => r.family.startsWith('symfony-') && r.keywords.length > 1);
   assert.ok(sym, 'a Symfony rule with several bold keywords');
   assert.ok([...rules].filter(([, r]) => r.keywords.length > 1).length > 100);
 });

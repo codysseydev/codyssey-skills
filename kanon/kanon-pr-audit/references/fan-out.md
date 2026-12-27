@@ -18,7 +18,7 @@ For `node` a script puts these parts together: see the Node section.
 git --no-pager --literal-pathspecs -c core.fsmonitor=false -c safe.bareRepository=explicit diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty --text
 ```
 
-Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`; for Node in `typescript-kanon/references/` (the four `ts-*.md` files) and `node-kanon/references/` (the eight `node-*.md` files). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
+Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except the `symfony-*` ones) and `symfony-kanon` (the 12 `symfony-*.md` topic files), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`; for Node in `typescript-kanon/references/` (the four `ts-*.md` files) and `node-kanon/references/` (the eight `node-*.md` files). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
 
 **The core layer.** `core.md` holds the active catalog entries of scope `language-agnostic`, each under its own ID (`PHP-055`, `DESIGN-011`), and the other reference files do not carry them. Every framework gets a `core` auditor, in the framework's table below, and `core` is a family of every framework in `--families`. A rule in `core.md` is worded in the terms of the language it came from; the auditor reads it for the principle and cites the ID.
 
@@ -46,11 +46,22 @@ Reference files live in the `references/` folder of `core-kanon` (`core.md`, the
 | Auditor | Reference | Mostly covers |
 |---|---|---|
 | Core | `core.md` (in `core-kanon`) | every changed PHP file, production code and tests |
-| Symfony | `symfony.md` (in `symfony-kanon`) | controllers, services, Messenger message handlers, console commands, `services.yaml`, bundle config |
+| Dependency injection | `symfony-di.md` (in `symfony-kanon`) | services and handlers that read the container, the clock, the environment or a cache; `config/`, `services.yaml`, `composer.json`, CI workflow files |
+| Messenger | `symfony-messenger.md` (in `symfony-kanon`) | commands, queries, events, handlers, listeners, mail, slice layout and naming, transactions, `messenger.yaml` |
+| Controllers | `symfony-controllers.md` (in `symfony-kanon`) | `*Controller`, route attributes and route files |
+| HTTP API | `symfony-http-api.md` (in `symfony-kanon`) | `*Controller`, `*Request`, `*Resource`, product exceptions, route files, webhooks, rate limits, OpenAPI attributes |
+| Authorization | `symfony-authorization.md` (in `symfony-kanon`) | voters, `*Controller`, message handlers, `security.yaml`, anything that reads the acting user |
+| Domain model | `symfony-domain.md` (in `symfony-kanon`) | entities, value objects, enums, domain services, handlers, exceptions, read models |
+| Persistence | `symfony-persistence.md` (in `symfony-kanon`) | repositories, entities and other Doctrine mappings, migrations, `doctrine.yaml`, classes that use the entity manager or DBAL |
+| Integrations | `symfony-integrations.md` (in `symfony-kanon`) | gateways, HTTP clients, vendor SDK usage, decoded external payloads, config values as constructor parameters |
+| Console and scheduling | `symfony-console.md` (in `symfony-kanon`) | console commands, schedules, asynchronous handlers, transports and their retry settings |
+| Performance | `symfony-performance.md` (in `symfony-kanon`) | DQL, query-builder and DBAL queries, association loading, filtering of loaded rows |
+| Isolation | `symfony-isolation.md` (in `symfony-kanon`) | every changed PHP file in a module: imports, associations and table access across modules, application boundaries, `modules.php` |
+| Testing | `symfony-testing.md` (in `symfony-kanon`) | tests and test factories, plus changed behavior that shipped with no test |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
 
-The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symfony code; `symfony.md` points at them where a Symfony form of a rule exists.
+The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symfony code; the `symfony-*.md` files point at them where a Symfony form of a rule exists.
 
 ## Plain PHP
 

@@ -1,0 +1,340 @@
+{
+  "family": "symfony-controllers",
+  "title": "Symfony: Controllers",
+  "intro": [
+    "Applies to: Symfony controllers and their route attributes."
+  ],
+  "sections": [
+    {
+      "heading": "Controllers",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-030",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Controllers **MUST NOT** extend `AbstractController` (`symfony/framework-bundle`); a `readonly` class (PHP 8.2+) cannot extend the non-readonly `AbstractController`, so a controller injects any service it needs explicitly.",
+          "why": "a `readonly` class (PHP 8.2+) cannot extend the non-readonly `AbstractController`",
+          "detect": {
+            "paths": [
+              "**/*Controller.php"
+            ],
+            "signals": [
+              "extends AbstractController"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a class named *Controller that extends Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal class ShowOrderController extends AbstractController\n{\n    public function __invoke(string $id): JsonResponse\n    {\n        return $this->json(['id' => $id]);\n    }\n}",
+            "good": "#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __construct(private QueryBus $queries) {}\n\n    public function __invoke(string $id): JsonResponse\n    {\n        $result = $this->queries->ask(new GetOrderQuery($id));\n\n        return new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/Controller/AbstractController.php",
+              "quote": "abstract class AbstractController implements ServiceSubscriberInterface",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "As of PHP 8.2.0, a class can be marked with the",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://wiki.php.net/rfc/readonly_classes",
+              "quote": "a readonly class can only extend a readonly parent",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://wiki.php.net/rfc/readonly_classes",
+              "quote": "// Fatal error: Readonly class B cannot extend non-readonly class A",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://github.com/php/php-src/blob/PHP-8.2/Zend/zend_inheritance.c",
+              "quote": "zend_error_noreturn(E_COMPILE_ERROR, \"%s class %s cannot extend %s class %s\",",
+              "package": "php 8.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-013 (no framework base controller).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-031",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Controllers **MUST** be single-action (`__invoke()` only) with `#[Route]` (`symfony/routing` 5.2+) on the class, never multi-action controllers.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php"
+            ],
+            "signals": [
+              "#[Route",
+              "__invoke"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "A custom expression fails a *Controller class with a public method other than __invoke; no built-in method-count expression exists.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "final class OrderController\n{\n    #[Route('/api/orders', name: 'commerce.orders.create', methods: ['POST'])]\n    public function create(): Response {}\n\n    #[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\n    public function show(string $id): Response {}\n}",
+            "good": "#[Route('/api/orders', name: 'commerce.orders.create', methods: ['POST'])]\nfinal readonly class CreateOrderController\n{\n    public function __invoke(): Response {}\n}\n\n#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __invoke(string $id): Response {}\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/routing.html",
+              "quote": "# if the action is implemented as the __invoke() method of the",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v2.0.0/src/Symfony/Component/HttpKernel/Controller/ControllerResolver.php",
+              "quote": "method_exists($controller, '__invoke')",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.magic.php",
+              "quote": "The __invoke() method is called when a script tries to call an object as a function.",
+              "package": "php"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Routing/Attribute/Route.php",
+              "quote": "#[\\Attribute(\\Attribute::IS_REPEATABLE | \\Attribute::TARGET_CLASS | \\Attribute::TARGET_METHOD)]",
+              "package": "symfony/routing 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v5.2.0/src/Symfony/Component/Routing/CHANGELOG.md",
+              "quote": "Added support for `#[Route]` attributes",
+              "package": "symfony/routing 5.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-018 (single-action controllers).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-032",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A controller **MUST NOT** call or inject another controller, including through `forward()` (`symfony/framework-bundle`); shared work moves into a handler that both controllers call through a bus.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php"
+            ],
+            "signals": [
+              "forward("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a *Controller class that depends on another *Controller class.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "final readonly class ReorderController\n{\n    public function __construct(private CreateOrderController $create) {}\n\n    public function __invoke(Request $request): Response\n    {\n        return ($this->create)($request);\n    }\n}",
+            "good": "final readonly class ReorderController\n{\n    public function __construct(private CommandBus $commands) {}\n\n    public function __invoke(#[MapRequestPayload] ReorderRequest $request): Response\n    {\n        $this->commands->dispatch(new CreateOrderCommand(Uuid::v7()->toRfc4122(), $request->customerId, $request->quantity));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "Instead of redirecting the user's browser, the ``forward()`` method makes an",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/Controller/AbstractController.php",
+              "quote": "protected function forward(string $controller, array $path = [], array $query = []): Response",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v4.2.0/src/Symfony/Bundle/FrameworkBundle/CHANGELOG.md",
+              "quote": "* Added `Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController`. It provides",
+              "package": "symfony/framework-bundle"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-022 (controller does not call controller).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-033",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Each user intent **MUST** have its own route, and an endpoint **MUST NOT** pick its action from the request body.",
+          "detect": {
+            "signals": [
+              "#[Route",
+              "match ($request->action)"
+            ]
+          },
+          "examples": {
+            "bad": "#[Route('/api/orders/{id}', name: 'commerce.orders.update', methods: ['POST'])]\nfinal readonly class UpdateOrderController\n{\n    public function __invoke(string $id, #[MapRequestPayload] UpdateOrderRequest $request): Response\n    {\n        match ($request->action) {\n            'cancel' => $this->commands->dispatch(new CancelOrderCommand($id)),\n            'ship' => $this->commands->dispatch(new ShipOrderCommand($id)),\n        };\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}",
+            "good": "#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __invoke(string $id): Response\n    {\n        $this->commands->dispatch(new CancelOrderCommand($id));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n#[Route('/api/orders/{id}/ship', name: 'commerce.orders.ship', methods: ['POST'])]\nfinal readonly class ShipOrderController {}"
+          },
+          "lane_note": "Laravel counterpart: HTTP-002 (one route per intent).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-034",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every route **MUST** be named `{module}.{resource}.{action}` through `#[Route(name:)]` (`symfony/routing` 5.2+); thin public one-off routes **MAY** use a single-segment name.",
+          "allowed_in": [
+            "thin public one-off routes (single-segment name)"
+          ],
+          "detect": {
+            "signals": [
+              "#[Route("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule reads the #[Route] attribute and fails a missing or non-matching name argument. A one-segment name passes on every route, and a name set inside a subclass of the attribute is not read.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[Route('/api/orders', methods: ['POST'])]\nfinal readonly class CreateOrderController {}\n\n#[Route('/api/orders/{id}', name: 'orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController {}",
+            "good": "#[Route('/api/orders', name: 'commerce.orders.create', methods: ['POST'])]\nfinal readonly class CreateOrderController {}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Routing/Attribute/Route.php",
+              "quote": "The route name (i.e. \"app_user_login\")",
+              "package": "symfony/routing 5.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/routing.html",
+              "quote": "option, Symfony generates an automatic name based on the controller and action.",
+              "package": "symfony/routing 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v5.2.0/src/Symfony/Component/Routing/CHANGELOG.md",
+              "quote": "Added support for `#[Route]` attributes",
+              "package": "symfony/routing 5.2+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration80.new-features.php",
+              "quote": "Support for Named Arguments has been added.",
+              "package": "php"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-003 (route naming).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-035",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Route parameters **MUST** be plain ids resolved inside the handler, and `#[MapEntity]` (`symfony/doctrine-bridge` 6.2+) or an entity-typed controller argument **MUST NOT** be used.",
+          "detect": {
+            "signals": [
+              "#[MapEntity]",
+              "#[ORM\\Entity]"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a *Controller class that depends on a class carrying #[ORM\\Entity]; whether attribute arguments count as dependencies was not checked.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __invoke(#[MapEntity] Order $order): Response {}\n}",
+            "good": "#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __invoke(string $id): Response\n    {\n        $this->commands->dispatch(new CancelOrderCommand($id));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/doctrine.html",
+              "quote": "In many cases, you can use the ``EntityValueResolver`` to do the query for you",
+              "package": "symfony/doctrine-bridge 6.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/doctrine.html",
+              "quote": "use Symfony\\Bridge\\Doctrine\\Attribute\\MapEntity;",
+              "package": "symfony/doctrine-bridge 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/CHANGELOG.md",
+              "quote": "Add `#[MapEntity]` with its corresponding `EntityValueResolver`",
+              "package": "symfony/doctrine-bridge 6.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-004 (no route-model binding).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-036",
+          "family": "symfony-controllers",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Controllers **MUST NOT** call `persist()` (`doctrine/orm`) or `flush()` and **SHOULD NOT** hold business rules; they turn the request into a command, dispatch it, and build the response.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php"
+            ],
+            "signals": [
+              "->persist(",
+              "->flush("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a *Controller class that depends on Doctrine\\ORM\\EntityManagerInterface. It does not see business rules in the controller.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "final readonly class CreateOrderController\n{\n    public function __construct(private EntityManagerInterface $em) {}\n\n    public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): Response\n    {\n        $this->em->persist(new Order($request->customerId, $request->quantity));\n        $this->em->flush();\n\n        return new Response(null, Response::HTTP_CREATED);\n    }\n}",
+            "good": "final readonly class CreateOrderController\n{\n    public function __construct(private CommandBus $commands) {}\n\n    public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): Response\n    {\n        $this->commands->dispatch(new CreateOrderCommand(Uuid::v7()->toRfc4122(), $request->customerId, $request->quantity));\n\n        return new Response(null, Response::HTTP_CREATED);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/quick-tips/use-messenger-for-commands-not-just-async-jobs",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/model-view-controller-the-baseline-we-all-know"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/doctrine.html",
+              "quote": "$entityManager->persist($product);",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/doctrine.html",
+              "quote": "$entityManager->flush();",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/2.0.0/lib/Doctrine/ORM/EntityManager.php",
+              "quote": "public function persist($entity)",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/2.0.0/lib/Doctrine/ORM/EntityManager.php",
+              "quote": "public function flush()",
+              "package": "doctrine/orm"
+            }
+          ],
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

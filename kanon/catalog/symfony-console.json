@@ -1,0 +1,315 @@
+{
+  "family": "symfony-console",
+  "title": "Symfony: Console and Scheduling",
+  "intro": [
+    "Applies to: console commands, schedules, workers, message routing, retries and the failure transport."
+  ],
+  "sections": [
+    {
+      "heading": "Console and scheduling",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-091",
+          "family": "symfony-console",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Time-consuming or external work (HTTP calls, mail, heavy processing) **MUST** run in an asynchronous Messenger handler (`symfony/messenger` 4.1+) on a routed transport, never synchronously in a handler or controller; a mail call, including mail a console command sends as its own output, is SYM-020's, do not re-report it under this rule.",
+          "applies_to": [
+            "Messenger handlers",
+            "controllers"
+          ],
+          "detect": {
+            "signals": [
+              "HttpClientInterface",
+              "MailerInterface"
+            ]
+          },
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class RegisterMemberCommandHandler\n{\n    public function __invoke(RegisterMemberCommand $command): void\n    {\n        $this->members->add(new Member($command->memberId));\n        $this->crmClient->push($command->memberId); // HTTP call inside the request\n    }\n}",
+            "good": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class RegisterMemberCommandHandler\n{\n    public function __invoke(RegisterMemberCommand $command): void\n    {\n        $this->members->add(new Member($command->memberId));\n        // held until the transaction commits, then sent to the async transport\n        $this->commandBus->dispatch(new PushMemberToCrmCommand($command->memberId), [new DispatchAfterCurrentBusStamp()]);\n    }\n}\n#[AsMessage('async')]\nfinal readonly class PushMemberToCrmCommand\n{\n    public function __construct(public string $memberId) {}\n}"
+          },
+          "sources": [
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Messenger provides a message bus with the ability to send messages and then",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Introduced the component as experimental",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "matched under ``routing`` will still be handled immediately, i.e. synchronously.",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/mailer.html",
+              "quote": "When you call ``$mailer->send($email)``, the email is sent to the transport immediately.",
+              "package": "symfony/mailer"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-029 (slow or external work in the queue), INT-014 (external calls in queued jobs).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-092",
+          "family": "symfony-console",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every asynchronous message **MUST** be routed to a named transport explicitly (`#[AsMessage('async')]` (`symfony/messenger` 7.2+) or `framework.messenger.routing` (`symfony/framework-bundle`)), never left to a default or a fallback.",
+          "detect": {
+            "paths": [
+              "config/packages/messenger.php"
+            ],
+            "signals": [
+              "#[AsMessage(",
+              "routing"
+            ]
+          },
+          "examples": {
+            "bad": "// config/packages/messenger.php\n'routing' => [\n    '*' => 'async', // every message, routed by a catch-all\n],",
+            "good": "#[AsMessage('async')]\nfinal readonly class PushMemberToCrmCommand\n{\n    public function __construct(public string $memberId) {}\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Attribute/AsMessage.php",
+              "quote": "Name of the transports to which the message should be routed.",
+              "package": "symfony/messenger 7.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Add `#[AsMessage]` attribute with `$transport` parameter for message routing",
+              "package": "symfony/messenger 7.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "Defines the routing of messages to transports.",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "no message is handled synchronously by default.",
+              "package": "symfony/framework-bundle"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-030 (explicit queue per job).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that `framework.messenger.routing` has no `*` key and no catch-all interface key. Does not check that each async message carries `#[AsMessage]` or a routing entry. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-093",
+          "family": "symfony-console",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A transport carrying messages that call external systems (webhooks included) **MUST** declare an explicit `retry_strategy` (`symfony/framework-bundle`) and a `failure_transport`.",
+          "detect": {
+            "paths": [
+              "config/packages/messenger.php"
+            ],
+            "signals": [
+              "retry_strategy",
+              "failure_transport"
+            ]
+          },
+          "examples": {
+            "bad": "// config/packages/messenger.php\n'transports' => [\n    'async' => ['dsn' => '%env(MESSENGER_TRANSPORT_DSN)%'],\n],",
+            "good": "// config/packages/messenger.php\n'failure_transport' => 'failed',\n'transports' => [\n    'async' => [\n        'dsn' => '%env(MESSENGER_TRANSPORT_DSN)%',\n        'retry_strategy' => ['max_retries' => 3, 'delay' => 1000, 'multiplier' => 2],\n    ],\n    'failed' => ['dsn' => 'doctrine://default?queue_name=failed'],\n],"
+          },
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "Maximum number of retries before the message is sent to the failure transport.",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "The transport name to send failed messages to (after all retries have failed).",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "be discarded. To avoid this happening, you can instead configure a ``failure_transport``:",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "Transport name to send failed messages to (after all retries have failed).",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/webhook.html",
+              "quote": "To send a webhook, dispatch a",
+              "package": "symfony/webhook 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Webhook/CHANGELOG.md",
+              "quote": "Add the component (experimental)",
+              "package": "symfony/webhook 6.3+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-031 (tries and backoff on external jobs), HTTP-029 (explicit tries and backoff on webhook jobs).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `retry_strategy` on every transport except sync and in-memory ones, and a `failure_transport`. The template's `async` transport has neither. Does not tell a transport for external calls from one for internal messages. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-094",
+          "family": "symfony-console",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "Handlers **SHOULD** throw `UnrecoverableMessageHandlingException` (`symfony/messenger`) for failures a retry cannot fix and `RecoverableMessageHandlingException` to force a retry.",
+          "detect": {
+            "signals": [
+              "UnrecoverableMessageHandlingException",
+              "RecoverableMessageHandlingException"
+            ]
+          },
+          "examples": {
+            "bad": "public function __invoke(ChargeCardCommand $command): void\n{\n    // a declined card is retried max_retries times, then lands in the failure transport\n    throw new \\RuntimeException('Card declined');\n}",
+            "good": "public function __invoke(ChargeCardCommand $command): void\n{\n    if ($declined) {\n        throw new UnrecoverableMessageHandlingException('Card declined');\n    }\n    if ($gatewayTimedOut) {\n        throw new RecoverableMessageHandlingException('Gateway timed out');\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "the message will not be retried.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "which has the same behavior: a message will not be retried",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "the message will always be retried infinitely and the ``max_retries`` setting will be ignored.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Added `RecoverableExceptionInterface` interface to force retry.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/Exception/RecoverableMessageHandlingException.php",
+              "quote": "A concrete implementation of RecoverableExceptionInterface that can be used directly.",
+              "package": "symfony/messenger"
+            }
+          ],
+          "status": "active"
+        },
+        {
+          "id": "SYM-095",
+          "family": "symfony-console",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "Handlers in a long-running Messenger worker (`symfony/messenger` 4.1+) **SHOULD** load their entities by id on every call and keep none in properties, because the worker clears the entity manager after each message (`DoctrineClearEntityManagerWorkerSubscriber` from the Doctrine bridge, `symfony/doctrine-bridge` 4.4+).",
+          "applies_to": [
+            "Messenger handlers run by messenger:consume"
+          ],
+          "detect": {
+            "signals": [
+              "DoctrineClearEntityManagerWorkerSubscriber",
+              "messenger:consume"
+            ]
+          },
+          "examples": {
+            "bad": "final class SendReminderCommandHandler\n{\n    private ?Member $member = null; // survives into the next message\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $this->member ??= $this->members->get($command->memberId);\n    }\n}",
+            "good": "final readonly class SendReminderCommandHandler\n{\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $member = $this->members->get($command->memberId); // fresh on every call\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/unit-of-work-and-identity-map",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineClearEntityManagerWorkerSubscriber.php",
+              "quote": "Clears entity managers between messages being handled to avoid outdated data.",
+              "package": "symfony/doctrine-bridge 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/CHANGELOG.md",
+              "quote": "added `DoctrineClearEntityManagerWorkerSubscriber`",
+              "package": "symfony/doctrine-bridge 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineClearEntityManagerWorkerSubscriber.php",
+              "quote": "WorkerMessageHandledEvent::class => 'onWorkerMessageHandled',",
+              "package": "symfony/doctrine-bridge 4.4+"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/4.0.x/config/messenger.php",
+              "quote": "->set('doctrine.orm.messenger.event_subscriber.doctrine_clear_entity_manager', DoctrineClearEntityManagerWorkerSubscriber::class)",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "long-running CLI processes which don't finish after processing a single message.",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Symfony will inject the same instance of a service in all messages, preserving",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "The default command name for `ConsumeMessagesCommand` was",
+              "package": "symfony/messenger 4.1+"
+            }
+          ],
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a property of a `#[AsMessageHandler]` class that holds a Doctrine entity (a type in `entity_namespaces`). Does not follow an entity kept in an array or a property of another type.",
+              "status": "draft"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

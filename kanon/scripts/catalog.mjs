@@ -17,6 +17,9 @@ import { fileURLToPath } from 'node:url';
 const CATALOG_DIR = 'kanon/catalog';
 const DETECT_FILE = 'kanon/kanon-codebase-audit/references/detect.json';
 const NOT_FAMILY_FILES = new Set(['schema.json', 'families.json']);
+// Prefixes that several rows of families.json may share: the families were one before a split, and a split keeps the IDs.
+// Every other prefix belongs to one row. An ID is unique across the whole catalog either way.
+const SPLIT_PREFIXES = new Set(['SYM']);
 const BOLD_KEYWORD = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/;
 
 // ---- schema validator: only the keywords schema.json uses --------------------------------
@@ -427,7 +430,7 @@ function loadFamilies(root, problems, scopes) {
     }
     let unique = true;
     for (const key of stringKeys) {
-      if (seen[key].has(row[key])) {
+      if (seen[key].has(row[key]) && !(key === 'prefix' && SPLIT_PREFIXES.has(row[key]))) {
         problems.push(`${at}: duplicate ${key} "${row[key]}" (first in row ${seen[key].get(row[key])})`);
         unique = false;
       } else seen[key].set(row[key], i);

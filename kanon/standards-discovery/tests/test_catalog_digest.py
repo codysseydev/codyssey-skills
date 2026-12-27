@@ -61,12 +61,12 @@ class RealCatalog(TempDirs):
             plain = re.sub(r"\s+", " ", by_id[rule_id]["rule"]).strip()
             self.assertTrue(plain.startswith(text), (rule_id, text))
 
-    def test_laravel_lists_every_family_but_symfony(self):
+    def test_laravel_lists_every_family_but_the_symfony_ones(self):
         self.check_framework("laravel")
 
-    def test_symfony_lists_symfony_php_core_and_reliability(self):
+    def test_symfony_lists_its_topic_families_php_core_and_reliability(self):
         self.check_framework("symfony")
-        self.assertEqual({rule[0] for rule in self.digest("symfony")}, {"symfony", "php-core", "reliability"})
+        self.assertEqual({rule[0] for rule in self.digest("symfony")}, set(load_script("check-overlay.py").SYMFONY_FAMILIES))
 
     def test_php_lists_php_core_and_reliability_only(self):
         self.check_framework("php")
@@ -82,7 +82,7 @@ class RealCatalog(TempDirs):
             self.assertEqual(with_row, overlay.framework_families(without, framework), framework)
             self.assertNotIn("tooling", with_row)
         self.assertEqual(len(overlay.framework_families(kanon, "laravel")), 13)
-        self.assertEqual(overlay.framework_families(kanon, "symfony"), {"symfony", "php-core", "reliability"})
+        self.assertEqual(overlay.framework_families(kanon, "symfony"), set(overlay.SYMFONY_FAMILIES))
         for framework in ("laravel", "symfony"):
             self.assertNotIn("tooling", {rule[0] for rule in self.digest(framework)})
 
@@ -103,7 +103,7 @@ class OtherShapes(TempDirs):
         root = self.tmp()
         families = [
             {"family": "orchestration-di", "prefix": "ORCH", "reference": "x.md"},
-            {"family": "symfony", "prefix": "SYM", "reference": "y.md"},
+            {"family": "symfony-di", "prefix": "SYM", "reference": "y.md"},
             {"family": "php-core", "prefix": "PHP", "reference": "z.md"},
             {"family": "reliability", "prefix": "REL", "reference": "w.md"},
         ]
@@ -119,13 +119,13 @@ class OtherShapes(TempDirs):
                  "rule": "Use e.g. a facade rarely; this is one sentence. Another sentence follows."},
             ]},
         ]}
-        sym = {"family": "symfony", "title": "t", "intro": [], "sections": [
+        sym = {"family": "symfony-di", "title": "t", "intro": [], "sections": [
             {"heading": "h", "intro": [], "list": "bullet", "entries": [
-                {**entry, "id": "SYM-001", "family": "symfony", "scope": "symfony", "keyword": "MAY", "rule": "No terminal punctuation here"},
+                {**entry, "id": "SYM-001", "family": "symfony-di", "scope": "symfony", "keyword": "MAY", "rule": "No terminal punctuation here"},
             ]},
         ]}
         put(root, "kanon/catalog/orchestration-di.json", json.dumps(orch))
-        put(root, "kanon/catalog/symfony.json", json.dumps(sym))
+        put(root, "kanon/catalog/symfony-di.json", json.dumps(sym))
         return root
 
     def run_digest(self, framework):
@@ -145,7 +145,7 @@ class OtherShapes(TempDirs):
     def test_a_rule_without_terminal_punctuation_is_kept_whole(self):
         rules = {rule[1]: rule for rule in self.run_digest("symfony")}
         self.assertEqual(rules["SYM-001"][2:], ("MAY", "No terminal punctuation here"))
-        self.assertEqual({rule[0] for rule in self.run_digest("symfony")}, {"symfony"})
+        self.assertEqual({rule[0] for rule in self.run_digest("symfony")}, {"symfony-di"})
 
     def test_a_root_without_families_json_exits_2(self):
         code, out, err = run_script("catalog-digest.py", "--framework", "laravel", "--kanon-root", self.tmp(), "--work", self.tmp(), "--repo", self.tmp())
@@ -154,10 +154,10 @@ class OtherShapes(TempDirs):
 
     def test_a_family_file_that_is_not_json_exits_1_and_names_it(self):
         root = self.root()
-        put(root, "kanon/catalog/symfony.json", "{not json")
+        put(root, "kanon/catalog/symfony-di.json", "{not json")
         code, out, err = run_script("catalog-digest.py", "--framework", "symfony", "--kanon-root", root, "--work", self.tmp(), "--repo", self.tmp())
         self.assertEqual(code, 1)
-        self.assertIn("symfony.json", err)
+        self.assertIn("symfony-di.json", err)
 
     def test_a_root_inside_the_work_folder_or_the_repo_is_refused(self):
         for flag in ("--work", "--repo"):

@@ -852,7 +852,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 57);
+  assert.equal(families.length, 68);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -1016,6 +1016,38 @@ test('families.json view rows: a row has a prefix or a view, never both; the vie
     assert.equal(r.status, 1, JSON.stringify(row));
     assert.ok(r.lines.some((l) => l.startsWith('kanon/catalog/families.json: row 2: ') && l.includes(message)), `${JSON.stringify(row)}\n${r.out}`);
   }
+});
+
+test('families.json: only a prefix of SPLIT_PREFIXES may be on several rows, and an ID stays unique across their files', (t) => {
+  const withRows = (rows) => {
+    const root = makeRoot(t);
+    writeJson(root, 'kanon/catalog/families.json', [...readJson(root, 'kanon/catalog/families.json'), ...rows]);
+    return root;
+  };
+  const twin = (prefix) => {
+    const root = withRows([{ family: 'zz-twin', prefix, reference: 'kanon/zz/references/zz-twin.md' }]);
+    const zz = httpApiCatalog(`${prefix}-900`);
+    zz.family = 'zz-twin';
+    for (const sec of zz.sections) for (const entry of sec.entries) entry.family = 'zz-twin';
+    writeJson(root, 'kanon/catalog/zz-twin.json', zz);
+    return root;
+  };
+
+  const orch = run(twin('ORCH'), 'check');
+  assert.equal(orch.status, 1);
+  assert.ok(orch.lines.some((l) => l.includes('duplicate prefix "ORCH"')), orch.out);
+
+  const split = twin('SYM');
+  assert.equal(run(split, 'generate').status, 0);
+  const ok = run(split, 'check');
+  assert.equal(ok.status, 0, ok.out);
+
+  const clash = readJson(split, 'kanon/catalog/zz-twin.json');
+  find(clash, 'SYM-900').entry.id = 'SYM-001';
+  writeJson(split, 'kanon/catalog/zz-twin.json', clash);
+  const r = run(split, 'check');
+  assert.equal(r.status, 1);
+  assert.ok(r.lines.some((l) => l.includes('(SYM-001): duplicate ID, already used by ')), r.out);
 });
 
 test('a view row has no catalog file: a file named for it fails check', (t) => {
