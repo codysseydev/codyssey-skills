@@ -3,7 +3,8 @@
   "title": "PHP security",
   "render_notes": true,
   "intro": [
-    "Applies to: PHP code in any framework that issues codes or access tokens, sends redirects, takes card payments or writes log lines."
+    "Applies to: PHP code in any framework that issues codes or access tokens, sends redirects, takes card payments or writes log lines.",
+    "\"Input\" is any value that comes from outside the process while it runs: a request, a message, a file, a response of another service. A value from the configuration of the application is not input."
   ],
   "sections": [
     {
@@ -17,7 +18,7 @@
           "scope": "php-core",
           "keyword": "MUST",
           "title": "A code or token that grants access comes from a secure random source.",
-          "rule": "A code or token that grants access (an access code, a ticket code, an invitation, a reset token, an API key) **MUST** come from the secure random source of the operating system: `random_bytes()`, `random_int()`, `Random\\Randomizer` with its default engine, or a helper built on them. `mt_rand()`, `rand()`, `uniqid()` and a hash of the time are banned for this use. An identifier that grants nothing by itself, such as an order number, is not covered, and neither is a signed token, which is protected by its key.",
+          "rule": "A code or token that grants access (an access code, a ticket code, an invitation, a reset token, an API key) **MUST** come from a secure random source: `random_bytes()`, `random_int()`, `openssl_random_pseudo_bytes()`, `Random\\Randomizer` with its default engine, or a helper built on them. A ULID or a UUIDv7 is an identifier, not an access code: values made in the same millisecond can follow from each other. `mt_rand()`, `rand()`, `uniqid()` and a hash of the time are banned for this use. An identifier that grants nothing by itself, such as an order number, is not covered, and neither is a signed token, which is protected by its key.",
           "why": "whoever guesses the code has the access. `mt_rand()` follows from its seed, and `uniqid()` is the current time in microseconds, so an attacker who knows roughly when a code was made has few values to try (CWE-338). A hash on top adds nothing: `md5(uniqid())` has no more possible values than `uniqid()`.",
           "allowed_in": [
             "an identifier that grants nothing by itself, such as an order number",
@@ -28,7 +29,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags `mt_rand(`, `rand(`, `uniqid(`, and `md5(`, `sha1(` or `hash(` over `time()` or `microtime(`; `str_shuffle(`, `shuffle(` and `array_rand(` use the same generator as `mt_rand()`. Review whether the value grants access. The rule sets no minimum length, so a short code is not a breach of it.",
+              "coverage": "Flags `mt_rand(`, `rand(`, `uniqid(`, `lcg_value(`, `new Mt19937(`, and `md5(`, `sha1(` or `hash(` over `time()` or `microtime(`; `str_shuffle(`, `shuffle(` and `array_rand(` use the same generator as `mt_rand()`. Review whether the value grants access. The rule sets no minimum length, so a short code is not a breach of it.",
               "status": "draft"
             }
           ],
@@ -61,7 +62,7 @@
           "scope": "php-core",
           "keyword": "SHOULD",
           "title": "An access token expires and can be revoked.",
-          "rule": "An access token **SHOULD** have an expiry that the server checks on every use, and its holder **SHOULD** be able to revoke it, for example with a logout route that ends the token on the server. A product that hands out long-lived API keys on purpose leaves out the expiry and says so next to the setting; those keys can still be revoked. A login that uses only a session cookie issues no access token.",
+          "rule": "An access token **SHOULD** have an expiry that the server checks on every use, and its holder **SHOULD** be able to revoke it, for example with a logout route that ends the token on the server. A product that hands out long-lived API keys on purpose leaves out the expiry and says so next to the setting; those keys can still be revoked. A token issued at sign-in is not such a key. A login that uses only a session cookie issues no access token.",
           "why": "whoever holds a bearer token has the access, and a copied token looks like the original. The expiry limits how long a leaked token works, and the logout lets its owner end it at once. Deleting the token only in the client leaves it valid on the server. Some libraries issue tokens that never expire: Laravel Sanctum does by default.",
           "allowed_in": [
             "long-lived API keys that the product offers on purpose, with the reason next to the setting; they can still be revoked",
@@ -109,12 +110,13 @@
           "allowed_in": [
             "a target built from a route name and ids, where input fills only an id",
             "an address that a provider's API returned to the server, such as a checkout page",
-            "a constant target"
+            "a constant target",
+            "`back()` in Laravel, which sends the visitor to the page the request came from; a `Referer` header that the code reads itself is input"
           ],
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags `redirect($request->input(`, `redirect($request->query(`, `new RedirectResponse($request->` and `header('Location: ' . $_GET[`; review every redirect whose target comes from a variable: where the value comes from, what it is compared with, and whether the value that was checked is the value that is sent.",
+              "coverage": "Flags `redirect($request->input(`, `redirect($request->query(`, `redirect()->to($request->`, `redirect()->away($request->`, `$this->redirect($request->`, `new RedirectResponse($request->` and `header('Location: ' . $_GET[`; review every redirect whose target comes from a variable: where the value comes from, what it is compared with, and whether the value that was checked is the value that is sent.",
               "status": "draft"
             }
           ],
@@ -154,7 +156,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags the names `card_number`, `cardNumber`, `pan`, `cvv` and `cvc` in migrations, entities, models, request and resource classes and log calls; review whether the field holds the full number or only a label.",
+              "coverage": "Flags the names `card_number`, `cardNumber`, `pan` (as a whole name), `cvv` and `cvc` in migrations, entities, models, request and resource classes and log calls; review whether the field holds the full number or only a label. A request field alone is not a breach; follow where the value goes.",
               "status": "draft"
             }
           ],
@@ -190,7 +192,7 @@
           "scope": "php-core",
           "keyword": "SHOULD NOT",
           "title": "A secret is not logged.",
-          "rule": "A secret (a password, an access token, an API key, a signing secret) **SHOULD NOT** reach a log line. A log line names its fields. Do not log a request, its headers, a config array, or an exception of an HTTP client that carries its request. A redact list in the logger does not replace this rule: it hides only the names on the list. The record id of a token or a key is not a secret.",
+          "rule": "A secret (a password, an access token, an API key, a signing secret) **SHOULD NOT** reach a log line. A log line names its fields. Do not log a request, its headers, a config array, or the request or response object of an HTTP client exception. The class and the message of such an exception, and a trace without call arguments, may be logged when the message, which often quotes the URL, holds no secret. A redact list in the logger does not replace this rule: it hides only the names on the list. The record id of a token or a key is not a secret.",
           "why": "logs are kept longer than a request and more people read them (CWE-532). A stack trace is a second way in: with `zend.exception_ignore_args` off, which is PHP's built-in default, it holds the arguments of every call. `#[\\SensitiveParameter]` (PHP 8.2) on a parameter keeps its value out of the trace.",
           "allowed_in": [
             "the record id of a token or a key",
@@ -200,7 +202,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags a log call (`Log::`, `$logger->`, `$this->logger->`, `error_log(`, `logger(`) with `$request->all()`, `->headers->all()`, `getHeaders()`, `config(` or a variable named like a password, token, secret or key. The check is weak: it does not see a secret inside an object or an exception message, so review what each logged value holds.",
+              "coverage": "Flags a log call (`Log::`, `$logger->`, `$this->logger->`, `error_log(`, `logger(`) with `$request->all()`, `$request->validated()`, `$request->fullUrl()`, `->headers->all()`, `getHeaders()`, `config(` of a whole array or of a secret, or a variable named like a password, token, secret or key. The check is weak: it does not see a secret inside an object or an exception message, so review what each logged value holds.",
               "status": "draft"
             }
           ],
