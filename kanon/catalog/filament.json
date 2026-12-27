@@ -260,6 +260,10 @@
           "allowed_in": [
             "live data is explicitly required and justified"
           ],
+          "examples": {
+            "bad": "namespace App\\Filament\\Widgets;\n\nuse Filament\\Widgets\\ChartWidget;\nuse Filament\\Widgets\\StatsOverviewWidget;\n\nfinal class InvoiceStats extends StatsOverviewWidget\n{\n}\n\nfinal class RevenueChart extends ChartWidget\n{\n    protected ?string $pollingInterval = '10s';\n}",
+            "good": "namespace App\\Filament\\Widgets;\n\nuse Filament\\Widgets\\StatsOverviewWidget;\n\nfinal class InvoiceStats extends StatsOverviewWidget\n{\n    protected ?string $pollingInterval = null;\n}"
+          },
           "detect": {
             "paths": [
               "**/*Widget.php"
@@ -274,8 +278,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a widget whose $pollingInterval is not null.",
-              "status": "draft"
+              "coverage": "Flags a concrete subclass of `Filament\\Widgets\\Widget` whose `$pollingInterval` is not null, whether the class sets a value or inherits the `'5s'` that Filament gives stats and chart widgets. Justified polling is recorded with a PHPStan ignore that carries the reason, for example `// @phpstan-ignore kanon.FIL012.1 (live queue depth)`. A widget that overrides `getPollingInterval()` itself, including an app widget that uses the `CanPoll` trait directly, and an abstract base class are left out. A value set in `mount()` or a view is not read. A null set through a constant is reported, which is a false alarm.",
+              "status": "verified"
             }
           ],
           "status": "active"

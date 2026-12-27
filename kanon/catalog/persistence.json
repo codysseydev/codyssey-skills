@@ -29,10 +29,14 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a migration whose down() method has an empty body and no irreversible note.",
-              "status": "draft"
+              "coverage": "Reports a migration whose own `down()` has an empty body. A comment with words of its own, in the body or above the method, counts as the irreversible note; the stock \"Reverse the migrations.\", doc tags other than `@todo`, a TODO and commented-out PHP code do not, but commented-out SQL does. A body with only `return;` is not reported. A migration without a `down()` is not reported, and neither is a `down()` that does not undo `up()`.",
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('invoice_labels', function (Blueprint $table): void {\n            $table->id();\n            $table->string('name');\n        });\n    }\n\n    public function down(): void\n    {\n    }\n};",
+            "good": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('invoice_labels', function (Blueprint $table): void {\n            $table->id();\n            $table->string('name');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoice_labels');\n    }\n};\n\n// Or, for a migration that cannot be reversed, a down() whose body says so:\n//\n//     public function down(): void\n//     {\n//         // Irreversible: the merged rows cannot be split back.\n//     }"
+          },
           "status": "active"
         },
         {
@@ -274,10 +278,14 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a $listen property or event auto-discovery enabled on an event service provider.",
-              "status": "draft"
+              "coverage": "Reports a `$listen` property declared on a subclass of Laravel's `EventServiceProvider`. Not covered: event auto-discovery, an override of `shouldDiscoverEvents()` and an override of `listens()`. Laravel 13 turns discovery on in `Application::configure()` unless `withEvents(false)` is called, and that call is in `bootstrap/app.php`.",
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Providers;\n\nuse App\\Billing\\Invoice\\InvoicePaid;\nuse App\\Billing\\Invoice\\SendReceipt;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\n\nfinal class BillingEventServiceProvider extends EventServiceProvider\n{\n    protected $listen = [\n        InvoicePaid::class => [SendReceipt::class],\n    ];\n}",
+            "good": "namespace App\\Providers;\n\nuse App\\Billing\\Invoice\\InvoicePaid;\nuse App\\Billing\\Invoice\\SendReceipt;\nuse Illuminate\\Foundation\\Support\\Providers\\EventServiceProvider;\nuse Illuminate\\Support\\Facades\\Event;\n\nfinal class BillingEventServiceProvider extends EventServiceProvider\n{\n    public function boot(): void\n    {\n        Event::listen(InvoicePaid::class, SendReceipt::class);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
