@@ -4,9 +4,9 @@ The rule files of `vue-kanon`, the id scheme, the format every rule entry follow
 
 ## Source
 
-The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the seven rule files below from it, so they are never edited by hand. This index is not generated.
+The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the rule files below from it, so they are never edited by hand. This index is not generated.
 
-The rule issues (#388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the seven catalog files are proposed, not yet confirmed by the owner.
+The rule issues (#384 and #388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the catalog files are proposed, not yet confirmed by the owner.
 
 ## Layers
 
@@ -159,7 +159,7 @@ One section per file. Each rule issue fills only its own table.
 | `VUI-003` | Container padding follows a small set of named roles. | `UI-003` |
 | `VUI-004` | Text color follows three roles. | `UI-004` |
 | `VUI-005` | Every utility class in source exists in the Tailwind output, and a color utility names a token defined in `@theme`. | `UI-005` |
-| `VUI-006` | A component that takes a `class` from its caller merges it with `twMerge`. | `UI-006` |
+| `VUI-006` | A shared primitive whose callers pass overlapping utilities merges the caller's `class` with `twMerge`. | `UI-006` |
 | `VUI-007` | A call site does not restyle a primitive. | `UI-007` |
 | `VUI-008` | Z-index goes through one constants module. | `UI-008` |
 | `VUI-009` | Full-width blocks use one page-container constant, which fixes the page width and gutter. | `UI-009` |
@@ -168,7 +168,7 @@ One section per file. Each rule issue fills only its own table.
 | `VUI-012` | The sticky header offset is one CSS variable. | `UI-012` |
 | `VUI-013` | Build mobile-first. | `UI-013` |
 | `VUI-014` | A page shell that fills the screen uses `min-h-dvh`, not `min-h-screen`. | `UI-014` |
-| `VUI-015` | A page has exactly one `<main>`, and the root component owns it. | `UI-015` |
+| `VUI-015` | A rendered page has exactly one `<main>`, and the shell owns it. | `UI-015` |
 | `VUI-016` | Text that comes from the API wraps long unbroken words. | `UI-016` |
 | `VUI-017` | A responsive variant is one tree. | `UI-017` |
 | `VUI-018` | A skeleton occupies the final box, and column widths do not use `ch` units. | `UI-018` |
@@ -196,7 +196,7 @@ One section per file. Each rule issue fills only its own table.
 | `VUI-040` | One dialog approach across the app. | `UI-041` |
 | `VUI-041` | A new shared primitive is added to the project's component catalog. | `UI-042` |
 | `VUI-042` | Index keys only for static or skeleton lists. | `UI-044` |
-| `VUI-043` | Scroll, touch and wheel listeners that never call `preventDefault` pass `{ passive: true }`. | `UI-045` |
+| `VUI-043` | Touch and wheel listeners that never call `preventDefault` pass `{ passive: true }`. | `UI-045` |
 | `VUI-044` | A new tab is opened safely, through one helper. | `UI-046` |
 | `VUI-045` | Internal links use `RouterLink`; an external URL is a plain `<a>`. | `UI-047` |
 | `VUI-046` | A navigation is a `RouterLink`, not a `<button>` that calls `router.push`. | `UI-048` |
@@ -204,7 +204,7 @@ One section per file. Each rule issue fills only its own table.
 | `VUI-048` | An image that can be the largest element above the fold is not lazy. | `UI-053` |
 | `VUI-049` | Files in the immutable assets folder are never replaced in place. | `UI-055` |
 | `VUI-050` | A new page type adds a default description to the description table beside the metadata builders, | `UI-058` |
-| `VUI-051` | A build that is not the production site sets `robots` to noindex and `robots.txt` to `Disallow: /`, driven by one production flag, with a test for both branches. | `UI-060` |
+| `VUI-051` | A build that is not the production site keeps crawlers out through one production flag, with a test for both branches. | `UI-060` |
 | `VUI-052` | `og:image` order for detail pages: | `UI-062` |
 | `VUI-053` | Declare `1200x630` only on cards known to be that size: | `UI-063` |
 | `VUI-054` | Every static page card is wired and present. | `UI-064` |
@@ -212,4 +212,4 @@ One section per file. Each rule issue fills only its own table.
 | `VUI-056` | An embargoed detail page builds its metadata with the one teaser builder, never with the published-page builder and never by hand. | `UI-066` |
 | `VUI-057` | Embargoed items stay out of listings. | `UI-067` |
 | `VUI-058` | An aggregate file fetches its lists with `Promise.allSettled`. | `UI-068` |
-| `VUI-059` | A page that sets its own `og:image` also sets its width, height and alt text, or clears them. | `UI-061` |
+| `VUI-059` | A page that replaces a layout's `og:image` also replaces or clears the width, height and alt text the layout declares. | `UI-061` |

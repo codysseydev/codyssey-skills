@@ -2,10 +2,12 @@
 paths:
   - '**/*.vue'
   - '**/*.css'
-  - 'public/**'
-  - 'src/constants/**'
-  - 'src/composables/**'
+  - '**/*.scss'
+  - '**/*.ts'
+  - 'index.html'
+  - '**/public/**'
   - 'app/**'
+  - 'nuxt.config.*'
 ---
 
 <!-- Generated from kanon/catalog/vue-ui.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->
@@ -16,7 +18,7 @@ Styling tokens, responsive layout, focus and keyboard, live regions and announce
 
 Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.
 
-A rule with a `Condition:` line applies only when that condition holds: the Tailwind rules when `tailwindcss` is installed, and the head tag rules when pages are rendered on a server or at build time.
+A rule with a `Condition:` line applies only when that condition holds: the Tailwind rules when `package.json` lists `tailwindcss` 4, and the head tag rules when pages are rendered on a server or at build time.
 
 ## Tailwind and design tokens
 

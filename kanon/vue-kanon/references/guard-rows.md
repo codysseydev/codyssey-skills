@@ -25,7 +25,7 @@ A row also fails when:
 
 ## Rule ids
 
-The rules that these rows check are not written yet. Each `id` is a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail.
+Most rules that these rows check are not written yet. Each such `id` is a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail. The two rows of `vue-ui` (`VUI-020`, `VUI-023`) already carry the id of their written rule.
 
 ## The helper
 
@@ -202,7 +202,7 @@ guardRow({
 
 Misses: HTML written without the directive: `:innerHTML="html"`, `v-bind="{ innerHTML: html }"`, `h('div', { innerHTML: html })` or `element.innerHTML = html`. Whether a function in `SANITIZERS` cleans anything. It also reports a sanitized value that is not a direct call: a `computed` that holds `sanitizeHtml(post.body)`, `sanitizeHtml(a) + sanitizeHtml(b)`, and a call followed by `!` or `as string`. Make it one call.
 
-These limits hold for the first two rows, which read tags:
+These limits hold for every row that reads tags (`v-html`, a loop has a key, `VUI-023`, `VUI-020`):
 
 - A template that is not in the `.vue` file as HTML is not read: `<template lang="pug">`, `<template src="./page.html">`, a `template` string in a component object, a render function, JSX.
 - Text with a `<` followed directly by a letter outside `{{ }}` is read as a tag. The compiler reads it as a tag too.
@@ -299,13 +299,65 @@ guardRow({
 
 Misses: a project with `.vue` files and no `vue-tsc` at all. `vue-tsc` in `optionalDependencies` or `peerDependencies`. A `vue-tsc` version outside 3.4.x, and an exact version that was never published. A TypeScript version forced by `overrides` in `pnpm-workspace.yaml`. A `package.json` in a folder above the guard test, such as the workspace root.
 
+## An image has an alt text, and a click handler sits on a button or a link
+
+Two rows for the rules `VUI-023` and `VUI-020` of `vue-ui`. Oxlint cannot check either: it reads no template. Both patterns sit in one start tag, so the tag reader of the rows above is enough. The `ts` block below uses `VUE_FILES`, `INSTALLED`, `START_TAG` and `attributesOf` from the block of the `v-html` row.
+
+`VUI-023`: every `<img>` has an `alt`. An empty `alt=""` counts, because it marks a decorative image. `:alt` and `v-bind:alt` count, with modifiers such as `:alt.attr`. In a Nuxt app with `@nuxt/image` the row also reads `<NuxtImg>`, which takes `alt` like a native `<img>` (https://nuxt.com/modules/image/usage/nuxt-img, read 2026-12-27). `<NuxtPicture>` is not read: its page does not say how it handles `alt`. A tag with an object spread, `v-bind="imageProps"` or `:="imageProps"`, is not reported, because the spread may hold the `alt`.
+
+`VUI-020`: a `<div>` or `<span>` has no click listener. `@click`, `v-on:click` and their modifiers (`@click.stop`) count when they name a handler. A bare `@click.stop` or `@click.prevent` with no value only stops the event and is not a listener. A listener on a `<button>`, an `<a>` or a `<RouterLink>` is fine.
+
+```ts
+const IMAGE_TAG = /^<(?:img|NuxtImg|nuxt-img)(?=[\s/>])/;
+const STATIC_TAG = /^<(?:div|span)(?=[\s/>])/;
+const HAS_ALT = /^(?:alt|(?::|v-bind:)alt(?:\.[\w-]+)*|v-bind|:)$/;
+const CLICK_LISTENER = /^(?:@|v-on:)click(?:\.[^\s=]+)*$/;
+
+guardRow({
+  id: 'VUI-023',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    if (!IMAGE_TAG.test(match[0])) return null;
+    const names = [...attributesOf(match).keys()];
+    return names.some((name) => HAS_ALT.test(name)) ? null : file;
+  },
+  allowlist: [],
+  fix: 'Add an alt that says what the image shows, or alt="" when it only decorates the page.',
+});
+
+guardRow({
+  id: 'VUI-020',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    if (!STATIC_TAG.test(match[0])) return null;
+    return [...attributesOf(match)].some(
+      ([name, value]) => CLICK_LISTENER.test(name) && value.trim() !== '',
+    )
+      ? file
+      : null;
+  },
+  allowlist: [],
+  fix: 'Use a <button type="button"> for an action and an <a> or <RouterLink> for a navigation, instead of a click listener on a <div> or <span>.',
+});
+```
+
+Misses for `VUI-023`: whether the text of the `alt` says anything useful, so `alt="image"` passes. An `<input type="image">`, which needs an `alt` too. An image written with `h('img', ...)` or in a render function. A `<picture>` with `<source>` elements and no `<img>`. An uppercase `<IMG>`. An `<img aria-hidden="true">` without `alt` is reported on purpose: HTML still asks for the attribute, so write `alt=""`. It reports an `<img>` whose `alt` comes from the caller through attribute fallthrough: declare an `alt` prop in the component and bind it with `:alt`.
+
+Misses for `VUI-020`: a listener written as `v-on="{ click: open }"` or with a dynamic event name, `@[event]`. A listener on another element that is not interactive, such as `<li>`, `<p>` or `<td>`. A `<div role="button" tabindex="0" @click>`: it is reported on purpose, because the rule asks for a `<button>`. A listener that only closes a layer on a click on its backdrop (`@click.self`) is reported too: put it in the allowlist with the reason, and keep the Escape key working. A click listener on a `<div>` that holds `v-html` content, to catch clicks on links inside it, is reported as well: allowlist it with the reason.
+
 ## Row index
 
-| Row | Files scanned | Rule area | Placeholder id |
+| Row | Files scanned | Rule area | Id or placeholder |
 |---|---|---|---|
 | `v-html` | `.vue` files | security | `VSEC-xxx-v-html` |
 | `v-for` without a key | `.vue` files | components | `VSFC-xxx-v-for-key` |
 | one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-xxx-multi-word-name` |
 | typecheck pin | every `package.json` | tooling | `VTOOL-xxx-typecheck-pin` |
+| image without `alt` | `.vue` files | ui | `VUI-023` |
+| click listener on a `div` or `span` | `.vue` files | ui | `VUI-020` |
 
 A rule that has a row here names it in its `Check:` line.

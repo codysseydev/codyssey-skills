@@ -108,7 +108,7 @@ The packages below are add-ons. An add-on's rules load only when its package is 
 | Reka UI | `reka-ui` | no rule file yet |
 | Nuxt UI | `@nuxt/ui` | no rule file yet |
 | shadcn-vue | `shadcn-vue` | no rule file yet |
-| Tailwind CSS | `tailwindcss` | no rule file yet |
+| Tailwind CSS | `tailwindcss` | the conditional rules in `vue-ui.md` |
 | Nuxt Image | `@nuxt/image` | no rule file yet |
 | Nuxt Content | `@nuxt/content` | no rule file yet |
 | Mock Service Worker | `msw` | no rule file yet |
@@ -225,8 +225,8 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 
 ## Status
 
-- The seven rule files are generated from the catalog and hold only their scope and section
-  headings today. #388 to #394 add the entries to the catalog. A rule shows in its file once
+- The rule files are generated from the catalog and hold only their scope and section
+  headings today. #384 and #388 to #394 add the entries to the catalog. A rule shows in its file once
   its entry is `active`.
 - `kanon-pr-audit` does not know Vue or Nuxt yet, so it does not read this skill. In a
   repo with no root `composer.json` and no `next` it stops and audits nothing. #399 adds

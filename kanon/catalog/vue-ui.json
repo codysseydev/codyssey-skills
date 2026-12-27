@@ -4,16 +4,18 @@
   "paths": [
     "**/*.vue",
     "**/*.css",
-    "public/**",
-    "src/constants/**",
-    "src/composables/**",
-    "app/**"
+    "**/*.scss",
+    "**/*.ts",
+    "index.html",
+    "**/public/**",
+    "app/**",
+    "nuxt.config.*"
   ],
   "render_notes": true,
   "intro": [
     "Styling tokens, responsive layout, focus and keyboard, live regions and announcements, forms, images, links, and page metadata, written for Vue 3 single-file components with `<script setup lang=\"ts\">`, with or without Nuxt 4.",
     "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.",
-    "A rule with a `Condition:` line applies only when that condition holds: the Tailwind rules when `tailwindcss` is installed, and the head tag rules when pages are rendered on a server or at build time."
+    "A rule with a `Condition:` line applies only when that condition holds: the Tailwind rules when `package.json` lists `tailwindcss` 4, and the head tag rules when pages are rendered on a server or at build time."
   ],
   "sections": [
     {
@@ -28,7 +30,7 @@
           "keyword": "SHOULD",
           "title": "Style with Tailwind 4 utilities and the tokens in the `@theme` block of the app's global stylesheet.",
           "rule": "Colors come from tokens (`bg-surface`, `text-body`, `border-subtle`), not arbitrary hex values or default Tailwind palette colors (`gray-500`, `red-600`). There is no `tailwind.config` file. A hex literal in the default value of an SVG prop is allowed. Email templates are exempt from the corner radius roles of VUI-002 only, not from the color tokens. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "one token per color keeps the palette in one place, so a color change is one edit.",
           "sources": [
             "Tailwind CSS, Theme variables https://tailwindcss.com/docs/theme (read 2026-12-27)"
@@ -75,8 +77,8 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Every utility class in source exists in the Tailwind output, and a color utility names a token defined in `@theme`.",
-          "rule": "A class Tailwind does not generate is a finding, the same as an unknown color. For example, `text-md` is not a Tailwind 4 utility (the font size scale has no `md` step and the stylesheet defines no `--text-md`), so it sets no font size and the element inherits its parent's: delete it where the inherited size is intended, or write `text-base` where 16px is meant. A class written as plain CSS in the app's global stylesheet is not a Tailwind utility and is not a finding. **MUST**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "rule": "A class Tailwind does not generate is a finding, the same as an unknown color. For example, `text-md` is not a Tailwind 4 utility (the font size scale has no `md` step and the stylesheet defines no `--text-md`), so it sets no font size and the element inherits its parent's: delete it where the inherited size is intended, or write `text-base` where 16px is meant. Not a finding: a class defined in plain CSS (the global stylesheet, or a `<style>` block of the component), a class from an installed library, a marker class such as `group` or `peer`, and a class that Vue or Vue Router sets, such as `fade-enter-active`. **MUST**.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "a class Tailwind does not generate does nothing, so the element falls back to an inherited or default style without any error.",
           "checks": [
             {
@@ -97,13 +99,13 @@
           "family": "vue-ui",
           "scope": "vue",
           "keyword": "SHOULD",
-          "title": "A component that takes a `class` from its caller merges it with `twMerge`.",
-          "rule": "Vue puts the caller's `class` on the component's root element next to the root's own classes and merges nothing: with `px-4` on the root and `px-8` from the caller, both stay. The component turns off the automatic fallthrough with `defineOptions({ inheritAttrs: false })`, reads the caller's `class` from `useAttrs()` and gives its root `twMerge(ownClasses, callerClass)`. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
-          "why": "two overlapping utilities both stay in the `class` attribute, and the one that wins depends on the order of the stylesheet, not on the order in the attribute. Checked with Vue 3.5.48 and tailwind-merge 3.7.3 on 2026-12-27: the root `px-4 py-2` with a caller `px-8` renders `px-4 py-2 px-8` through fallthrough, and `py-2 px-8` through `twMerge`.",
+          "title": "A shared primitive whose callers pass overlapping utilities merges the caller's `class` with `twMerge`.",
+          "rule": "Vue puts the caller's `class` on the root element next to the root's own classes and merges nothing: with `px-4` on the root and `px-8` from the caller, both stay. A shared primitive whose callers pass utilities that overlap its own declares a `class` prop and gives its root `twMerge(ownClasses, normalizeClass(props.class))`. Reading `useAttrs()` with `inheritAttrs: false` works only inside the template or a render-time function: attrs are not reactive, so a `computed` over them goes stale. **SHOULD**.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
+          "why": "two overlapping utilities both stay in the `class` attribute, and the one that wins depends on the order of the stylesheet, not on the order in the attribute. Checked with Vue 3.5.48 and tailwind-merge 3.7.3 on 2026-12-27: the root `px-4 py-2` with a caller `px-8` renders `px-4 py-2 px-8` through fallthrough, and `py-2 px-8` through `twMerge`. The Vue page says attrs are not reactive and recommends a prop where reactivity is needed.",
           "examples": {
             "bad": "<template>\n  <button type=\"button\" class=\"px-4 py-2\"><slot /></button>\n</template>\n",
-            "good": "<script setup lang=\"ts\">\nimport { twMerge } from 'tailwind-merge';\nimport { computed, useAttrs } from 'vue';\n\ndefineOptions({ inheritAttrs: false });\n\nconst attrs = useAttrs();\nconst rest = computed(() => {\n  const { class: _class, ...others } = attrs;\n  return others;\n});\nconst classes = computed(() => twMerge('px-4 py-2', attrs.class as string | undefined));\n</script>\n\n<template>\n  <button type=\"button\" v-bind=\"rest\" :class=\"classes\"><slot /></button>\n</template>\n"
+            "good": "<script setup lang=\"ts\">\nimport { twMerge } from 'tailwind-merge';\nimport { computed, normalizeClass, type HTMLAttributes } from 'vue';\n\ntype Props = { class?: HTMLAttributes['class'] };\nconst props = defineProps<Props>();\nconst classes = computed(() => twMerge('px-4 py-2', normalizeClass(props.class)));\n</script>\n\n<template>\n  <button type=\"button\" :class=\"classes\"><slot /></button>\n</template>\n"
           },
           "sources": [
             "Vue, Fallthrough attributes https://vuejs.org/guide/components/attrs.html (read 2026-12-27)",
@@ -119,7 +121,7 @@
           "keyword": "SHOULD",
           "title": "A call site does not restyle a primitive.",
           "rule": "It does not prefix a utility with `!` (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class (`class=\"rounded-full px-8\"`) to a shared primitive such as a button, an input or a select. A wanted look becomes a variant or prop on the primitive; a state-dependent look uses a state variant such as `enabled:` or `disabled:`. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "a look set at one call site drifts from every other use of the primitive, and a later change to the primitive no longer reaches it.",
           "from": "UI-007",
           "status": "candidate"
@@ -130,7 +132,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Z-index goes through one constants module.",
-          "rule": "The module names each layer. **SHOULD**.",
+          "rule": "The module names each layer, as constants or custom properties. A `z-index` that only orders elements inside one component, such as a badge over its own image, may stay local. **SHOULD**.",
           "why": "one list of layers shows which overlay sits above which, so two components do not race each other with ever larger numbers.",
           "from": "UI-008",
           "status": "candidate"
@@ -142,7 +144,7 @@
           "keyword": "SHOULD",
           "title": "Full-width blocks use one page-container constant, which fixes the page width and gutter.",
           "rule": "Nothing outside the module that holds it writes the page max-width class, and a page has one element that owns the container, with no `px-*` above it. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "one constant keeps every page the same width and gutter, so a change to either is one edit.",
           "from": "UI-009",
           "status": "candidate"
@@ -154,7 +156,7 @@
           "keyword": "SHOULD",
           "title": "Headings take their size from the base h1 to h6 scale in the app's global stylesheet.",
           "rule": "There is no per-page override: a literal heading tag does not add a `text-*` size class. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "one heading scale keeps each level the same size on every page.",
           "from": "UI-010",
           "status": "candidate"
@@ -166,7 +168,7 @@
           "keyword": "SHOULD",
           "title": "Name the properties in `transition-*`; no `transition-all`.",
           "rule": "**SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "`transition-all` animates every property, including ones that cause layout work.",
           "sources": [
             "Tailwind CSS, Transition property https://tailwindcss.com/docs/transition-property (read 2026-12-27)"
@@ -199,7 +201,7 @@
           "keyword": "SHOULD",
           "title": "Build mobile-first.",
           "rule": "Base classes style the phone; `sm:`, `md:` and `lg:` add to them. Do not write `max-*:` breakpoints. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "with breakpoints in one direction, a larger-screen class only adds to the smaller one, so the cascade reads one way.",
           "sources": [
             "Tailwind CSS, Responsive design https://tailwindcss.com/docs/responsive-design (read 2026-12-27)"
@@ -214,7 +216,7 @@
           "keyword": "SHOULD",
           "title": "A page shell that fills the screen uses `min-h-dvh`, not `min-h-screen`.",
           "rule": "An inner block that must not follow the toolbar may keep `min-h-screen`. **SHOULD**.",
-          "condition": "Applies when `tailwindcss` is installed.",
+          "condition": "Applies when `package.json` lists `tailwindcss` 4. With `@nuxtjs/tailwindcss` 6.14.0, which brings Tailwind 3.4 itself, only the rules that do not name `@theme` hold.",
           "why": "`min-h-screen` is `min-height: 100vh`, and `vh` is the large viewport height, which can be taller than the visible area while a mobile browser's toolbar shows. `min-h-dvh` is `100dvh`, which follows the visible area.",
           "checks": [
             {
@@ -235,8 +237,8 @@
           "family": "vue-ui",
           "scope": "vue",
           "keyword": "MUST",
-          "title": "A page has exactly one `<main>`, and the root component owns it.",
-          "rule": "The root component (`App.vue` in Vue, `app.vue` or the default layout in Nuxt) renders the `<main>`; a page or nested layout never adds its own. The heading outline inside it is VUI-022. **MUST**.",
+          "title": "A rendered page has exactly one `<main>`, and the shell owns it.",
+          "rule": "The shell is the root component or the layout the route uses. Each Nuxt layout, and `error.vue`, may render one. A page, or a component inside a layout that has one, never adds a second. The heading outline inside it is VUI-022. **MUST**.",
           "why": "a second `<main>` gives screen reader users two main landmarks and no way to tell which one holds the page.",
           "checks": [
             {
@@ -339,7 +341,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Keep one keyboard focus style.",
-          "rule": "The app's global stylesheet styles `:focus-visible` once. A component with a custom shape takes the one shared focus ring (a class or a token). An element that removes the outline (`outline: none`, or a utility such as `outline-none`) also sets a focus style of its own in the same element, or takes the shared focus ring. A heading that receives programmatic focus is allowed. **MUST**.",
+          "rule": "The app has one keyboard focus style: the browser's own focus ring left as it is, or one `:focus-visible` rule in the app's global stylesheet. A component with a custom shape takes the one shared focus ring (a class or a token). An element that removes the outline (`outline: none`, or a utility such as `outline-none`) also sets a focus style of its own in the same element, or takes the shared focus ring. A heading that receives programmatic focus is allowed. **MUST**.",
           "why": "one focus style lets keyboard users find focus the same way on every control, and an outline removed with nothing in its place hides it.",
           "checks": [
             {
@@ -422,12 +424,12 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Run an automated accessibility check.",
-          "rule": "Oxlint reads only the `<script>` block of a `.vue` file, so no linter of this pack reads a template. VUI-020 and VUI-022 have guard-test rows, and the other template rules are checked by review. An automated accessibility check also runs over rendered output: `@storybook/addon-a11y` over the stories where Storybook is installed, advisory first (`parameters.a11y.test: 'todo'`). A story whose violations are fixed is set to `'error'`, and the rest stay `'todo'` until fixed. For example, a header story is fixed once its logo link has an accessible name such as `<Site name> home`. Where Storybook is not installed, another automated check runs over the rendered pages. UI-021 stays a MUST rule of `core-kanon`. **SHOULD**.",
+          "rule": "Oxlint reads only the `<script>` block of a `.vue` file, so no linter of this pack reads a template. VUI-020 and VUI-023 have guard-test rows, VUI-042 partly (a missing key), and the other template rules are checked by review. An automated accessibility check also runs over rendered output: `@storybook/addon-a11y` over the stories where Storybook is installed, advisory first (`parameters.a11y.test: 'todo'`). A story whose violations are fixed is set to `'error'`, and the rest stay `'todo'` until fixed. For example, a header story is fixed once its logo link has an accessible name such as `<Site name> home`. Where Storybook is not installed, another automated check runs over the rendered pages. UI-021 stays a MUST rule of `core-kanon`. **SHOULD**.",
           "why": "no lint reads a Vue template, and a check over rendered output covers what a source scan cannot, such as color contrast.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "review, plus the Storybook addon where Storybook is installed; no template linter is chosen (see the pull request).",
+              "coverage": "review, plus the Storybook addon where Storybook is installed; no template linter is chosen.",
               "status": "draft"
             }
           ],
@@ -481,7 +483,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A raw `<button>` sets `type`.",
-          "rule": "Every `<button>` written by hand has `type=\"button\"` (or `type=\"submit\"` in a form). The shared button component already defaults it. **MUST**.",
+          "rule": "Every `<button>` written by hand sets `type`: `type=\"button\"`, `type=\"submit\"` in a form, `type=\"reset\"`, or a bound `:type`. The shared button component already defaults it. **MUST**.",
           "why": "a `<button>` without a `type` is a submit button, so inside a form it submits on click.",
           "examples": {
             "bad": "<template>\n  <button>Save</button>\n</template>\n",
@@ -534,7 +536,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "A pointer target is at least 24 by 24 CSS pixels, and a control a finger meets reaches 40 by 40 with one shared class.",
-          "rule": "Controls a finger meets in running content (links, tooltip triggers, icon buttons) are 40 px. Dense table-row and inline controls may be 32 px (a small button size) but never below 24 px (WCAG 2.5.8, level AA). A box smaller than 40 px grows its hit area with one shared class or mixin (on all sides, or up and down only for inline text links), not with a margin or pseudo-element trick written in each file. **SHOULD**.",
+          "rule": "The exceptions are components whose job is to announce when they mount: a field error `<p role=\"alert\">` in the shared input and select components (VUI-028), the shared error-state component with `role=\"alert\"` (VUI-025), and the skeleton or spinner status of VUI-036. A toast renders its `role=\"status\"` or `role=\"alert\"` container at all times and fills it; it does not mount the container together with the text, so the container is not behind a `v-if` that also shows the message. **SHOULD**.",
           "why": "a small target is hard to hit with a finger or an unsteady hand, and one class keeps the hit area the same everywhere.",
           "sources": [
             "WCAG 2.2, Understanding Success Criterion 2.5.8 Target Size (Minimum) https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html (read 2026-12-27)"
@@ -647,12 +649,12 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Index keys only for static or skeleton lists.",
-          "rule": "A list built from data with `v-for` keys each item with a `:key` that holds a stable id. A static list or a skeleton may key by index. **SHOULD**.",
+          "rule": "A list built from data keys each item with a `:key` that holds a stable id, as VSFC-029 requires. A static list or a skeleton may key by index; that exception is written in VSFC-029. **SHOULD**.",
           "why": "an index key reattaches state and focus to the wrong item when a data list is reordered, filtered or grows at the front.",
           "checks": [
             {
               "tool": "repo guard test",
-              "coverage": "guard-test row `v-for` without a key, see `guard-rows.md` (its rule id is set by the component rules); it finds a missing key and passes `:key=\"index\"`, which review finds.",
+              "coverage": "guard-test row `VSFC-029` in `guard-rows.md` (a loop has a key); it finds a missing key and passes `:key=\"index\"`, which review finds.",
               "status": "draft"
             }
           ],
@@ -667,9 +669,9 @@
           "family": "vue-ui",
           "scope": "vue",
           "keyword": "SHOULD",
-          "title": "Scroll, touch and wheel listeners that never call `preventDefault` pass `{ passive: true }`.",
-          "rule": "In a template the `.passive` modifier does this (`@scroll.passive`, `@touchmove.passive`); in script the option is `{ passive: true }`. Never combine `.passive` with `.prevent`. **SHOULD**.",
-          "why": "a passive listener lets the browser scroll immediately.",
+          "title": "Touch and wheel listeners that never call `preventDefault` pass `{ passive: true }`.",
+          "rule": "In a template the `.passive` modifier does this (`@touchstart.passive`, `@touchmove.passive`, `@wheel.passive`); in script the option is `{ passive: true }`. Never combine `.passive` with `.prevent`. A `scroll` event cannot be cancelled, so `.passive` does nothing on `@scroll`. **SHOULD**.",
+          "why": "a passive listener lets the browser scroll immediately. On `window`, `document` and `body` these events are already passive by default, so the option matters on other elements (MDN, read 2026-12-27).",
           "sources": [
             "Vue, Event handling https://vuejs.org/guide/essentials/event-handling.html (read 2026-12-27)",
             "MDN, EventTarget.addEventListener https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener (read 2026-12-27)"
@@ -705,8 +707,8 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Internal links use `RouterLink`; an external URL is a plain `<a>`.",
-          "rule": "`RouterLink` in Vue Router, `NuxtLink` in Nuxt, for a path inside the app. A plain `<a href>` is for external URLs and hash anchors. An external URL that opens in a new tab is `<a href target=\"_blank\" rel=\"noopener noreferrer\">`, never a `RouterLink`. `NuxtLink` given an absolute URL renders a plain anchor with `rel=\"noopener noreferrer\"` itself. **SHOULD**.",
-          "why": "`RouterLink` renders an anchor and navigates on the client inside the app, and for an external URL that does not apply, so a plain `<a>` with the attributes of VUI-044 is enough.",
+          "rule": "`RouterLink` in Vue Router, `NuxtLink` in Nuxt, for a path inside the app. A plain `<a href>` is for external URLs, hash anchors, `mailto:` and `tel:` links, downloads and paths served by a backend. An external URL that opens in a new tab is `<a href target=\"_blank\" rel=\"noopener noreferrer\">`, never a `RouterLink`. `NuxtLink` given an absolute URL renders a plain anchor with `rel=\"noopener noreferrer\"` itself, and is fine. **SHOULD**.",
+          "why": "`RouterLink` renders an anchor and navigates on the client inside the app, and for an external URL that does not apply: `RouterLink` with `to=\"https://example.com\"` renders `href=\"/https://example.com\"` (Vue Router 5.7.7, checked 2026-12-27). A plain `<a>` with the attributes of VUI-044 is enough.",
           "sources": [
             "Vue Router, Programmatic navigation https://router.vuejs.org/guide/essentials/navigation.html (read 2026-12-27)",
             "Nuxt, NuxtLink https://nuxt.com/docs/4.x/api/components/nuxt-link (read 2026-12-27)"
@@ -778,7 +780,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Files in the immutable assets folder are never replaced in place.",
-          "rule": "A changed file gets a new name. A file that has to change under the same name goes in another static folder, one that is not served as immutable. Before deleting a file from the static folders, search the code and the content for its path. **MUST**.",
+          "rule": "A changed file gets a new name. A file that has to change under the same name goes in another static folder, one that is not served as immutable. Before deleting a file from the static folders, search the code and the content for its path. **MUST**. A file imported from source, such as one in `src/assets/`, gets a new name at build time and is not covered.",
           "why": "the folder may be served with a long immutable cache lifetime, set by the host, so browsers and caches keep the old bytes of a file replaced under the same name.",
           "from": "UI-055",
           "status": "candidate"
@@ -796,8 +798,8 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A new page type adds a default description to the description table beside the metadata builders,",
-          "rule": "long enough on its own to reach the 120-character minimum with any title. **MUST**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "rule": "long enough on its own to reach 120 characters, the minimum this rule sets for a description, with any title. **MUST**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "a page whose own description is missing or short falls back to this one, so it has to pass the minimum alone.",
           "from": "UI-058",
           "status": "candidate"
@@ -807,16 +809,19 @@
           "family": "vue-ui",
           "scope": "vue",
           "keyword": "MUST",
-          "title": "A build that is not the production site sets `robots` to noindex and `robots.txt` to `Disallow: /`, driven by one production flag, with a test for both branches.",
-          "rule": "Noindex on single pages is NUXTPAGE-008. **MUST**.",
-          "condition": "The `robots.txt` part always applies. The head `robots` part applies when pages are rendered on a server or at build time.",
-          "why": "a staging or preview build then never competes with the production site in search results.",
+          "title": "A build that is not the production site keeps crawlers out through one production flag, with a test for both branches.",
+          "rule": "With the flag off, `robots.txt` is `Disallow: /` and the head `robots` is noindex. A page that `robots.txt` blocks never shows its noindex, and a blocked URL can still appear in results when other pages link to it, so a site that must never appear sits behind a login. Noindex on single pages is NUXTPAGE-008. **MUST**.",
+          "condition": "Applies to a site that crawlers can reach: an internal app behind a login needs neither part. The `robots.txt` part always applies. The head `robots` part also needs pages rendered on a server or at build time.",
+          "why": "a staging or preview build then does not compete with the production site in search results; Google states that a page blocked by `robots.txt` cannot show its `noindex` (read 2026-12-27).",
           "checks": [
             {
               "tool": "unit test",
               "coverage": "a test that `robots.txt` built with the flag off is `User-agent: *` and `Disallow: /`; a test that the head `robots` value follows the flag; no second environment check outside the one module that reads the environment.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "Google Search Central, Block indexing with noindex https://developers.google.com/search/docs/crawling-indexing/block-indexing (read 2026-12-27)"
           ],
           "from": "UI-060",
           "status": "candidate"
@@ -827,8 +832,8 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "`og:image` order for detail pages:",
-          "rule": "the API's `og_image` field when it is not blank, then the item's image from the API, then the content type's archive card from `CONTENT_TYPE_OG_IMAGES`. A detail page passes `ogImage: entry.og_image`. **SHOULD**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "rule": "the image the API gives for sharing, when it is not blank, then the item's own image, then the default card of the content type. A detail page passes the API's sharing image to the metadata builder. **SHOULD**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "an image picked for sharing beats a content image, and the archive card means a page never ships without one.",
           "from": "UI-062",
           "status": "candidate"
@@ -840,7 +845,7 @@
           "keyword": "SHOULD",
           "title": "Declare `1200x630` only on cards known to be that size:",
           "rule": "the generated card, the static fallback card, the teaser card and the static page cards. Do not declare it on an image from the API. **SHOULD**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "a wrong declared size makes a link preview crop or stretch the image.",
           "from": "UI-063",
           "status": "candidate"
@@ -851,8 +856,8 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Every static page card is wired and present.",
-          "rule": "Each static page has a 1200x630 card in the public folder for static cards and an entry in the card manifest. Its metadata uses the shared base URL for static cards, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. **MUST**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "rule": "Each static page has a 1200x630 card: a file in the public folder for static cards with an entry in the card manifest, or one the site generates at build or request time. Its metadata points `og:image` and `twitter:image` at its own card with `summary_large_image`. **MUST**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "a page without its own card shares the fallback image, and a card missing from `public/` breaks the preview.",
           "from": "UI-064",
           "status": "candidate"
@@ -864,7 +869,7 @@
           "keyword": "SHOULD",
           "title": "A static card carries the page's own `h1` word for word",
           "rule": "(the page title for pages without a server-rendered `h1`). Change the `h1` and regenerate the card in the same commit. Never edit a card image by hand. **SHOULD**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "a card that says something other than the page reads as a different page when shared.",
           "from": "UI-065",
           "status": "candidate"
@@ -902,7 +907,7 @@
           "keyword": "SHOULD",
           "title": "An aggregate file fetches its lists with `Promise.allSettled`.",
           "rule": "A sitemap, feed or `llms.txt` that combines several API lists keeps the lists that succeeded and reports each list that failed through the app's error-reporting path; it never drops a failed list silently. Pages do not do this: a page throws on a failure that is not a 404, and a failed fetch is not rendered as empty. **SHOULD**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "condition": "Applies when the app builds a sitemap, feed or `llms.txt`.",
           "why": "with `Promise.all`, one failed content type empties the whole file.",
           "checks": [
             {
@@ -918,10 +923,10 @@
           "id": "VUI-059",
           "family": "vue-ui",
           "scope": "vue",
-          "keyword": "MUST",
-          "title": "A page that sets its own `og:image` also sets its width, height and alt text, or clears them.",
-          "rule": "The head library keeps the layout's `og:image:width`, `og:image:height` and `og:image:alt` when a page replaces only `og:image`, so the new image would carry the old image's size and description. The page sets all three for its own image, or sets the ones it cannot state to `null`, which removes them. The builders do this, and a hand-written head entry must too. **MUST**.",
-          "condition": "Applies when pages are rendered on a server or at build time.",
+          "keyword": "SHOULD",
+          "title": "A page that replaces a layout's `og:image` also replaces or clears the width, height and alt text the layout declares.",
+          "rule": "The head library keeps the layout's `og:image:width`, `og:image:height` and `og:image:alt` when a page replaces only `og:image`, so the new image would carry the old image's size and description. The page sets all three for its own image, or clears the ones it cannot state with `null`: `undefined` leaves the old value in place. A page that sets only `ogImage` also keeps the layout's `twitter:image` and its alt text. The builders do this, and a hand-written head entry must too. **SHOULD**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "a page that sets only `og:image` ships its image with the layout image's declared size and alt text. Checked with `@unhead/vue` 3.5.5 on 2026-12-27: a page `og:image` replaced the layout's, the layout's width, height and alt stayed, and a later `content: null` removed a tag.",
           "checks": [
             {
