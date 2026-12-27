@@ -4,6 +4,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "bootstrap.py")
 # No background git maintenance in the test repositories, see tests/gitconfig.
 os.environ["GIT_CONFIG_GLOBAL"] = os.path.join(HERE, "..", "..", "..", "tests", "gitconfig")
+# bootstrap.py commits with the identity of whoever runs it, and that config file has none.
+os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
 
 FAKE_BRAIN = '''
 import argparse, os, subprocess

@@ -27,7 +27,7 @@ MODEL = "claude-opus-5-5"
 # No background git maintenance in the test repositories, see tests/gitconfig.
 GIT_ENV = {
     **os.environ,
-    "GIT_CONFIG_GLOBAL": os.path.join(REPO_ROOT, "tests", "gitconfig"),
+    "GIT_CONFIG_GLOBAL": os.path.join(HERE, "..", "..", "..", "tests", "gitconfig"),
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_AUTHOR_NAME": "t",
     "GIT_AUTHOR_EMAIL": "t@example.com",

@@ -2,7 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { EXIT_INTERNAL_ERROR, UsageError, exitCodeFor, parseArgs, summarize } from './tmp-leak-check.mjs';
@@ -303,7 +303,7 @@ test('#345: each recipe test file passes and leaves nothing in TMPDIR', () => {
 
 // Background git maintenance goes on after `git commit` and `git push` have returned. It breaks the next
 // commit and writes into a folder that a test is removing.
-const GITCONFIG = join(REPO_ROOT, 'tests', 'gitconfig');
+const GITCONFIG = fileURLToPath(new URL('../../tests/gitconfig', import.meta.url));
 
 test('tests/gitconfig keeps git from starting maintenance on a commit and on the receiving side of a push', () => {
   const root = join(SCRATCH, 'gitconfig');
@@ -333,4 +333,20 @@ test('every test file that runs git switches background maintenance off', () => 
   const off = /GIT_CONFIG_GLOBAL\b.*gitconfig|maintenance\.auto=false|import fixture_support\b/i;
   const without = runsGit.filter((file) => !off.test(readFileSync(join(REPO_ROOT, file), 'utf8')));
   assert.deepEqual(without, [], `set GIT_CONFIG_GLOBAL to tests/gitconfig in: ${without.join(', ')}`);
+});
+
+// git ignores a GIT_CONFIG_GLOBAL file that does not exist, so a wrong path would bring maintenance back unnoticed.
+test('every test file that names tests/gitconfig reaches it, by a path relative to the test file', () => {
+  const r = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '*.test.mjs', '*/tests/*.py'], { cwd: REPO_ROOT, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const files = r.stdout.split('\n').filter(Boolean).map((file) => ({ file, text: readFileSync(join(REPO_ROOT, file), 'utf8') }));
+  const naming = files.filter(({ text }) => /GIT_CONFIG_GLOBAL\b.*gitconfig/i.test(text));
+  assert.ok(naming.length > 0);
+  // Written as '../../tests/gitconfig', or as '..', '..', 'tests', 'gitconfig' in a join.
+  const written = /(['"])\.\.(?:\/|\1, \1)(?:[\w.]+(?:\/|\1, \1))*[\w.]*gitconfig\1/g;
+  const wrong = naming.filter(({ file, text }) => {
+    const paths = (text.match(written) ?? []).map((p) => p.slice(1, -1).replace(/['"], ['"]/g, '/'));
+    return paths.length === 0 || paths.some((p) => resolve(REPO_ROOT, dirname(file), p) !== GITCONFIG);
+  }).map(({ file }) => file);
+  assert.deepEqual(wrong, [], `no or a wrong relative path to tests/gitconfig in: ${wrong.join(', ')}`);
 });

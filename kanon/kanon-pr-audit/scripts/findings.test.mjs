@@ -41,7 +41,7 @@ const plainPhp = path.join(here, 'fixtures', 'plain-php');
 const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
 // No background git maintenance in the test repositories, see tests/gitconfig.
-process.env.GIT_CONFIG_GLOBAL = path.join(repoRoot, 'tests', 'gitconfig');
+process.env.GIT_CONFIG_GLOBAL = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
 
 // A git repo holding every file the tests cite, each with 40 non-blank lines. Tags h and def456 name its commit, so
 // the fake --head values the tests pass resolve. Removed when the run ends.

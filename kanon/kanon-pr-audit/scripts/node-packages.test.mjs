@@ -13,13 +13,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'node-packages.mjs');
 const kanon = path.join(here, '..', '..');
 const monorepo = path.join(here, 'fixtures', 'node-monorepo');
+// No background git maintenance in the test repositories, see tests/gitconfig.
+const gitconfig = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'node-packages-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let counter = 0;
 
 const git = (dir, args) => {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: '/dev/null' };
   const result = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env, encoding: 'utf8' });
   assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
   return result.stdout.trim();

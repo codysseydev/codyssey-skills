@@ -22,7 +22,7 @@ const repoRoot = path.resolve(here, '..', '..');
 const script = path.join(here, 'catalog.mjs');
 const fixtures = path.join(here, 'fixtures');
 // No background git maintenance in the test repositories, see tests/gitconfig.
-const gitconfig = path.join(repoRoot, 'tests', 'gitconfig');
+const gitconfig = path.join(here, '..', '..', 'tests', 'gitconfig');
 const ORCH_REF = 'kanon/laravel-kanon/references/orchestration-di.md';
 const ORCH_JSON = 'kanon/catalog/orchestration-di.json';
 const DETECT = 'kanon/kanon-codebase-audit/references/detect.json';
