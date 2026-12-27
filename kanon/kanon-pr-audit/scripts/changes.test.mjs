@@ -139,14 +139,17 @@ for (const [stack, ext, dir] of [['PHP', 'php', 'app'], ['Next.js', 'ts', 'src/l
   });
 }
 
-test('the places where a marker does not count, at the root of the repository only', () => {
+test('the places where a marker does not count: at the root of the repository, server files in any folder', () => {
   const places = [
     '.github/workflows/ci.yml', 'routes/web.php', 'routes/api/v1.php', 'config/app.php', 'config/packages/security.yaml', 'bootstrap/app.php', 'bootstrap/cache/x.php',
     'next.config.ts', 'next.config.mjs', 'middleware.ts', 'src/middleware.js', 'proxy.ts', 'src/proxy.mts', 'wrangler.jsonc', 'wrangler.json', 'wrangler.toml',
+    'Dockerfile', 'Dockerfile.prod', 'docker/php/Dockerfile', 'docker/app.dockerfile', 'Caddyfile', 'docker/Caddyfile.dev', 'compose.yaml', 'compose.prod.yml', 'docker/docker-compose.yml', '.rr.yaml', 'docker/.rr.yml',
+    '.env.example', 'docker/.env.dist', 'public/index.php', 'public/frankenphp-worker.php',
   ];
   const others = [
     'app/config/a.php', 'src/routes/a.ts', 'src/routes.ts', 'configs/a.php', 'x/.github/workflows/ci.yml', '.github/dependabot.yml', 'web/next.config.ts', 'next.config.d/a.ts', 'next-config.ts', 'xroutes/a.php',
     'app/bootstrap/a.php', 'bootstrap.php', 'app/middleware.ts', 'web/src/middleware.ts', 'src/lib/proxy.ts', 'src/middleware/a.ts', 'src/middleware.d/a.ts', 'src/my-proxy.ts', 'middlewares.ts', 'src/next.config.ts', 'src/wrangler.jsonc', 'wrangler.jsonc.bak', 'wrangler.yml', 'wrangler-jsonc',
+    'app/MyDockerfile', 'Dockerfiles/a.php', 'app/dockerfile.php', '.dockerfile', 'app/compose.php', 'my-compose.yaml', 'compose.yaml.php', 'x.rr.yaml', '.rr.yaml.php', '.env.example.php', 'x.env.dist', 'public/other.php', 'web/public/index.php', 'public/index.php.bak',
   ];
   for (const file of places) assert.equal(alwaysAudited(file, '// @generated\n'), true, file);
   for (const file of others) assert.equal(alwaysAudited(file, '// @generated\n'), false, file);

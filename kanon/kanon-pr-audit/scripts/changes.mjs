@@ -51,8 +51,9 @@ export function isGenerated(text) {
   return THIS_FILE.test(header) || close.some((pair) => GENERATED.test(pair) && DO_NOT_EDIT.test(pair));
 }
 
-// The places, from the root of the repository, where a marker takes no file out of either audit. Nothing verifies a marker,
-// and what stands here is often written by hand and decides who gets in, what runs and with which secrets.
+// The places where a marker takes no file out of either audit: folders and files at the root of the repository, and server
+// and container files in any folder. Nothing verifies a marker, and what stands here is often written by hand and decides
+// who gets in, what runs and with which secrets.
 export const ALWAYS_AUDITED = [
   /^\.github\/workflows\//,
   /^routes\//,
@@ -61,6 +62,9 @@ export const ALWAYS_AUDITED = [
   /^next\.config\.[^/]+$/,
   /^(?:src\/)?(?:middleware|proxy)\.[^/]+$/, // Next.js
   /^wrangler\.(?:jsonc?|toml)$/, // Wrangler reads each of the three
+  // RUNTIME_FILES and RUNTIME_WORKER_ENTRIES in hotspots.mjs of kanon-codebase-audit; its tests compare the two.
+  /(?:^|\/)(?:Caddyfile[^/]*|Dockerfile[^/]*|[^/]+\.dockerfile|(?:docker-)?compose[^/]*\.ya?ml|\.rr\.ya?ml|\.env\.(?:example|dist))$/,
+  /^public\/(?:index|frankenphp-worker)\.php$/,
 ];
 // The one exception: Symfony writes this long file itself (PhpConfigReferenceDumpPass.php, one text in the branches 7.4 to 8.2). Its
 // comment can be copied, so the whole file has to be this text, byte for byte, with any docblock at each `/** */`.

@@ -7,8 +7,9 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { alwaysAudited } from '../../kanon-pr-audit/scripts/changes.mjs';
 import { PLANTED, REFERENCE } from '../../kanon-pr-audit/scripts/fixtures/symfony-reference/planted.mjs';
-import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
+import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
@@ -463,6 +464,24 @@ test('runtime: each runtime routes its own files and only those are ranked', () 
   const classicSymfony = of('symfony', 'symfony-frankenphp-classic');
   assert.deepEqual(served(classicSymfony, 'symfony-frankenphp-classic'), ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml', 'src/Kernel.php']);
   for (const file of ['.rr.yaml', 'public/index.php']) assert.ok(!classicSymfony.files.some((f) => f.path === file), file);
+});
+
+test('runtime: a marker takes no server file out of the plan, and Symfony\'s config/reference.php stays skipped', () => {
+  const servers = ['.env.example', '.rr.yaml', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'docker/Caddyfile.dev', 'docker/app.dockerfile', 'public/frankenphp-worker.php', 'public/index.php'];
+  for (const re of [...RUNTIME_FILES, ...RUNTIME_WORKER_ENTRIES.map((file) => ({ test: (name) => name === file }))]) assert.ok([...servers, '.env.dist'].some((file) => re.test(path.posix.basename(file)) || re.test(file)), String(re));
+  for (const file of [...servers, '.env.dist']) assert.equal(alwaysAudited(file, ''), true, file);
+  const dir = initRepo();
+  const text = (file) => (file.endsWith('.php') ? '<?php\n// @generated\n' : '# @generated\n');
+  commit(dir, { 'app/A.php': php('$x = 1;'), 'app/Client.php': text('a.php'), 'config/reference.php': REFERENCE, ...Object.fromEntries(servers.map((file) => [file, text(file)])) }, '2025-01-01T12:00:00Z');
+  const detect = writeJson('detect-marked.json', { generated: 'test', rules: [{ id: 'OFP-001', family: 'octane-frankenphp', keyword: 'MUST' }] });
+  const kanonYml = path.join(fresh('yml'), 'kanon.yml');
+  writeFileSync(kanonYml, 'mode: canon-first\nruntime: octane-frankenphp\n');
+  const { coverage, out } = plan(dir, ['--kanon-yml', kanonYml, '--top-percent', '100'], { detect, routes: realRoutes });
+  const routed = servers.filter((file) => file !== '.rr.yaml' && file !== 'public/index.php'); // no family of this runtime takes these two
+  assert.deepEqual(coverage.generated.map((f) => f.path), ['app/Client.php', 'config/reference.php']);
+  assert.deepEqual(coverage.marked_not_skipped, routed);
+  for (const file of routed) assert.equal(entry(coverage, file).decision, 'deep', file);
+  assert.match(keptLine(reportOf(out)), /`Dockerfile` \(deep read\)/);
 });
 
 test('runtime: a server file no family routes takes no place in the ranking', () => {
