@@ -4,7 +4,7 @@ The Vitest rows for the rules of this pack that Oxlint cannot check, as text to 
 
 ## Where the test goes
 
-A project has one guard test: `test/architectureRules.test.ts`, next to `src/` (in a Nuxt app, next to `app/`). Copy the `ts` blocks of this file into it in order, the helper first. In a Nuxt app, append the block of `guard-rows.md` in `nuxt-kanon` after them. The typecheck needs `@types/node`, and `node` in the `types` of the `tsconfig`.
+A project has one guard test: `test/architectureRules.test.ts`, next to `src/` (in a Nuxt app, next to `app/`). Copy the `ts` blocks of this file into it in order, the helper first. In a Nuxt app, append the block of `guard-rows.md` in `nuxt-kanon` after them. The typecheck needs `@types/node`, and `node` in the `types` of the `tsconfig`. A Nuxt app needs another setting: see "Where the row goes" in the file of `nuxt-kanon`.
 
 Then run `vitest run test/architectureRules.test.ts`. If it reports no test files, the `include` of the Vitest config leaves the file out: add the path there.
 
@@ -12,7 +12,7 @@ In a workspace, each package with `.vue` files has its own guard test. The rows 
 
 ## Allowlists
 
-Every allowlist starts empty. TSTEST-004 in `typescript-kanon` sets how it changes: an exception is an entry with a reason beside the row, and the pattern stays as it is. An entry is `{ key: 'src/components/LegacyHelp.vue', reason: 'why this file may do it' }`. The key is the file path. It matches exactly and is never a glob. One entry covers every violation of the row in that file.
+Every allowlist starts empty. TSTEST-004 in `typescript-kanon` sets how it changes: an exception is an entry with a reason beside the row, and the pattern stays as it is. An entry is `{ key: 'src/components/LegacyHelp.vue', reason: 'why this file may do it' }`. The key is the file path, or the key that the failure prints after the line. It matches exactly and is never a glob. One entry covers every violation of the row in that file.
 
 A row also fails when:
 
@@ -210,7 +210,7 @@ These limits hold for the first two rows, which read tags:
 
 ## A loop has a key
 
-Every element with `v-for` has a `:key`. `v-bind:key` and the short form `:key` without a value (Vue 3.4 and later) count. On `<template v-for>` the key sits on the `<template>` tag itself. The rule is written in #388.
+Every element with `v-for` has a `:key`. `v-bind:key` and the short form `:key` without a value (Vue 3.4 and later) count. On `<template v-for>` the key sits on the `<template>` tag itself. A `<template v-for>` that fills a slot, such as `<template v-for="(_, name) in $slots" #[name]="props">`, needs no key: Vue compiles it to the same code with and without one. The rule is written in #388.
 
 ```ts
 guardRow({
@@ -220,6 +220,8 @@ guardRow({
   pattern: START_TAG,
   judge: (match, file) => {
     const attributes = attributesOf(match);
+    const isSlot = [...attributes.keys()].some((name) => /^(?:#|v-slot(?::|$))/.test(name));
+    if (isSlot && /^<template(?=[\s/>])/.test(match[0])) return null;
     const keyed = attributes.has(':key') || attributes.has('v-bind:key');
     return attributes.has('v-for') && !keyed ? file : null;
   },
@@ -232,7 +234,7 @@ Misses: whether the key is stable and unique, so `:key="index"` passes. It also 
 
 ## A component name has two words
 
-The file name of a component has at least two words, split at a hyphen, an underscore or a capital letter: `UserCard.vue` or `user-card.vue`, not `Card.vue`. HTML elements have one word, so a two-word name cannot clash with one. The row judges the `.vue` files in a folder named `components` under `src/`. The root `App.vue` is exempt by the rule. The rule is written in #388.
+The file name of a component has at least two words, split at a hyphen, an underscore or a capital letter: `UserCard.vue` or `user-card.vue`, not `Card.vue`. HTML elements have one word, so a two-word name cannot clash with one. The row judges the `.vue` files in a folder named `components` under `src/`. The root `src/App.vue` is not in such a folder, so the row does not judge it. The rule is written in #388.
 
 The row reads every `.vue` file and judges the path, because a glob for `components/` would fail with "scans no file" in a project that has no such folder yet.
 
@@ -244,7 +246,7 @@ guardRow({
   pattern: /^/,
   judge: (_match, file) => {
     const name = /^src\/(?:.*\/)?components\/(?:.*\/)?([^/]+)\.vue$/.exec(file)?.[1];
-    if (name === undefined || name === 'App') return null;
+    if (name === undefined) return null;
     const words = name.split(/[-_]|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean);
     return words.length > 1 ? null : file;
   },
@@ -255,11 +257,11 @@ guardRow({
 
 Misses: a component in a folder with another name, such as `src/widgets/Card.vue`. A name set with `defineOptions({ name: 'Card' })`, and a name given in `app.component('Card', ...)`. It also reports `components/user-card/index.vue`, because Vue takes the component name from the file name.
 
-In a Nuxt app the row passes on every file, because the components are in `app/`. Nuxt builds a name from the folders and the file, so `app/components/base/Button.vue` is `BaseButton`, and the file name alone does not decide. #395 decides on a row for Nuxt.
+Nuxt builds a component name from the folders and the file, so `app/components/base/Button.vue` is `BaseButton`, and the file name alone does not decide. In a Nuxt app with the default `srcDir` the row passes on every file, because the components are in `app/`. With `srcDir: 'src/'` it judges `src/components/` and reports `src/components/base/Button.vue`, although the name has two words. Leave the row out of such an app. #395 decides on a row for Nuxt.
 
 ## The typecheck of `.vue` files is pinned
 
-`vue-tsc` does not run on TypeScript 7, so a package that lists it stays on TypeScript 6 while the other packages use `tsc` 7. A package that lists `vue-tsc` in `dependencies` or `devDependencies` names one exact version of `vue-tsc` and one exact 6.x version of `typescript` in the same file. A range (`^6.0.3`, `~6.0.3`, `6.x`), a missing `typescript` and a `catalog:` value are violations: none of them shows the pinned version. A package without `vue-tsc` is not judged. The rule is written in #394.
+`vue-tsc` does not run on TypeScript 7, so a package that lists it stays on TypeScript 6 while the other packages use `tsc` 7. A package that lists `vue-tsc` in `dependencies` or `devDependencies` names one exact version of `vue-tsc` and one exact 6.x version of `typescript` in the same file. A range (`^6.0.3`, `~6.0.3`, `6.x`), a missing `typescript` and a `catalog:` value are violations: none of them shows the pinned version. A package without `vue-tsc` is not judged. A `package.json` that is not valid JSON is reported with the allowlist key `<path> is not valid JSON`. The rule is written in #394.
 
 The row reads every `package.json` below the folder of the guard test, because the typecheck package is separate from the app.
 
@@ -272,10 +274,15 @@ guardRow({
   except: INSTALLED,
   pattern: /^/,
   judge: (match, file) => {
-    const manifest: {
+    let manifest: {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
-    } = JSON.parse(match.input);
+    };
+    try {
+      manifest = JSON.parse(match.input);
+    } catch {
+      return `${file} is not valid JSON`;
+    }
     const versions = new Map(
       Object.entries({ ...manifest.dependencies, ...manifest.devDependencies }),
     );
