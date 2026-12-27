@@ -46,11 +46,12 @@ export function markedSince(file, read, readBase) {
   return isGenerated(readBase(file)) ? 'before' : 'now';
 }
 
-export function generatedNotes(before, now) {
+// `kept` says what became of a newly marked file.
+export function generatedNotes(before, now, kept) {
   const spans = (files) => files.map(nameSpan).join(', ');
   return [
     ...(before.length > 0 ? [`Generated, skipped: ${spans(before)}`] : []),
-    ...(now.length > 0 ? [`Marked as generated in this change, so audited all the same: ${spans(now)}`] : []),
+    ...(now.length > 0 ? [`Marked as generated in this change, so ${kept}: ${spans(now)}`] : []),
   ];
 }
 
@@ -188,6 +189,8 @@ function parseArgs(argv) {
   return args;
 }
 
+// refuseFilters is not called here: the audits this script serves list uncommitted changes with plain git, which runs a
+// filter of the repository as well. A guard in this place alone would protect nothing and stop honest projects.
 function run(argv) {
   const args = parseArgs(argv);
   const repo = topLevel(args.repo);
@@ -199,7 +202,8 @@ function run(argv) {
     const marked = markedSince(file, read, readBase);
     if (marked !== null) (marked === 'before' ? before : now).push(file);
   }
-  const notes = generatedNotes(before, now).map(proseText);
+  // This script does not know which files a stack audits, so the note does not say that these were audited.
+  const notes = generatedNotes(before, now, 'not left out for it').map(proseText);
   if (notes.length === 0) {
     console.log('No generated file in this change: leave none out, and add no note.');
     return 0;

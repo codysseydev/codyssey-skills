@@ -40,7 +40,8 @@ export class InputError extends Error {}
 // The repo is untrusted: no GIT_* variable of the caller reaches git, and the repo's pager, fsmonitor, hooks and split index never run.
 // The commands that node-packages.mjs writes into a prompt use the same settings. `lazyFetch` lets git fetch an object that a
 // partial clone does not have. git then contacts the remote with the transport settings of the repo's own configuration,
-// which can name programs: safe only in a fresh clone, as step 1 of the skill asks for. No committed file sets them.
+// which can name programs: safe only in a fresh clone, as step 1 of the skill asks for. A committed file sets them only where the
+// user's own configuration includes that file.
 export const GIT_ENV = { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
 export const GIT_OPTIONS = ['--no-pager', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
 export function git(repo, args, { lazyFetch = false } = {}) {

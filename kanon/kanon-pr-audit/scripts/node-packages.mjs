@@ -305,7 +305,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   ];
   if (nextRun.length > 0) notes.push(`In the Next.js run: the app at the repository root, ${count(nextRun.length)}`);
   if (outside.length > 0) notes.push(`Outside every package (no package.json above them): ${spans(outside)}`);
-  notes.push(...generatedNotes(generated, newlyMarked));
+  notes.push(...generatedNotes(generated, newlyMarked, 'audited all the same'));
   if (links.length > 0) notes.push(`Symbolic links, skipped: ${spans(links)}`);
   if (binary.length > 0) notes.push(`Binary files, not shown to the auditors: ${spans(binary)}`);
   if (submodules.length > 0) notes.push(`Submodules, not looked into: ${spans(submodules)}`);

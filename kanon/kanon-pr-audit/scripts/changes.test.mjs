@@ -108,14 +108,22 @@ for (const [stack, ext, dir] of [['PHP', 'php', 'app'], ['Next.js', 'ts', 'src/l
       const lines = out.trimEnd().split('\n');
       assert.deepEqual(lines, [
         `Generated, skipped: \`${name('Client')}\``,
-        `Marked as generated in this change, so audited all the same: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\``,
+        `Marked as generated in this change, so not left out for it: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\``,
         `Pathspecs that leave the skipped files out: ':(exclude,top,literal)${name('Client')}'`,
         'Arguments for findings.mjs:',
-        `--note 'Generated, skipped: \`${name('Client')}\`' --note 'Marked as generated in this change, so audited all the same: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\`'`,
+        `--note 'Generated, skipped: \`${name('Client')}\`' --note 'Marked as generated in this change, so not left out for it: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\`'`,
       ]);
     }
   });
 }
+
+test('the note claims no audit of a file that may be out of scope, such as TypeScript in a PHP app', () => {
+  const repo = repoWith({ 'composer.json': '{}\n' });
+  commit(repo.dir, { 'resources/js/api.ts': marker.ts });
+  const out = generatedIn(repo);
+  assert.match(out, /^Marked as generated in this change, so not left out for it: `resources\/js\/api\.ts`$/m);
+  assert.doesNotMatch(out, /audited all the same/);
+});
 
 test('no generated file: there is nothing to pass on, so the report stays as it was', () => {
   const repo = repoWith({ 'app/A.php': '<?php\n' });
@@ -151,7 +159,7 @@ test('a filter of the repository does not stop the script: the skill lists uncom
   const repo = repoWith({ 'src/a.ts': 'export const a = 1;\n' });
   git(repo.dir, ['config', 'filter.x.clean', 'cat']);
   write(repo.dir, { 'src/b.ts': marker.ts });
-  assert.match(generatedIn(repo, ['--worktree']), /so audited all the same: `src\/b\.ts`/);
+  assert.match(generatedIn(repo, ['--worktree']), /so not left out for it: `src\/b\.ts`/);
 });
 
 test('bad input exits 2 and names the problem', () => {
