@@ -217,7 +217,13 @@
       }
     },
     "AUTH-005": {
-      "draft": "Needs a custom PHPStan rule. It needs the class's own declared methods, which no call ban sees."
+      "rules": [
+        {
+          "rule": "OwnMethodRule",
+          "class": "Illuminate\\Foundation\\Http\\FormRequest",
+          "method": "authorize"
+        }
+      ]
     },
     "AUTH-006": {
       "draft": "Needs a custom PHPStan rule. It inspects whether a middleware argument is a string literal."
@@ -235,7 +241,17 @@
       "draft": "Needs a custom PHPStan rule. A ban on TextInput::numeric() cannot tell an id field from another one."
     },
     "HTTP-004": {
-      "draft": "Needs a custom PHPStan rule. It checks the declared type of a controller action parameter."
+      "rules": [
+        {
+          "rule": "ParameterTypeRule",
+          "classes": [
+            "*Controller"
+          ],
+          "method": "actions",
+          "type": "Illuminate\\Database\\Eloquent\\Model",
+          "unlessAttribute": "Illuminate\\Container\\Attributes\\Authenticated"
+        }
+      ]
     },
     "HTTP-009": {
       "disallowed": {
@@ -253,13 +269,27 @@
       "draft": "Needs a custom PHPStan rule. It follows validated() into create() or update()."
     },
     "HTTP-018": {
-      "draft": "Needs a custom PHPStan rule. It checks the declared return type of a controller action."
+      "rules": [
+        {
+          "rule": "ArrayReturnRule",
+          "classes": [
+            "*Controller"
+          ]
+        }
+      ]
     },
     "HTTP-029": {
       "draft": "Needs a custom PHPStan rule. It needs to know a class declares no $tries or $backoff property."
     },
     "INT-010": {
-      "draft": "Needs a custom PHPStan rule. It checks for a promoted constructor property by name."
+      "rules": [
+        {
+          "rule": "ForbiddenPropertyRule",
+          "class": "Saloon\\Http\\Request",
+          "property": "body",
+          "promotedOnly": true
+        }
+      ]
     },
     "INT-011": {
       "disallowed": {
@@ -277,10 +307,27 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "MD-001": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ForbiddenPropertyRule",
+          "class": "Illuminate\\Database\\Eloquent\\Model",
+          "property": "casts"
+        }
+      ]
     },
     "MD-002": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ForbiddenPropertyRule",
+          "class": "Illuminate\\Database\\Eloquent\\Model",
+          "property": "fillable"
+        },
+        {
+          "rule": "ForbiddenPropertyRule",
+          "class": "Illuminate\\Database\\Eloquent\\Model",
+          "property": "guarded"
+        }
+      ]
     },
     "MD-004": {
       "draft": "Needs a custom PHPStan rule. Core missingType.return flags every method, not only relationship methods."
@@ -295,16 +342,59 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "MD-012": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ForbiddenTraitRule"
+        }
+      ]
     },
     "MD-017": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "EnumRule",
+          "demand": "backed"
+        },
+        {
+          "rule": "EnumRule",
+          "demand": "upper_case"
+        },
+        {
+          "rule": "EnumRule",
+          "demand": "no_suffix"
+        }
+      ]
     },
     "MD-022": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ParameterTypeRule",
+          "classes": [
+            "{event_class_names}"
+          ],
+          "method": "__construct",
+          "type": "Illuminate\\Database\\Eloquent\\Model"
+        }
+      ],
+      "proof_params": {
+        "event_class_names": [
+          "InvoicePaid"
+        ]
+      }
     },
     "MD-023": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ConstructorOnlyRule",
+          "classes": [
+            "{event_class_names}"
+          ]
+        }
+      ],
+      "proof_params": {
+        "event_class_names": [
+          "BookingCancelled"
+        ]
+      }
     },
     "MD-032": {
       "disallowed": {
@@ -367,7 +457,13 @@
       ]
     },
     "PERF-003": {
-      "draft": "Needs a custom PHPStan rule. disallowedProperties covers property reads, not a property declaration."
+      "rules": [
+        {
+          "rule": "ForbiddenPropertyRule",
+          "class": "Illuminate\\Database\\Eloquent\\Model",
+          "property": "with"
+        }
+      ]
     },
     "PERS-001": {
       "draft": "Needs a custom PHPStan rule. It reads the body of a migration's down() method."
@@ -413,13 +509,22 @@
       "draft": "The check trips on the good example of SYM-005."
     },
     "PHP-002": {
-      "draft": "Needs a custom PHPStan rule. It checks for a static method declaration."
+      "rules": [
+        {
+          "rule": "ForbiddenStaticMethodRule",
+          "method": "getInstance"
+        }
+      ]
     },
     "PHP-014": {
-      "draft": "Needs a custom PHPStan rule."
+      "draft": "A rule on the first statement of a file is possible, but it would trip on the good examples of the other entries: they are written without the declare line, and the cross-check runs over them."
     },
     "PHP-016": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ForbiddenTraitRule"
+        }
+      ]
     },
     "PHP-018": {
       "level": 6,
@@ -428,7 +533,20 @@
       ]
     },
     "PHP-022": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "EnumRule",
+          "demand": "backed"
+        },
+        {
+          "rule": "EnumRule",
+          "demand": "upper_case"
+        },
+        {
+          "rule": "EnumRule",
+          "demand": "no_suffix"
+        }
+      ]
     },
     "PHP-030": {
       "disallowed": {
@@ -537,13 +655,45 @@
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-016": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "HandlerMethodsRule",
+          "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
+          "exceptBus": "event.bus"
+        }
+      ]
     },
     "SYM-017": {
-      "draft": "Needs a custom PHPStan rule. It checks the declared return type of a bus handler by its tag."
+      "rules": [
+        {
+          "rule": "HandlerReturnRule",
+          "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
+          "bus": "query.bus",
+          "returns": "class"
+        },
+        {
+          "rule": "HandlerReturnRule",
+          "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
+          "bus": "command.bus",
+          "returns": "void"
+        }
+      ]
     },
     "SYM-023": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "ConstructorOnlyRule",
+          "classes": [
+            "{event_class_names}"
+          ],
+          "unlessAttribute": "Doctrine\\ORM\\Mapping\\Entity"
+        }
+      ],
+      "proof_params": {
+        "event_class_names": [
+          "InvoiceIssued"
+        ]
+      }
     },
     "SYM-027": {
       "disallowed": {
@@ -579,7 +729,12 @@
       "draft": "Needs a custom PHPStan rule: the coverage names a request body or hydration source, which a call ban cannot see."
     },
     "SYM-034": {
-      "draft": "Needs a custom PHPStan rule."
+      "rules": [
+        {
+          "rule": "RouteNameRule",
+          "attribute": "Symfony\\Component\\Routing\\Attribute\\Route"
+        }
+      ]
     },
     "SYM-039": {
       "disallowed": {
