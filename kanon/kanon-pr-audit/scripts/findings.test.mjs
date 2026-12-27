@@ -1736,3 +1736,122 @@ test('the line reader fetches a cited file that a partial clone does not have', 
     for (const dir of [repo, home]) rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---- lines the auditors were not shown --------------------------------------------------------
+
+const withShown = (t, shown, over = {}) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'shown.json');
+  if (shown !== undefined) writeFileSync(file, typeof shown === 'string' ? shown : JSON.stringify(shown));
+  const md = path.join(dir, 'report.md');
+  const { families = 'testing,php-core', base = 'abc123', head = 'def456', out = path.join(dir, 'findings.json') } = over;
+  const input = path.join(dir, 'auditor.jsonl');
+  writeFileSync(input, '');
+  const result = spawnSync(process.execPath, [
+    path.join(here, 'findings.mjs'), '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', base, '--head', head, '--repo', fixtureRepo,
+    '--input', input, '--out-json', out === 'same' ? file : out, '--out-report', md, '--families', families, ...(shown === undefined ? [] : ['--shown-lines', file]), ...(over.worktree ? ['--worktree'] : []),
+  ], { encoding: 'utf8' });
+  return { status: result.status, stderr: result.stderr, report: existsSync(md) ? readFileSync(md, 'utf8') : null, kept: existsSync(file) };
+};
+const section = (report) => /^### Added lines never shown to an auditor\n\n([\s\S]*?)\n\n\*\*Verdict/m.exec(report)?.[1];
+
+test('the report lists the lines each auditor was never shown, under a heading of its own', (t) => {
+  const { status, stderr, report } = withShown(t, { families: [
+    { family: 'testing', transcript: true, added: 1120, unseen: 1050, files: [{ file: 'tests/A.php', unseen: 1000 }, { file: 'tests/`B.php', unseen: 50 }] },
+    { family: 'php-core', transcript: true, added: 1, unseen: 0, files: [] },
+  ] });
+  assert.equal(status, 0, stderr);
+  const text = section(report);
+  assert.match(text, /^- testing: 1050 of 1120 added lines never shown: `tests\/A\.php` 1000, `"tests\/\\u0060B\.php"` 50$/m);
+  assert.match(text, /^- php-core: 0 of 1 added line never shown$/m);
+  assert.match(text, /anywhere in what its tools returned/);
+  assert.match(text, /shorter than 10 characters, lines that only moved inside their file, `pnpm-lock\.yaml` and binary images are not counted/);
+  assert.match(text, /probably not read in full/);
+});
+
+test('the report names the 20 files with the most lines never shown, and what was not counted', (t) => {
+  const files = Array.from({ length: 23 }, (_, i) => ({ file: `src/f${i}.php`, unseen: i + 1 }));
+  const unseen = files.reduce((sum, entry) => sum + entry.unseen, 0);
+  const { status, stderr, report } = withShown(t, { families: [
+    { family: 'testing', transcript: true, added: 500, unseen, files, not_counted: files.map(({ file }) => file) },
+    { family: 'php-core', transcript: true, added: 9, unseen: null, files: [], not_counted: [] },
+  ] });
+  assert.equal(status, 0, stderr);
+  const [testing, core] = section(report).split('\n').filter((line) => line.startsWith('- '));
+  assert.match(testing, /^- testing: 276 of 500 added lines never shown: `src\/f22\.php` 23, .*`src\/f3\.php` 4 and 3 more files; not counted: `src\/f0\.php`, .*`src\/f19\.php` and 3 more files$/);
+  assert.equal(core, '- php-core: not counted, the comparison would take too long, 9 added lines assigned');
+});
+
+test('without transcripts the report says so, for every auditor or for the one', (t) => {
+  assert.match(section(withShown(t, undefined).report), /^What the auditors were shown was not counted: no transcripts were available, or the count failed\. A file without a finding may not have been read\.$/);
+  const one = section(withShown(t, { families: [{ family: 'testing', transcript: false, added: 7, unseen: null, files: [] }] }).report);
+  assert.match(one, /^- testing: not counted, no transcript, 7 added lines assigned$/m);
+  assert.match(one, /^- php-core: no numbers$/m);
+});
+
+test('the verdict line names the auditors that were shown none of their lines, with and without findings', (t) => {
+  const entry = (family, added, unseen, over = {}) => ({ family, transcript: true, added, unseen, files: unseen > 0 ? [{ file: 'app/A.php', unseen }] : [], ...over });
+  const line = (report) => /^\*\*Verdict:\*\* (.*)$/m.exec(report)[1];
+  const verdict = (shown, over) => {
+    const { status, stderr, report } = withShown(t, shown === undefined ? undefined : { families: shown }, over);
+    assert.equal(status, 0, stderr);
+    return line(report);
+  };
+  const compliant = 'canon-compliant';
+  assert.equal(verdict([entry('testing', 9, 0), entry('php-core', 4, 0)]), compliant, 'all shown');
+  assert.equal(verdict([entry('testing', 9, 8), entry('php-core', 4, 0)]), compliant, 'one line shown');
+  assert.equal(verdict([entry('testing', 0, 0), entry('php-core', 0, 0, { not_counted: ['app/B.php'] })]), compliant, 'no countable lines');
+  assert.equal(verdict([entry('testing', 9, null), entry('php-core', 9, null, { transcript: false })]), compliant, 'not counted');
+  assert.equal(verdict(undefined), compliant, 'no counts at all');
+  assert.equal(verdict([entry('core', 9, 9)]), compliant, 'an auditor that is not of this run');
+  const one = 'but 1 auditor was shown none of its counted added lines (testing), so this does not fully cover its rules';
+  const both = 'but 2 auditors were shown none of their counted added lines (testing, php-core), so this does not fully cover their rules';
+  assert.equal(verdict([entry('testing', 9, 9), entry('php-core', 4, 0)]), `${compliant}, ${one}`);
+  assert.equal(verdict([entry('testing', 9, 9), entry('php-core', 4, 4)]), `${compliant}, ${both}`);
+  const many = ['core', 'architecture', 'php-core', 'performance', 'isolation', 'testing'];
+  const blind = (families) => verdict(families.map((family) => entry(family, 1, 1)), { families: families.join(',') });
+  assert.equal(blind(many.slice(0, 5)), `${compliant}, but 5 auditors were shown none of their counted added lines (core, architecture, php-core, performance, isolation), so this does not fully cover their rules`);
+  assert.equal(blind(many), `${compliant}, but 6 auditors were shown none of their counted added lines, so this does not fully cover their rules`);
+
+  const finding = { id: 'TEST-001', family: 'testing', kind: 'finding', severity: 'high', keyword: 'MUST', overlay: null, file: 'app/A.php', line: 1, why: 'w', fix: 'f' };
+  const run = { base: 'a', head: 'b', mode: 'canon-first', mode_source: 'default', framework: 'laravel', families_audited: ['testing', 'php-core'], notes: [] };
+  const withFinding = (shown, dropped = []) => line(renderReport({ run, findings: [finding], dropped }, null, shown));
+  const counted = '1 finding (1 high / 0 med / 0 low)';
+  assert.equal(withFinding([entry('testing', 9, 0)]), counted);
+  assert.equal(withFinding([entry('testing', 9, 9)]), `${counted}, ${one}`);
+  assert.equal(withFinding([entry('testing', 9, 9)], [{ id: 'X-1', file: 'a', line: 1, reason: 'r' }]), `${counted}, 1 dropped (see Dropped), ${one}`);
+  assert.equal(withFinding(undefined), counted, 'the codebase audit has no counts');
+});
+
+test('no such section when no auditor ran, or when the audit has no change to look at', (t) => {
+  assert.doesNotMatch(withShown(t, undefined, { families: 'none' }).report, /never shown/);
+  assert.doesNotMatch(withShown(t, undefined, { base: 'def456', head: 'def456' }).report, /never shown/, 'the codebase audit passes one commit twice');
+  assert.match(withShown(t, undefined, { base: 'def456', head: 'def456', worktree: true }).report, /never shown/, 'uncommitted changes only');
+});
+
+test('a bad --shown-lines file exits 2 without its text, and no output replaces it', (t) => {
+  for (const bad of ['MARKER', { families: 'x' }, { families: [{ family: 'testing', transcript: true, added: 'MARKER', unseen: 1, files: [] }] }, { families: [{ family: 'testing', transcript: true, added: 1, unseen: 1, files: [{ file: 1, unseen: 1 }] }] },
+    ...[
+      { added: 5, unseen: 99, files: [{ file: 'a', unseen: 99 }] },
+      { added: 5, unseen: 3, files: [{ file: 'a', unseen: 2 }] },
+      { added: 5, unseen: 0, files: [{ file: 'a', unseen: 0 }] },
+      { added: -5, unseen: 0 },
+      { added: -5, unseen: null },
+      { added: 5, unseen: -1 },
+      { added: 5, unseen: 'MARKER' },
+      { added: 5, unseen: undefined },
+      { added: 5, unseen: null, files: [{ file: 'a', unseen: 1 }] },
+      { added: 5, transcript: false, unseen: 5, files: [{ file: 'a', unseen: 5 }] },
+      { added: 5, unseen: 0, not_counted: 'MARKER' },
+      { added: 5, unseen: 0, not_counted: [1] },
+    ].map((over) => ({ families: [{ family: 'testing', transcript: true, files: [], ...over }] })),
+  ]) {
+    const { status, stderr } = withShown(t, bad);
+    assert.equal(status, 2, JSON.stringify(bad));
+    assert.match(stderr, /--shown-lines/);
+    assert.doesNotMatch(stderr, /MARKER/);
+  }
+  const same = withShown(t, { families: [] }, { out: 'same' });
+  assert.deepEqual([same.status, same.kept], [2, true]);
+});

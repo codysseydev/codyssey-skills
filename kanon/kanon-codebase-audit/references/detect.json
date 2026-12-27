@@ -1596,7 +1596,8 @@
         "bootstrap/app.php"
       ],
       "signals": [
-        "loadRoutesFrom()"
+        "loadRoutesFrom()",
+        "hash_hmac("
       ]
     },
     {
@@ -4949,7 +4950,8 @@
       ],
       "signals": [
         "RequestParserInterface",
-        "PUBLIC_ACCESS"
+        "PUBLIC_ACCESS",
+        "hash_hmac("
       ]
     },
     {
@@ -5664,7 +5666,9 @@
       "family": "testing",
       "keyword": "MUST",
       "signals": [
-        "RefreshDatabase"
+        "RefreshDatabase",
+        "DatabaseTruncation",
+        "DatabaseMigrations"
       ]
     },
     {

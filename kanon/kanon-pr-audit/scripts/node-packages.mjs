@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GIT_ENV, GIT_OPTIONS, InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
-import { DIFF_OPTIONS, NO_PROGRAMS, changesOf, commitOf, generatedNotes, markedSince, refuseFilters, shellWord } from './changes.mjs';
+import { DIFF_OPTIONS, NO_PROGRAMS, changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters, shellWord } from './changes.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, proseText } from './findings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -175,11 +175,6 @@ export function globToRegExp(glob) {
 
 const IGNORED = [/(?:^|\/)node_modules\//, /^\.claude\/worktrees\//, /\.tsbuildinfo$/];
 const OUTPUT_FOLDERS = /^(?:dist|build|coverage)\//;
-
-// Not shown to an auditor, and named in a note: an image, a font, an archive and the like that holds a NUL byte. The
-// byte alone is not enough: a change could add one to hide the lines of any other file.
-const BINARY_NAME = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|br|zst|mp[34]|webm|ogg|wav|mov|wasm)$/i;
-const isBinary = (file, text) => BINARY_NAME.test(file) && text.includes('\0');
 
 const NOT_AUDITED = {
   nextjs: 'Next.js: only an app at the repository root is audited',
@@ -396,7 +391,7 @@ export function buildPrompt({ family, files, packages, repo, base, head, untrack
     [
       `Base: ${base}. Head: ${head ?? 'the working tree, uncommitted changes included'}.`,
       ...(commands.length === 0 ? [] : [
-        `These commands show the changed lines of each file${untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers. Copy them as they are:`,
+        `These commands show the changed lines of each file${untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers; one full reading of a file is enough. Copy them as they are:`,
         '',
         '```sh',
         ...commands,
