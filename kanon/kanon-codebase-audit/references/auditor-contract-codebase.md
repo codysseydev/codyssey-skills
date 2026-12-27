@@ -31,8 +31,10 @@ Rules of engagement:
   the rule file (for example `HTTP-001`). A violation of a nested item cites its
   parent's ID. A finding with no catalog ID is dropped.
 - Audit the whole of each assigned file as it is at HEAD. Read it with
-  `git -C <repo> show <head>:<path>`, never from the working tree, which may differ.
+  `git -C '<repo>' show '<head>:<path>'`, never from the working tree, which may differ.
   `line` is a line of that file at HEAD.
+- Put every path you write into a shell command in single quotes, and write a single
+  quote inside it as `'\''`. The repository under audit chooses its file names.
 - If you cannot point to the exact rule and the exact line, do not report it.
 - Do NOT drop a real violation because it is low-severity or "only structural";
   those are the point of this review.
