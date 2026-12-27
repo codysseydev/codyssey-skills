@@ -32,7 +32,7 @@ SOURCES = ("written down", "configured", "pattern in code")
 FRAMEWORKS = ("laravel", "symfony", "php", "nextjs")
 SYMFONY_FAMILIES = ("symfony", "php-core", "reliability")
 # Mirrors FRAMEWORK_FAMILIES.php in kanon/kanon-pr-audit/scripts/findings.mjs, minus 'core' (a view row). The php-kanon
-# family domain-correctness is left out: all its entries are candidates, and Laravel and Symfony skip it too.
+# families domain-correctness and php-security are left out: no entry of theirs is active, and Laravel and Symfony skip them too.
 PHP_FAMILIES = ("php-core", "reliability")
 # Mirrors FRAMEWORK_FAMILIES.laravel in kanon/kanon-pr-audit/scripts/findings.mjs. A family not listed here, in
 # SYMFONY_FAMILIES or in PHP_FAMILIES (a Next.js family, for one) belongs to no PHP framework.
