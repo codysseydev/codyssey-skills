@@ -1,4 +1,5 @@
-// Checks the skeleton of nestjs-kanon: SKILL.md sections, both clash tables, the six stubs and the index.
+// Checks the skeleton of nestjs-kanon: SKILL.md sections, both clash tables, the rule files, the guard rows and the index.
+// A rule file without rules is a stub: its id map section is empty until its rule issue fills it.
 // Set NESTJS_KANON_ROOT to a copy of the nestjs-kanon folder to run the checks against that copy.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,12 +15,15 @@ const packRoot = process.env.NESTJS_KANON_ROOT
 const refsDir = path.join(packRoot, 'references');
 const kanonDir = path.join(repoRoot, 'kanon');
 
+// Rule files whose issue is done. A file that is missing here must still be a stub.
+const FILLED = ['nestjs-modules.md', 'nestjs-handlers.md', 'nestjs-http.md'];
+
 // Same shape as RULE_LINE in kanon/kanon-pr-audit/scripts/findings.mjs (not exported there).
 const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
 const EM_DASH = '\u2014';
 const VAULT = ['vau', 'lt:'].join('');
 
-const STUBS = [
+const RULE_FILES = [
   { file: 'nestjs-modules.md', family: 'nestjs-modules', prefix: 'NESTMOD' },
   { file: 'nestjs-handlers.md', family: 'nestjs-handlers', prefix: 'NESTHAND' },
   { file: 'nestjs-http.md', family: 'nestjs-http', prefix: 'NESTHTTP' },
@@ -131,24 +135,98 @@ describe('clash lists', () => {
   });
 });
 
-describe('reference stubs', () => {
-  for (const s of STUBS) {
-    test(`${s.file} exists, has paths frontmatter and no rule-shaped line`, () => {
-      const p = path.join(refsDir, s.file);
-      assert.ok(existsSync(p), `${s.file} is missing`);
-      const text = read(p);
-      assert.ok(text.startsWith('---\n'), `${s.file}: no frontmatter`);
-      const fm = text.split('\n---\n')[0];
-      assert.ok(/^paths:/m.test(fm), `${s.file}: frontmatter has no paths:`);
-      const acceptance = /^- `[A-Z]+-[0-9]{3}`/;
-      assert.ok(!text.split('\n').some((l) => acceptance.test(l)), `${s.file}: a line starts with a rule id`);
+// The entries of a rule file: { id, title, lines }, where lines are the sub-bullets after the first line.
+function entries(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    const rule = /^- `([A-Z]+-[0-9]{3})` \*\*(.+?)\.?\*\*(.*)$/.exec(line);
+    if (rule) out.push({ id: rule[1], title: rule[2], text: rule[3], lines: [] });
+    else if (/^#/.test(line)) out.push(null);
+    else out.at(-1)?.lines.push(line);
+  }
+  return out.filter((entry) => entry !== null);
+}
+
+const mapRows = (file) => {
+  const part = (section(index, 'Id map') ?? '').split(/^### /m).find((p) => p.startsWith(`\`${file}\``));
+  return tableRows(part ?? '');
+};
+
+describe('rule files', () => {
+  for (const s of RULE_FILES) {
+    const text = existsSync(path.join(refsDir, s.file)) ? read(path.join(refsDir, s.file)) : '';
+    const rules = entries(text);
+
+    test(`${s.file} has paths frontmatter`, () => {
+      assert.ok(text.startsWith('---\n'), `${s.file}: missing, or no frontmatter`);
+      assert.ok(/^paths:/m.test(text.split('\n---\n')[0]), `${s.file}: frontmatter has no paths:`);
+    });
+
+    test(`${s.file} ${FILLED.includes(s.file) ? 'holds rules' : 'is a stub without rules'}`, () => {
+      assert.equal(rules.length > 0, FILLED.includes(s.file));
+      const ruleLines = text.split('\n').filter((l) => RULE_LINE.test(l));
+      assert.equal(ruleLines.length, rules.length, `${s.file}: a rule line without a bold title`);
+    });
+
+    test(`${s.file}: ids run from 001 in prose order`, () => {
+      const expected = rules.map((_, i) => `${s.prefix}-${String(i + 1).padStart(3, '0')}`);
+      assert.deepEqual(rules.map((rule) => rule.id), expected);
+    });
+
+    test(`${s.file}: each entry has a keyword and its sub-bullets in order`, () => {
+      for (const { id, text: rule, lines } of rules) {
+        assert.match(rule, / \*\*(?:MUST|MUST NOT|SHOULD|SHOULD NOT|MAY)\*\*\.$/, `${id}: no keyword at the end`);
+        const bullets = lines.map((l) => /^ {2}- ([A-Z][a-z]+): /.exec(l)?.[1]).filter(Boolean);
+        assert.match(bullets.join(' '), /^Why (?:Check )?Source From$/, `${id}: ${bullets.join(', ')}`);
+        const source = lines.find((l) => l.startsWith('  - Source: '));
+        assert.match(source, /https:\/\/\S+$/, `${id}: the source has no public URL`);
+      }
+    });
+
+    test(`${s.file}: the id map lists the same ids, titles and origins`, () => {
+      const from = (rule) => rule.lines.find((l) => l.startsWith('  - From: '))?.slice('  - From: '.length);
+      assert.deepEqual(mapRows(s.file), rules.map((rule) => [`\`${rule.id}\``, rule.title, from(rule)]));
     });
   }
 
-  test('no .md under the skill has a line findings.mjs would register as a rule', () => {
-    for (const p of walk(packRoot).filter((f) => f.endsWith('.md'))) {
+  test('findings.mjs would register a rule in the rule files only', () => {
+    const names = RULE_FILES.map((s) => path.join(refsDir, s.file));
+    for (const p of walk(packRoot).filter((f) => f.endsWith('.md') && !names.includes(f))) {
       const bad = read(p).split('\n').filter((l) => RULE_LINE.test(l));
       assert.deepEqual(bad, [], `${path.relative(packRoot, p)}: rule-shaped lines`);
+    }
+  });
+
+  test('every nestjs-kanon and node-kanon id that the pack cites exists', () => {
+    const known = new Set(RULE_FILES.flatMap((s) => entries(read(path.join(refsDir, s.file))).map((rule) => rule.id)));
+    const nodeRefs = path.join(kanonDir, 'node-kanon', 'references');
+    for (const p of walk(nodeRefs)) {
+      for (const line of read(p).split('\n')) if (RULE_LINE.test(line)) known.add(RULE_LINE.exec(line)[1]);
+    }
+    for (const p of walk(packRoot).filter((f) => f.endsWith('.md'))) {
+      const cited = read(p).match(/\b(?:NEST(?:MOD|HAND|HTTP|PERS|TEST|TOOL)|N(?:ARCH|ISO|HTTP|PERS|REL|SEC|TEST|TOOL))-[0-9]{3}\b/g) ?? [];
+      assert.deepEqual([...new Set(cited)].filter((id) => !known.has(id)), [], path.relative(packRoot, p));
+    }
+  });
+});
+
+describe('references/guard-rows.md', () => {
+  const guards = read(path.join(refsDir, 'guard-rows.md'));
+  const rowIds = [...guards.matchAll(/^ {2}id: '([^']+)'/gm)].map((m) => m[1]);
+
+  test('each row has its own id', () => {
+    assert.equal(new Set(rowIds).size, rowIds.length);
+  });
+
+  test('a Check line that names a row of this file has that row, and each row is named by its rule', () => {
+    for (const s of RULE_FILES.filter((f) => FILLED.includes(f.file))) {
+      for (const rule of entries(read(path.join(refsDir, s.file)))) {
+        const check = rule.lines.find((l) => l.startsWith('  - Check: ')) ?? '';
+        for (const [, id] of check.matchAll(/guard row (NEST[A-Z]+-[0-9]{3})/g)) {
+          assert.ok(rowIds.includes(id), `${rule.id}: no row ${id}`);
+        }
+        if (rowIds.includes(rule.id)) assert.ok(check.includes(rule.id), `${rule.id}: its Check does not name the row`);
+      }
     }
   });
 });
@@ -163,9 +241,9 @@ describe('references/index.md', () => {
     assert.equal(prefixes.length, 6);
     for (const p of prefixes) assert.match(p, /^[A-Z]+$/);
     assert.equal(new Set(prefixes).size, 6);
-    assert.deepEqual(prefixes, STUBS.map((s) => s.prefix));
-    assert.deepEqual(table.rows.map((r) => stripTicks(r[0])), STUBS.map((s) => s.file));
-    assert.deepEqual(table.rows.map((r) => stripTicks(r[table.header.indexOf('family')])), STUBS.map((s) => s.family));
+    assert.deepEqual(prefixes, RULE_FILES.map((s) => s.prefix));
+    assert.deepEqual(table.rows.map((r) => stripTicks(r[0])), RULE_FILES.map((s) => s.file));
+    assert.deepEqual(table.rows.map((r) => stripTicks(r[table.header.indexOf('family')])), RULE_FILES.map((s) => s.family));
   });
 
   test('no prefix or family collides with the catalog, nextjs-kanon, typescript-kanon or node-kanon', () => {
@@ -184,19 +262,18 @@ describe('references/index.md', () => {
       got.families.forEach((f) => others.families.add(f));
     }
     assert.ok(others.prefixes.size >= 20, 'the other packs gave too few prefixes, a table parse failed');
-    for (const s of STUBS) {
+    for (const s of RULE_FILES) {
       assert.ok(!others.prefixes.has(s.prefix), `prefix ${s.prefix} collides`);
       assert.ok(!others.families.has(s.family), `family ${s.family} collides`);
     }
   });
 
-  test('the id map has one section per stub, each with an empty table', () => {
+  test('the id map has one section per rule file, each with the table header', () => {
     const map = section(index, 'Id map') ?? '';
     const parts = map.split(/^### /m).slice(1);
-    assert.deepEqual(parts.map((p) => stripTicks(p.split('\n')[0])), STUBS.map((s) => s.file));
+    assert.deepEqual(parts.map((p) => stripTicks(p.split('\n')[0])), RULE_FILES.map((s) => s.file));
     for (const p of parts) {
       const rows = p.split('\n').filter((l) => l.startsWith('|'));
-      assert.equal(rows.length, 2, `${p.split('\n')[0]}: table is not empty`);
       assert.deepEqual(cells(rows[0]), ['id', 'title', 'From']);
     }
   });

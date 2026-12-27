@@ -175,7 +175,7 @@ test('monorepo: each file follows its nearest package.json; Next.js and NestJS p
   ]);
   assert.equal(plan.run, true);
   const note = plan.notes.find((n) => n.startsWith('Not audited'));
-  assert.match(note, /apps\/api \(NestJS: the rules of nestjs-kanon are not written yet, 1 changed file\)/);
+  assert.match(note, /apps\/api \(NestJS: the audit does not read the rules of nestjs-kanon yet, 1 changed file\)/);
   assert.match(note, /apps\/web \(Next\.js: only an app at the repository root is audited, 1 changed file\)/);
   // The arguments the next step pastes reach findings.mjs as they are in the plan.
   const line = stdout.split('\n').find((l) => l.startsWith('--families '));

@@ -4,7 +4,9 @@ The rule files of `nestjs-kanon`, the id scheme, the format every rule entry fol
 
 ## Source
 
-The pack's rules are written for a NestJS app on top of `node-kanon`. Each rule has its own id and names its origin in a `From:` line: the `node-kanon` id it is the Nest form of, or `new`. The rule files hold scope and headings until the rule issues fill them.
+The pack's rules are written for a NestJS app on top of `node-kanon`. Each rule has its own id and names its origin in a `From:` line: the `node-kanon` id it is the Nest form of, or `new`. The files for modules, handlers and HTTP hold their rules. The files for persistence, testing and tooling hold scope and headings until #286, #287 and #288 fill them.
+
+The examples import with `.js`, as the files that `nest new` and `nest generate` write do (NTOOL-005).
 
 ## Layers
 
@@ -62,6 +64,8 @@ The names in the index of `node-kanon` hold. A Nest app adds:
 | `src/modules/<module>/<slice>/` | one use case of the module: its handler, its controller route and their tests |
 | `src/app.module.ts` | the root module, which imports the modules and the config module |
 | `src/config/` | the config module, the only `@Global()` module |
+| `src/shared/events/` | the event publisher contract, its adapter and `EventsModule` |
+| `src/shared/http/` | the global pipe, the exception filter and the param decorators |
 
 ## Id map
 
@@ -71,16 +75,45 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NESTMOD-001` | One Nest module per bounded context | NISO-001 |
+| `NESTMOD-002` | `exports` lists the facades of the module and nothing else | NISO-007 |
+| `NESTMOD-003` | Another module's data comes from its facade or its events | NISO-004 |
+| `NESTMOD-004` | `AppModule` composes the app and owns no feature | NISO-011 |
+| `NESTMOD-005` | A dependency is a constructor parameter, and a contract is injected by its token | NISO-010 |
+| `NESTMOD-006` | An injected class is imported as a value | new |
+| `NESTMOD-007` | A module that needs options takes them through a factory | NISO-014 |
+| `NESTMOD-008` | Only the config module is `@Global()` | new |
+| `NESTMOD-009` | Every provider is a singleton | NISO-013 |
+| `NESTMOD-010` | No `forwardRef()` | NISO-005 |
+| `NESTMOD-011` | No barrel file inside a module | NISO-002 |
 
 ### `nestjs-handlers.md`
 
 | id | title | From |
 |---|---|---|
+| `NESTHAND-001` | Every use case is a handler, and every handler is a provider of its module | NARCH-003 |
+| `NESTHAND-002` | A controller has one route and calls one handler | NARCH-006 |
+| `NESTHAND-003` | The controller injects its handler, not a command bus | NARCH-007 |
+| `NESTHAND-004` | Events are published through the contract in `src/shared/`, and `@nestjs/event-emitter` stands behind it | NARCH-010 |
+| `NESTHAND-005` | A listener is a provider in the slice that reacts, and it calls one handler | NARCH-006 |
+| `NESTHAND-006` | A listener reads everything it needs from the event | NARCH-005 |
+| `NESTHAND-007` | A failing listener is logged and does not fail the publisher | NARCH-010 |
+| `NESTHAND-008` | A facade is a provider that calls the handlers of its module | NISO-008 |
 
 ### `nestjs-http.md`
 
 | id | title | From |
 |---|---|---|
+| `NESTHTTP-001` | A route method returns its result and leaves the response object alone | new |
+| `NESTHTTP-002` | A global pipe, guard, interceptor or filter is an `APP_*` provider in `src/app.module.ts` | new |
+| `NESTHTTP-003` | Every input decorator carries a schema | NHTTP-003 |
+| `NESTHTTP-004` | One global `StandardSchemaValidationPipe` parses the input | NHTTP-009 |
+| `NESTHTTP-005` | class-validator is the one permitted swap for Zod | NHTTP-003 |
+| `NESTHTTP-006` | A guard decides whether the caller may use the route, and nothing else | NARCH-006 |
+| `NESTHTTP-007` | An interceptor logs, measures or wraps the response | NHTTP-007 |
+| `NESTHTTP-008` | No business rule in a guard, a pipe, an interceptor, middleware or a decorator | NARCH-006 |
+| `NESTHTTP-009` | One global exception filter answers every error | NHTTP-008 |
+| `NESTHTTP-010` | Handlers and domain code throw domain errors, not Nest exceptions | NHTTP-008 |
 
 ### `nestjs-persistence.md`
 
