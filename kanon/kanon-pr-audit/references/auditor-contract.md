@@ -37,6 +37,12 @@ Rules of engagement:
   configures, take the file name as it is written, and show the lines of a file that
   git would only call binary. Leave out `--text` only for a file whose extension says
   that it is an image, a font, an archive, audio or video.
+- Read every assigned file in full before you return a line: the whole file at the
+  head version, or its whole diff when only the changed lines matter to your rules.
+  The output of `grep`, `head` or `tail`, and output that was cut off, do not count
+  as reading. When a command's output is cut off, read the rest in parts
+  (`<command> | sed -n '1,400p'`, then `'401,800p'`, and so on) until you have seen
+  the last line. Files that your list tells you not to read are the only exception.
 - Run git only from the repository root: a folder of the change can itself hold git
   files with settings that start programs.
 - Put every path you write into a shell command in single quotes, and write a single

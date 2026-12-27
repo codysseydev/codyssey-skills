@@ -172,12 +172,12 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags `getenv()`, `$_ENV` and `$_SERVER` reads outside `Framework\\`.",
-              "status": "draft"
+              "coverage": "Flags `getenv()` and reads of `$_ENV` and `$_SERVER` in any class outside `Framework\\` that is not a PHPUnit test case. Every class that extends or implements something from `Framework\\` is exempt too. A write to `$_ENV` and a test helper that is not a test case are reported. It also flags them in code outside a class, such as a bootstrap file or a plain function, so keep those files out of the analysed paths. Does not check that a value reaches the class through a `%env(...)%` parameter or the secrets vault.",
+              "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function charge(int $amount): void\n    {\n        $client = new PaymentClient(getenv('STRIPE_API_KEY'));\n        $client->charge($amount);\n    }\n}",
+            "bad": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function charge(int $amount): void\n    {\n        $client = new PaymentClient(getenv('STRIPE_API_KEY'));\n        $client->useRegion($_ENV['STRIPE_REGION']);\n        $client->charge($amount);\n    }\n}",
             "good": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function __construct(private PaymentClient $client) {}\n\n    public function charge(int $amount): void\n    {\n        $this->client->charge($amount);\n    }\n}\n\n// Billing/billing-services.php\n$services->set(PaymentClient::class)->arg('$apiKey', '%env(STRIPE_API_KEY)%');"
           },
           "sources": [
@@ -324,7 +324,14 @@
               "package": "symfony/framework-bundle 5.3+"
             }
           ],
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "template gate",
+              "coverage": "`bin/console lint:container` runs in the template's `composer gates` and in a CI workflow. Neither runs it today: `composer phpstan` only warms the cache. Does not find which service is mis-wired; the command does.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-007",
@@ -379,7 +386,14 @@
             "good": "enum InvoiceCache: string\n{\n    case Summary = 'invoice_summary_%s';\n\n    public function key(Uuid $id): string { return sprintf($this->value, $id); }\n    public function ttl(): int { return 300; }\n}\n\n$this->cache->get(InvoiceCache::Summary->key($id), function (ItemInterface $item) {\n    $item->expiresAfter(InvoiceCache::Summary->ttl());\n    // ...\n});"
           },
           "lane_note": "Laravel counterpart: ORCH-034 (centralized cache keys).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a string literal, a concatenation that holds one, or an integer literal passed as a cache key to `CacheInterface::get()`, as a tag to `ItemInterface::tag()` or as a TTL to `ItemInterface::expiresAfter()`. A class constant, an enum case or a method call passes. Does not check that the key class is the project's own.",
+              "status": "draft"
+            }
+          ]
         }
       ]
     },
@@ -498,14 +512,21 @@
             ]
           },
           "examples": {
-            "bad": "// Billing/Controller/IssueInvoiceController.php\n// Billing/Request/IssueInvoiceRequest.php\n// Billing/Message/IssueInvoiceCommand.php\n// Billing/Handler/IssueInvoiceCommandHandler.php\n// Billing/Resource/IssueInvoiceResource.php",
-            "good": "// Billing/IssueInvoice/IssueInvoiceController.php\n// Billing/IssueInvoice/IssueInvoiceRequest.php\n// Billing/IssueInvoice/IssueInvoiceCommand.php\n// Billing/IssueInvoice/IssueInvoiceCommandHandler.php\n// Billing/IssueInvoice/IssueInvoiceResource.php"
+            "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Request/IssueInvoiceRequest.php\nnamespace Billing\\Request;\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/Message/IssueInvoiceCommand.php\nnamespace Billing\\Message;\nfinal readonly class IssueInvoiceCommand {}\nfinal readonly class GetInvoiceQuery {}\n\n// Billing/Handler/IssueInvoiceCommandHandler.php\nnamespace Billing\\Handler;\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/Resource/IssueInvoiceResource.php\nnamespace Billing\\Resource;\nfinal readonly class IssueInvoiceResource {}",
+            "good": "// Billing/IssueInvoice/IssueInvoiceController.php\nnamespace Billing\\IssueInvoice;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/IssueInvoiceRequest.php\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/IssueInvoice/IssueInvoiceCommand.php\nfinal readonly class IssueInvoiceCommand {}\n\n// Billing/IssueInvoice/GetInvoiceQuery.php\nfinal readonly class GetInvoiceQuery {}\n\n// Billing/IssueInvoice/IssueInvoiceCommandHandler.php\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/IssueInvoice/IssueInvoiceResource.php\nfinal readonly class IssueInvoiceResource {}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
           ],
           "lane_note": "Laravel counterpart: ARCH-005, ARCH-010 (vertical slice, no premature grouping), plus the suffix note.",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a module class that sits directly under a `Controller`, `Handler`, `MessageHandler`, `CommandHandler` or `QueryHandler` namespace, and a `*Command` or `*Query` class directly under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class deeper under such a folder, a slice inside a module named `Messages`, a domain folder `Chat\\Message\\EditMessage` and test classes are not reported. A class directly in a folder `Controller` or `Handler` is reported even where that word is a noun of the domain, and so is a Monolog handler in a folder `Handler`; in a folder `Command` or `Query` only classes named `*Command` or `*Query` are reported. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
+              "status": "verified"
+            }
+          ]
         },
         {
           "id": "SYM-011",
@@ -1183,7 +1204,19 @@
               "package": "symfony/framework-bundle"
             }
           ],
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a constructor parameter typed `MessageBusInterface` that carries no `#[Target]` outside `Framework\\`, because the default bus then serves commands, queries and events together. Does not check `messenger.yaml` for the three buses and their middleware.",
+              "status": "draft"
+            },
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, boots the test kernel and asserts that `command.bus`, `query.bus` and `event.bus` are three separate buses (the template config defines them). The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-025",
@@ -1245,7 +1278,19 @@
               "package": "symfony/messenger 5.4+"
             }
           ],
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `*Listener` class whose `#[AsMessageHandler]` does not name `bus: 'event.bus'`. Does not check `allow_no_handlers` in `messenger.yaml`.",
+              "status": "draft"
+            },
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `allow_no_handlers: true` on `event.bus` (the template config sets it). The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-026",
@@ -1308,7 +1353,14 @@
               "package": "symfony/scheduler 6.3+"
             }
           ],
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that `command.bus` lists the `validation` middleware (the template config does). Does not check the `Assert` constraints on command classes. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-027",
@@ -1453,7 +1505,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: ORCH-024 (second sentence only).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `catch` of a class listed in `domain_exception_names` in a `try` whose body calls `dispatch()` on a bus. Does not check that a synchronous bus wrapper unwraps `HandlerFailedException`.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-029",
@@ -1878,7 +1937,14 @@
             "good": "// config/routes/modules.php\nreturn static function (RoutingConfigurator $routes): void {\n    $routes->import(__DIR__.'/../../src/Billing/billing-routes.php')->prefix('/api');\n    $routes->import(__DIR__.'/../../src/Commerce/commerce-routes.php')->prefix('/api');\n};"
           },
           "lane_note": "Laravel counterpart: HTTP-001 (route file per module).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that the module route files are imported as `<module>-routes.php` with the `/api` prefix set in the importing file. The test is not written yet and would fail on the template today: `/api` is written in each controller's `#[Route]`, not in the importing file.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-038",
@@ -1948,7 +2014,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: HTTP-007 (throttle on abuse-prone endpoints).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `login_throttling` on each firewall that has `json_login` or `form_login` (the template has no login firewall yet). Does not find the signup, email resend or password reset controllers that need `#[RateLimit]`. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-039",
@@ -2056,7 +2129,14 @@
             "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(public string $customerId) {}\n}\n\nfinal readonly class CancelOrderRequest\n{\n    public function __construct(public string $reason) {}\n}"
           },
           "lane_note": "Laravel counterpart: HTTP-009 (one request class per write action).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `*Request` class that is the `#[MapRequestPayload]` parameter type of more than one controller action. Does not tell a write action from a read action.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-041",
@@ -2075,7 +2155,14 @@
             "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        public string $customerId,\n        public ?string $note = null,\n    ) {}\n}"
           },
           "lane_note": "Laravel counterpart: HTTP-010 (fields required or explicit default).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `*Request` class that declares a property outside its constructor, so a field cannot be left uninitialized. Does not check a default value in the constructor signature.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-042",
@@ -2156,7 +2243,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: HTTP-011 (ignored fields prohibited).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports `#[MapRequestPayload]` whose `serializationContext` lacks `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` or `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true`. Does not read a context built in a variable, and skips a security authenticator's input.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-043",
@@ -2230,7 +2324,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: HTTP-012 (explicit date format).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `#[MapQueryString]` or `#[MapRequestPayload]` parameter whose `*Request` class has a `DateTimeInterface` property and whose `serializationContext` has no `DateTimeNormalizer::FORMAT_KEY`. Does not check `#[Assert\\Date]` on a `Y-m-d` string.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-044",
@@ -2460,7 +2561,14 @@
             "good": "final readonly class OrderItemResource\n{\n    public function __construct(public string $sku) {}\n\n    /** @param list<ItemResult> $items @return list<self> */\n    public static function fromList(array $items): array\n    {\n        return array_map(fn (ItemResult $i) => new self($i->sku), $items);\n    }\n}\n\n// in OrderResource::fromResult(): OrderItemResource::fromList($r->items)"
           },
           "lane_note": "Laravel counterpart: HTTP-019 (no manual collection map in a resource).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports an `array_map()` or `foreach` in a `*Resource` whose callback or loop body builds an array literal for each element, which is an inline nested collection. A call that returns another `*Resource` passes.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-050",
@@ -2555,8 +2663,8 @@
             ]
           },
           "examples": {
-            "bad": "return ['data' => ['created_at' => $this->createdAt->format('d/m/Y H:i')]];",
-            "good": "return ['data' => ['created_at' => $this->createdAt->format(\\DATE_ATOM)]];"
+            "bad": "namespace Billing\\ShowInvoice;\n\nfinal readonly class InvoiceResource\n{\n    public function __construct(private \\DateTimeImmutable $createdAt) {}\n\n    /** @return array<string, mixed> */\n    public function toArray(): array\n    {\n        return ['data' => ['created_at' => $this->createdAt->format('d/m/Y H:i')]];\n    }\n}",
+            "good": "namespace Billing\\ShowInvoice;\n\nfinal readonly class InvoiceResource\n{\n    public function __construct(private \\DateTimeImmutable $createdAt) {}\n\n    /** @return array<string, mixed> */\n    public function toArray(): array\n    {\n        return ['data' => ['created_at' => $this->createdAt->format(\\DATE_ATOM)]];\n    }\n}"
           },
           "sources": [
             "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
@@ -2579,7 +2687,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: HTTP-022 (ISO 8601 dates).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM`, `'c'` or `'Y-m-d'`. An unknown string variable and a local wrong format are reported. `'Y-m-d'` used on a real timestamp is not found, and neither is `date_format()`. Does not see the default `DateTimeNormalizer`, and does not cover dates built outside a `*Resource`.",
+              "status": "verified"
+            }
+          ]
         },
         {
           "id": "SYM-053",
@@ -3155,7 +3270,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: HTTP-006 (auth group for state-changing and owned-data routes).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, requests every POST, PUT, PATCH and DELETE route without a login and asserts 401 or 403, except routes on an explicit public allowlist (the template has no `access_control` yet, so every route is public). The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-063",
@@ -3689,7 +3811,14 @@
             "good": "// Reporting module migration\npublic function up(Schema $schema): void\n{\n    $this->addSql('CREATE TABLE reporting_subscription_label (subscription_id CHAR(36) NOT NULL, label VARCHAR(255) NOT NULL, PRIMARY KEY(subscription_id))');\n}"
           },
           "lane_note": "Laravel counterpart: ISO-006 (modules own their tables).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a SQL literal passed to `addSql()` in a module's migration that alters a table owned by another module. Does not see SQL built from variables.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-074",
@@ -3729,7 +3858,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: ISO-007 (cross-module reads are read-only).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a SQL literal passed to a `Doctrine\\DBAL\\Connection` write method (`executeStatement()`, `insert()`, `update()`, `delete()`) that inserts, updates or deletes in a table owned by another module. Does not see SQL built from variables.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-075",
@@ -3746,7 +3882,7 @@
             ]
           },
           "examples": {
-            "bad": "// Admin application reuses the Customer application's write entity\nuse Customer\\Customer;\n\nfinal readonly class ListCustomersQueryHandler\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n}",
+            "bad": "// Admin application reuses the Customer application's write entity\nnamespace Admin\\ListCustomers;\n\nuse Customer\\Customer;\n\nfinal readonly class ListCustomersQueryHandler\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n\n    public function __invoke(ListCustomersQuery $query): array\n    {\n        return $this->entityManager->createQueryBuilder()->select('c')->from(Customer::class, 'c')->getQuery()->getResult();\n    }\n}",
             "good": "// Admin application owns a read model over the same table\nnamespace Admin\\ListCustomers;\n\n#[ORM\\Entity(readOnly: true)]\n#[ORM\\Table(name: 'customers_customer')]\nclass CustomerRow\n{\n    #[ORM\\Id]\n    #[ORM\\Column(type: UuidType::NAME)]\n    private Uuid $id;\n\n    #[ORM\\Column]\n    private string $email;\n}"
           },
           "sources": [
@@ -3770,7 +3906,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: ISO-010 (each application owns its read and write models).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a class of one application that imports a class of another application, so one application cannot reuse another's read model, write model or enum. Does not check that an application maps its own `#[ORM\\Entity(readOnly: true)]` read models.",
+              "status": "verified"
+            }
+          ]
         },
         {
           "id": "SYM-076",
@@ -4046,7 +4189,14 @@
             "good": "#[ORM\\Entity]\n#[ORM\\InheritanceType('SINGLE_TABLE')]\n#[ORM\\DiscriminatorColumn(name: 'type', type: 'string')]\n#[ORM\\DiscriminatorMap(['card' => Card::class, 'bank_transfer' => BankTransfer::class])]\nabstract class Payment\n{\n}"
           },
           "lane_note": "Laravel counterpart: PERS-002 (no FQCN in columns).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `#[ORM\\DiscriminatorMap]` whose array has a `Foo::class` key. Does not check seeds, column defaults or migrations that store a class name.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-082",
@@ -4338,7 +4488,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: INT-005 (one connector per vendor) and INT-007 (explicit timeouts and retry).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a constructor parameter typed `HttpClientInterface` that carries no `#[Target]`, so a gateway cannot take the unscoped default client. Does not check `scoped_clients` in config for a base URL, timeout and retry.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-088",
@@ -4552,7 +4709,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: ORCH-030 (explicit queue per job).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that `framework.messenger.routing` has no `*` key and no catch-all interface key. Does not check that each async message carries `#[AsMessage]` or a routing entry. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-093",
@@ -4617,7 +4781,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: ORCH-031 (tries and backoff on external jobs), HTTP-029 (explicit tries and backoff on webhook jobs).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `retry_strategy` on every transport except sync and in-memory ones, and a `failure_transport`. The template's `async` transport has neither. Does not tell a transport for external calls from one for internal messages. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-094",
@@ -4730,7 +4901,14 @@
               "package": "symfony/messenger 4.1+"
             }
           ],
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a property of a `#[AsMessageHandler]` class that holds a Doctrine entity (a type in `entity_namespaces`). Does not follow an entity kept in an array or a property of another type.",
+              "status": "draft"
+            }
+          ]
         }
       ]
     },
@@ -5022,11 +5200,18 @@
             ]
           },
           "examples": {
-            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\OrderRepository; // direct import across modules\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // another module's handler",
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\OrderRepository; // direct import across modules\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // another module's handler\n\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private PlaceOrderCommandHandler $placeOrder) {}\n}",
             "good": "namespace Billing\\IssueInvoice;\n\ninterface OrderTotals // defined by the consumer\n{\n    public function totalInCentsFor(string $orderId): int;\n}\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals;\n\nfinal readonly class BillingOrderTotals implements OrderTotals // implemented by the provider\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}"
           },
           "lane_note": "Laravel counterpart: ISO-002, ISO-003, ISO-004, ARCH-011 (contract or event, consumer defines it, no shared kernel, slice in the owning context).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a production class of one module that imports a class of another module, except the classes listed as published events or consumer-owned interfaces (the same rule as SYM-101). Does not check that a listed class is a consumer-owned interface or a published event, that a module keeps its own copy of a value object, or that a slice sits in the module that owns the capability.",
+              "status": "verified"
+            }
+          ]
         },
         {
           "id": "SYM-103",
@@ -5178,11 +5363,18 @@
             ]
           },
           "examples": {
-            "bad": "namespace Admin\\Order;\n\nuse Web\\Order\\OrderPlaced;\n\n$this->eventBus->dispatch(new OrderPlaced($orderId)); // borrows the Web application's mail cascade",
-            "good": "namespace Admin\\Order;\n\n$this->eventBus->dispatch(new OrderPlacedByStaff($orderId)); // Admin's own event, Admin's own listeners"
+            "bad": "namespace Admin\\Order;\n\nuse Web\\Order\\OrderPlaced;\n\nfinal readonly class PlaceOrderByStaffCommandHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlaced($command->orderId)); // borrows the Web application's mail cascade\n    }\n}",
+            "good": "namespace Admin\\Order;\n\nfinal readonly class PlaceOrderByStaffCommandHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlacedByStaff($command->orderId)); // Admin's own event, Admin's own listeners\n    }\n}"
           },
           "lane_note": "Laravel counterpart: ISO-012 (own side effects, no reuse of another application's cascades).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a class of one application that imports a class of another application, which covers dispatching another application's domain event. Does not see a foreign event built through a factory in a shared namespace.",
+              "status": "verified"
+            }
+          ]
         }
       ]
     },
@@ -5366,7 +5558,14 @@
             }
           ],
           "lane_note": "Laravel counterpart: TEST-004 (database refreshed per test).",
-          "status": "active"
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts the `Zenstruck\\Foundry\\PHPUnit\\FoundryExtension` extension in `phpunit.xml` (the template registers it). Does not check `#[ResetDatabase]` on each test class, because a kernel test that never touches the database would be reported. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
         },
         {
           "id": "SYM-124",
