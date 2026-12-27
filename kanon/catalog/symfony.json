@@ -2775,7 +2775,8 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Webhook routes **MUST** live in their own route file (or be mounted by the Webhook component, `symfony/webhook` 6.3+), behind signature verification, on an entry open to the provider (`PUBLIC_ACCESS`, `symfony/security-core`), and **MUST NOT** sit behind user authentication.",
+          "rule": "Webhook routes **MUST** live in their own route file (or be mounted by the Webhook component, `symfony/webhook` 6.3+), behind signature verification, on an entry open to the provider (`PUBLIC_ACCESS`, `symfony/security-core`), and **MUST NOT** sit behind user authentication. A signature that covers the request body **MUST** be checked against the raw body (`$request->getContent()`, `symfony/http-foundation`), never against a parsed and re-encoded copy: the copy can differ from the signed bytes, and then a genuine message is refused. A signature the code computes itself **MUST** be compared in constant time with `hash_equals()`. When the provider signs the time of sending with each delivery (a timestamp header, for example), the check **SHOULD** refuse a message older than a tolerance the project sets (the default of the provider's SDK counts), so a captured message cannot be sent again later. A date that says when the event happened, such as `created_at` in the body, is not such a timestamp, because a later retry carries the same value. Not a violation: a provider's bridge for the Webhook component or its SDK that does these checks itself (the code still has to hand it the raw body when the signature covers the body), a public-key signature checked with a verify function instead of `hash_equals()`, a provider that signs something other than the raw body (selected fields, sorted form parameters, a timestamp and a token), for the raw-body part only (the check then signs what the provider's documentation names), and a provider that signs no time of sending, for the tolerance part only.",
+          "why": "the copy can differ from the signed bytes, and then a genuine message is refused",
           "applies_to": [
             "webhook routes"
           ],
@@ -2785,12 +2786,13 @@
             ],
             "signals": [
               "RequestParserInterface",
-              "PUBLIC_ACCESS"
+              "PUBLIC_ACCESS",
+              "hash_hmac("
             ]
           },
           "examples": {
-            "bad": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\n#[IsGranted('IS_AUTHENTICATED_FULLY')]\nfinal readonly class ReceivePaymentWebhookController {}",
-            "good": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\nfinal readonly class ReceivePaymentWebhookController\n{\n    public function __invoke(Request $request): Response\n    {\n        if (!$this->signatures->isValid($request->getContent(), (string) $request->headers->get('X-Signature'))) {\n            return new Response(null, Response::HTTP_UNAUTHORIZED);\n        }\n\n        $this->commands->dispatch(new ProcessPaymentWebhookCommand($request->getContent()));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}"
+            "bad": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\n#[IsGranted('IS_AUTHENTICATED_FULLY')]\nfinal readonly class ReceivePaymentWebhookController {}\n\nfinal readonly class PaymentSignature\n{\n    public function __construct(private string $secret) {}\n\n    public function isValid(Request $request): bool\n    {\n        // Re-encodes the body, compares with ===, and ignores the signed timestamp.\n        $body = json_encode($request->toArray());\n\n        return hash_hmac('sha256', $request->headers->get('X-Timestamp').'.'.$body, $this->secret) === $request->headers->get('X-Signature');\n    }\n}",
+            "good": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\nfinal readonly class ReceivePaymentWebhookController\n{\n    public function __construct(\n        private PaymentSignature $signature,\n        private CommandBus $commands,\n    ) {}\n\n    public function __invoke(Request $request): Response\n    {\n        if (!$this->signature->isValid($request)) {\n            return new Response(null, Response::HTTP_UNAUTHORIZED);\n        }\n\n        $this->commands->dispatch(new ProcessPaymentWebhookCommand($request->getContent()));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\nfinal readonly class PaymentSignature\n{\n    public function __construct(\n        private string $secret,\n        private int $toleranceInSeconds,\n        private ClockInterface $clock,\n    ) {}\n\n    public function isValid(Request $request): bool\n    {\n        $timestamp = (string) $request->headers->get('X-Timestamp');\n        $computed = hash_hmac('sha256', $timestamp.'.'.$request->getContent(), $this->secret);\n\n        return hash_equals($computed, (string) $request->headers->get('X-Signature'))\n            && abs($this->clock->now()->getTimestamp() - (int) $timestamp) <= $this->toleranceInSeconds;\n    }\n}"
           },
           "sources": [
             "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
@@ -2806,7 +2808,8 @@
             "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
             "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
-            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Stripe: Receive Stripe events in your webhook endpoint https://docs.stripe.com/webhooks"
           ],
           "provenance": [
             {
@@ -2838,9 +2841,19 @@
               "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/Voter/AuthenticatedVoter.php",
               "quote": "public const PUBLIC_ACCESS = 'PUBLIC_ACCESS';",
               "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpFoundation/Request.php",
+              "quote": "Returns the request body content.",
+              "package": "symfony/http-foundation"
+            },
+            {
+              "url": "https://www.php.net/manual/en/function.hash-equals.php",
+              "quote": "Timing attack safe string comparison",
+              "package": "php 5.6+"
             }
           ],
-          "lane_note": "Laravel counterpart: HTTP-027 (webhook routes).",
+          "lane_note": "Laravel counterpart: HTTP-027 (webhook routes and signature checks).",
           "status": "active"
         },
         {
@@ -4049,7 +4062,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "Publicly exposed identifiers **MUST NOT** be enumerable auto-increment integers; ids **MUST** be ULIDs or UUIDv7 (`symfony/uid` 6.2+) created by the caller.",
+          "rule": "Publicly exposed identifiers **MUST NOT** be enumerable auto-increment integers. Expose a non-enumerable id in URLs and API payloads: by default a ULID or UUIDv7 (`symfony/uid` 6.2+) created by the caller, or another value nobody can count through, such as a random code that a person types; the mechanism is the project's choice, the non-enumerability is not.",
           "applies_to": [
             "entities",
             "migrations"
@@ -4062,9 +4075,14 @@
             ]
           },
           "examples": {
-            "bad": "#[ORM\\Id]\n#[ORM\\GeneratedValue]\n#[ORM\\Column]\nprivate ?int $id = null;",
-            "good": "#[ORM\\Id]\n#[ORM\\Column(type: UuidType::NAME)]\nprivate Uuid $id;\n\npublic function __construct(Uuid $id)\n{\n    $this->id = $id;\n}\n\n// In the controller: new CreateOrderCommand(Uuid::v7()->toRfc4122(), ...)"
+            "bad": "#[ORM\\Id]\n#[ORM\\GeneratedValue]\n#[ORM\\Column]\nprivate ?int $id = null;\n\n// OrderResource: public int $id, filled from this id, so GET /api/orders/41 is followed by GET /api/orders/42",
+            "good": "#[ORM\\Id]\n#[ORM\\Column(type: UuidType::NAME)]\nprivate Uuid $id;\n\npublic function __construct(Uuid $id)\n{\n    $this->id = $id;\n}\n\n// In the controller: new CreateOrderCommand(Uuid::v7()->toRfc4122(), ...)\n\n// Also allowed: a short random code that a person types, next to the id\n#[ORM\\Column(length: 10, unique: true)]\nprivate string $trackingCode;\n\n// In the controller: (new \\Random\\Randomizer())->getBytesFromString('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 10)"
           },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
           "provenance": [
             {
               "url": "https://symfony.com/doc/8.1/components/uid.html",
@@ -4092,7 +4110,7 @@
               "package": "symfony/uid 6.2+"
             }
           ],
-          "lane_note": "Laravel counterpart: MD-014 (non-enumerable public ids) and PERS-005 (non-enumerable primary keys).",
+          "lane_note": "Laravel counterpart: MD-014 (non-enumerable public ids). PERS-005, on the primary keys of new tables, has no Symfony counterpart.",
           "status": "active"
         },
         {
@@ -5548,6 +5566,62 @@
               "status": "draft"
             }
           ]
+        },
+        {
+          "id": "SYM-124",
+          "family": "symfony",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "The test environment **SHOULD** name a database of its own: `.env.test` sets `DATABASE_URL` to a database that no other environment uses, or the Doctrine config sets `dbname_suffix` for the `test` environment (`doctrine/doctrine-bundle`; it has no effect on SQLite). The `when@test` block of the default recipe, which adds `_test`, counts, except on SQLite. A `DATABASE_URL` with `%kernel.environment%` in the database name or file, such as the SQLite line of the default recipe, counts too. Foundry's `#[ResetDatabase]` drops and creates the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
+          "applies_to": [
+            ".env.test",
+            "Doctrine config"
+          ],
+          "why": "Foundry's `#[ResetDatabase]` drops and creates the database the run connects to, and without a name of its own that is the development database from `.env`",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Look for `DATABASE_URL` in `.env.test` and for `dbname_suffix` in the Doctrine config of the `test` environment (YAML or PHP). A `DATABASE_URL` with `%kernel.environment%` in its database name or file passes; `dbname_suffix` on SQLite does not. A violation is a project with migrations that has none of these, or whose `.env.test` names the database of `.env`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# .env\nDATABASE_URL=\"mysql://app:app@127.0.0.1:3306/orders?serverVersion=8.4\"\n\n# .env.test has no DATABASE_URL, and config/packages/doctrine.yaml has no when@test block\nKERNEL_CLASS='App\\Kernel'",
+            "good": "# config/packages/doctrine.yaml\nwhen@test:\n    doctrine:\n        dbal:\n            dbname_suffix: '_test%env(default::TEST_TOKEN)%'"
+          },
+          "sources": [
+            "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/testing.html",
+              "quote": "If the test set-up is the same on each machine, use the ``.env.test``",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/recipes/blob/main/doctrine/doctrine-bundle/3.0/config/packages/doctrine.yaml",
+              "quote": "dbname_suffix: '_test%env(default::TEST_TOKEN)%'",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://github.com/zenstruck/foundry/blob/v2.17.1/docs/index.rst",
+              "quote": "Before the first test using the ``ResetDatabase`` attribute, it drops (if exists) and creates the test database.",
+              "package": "zenstruck/foundry 2.9+"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/3.4.x/src/DependencyInjection/Configuration.php",
+              "quote": "this option has no effects for the SQLite platform",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/recipes/blob/main/doctrine/doctrine-bundle/3.0/manifest.json",
+              "quote": "sqlite:///%kernel.project_dir%/var/data_%kernel.environment%.db",
+              "package": "doctrine/doctrine-bundle"
+            }
+          ],
+          "lane_note": "Laravel counterpart: TEST-019 (test database of its own).",
+          "status": "candidate"
         },
         {
           "id": "SYM-111",
