@@ -1,14 +1,10 @@
 ---
 paths:
-  - 'src/lib/**'
-  - 'src/router/**'
-  - 'src/composables/**'
-  - 'src/stores/**'
-  - 'src/services/**'
-  - 'app/middleware/**'
+  - '**/*.vue'
+  - '**/*.ts'
   - 'index.html'
-  - 'vite.config.ts'
   - 'nuxt.config.*'
+  - 'public/_headers'
 ---
 
 <!-- Generated from kanon/catalog/vue-access.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

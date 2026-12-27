@@ -225,9 +225,9 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 
 ## Status
 
-- The seven rule files are generated from the catalog and hold only their scope and section
-  headings today. #388 to #394 add the entries to the catalog. A rule shows in its file once
-  its entry is `active`.
+- The rule files are generated from the catalog and hold only their scope and section
+  headings today. #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
+  entries as `candidate`. A rule shows in its file once its entry is `active`.
 - `kanon-pr-audit` does not know Vue or Nuxt yet, so it does not read this skill. In a
   repo with no root `composer.json` and no `next` it stops and audits nothing. #399 adds
   both.

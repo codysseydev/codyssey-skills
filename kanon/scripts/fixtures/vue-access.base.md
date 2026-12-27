@@ -1,14 +1,10 @@
 ---
 paths:
-  - 'src/lib/**'
-  - 'src/router/**'
-  - 'src/composables/**'
-  - 'src/stores/**'
-  - 'src/services/**'
-  - 'app/middleware/**'
+  - '**/*.vue'
+  - '**/*.ts'
   - 'index.html'
-  - 'vite.config.ts'
   - 'nuxt.config.*'
+  - 'public/_headers'
 ---
 
 # Vue access, security and privacy

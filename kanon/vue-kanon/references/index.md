@@ -4,9 +4,9 @@ The rule files of `vue-kanon`, the id scheme, the format every rule entry follow
 
 ## Source
 
-The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the seven rule files below from it, so they are never edited by hand. This index is not generated.
+The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the rule files below from it, so they are never edited by hand. This index is not generated.
 
-The rule issues (#388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the seven catalog files are proposed, not yet confirmed by the owner.
+The rule issues (#388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the catalog files are proposed, not yet confirmed by the owner.
 
 ## Layers
 
@@ -29,7 +29,7 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 
 `guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
 
-Three more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384), `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
+Two more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384) and `vue-design` (`VDESIGN`, #385). `vue-access` (`VACCESS`, #386) is in the table.
 
 `nuxt-kanon` owns the prefixes `NUXT`, `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. `NUXT` is a strict prefix of the other four. Ids stay unique because the letters of an id end at the hyphen.
 
@@ -39,7 +39,7 @@ The names, families and prefixes were confirmed by the owner on 2026-12-18.
 
 Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. A prefix matches `^[A-Z]+$`. An id is never reused, also when its rule is dropped. A rule cites another rule by its id.
 
-`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. The planned `VUI`, `VDESIGN` and `VACCESS` end with `UI`, `DESIGN` and `ACCESS` in the same way. Match on the whole id, from its first letter to the hyphen.
+`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. `VACCESS`, and the planned `VUI` and `VDESIGN`, end with `ACCESS`, `UI` and `DESIGN` in the same way. Match on the whole id, from its first letter to the hyphen.
 
 ## Entry format
 
