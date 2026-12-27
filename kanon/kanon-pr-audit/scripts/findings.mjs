@@ -585,11 +585,19 @@ export function locationSpan(file, line) {
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// One auditor of a --shown-lines file, as a line of text.
-export function shownLinesText({ family, transcript, added, unseen, files }) {
-  if (!transcript) return `${family}: no transcript, ${plural(added, 'added line')} assigned`;
-  const where = files.length === 0 ? '' : `: ${files.map((entry) => `${nameSpan(entry.file)} ${entry.unseen}`).join(', ')}`;
-  return `${family}: ${unseen} of ${plural(added, 'added line')} never shown${where}`;
+// GitHub refuses a comment over 65,536 characters.
+const MAX_NAMES = 20;
+const firstNames = (names) => `${names.slice(0, MAX_NAMES).join(', ')}${names.length > MAX_NAMES ? ` and ${plural(names.length - MAX_NAMES, 'more file')}` : ''}`;
+
+// One auditor of a --shown-lines file, as a line of text. The files with the most lines come first.
+export function shownLinesText({ family, transcript, added, unseen, files, not_counted: notCounted = [] }) {
+  const rest = notCounted.length === 0 ? '' : `; not counted: ${firstNames(notCounted.map(nameSpan))}`;
+  const none = transcript ? '' : 'no transcript, ';
+  if (added === 0) return `${family}: ${none}no countable added lines${rest}`;
+  const lines = plural(added, 'added line');
+  if (unseen === null) return `${family}: ${none || 'not counted, the comparison would take too long, '}${lines} assigned${rest}`;
+  const most = [...files].sort((a, b) => b.unseen - a.unseen).map((entry) => `${nameSpan(entry.file)} ${entry.unseen}`);
+  return `${family}: ${unseen} of ${lines} never shown${most.length === 0 ? '' : `: ${firstNames(most)}`}${rest}`;
 }
 
 // The messages leave out what the file holds: it is made from transcripts.
@@ -602,16 +610,19 @@ function readShownLines(file) {
   }
   const count = (value) => Number.isInteger(value) && value >= 0;
   const valid = Array.isArray(families) && families.every((entry) =>
-    typeof entry?.family === 'string' && typeof entry.transcript === 'boolean' && count(entry.added) && (entry.transcript ? count(entry.unseen) : entry.unseen === null)
-    && Array.isArray(entry.files) && entry.files.every((name) => typeof name?.file === 'string' && count(name.unseen)));
+    typeof entry?.family === 'string' && typeof entry.transcript === 'boolean' && count(entry.added)
+    && (entry.unseen === null || (entry.transcript && entry.unseen <= entry.added))
+    && Array.isArray(entry.files) && entry.files.every((name) => typeof name?.file === 'string' && count(name.unseen) && name.unseen > 0)
+    && entry.files.reduce((sum, name) => sum + name.unseen, 0) === (entry.unseen ?? 0)
+    && (entry.not_counted === undefined || (Array.isArray(entry.not_counted) && entry.not_counted.every((name) => typeof name === 'string'))));
   if (!valid) throw new Error(`--shown-lines ${file} is not a file that shown-lines.mjs wrote`);
   return families;
 }
 
 function shownLinesSection(families, shown) {
   const out = ['### Added lines never shown to an auditor', ''];
-  if (shown === null) return [...out, 'No transcripts of the auditors were available, so nobody checked what they were shown. A file without a finding may not have been read.', ''];
-  out.push('A line counts as shown when its text stands anywhere in what its tools returned, so the real number can be higher. Very short lines, lockfiles and images are not counted. A file named here was not read in full by that auditor.', '');
+  if (shown === null) return [...out, 'What the auditors were shown was not counted: no transcripts were available, or the count failed. A file without a finding may not have been read.', ''];
+  out.push('A line counts as shown when its text stands anywhere in what its tools returned, so the real number can be higher. Lines shorter than 10 characters, lines that only moved inside their file, `pnpm-lock.yaml` and images are not counted. A file named with a number was probably not read in full by that auditor.', '');
   for (const family of families) {
     const entry = shown.find((one) => one.family === family);
     out.push(`- ${entry === undefined ? `${family}: no numbers` : shownLinesText(entry)}`);

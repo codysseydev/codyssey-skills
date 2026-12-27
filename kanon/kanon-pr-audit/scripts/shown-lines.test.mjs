@@ -1,12 +1,12 @@
 // node --test kanon/kanon-pr-audit/scripts/shown-lines.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { shownText } from './shown-lines.mjs';
+import { main, neverShown, shownText } from './shown-lines.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kanon = path.join(here, '..', '..');
@@ -73,8 +73,8 @@ test('one auditor was shown the file in full, one half of it', () => {
   const files = ['src/a.test.ts'];
   const { json, stdout } = ok(repo, { core: files, 'ts-tests': files }, { core: full, 'ts-tests': half });
   assert.deepEqual(json.families, [
-    { family: 'core', transcript: true, added: 40, unseen: 0, files: [] },
-    { family: 'ts-tests', transcript: true, added: 40, unseen: 20, files: [{ file: 'src/a.test.ts', unseen: 20 }] },
+    { family: 'core', transcript: true, added: 40, unseen: 0, files: [], not_counted: [] },
+    { family: 'ts-tests', transcript: true, added: 40, unseen: 20, files: [{ file: 'src/a.test.ts', unseen: 20 }], not_counted: [] },
   ]);
   assert.equal(stdout, 'core: 0 of 40 added lines never shown\nts-tests: 20 of 40 added lines never shown: `src/a.test.ts` 20\n');
 });
@@ -102,7 +102,7 @@ test('only tool results count: not the brief, not what the auditor wrote or ran'
     { type: 'user', toolUseResult: { stdout: text }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'nothing' }] } }
   );
   assert.equal(ok(repo, { core: ['src/a.ts'] }, { core: file }).json.families[0].unseen, 3);
-  assert.equal(shownText(''), '');
+  assert.equal(shownText(''), null);
 });
 
 test('very short lines, a lockfile and an image are left out; a file with an attribute or a NUL byte is not', () => {
@@ -114,7 +114,62 @@ test('very short lines, a lockfile and an image are left out; a file with an att
   });
   const files = ['src/a.ts', 'src/hidden.ts', 'src/nul.ts', 'pnpm-lock.yaml', 'src/logo.png'];
   const [core] = ok(repo, { core: files }, { core: transcript(result('nothing')) }).json.families;
-  assert.deepEqual(core, { family: 'core', transcript: true, added: 3, unseen: 3, files: ['src/a.ts', 'src/hidden.ts', 'src/nul.ts'].map((file) => ({ file, unseen: 1 })) });
+  assert.deepEqual(core, { family: 'core', transcript: true, added: 3, unseen: 3, files: ['src/a.ts', 'src/hidden.ts', 'src/nul.ts'].map((file) => ({ file, unseen: 1 })), not_counted: [] });
+});
+
+test('a line counts from 10 characters on, without its indentation, once for each time it is new, in a file listed twice too', () => {
+  const repo = repoWith({ 'src/a.ts': 'x\n' });
+  commit(repo.dir, { 'src/a.ts': 'x\n    123456789\n    1234567890\n12345678901\n12345678901\n12345678901\n', 'apps/web/pnpm-lock.yaml': body('line', 5) });
+  const count = (...results) => ok(repo, { core: ['src/a.ts', 'src/a.ts', 'apps/web/pnpm-lock.yaml'] }, { core: transcript(...results.map(result)) }).json.families[0];
+  assert.deepEqual([count('nothing').added, count('nothing').unseen], [4, 4]);
+  assert.equal(count('\t1234567890').unseen, 3, 'shown with another indentation, as the last text of all');
+  assert.equal(count('12345', '67890').unseen, 4, 'two results do not make one line');
+});
+
+test('a line ending that changed is not an added line', () => {
+  const repo = repoWith({ 'src/a.ts': body('line', 5) });
+  commit(repo.dir, { 'src/a.ts': `${body('line', 5)}${body('fresh', 1)}`.replaceAll('\n', '\r\n') });
+  const added = () => ok(repo, { core: ['src/a.ts'] }, { core: transcript(result('nothing')) }).json.families[0].added;
+  assert.equal(added(), 1);
+  repo.base = git(repo.dir, ['rev-parse', 'HEAD']).trim();
+  commit(repo.dir, { 'src/a.ts': `${body('line', 5)}${body('fresh', 2)}` });
+  assert.equal(added(), 1);
+});
+
+test('an auditor that called no tool was shown nothing; the others are counted', () => {
+  const repo = repoWith({ 'src/a.ts': 'x\n' });
+  commit(repo.dir, { 'src/a.ts': `x\n${body('line', 3)}` });
+  const files = ['src/a.ts'];
+  const idle = transcript({ type: 'user', message: { role: 'user', content: 'Audit.' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: '{"clean":true}' }] } });
+  const { json } = ok(repo, { core: files, types: files }, { core: idle, types: transcript(result(body('line', 3))) });
+  assert.deepEqual(json.families.map((entry) => entry.unseen), [3, 0]);
+});
+
+test('a deleted file and the old name of a renamed one have no added lines; an unknown name is not counted, and the count goes on', () => {
+  const repo = repoWith({ 'src/gone.ts': body('gone', 5), 'src/old.ts': body('old', 5), 'src/a.ts': 'x\n' });
+  for (const file of ['src/gone.ts', 'src/old.ts']) git(repo.dir, ['rm', '-q', file]);
+  write(repo.dir, { 'src/a.ts': `x\n${body('line', 2)}`, 'src/new.ts': body('new', 3) });
+  const plan = { core: ['src/gone.ts', 'src/old.ts', 'src/new.ts', 'src/a.ts', '"src/Caf\\303\\251.ts"', 'src'], types: ['src/typo.ts'], none: ['src/gone.ts'] };
+  const file = transcript(result(body('new', 3)));
+  const check = (head) => {
+    const { json, stdout } = ok(repo, plan, { core: file, types: file }, head);
+    assert.deepEqual(json.families, [
+      { family: 'core', transcript: true, added: 5, unseen: 2, files: [{ file: 'src/a.ts', unseen: 2 }], not_counted: ['"src/Caf\\303\\251.ts"', 'src'] },
+      { family: 'types', transcript: true, added: 0, unseen: 0, files: [], not_counted: ['src/typo.ts'] },
+      { family: 'none', transcript: false, added: 0, unseen: null, files: [], not_counted: [] },
+    ]);
+    assert.equal(stdout, 'core: 2 of 5 added lines never shown: `src/a.ts` 2; not counted: `"src/Caf\\303\\251.ts"`, `src`\ntypes: no countable added lines; not counted: `src/typo.ts`\nnone: no transcript, no countable added lines\n');
+  };
+  check(['--worktree']);
+  commit(repo.dir, {});
+  check(['--head', 'HEAD']);
+});
+
+test('a file that cannot be read is not counted', { skip: process.getuid?.() === 0 }, () => {
+  const repo = repoWith({ 'src/a.ts': 'x\n' });
+  write(repo.dir, { 'src/a.ts': body('line', 2) });
+  chmodSync(path.join(repo.dir, 'src/a.ts'), 0);
+  assert.deepEqual(ok(repo, { core: ['src/a.ts'] }, { core: transcript(result('nothing')) }, ['--worktree']).json.families[0].not_counted, ['src/a.ts']);
 });
 
 test('--worktree counts edits and untracked files; a renamed file counts in full, as its diff shows it', () => {
@@ -172,7 +227,7 @@ test('an auditor without a transcript is named, with the lines it was given', ()
   const repo = repoWith({ 'src/a.ts': 'x\n' });
   commit(repo.dir, { 'src/a.ts': `x\n${body('line', 3)}` });
   const { json, stdout } = ok(repo, { core: ['src/a.ts'], types: ['src/a.ts'] }, { core: transcript(result(body('line', 3))) });
-  assert.deepEqual(json.families[1], { family: 'types', transcript: false, added: 3, unseen: null, files: [] });
+  assert.deepEqual(json.families[1], { family: 'types', transcript: false, added: 3, unseen: null, files: [], not_counted: [] });
   assert.match(stdout, /^types: no transcript, 3 added lines assigned$/m);
 });
 
@@ -182,9 +237,10 @@ test('it prints counts and file names, never what a transcript or a changed line
   const files = { core: ['src/a.ts'] };
   const broken = transcript(result('MARKER-in-a-result'), '{"message": MARKER-in-a-broken-line', 'MARKER');
   const good = ok(repo, files, { core: broken });
+  assert.equal(good.json.families[0].unseen, 1);
   const none = run(repo, files, { core: transcript('MARKER not JSON at all') });
   assert.equal(none.status, 2);
-  assert.match(none.stderr, /holds no tool result/);
+  assert.match(none.stderr, /holds no readable record/);
   for (const text of [good.stdout, good.stderr, readFileSync(good.out, 'utf8'), none.stdout, none.stderr]) assert.doesNotMatch(text, /MARKER/);
 });
 
@@ -206,8 +262,9 @@ test('bad input exits 2 and names the problem', () => {
     assert.match(done.stderr, message);
     assert.equal(done.json, null);
   };
-  bad(run(repo, { core: ['src/typo.ts'] }, { core: file }), /the plan names `src\/typo\.ts`, which is not in the audited version/);
-  bad(run(repo, { core: ['src/typo.ts'] }, { core: file }, ['--worktree']), /which is not in the audited version/);
+  for (const name of [path.join(repo.dir, 'src/a.ts'), '/src/a.ts', '../a.ts', 'src/../src/a.ts', '', 'a\0b']) {
+    for (const head of [['--head', 'HEAD'], ['--worktree']]) bad(run(repo, { core: [name] }, { core: file }, head), /the plan names .*, which is not a path from the repository root/);
+  }
   bad(run(repo, files, { types: file }), /--transcript names types, which is not in the plan/);
   bad(run(repo, files, { core: path.join(scratch, 'none.jsonl') }), /cannot read the transcript of core/);
   bad(run(repo, 'x', {}), /the plan has no "families"/);
@@ -251,6 +308,33 @@ test('a big change is counted in seconds', () => {
   assert.ok(Date.now() - start < 30_000, `${Date.now() - start} ms`);
 });
 
+test('crafted lines that share their start and differ in length end in seconds, or in "not counted"', (t) => {
+  const crafted = Array.from({ length: 600 }, (_, i) => 'a'.repeat(10 + i));
+  const repo = repoWith({ 'src/a.ts': 'x\n', 'src/b.ts': 'x\n' });
+  commit(repo.dir, { 'src/a.ts': `${crafted.join('\n')}\nnever shown to anybody\n`, 'src/b.ts': body('line', 2) });
+  const start = Date.now();
+  const families = { core: ['src/a.ts'], types: ['src/b.ts'] };
+  const files = { core: transcript(result(crafted.join('\n'))), types: transcript(result('nothing')) };
+  assert.equal(ok(repo, families, files).json.families[0].unseen, 1);
+  assert.ok(Date.now() - start < 30_000, `${Date.now() - start} ms`);
+
+  const plan = path.join(scratch, `plan-${counter++}.json`);
+  const out = path.join(scratch, `shown-${counter++}.json`);
+  writeFileSync(plan, JSON.stringify({ families }));
+  const log = t.mock.method(console, 'log', () => {});
+  const status = main(['--repo', repo.dir, '--base', repo.base, '--head', 'HEAD', '--plan', plan, '--transcript', `core=${files.core}`, '--transcript', `types=${files.types}`, '--out', out], 1000);
+  assert.equal(status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).families.map((entry) => entry.unseen), [null, 2]);
+  assert.match(log.mock.calls[0].arguments[0], /^core: not counted, the comparison would take too long, 601 added lines assigned$/m);
+});
+
+test('only the first 200 characters of a line are compared', () => {
+  const long = 'x'.repeat(200);
+  const missing = (line, text) => neverShown([line], text, { left: 1e6 }).has(line);
+  assert.equal(missing(`${long}yes`, `${long}no`), false);
+  assert.equal(missing(`${long}yes`, long.slice(1)), true);
+});
+
 // ---- the texts -----------------------------------------------------------------------------
 
 const flat = (text) => text.replace(/\s+/g, ' ');
@@ -260,11 +344,13 @@ test('the contract and the fan-out ask for full reading in the same words, and a
   const contract = readFileSync(path.join(here, '..', 'references', 'auditor-contract.md'), 'utf8').split('\n```\n')[1];
   const fanOut = readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8');
   for (const text of [contract, fanOut]) assert.equal(flat(text).split(READ_IN_FULL).length, 2);
+  assert.match(fanOut, /write `\(changed; do not read it\)` behind each `pnpm-lock\.yaml` and each image/);
   const repo = repoWith({ 'package.json': JSON.stringify({ name: 'api', type: 'module', scripts: { start: 'node src/main.ts' } }), 'src/a.ts': 'x\n' });
   commit(repo.dir, { 'src/a.ts': body('line', 2) });
   const out = path.join(scratch, `node-${counter++}`);
   const planned = spawnSync('node', [path.join(here, 'node-packages.mjs'), '--repo', repo.dir, '--base', repo.base, '--head', 'HEAD', '--out', out], { encoding: 'utf8' });
   assert.equal(planned.status, 0, planned.stderr);
+  assert.match(readFileSync(path.join(out, 'prompts', 'core.md'), 'utf8'), /one full reading of a file is enough/);
   const { families } = JSON.parse(readFileSync(path.join(out, 'plan.json'), 'utf8'));
   assert.ok(Object.keys(families).length > 1);
   for (const family of Object.keys(families)) assert.equal(flat(readFileSync(path.join(out, 'prompts', `${family}.md`), 'utf8')).split(READ_IN_FULL).length, 2, family);
@@ -278,5 +364,7 @@ test('the skill runs the script and passes its numbers to the report', () => {
   const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
   assert.match(skill, /node <skill>\/scripts\/shown-lines\.mjs --repo "\$PWD" --base <base-sha> --head <head-sha>/);
   assert.match(skill, /\[--shown-lines <scratch>\/shown\.json\]/);
+  assert.match(skill, /^git -c core\.quotePath=false diff --name-only --diff-filter=d <base>\.\.\.HEAD$/m);
+  assert.match(skill, /`git -c core\.quotePath=false diff --name-only --diff-filter=d <base>` lists/);
   assert.match(skill, /only the transcripts of the auditors of this run/);
 });

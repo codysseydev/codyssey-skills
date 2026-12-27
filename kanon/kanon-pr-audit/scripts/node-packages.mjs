@@ -389,7 +389,7 @@ export function buildPrompt({ family, files, packages, repo, base, head, untrack
     [
       `Base: ${base}. Head: ${head ?? 'the working tree, uncommitted changes included'}.`,
       ...(commands.length === 0 ? [] : [
-        `These commands show the changed lines of each file${untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers. Copy them as they are:`,
+        `These commands show the changed lines of each file${untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers; one full reading of a file is enough. Copy them as they are:`,
         '',
         '```sh',
         ...commands,

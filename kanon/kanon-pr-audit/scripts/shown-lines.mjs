@@ -6,13 +6,14 @@
 //
 // The plan is a JSON object whose "families" maps each family to its changed files; plan.json of node-packages.mjs is one.
 // A transcript is the JSONL file of one auditor's session: one object per line, tool results inside `message.content`.
-// A line counts as shown when its text stands anywhere in a tool result, so the counts are the least that was missed.
+// A line counts as shown when its text stands anywhere in a tool result, so a count can be too low. It can be too high when
+// a tool showed a line in another form. A file that is not in the change's versions or cannot be read is not counted.
 // It starts no program that the repository configures, in no mode.
 //
 // A transcript holds whatever the auditor read. This script prints and writes counts and file names, never a line of a
 // transcript or of the change, also in its error messages.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
-import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InputError, git, topLevel } from './app-router.mjs';
@@ -21,31 +22,38 @@ import { nameSpan, shownLinesText } from './findings.mjs';
 
 // Shorter lines, such as `});` or `return;`, repeat across files, so they say nothing about what was read.
 const MIN_LENGTH = 10;
+const MAX_LENGTH = 200;
+// The steps of all comparisons together, about 20 seconds.
+const LIMIT = 200_000_000;
 
-// The text of every tool result in a transcript.
+// The text of every tool result in a transcript, or null when no line of it is a record of a session.
 export function shownText(jsonl) {
   const parts = [];
+  let records = 0;
   for (const line of jsonl.split('\n')) {
-    let content;
+    let message;
     try {
-      content = JSON.parse(line)?.message?.content;
+      message = JSON.parse(line)?.message;
     } catch {
       continue; // cut off, or no JSON: its lines count as not shown
     }
-    if (!Array.isArray(content)) continue;
-    for (const block of content) {
+    if (typeof message !== 'object' || message === null) continue;
+    records += 1;
+    if (!Array.isArray(message.content)) continue;
+    for (const block of message.content) {
       if (block?.type !== 'tool_result') continue;
       const texts = Array.isArray(block.content) ? block.content.map((part) => part?.text) : [block.content];
       parts.push(...texts.filter((text) => typeof text === 'string'));
     }
   }
-  return parts.join('\n');
+  return records === 0 ? null : parts.join('\n');
 }
 
-// The set of `lines` that stand nowhere in `text`. It walks the text once: thousands of lines against megabytes of text
-// are too many for a search per line.
-function neverShown(lines, text) {
-  const missing = new Set(lines);
+// The `lines` that stand nowhere in `text`, or null when `budget` runs out. It walks the text once: thousands of lines
+// against megabytes of text are too many for a search per line. The audited change chooses its lines, and many lengths
+// behind one start make every step slow, so a line is compared by its first characters and the steps are limited.
+export function neverShown(lines, text, budget) {
+  const missing = new Set(lines.map((line) => line.slice(0, MAX_LENGTH)));
   const lengths = new Map(); // the first characters of a line -> the lengths of the lines that start so
   for (const line of missing) {
     const start = line.slice(0, MIN_LENGTH);
@@ -53,17 +61,21 @@ function neverShown(lines, text) {
     lengths.get(start).add(line.length);
   }
   for (let i = 0; i + MIN_LENGTH <= text.length && missing.size > 0; i += 1) {
-    for (const length of lengths.get(text.slice(i, i + MIN_LENGTH)) ?? []) missing.delete(text.slice(i, i + length));
+    const found = lengths.get(text.slice(i, i + MIN_LENGTH)) ?? [];
+    budget.left -= 1 + (found.size ?? 0);
+    if (budget.left < 0) return null;
+    for (const length of found) missing.delete(text.slice(i, i + length));
   }
-  return missing;
+  return new Set(lines.filter((line) => missing.has(line.slice(0, MAX_LENGTH))));
 }
 
 // The lines of `text` that `before` does not have, or has fewer times. It compares the two texts itself: git would run a
-// filter that the repository configures to compare a file of the working tree. A line that only moved is not counted.
+// filter that the repository configures to compare a file of the working tree. A line that only moved is not counted, nor is
+// one whose line ending changed.
 function addedLines(before, text) {
   const left = new Map();
-  for (const line of before.split('\n')) left.set(line, (left.get(line) ?? 0) + 1);
-  return text.split('\n').filter((line) => {
+  for (const line of before.split(/\r?\n/)) left.set(line, (left.get(line) ?? 0) + 1);
+  return text.split(/\r?\n/).filter((line) => {
     const count = left.get(line) ?? 0;
     if (count > 0) left.set(line, count - 1);
     return count === 0;
@@ -102,6 +114,8 @@ function readPlan(file) {
   const isPlan = families !== null && typeof families === 'object' && !Array.isArray(families)
     && Object.values(families).every((files) => Array.isArray(files) && files.every((name) => typeof name === 'string'));
   if (!isPlan) throw new InputError('the plan has no "families" that map each family to a list of files');
+  const outside = Object.values(families).flat().find((name) => name === '' || name.includes('\0') || path.posix.isAbsolute(name) || name.split('/').includes('..'));
+  if (outside !== undefined) throw new InputError(`the plan names ${nameSpan(outside)}, which is not a path from the repository root`);
   return families;
 }
 
@@ -112,11 +126,24 @@ function readTranscript(family, file) {
   } catch {
     throw new InputError(`cannot read the transcript of ${family}: ${file}`);
   }
-  if (text === '') throw new InputError(`the transcript of ${family} holds no tool result: ${file}`);
+  if (text === null) throw new InputError(`the transcript of ${family} holds no readable record: ${file}`);
   return text;
 }
 
-function run(argv) {
+// 'none', 'blob', 'submodule' or 'other', which includes a file that cannot be read.
+function typeInWorktree(repo, file) {
+  try {
+    const stat = lstatSync(path.join(repo, file), { throwIfNoEntry: false });
+    if (stat === undefined) return 'none';
+    if (stat.isDirectory()) return git(repo, ['--literal-pathspecs', 'ls-files', '-s', '--', file]).stdout.toString('utf8').startsWith('160000 ') ? 'submodule' : 'other';
+    if (stat.isFile()) accessSync(path.join(repo, file), constants.R_OK);
+    return stat.isFile() ? 'blob' : 'other';
+  } catch {
+    return 'other';
+  }
+}
+
+function run(argv, limit) {
   const args = parseArgs(argv);
   const repo = topLevel(args.repo);
   const base = commitOf(repo, 'base', args.base);
@@ -127,28 +154,43 @@ function run(argv) {
   const read = readerOf(repo, head);
   const from = startOf(repo, base, head);
   const isLink = head === null ? linkCheck(repo) : () => false; // a commit holds the path a link points to
-  const isThere = (file) => (head === null
-    ? lstatSync(path.join(repo, file), { throwIfNoEntry: false }) !== undefined
-    : git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', head, '--', file]).stdout.length > 0);
+  const typeAt = (commit, file) => git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', commit, '--', file]).stdout.toString('utf8').split(' ')[1];
+  // The added lines of a file that are long enough, or null when they cannot be counted.
+  const readLines = (file) => {
+    if (head === null) {
+      const type = typeInWorktree(repo, file);
+      if (type === 'none') return typeAt(from, file) === undefined ? null : []; // deleted by the change
+      if (isLink(file) || type === 'submodule') return []; // the auditors are told not to read a link
+      if (type !== 'blob') return null;
+    } else {
+      const type = typeAt(head, file);
+      if (type === undefined) return typeAt(from, file) === undefined ? null : [];
+      if (type !== 'blob') return type === 'commit' ? [] : null;
+    }
+    const text = read(file);
+    // The auditors are told not to read a lockfile or an image.
+    if (path.posix.basename(file) === 'pnpm-lock.yaml' || isBinary(file, text)) return [];
+    return addedLines(textAt(repo, from, file), text).map((line) => line.trim()).filter((line) => line.length >= MIN_LENGTH);
+  };
   const cache = new Map();
   const linesOf = (file) => {
-    if (cache.has(file)) return cache.get(file);
-    if (!isThere(file)) throw new InputError(`the plan names ${nameSpan(file)}, which is not in the audited version`);
-    // The auditors are told not to read a link, a lockfile or an image.
-    const text = isLink(file) ? '' : read(file);
-    const skipped = path.posix.basename(file) === 'pnpm-lock.yaml' || isBinary(file, text);
-    const added = skipped || text === '' ? [] : addedLines(textAt(repo, from, file), text);
-    cache.set(file, added.map((line) => line.trim()).filter((line) => line.length >= MIN_LENGTH));
+    if (!cache.has(file)) cache.set(file, readLines(file));
     return cache.get(file);
   };
 
+  const budget = { left: limit };
   const families = Object.entries(plan).map(([family, names]) => {
-    const files = [...new Set(names)].sort().map((file) => ({ file, lines: linesOf(file) }));
-    const added = files.reduce((sum, { lines }) => sum + lines.length, 0);
-    if (!args.transcripts.has(family)) return { family, transcript: false, added, unseen: null, files: [] };
-    const missing = neverShown(files.flatMap(({ lines }) => lines), readTranscript(family, args.transcripts.get(family)));
-    const unseen = files.map(({ file, lines }) => ({ file, unseen: lines.filter((line) => missing.has(line)).length })).filter((entry) => entry.unseen > 0);
-    return { family, transcript: true, added, unseen: unseen.reduce((sum, entry) => sum + entry.unseen, 0), files: unseen };
+    const all = [...new Set(names)].sort().map((file) => ({ file, lines: linesOf(file) }));
+    const files = all.filter(({ lines }) => lines !== null);
+    const entry = {
+      family, transcript: args.transcripts.has(family), added: files.reduce((sum, { lines }) => sum + lines.length, 0),
+      unseen: null, files: [], not_counted: all.filter(({ lines }) => lines === null).map(({ file }) => file),
+    };
+    if (!entry.transcript) return entry;
+    const missing = neverShown(files.flatMap(({ lines }) => lines), readTranscript(family, args.transcripts.get(family)), budget);
+    if (missing === null) return entry;
+    const unseen = files.map(({ file, lines }) => ({ file, unseen: lines.filter((line) => missing.has(line)).length })).filter((one) => one.unseen > 0);
+    return { ...entry, unseen: unseen.reduce((sum, one) => sum + one.unseen, 0), files: unseen };
   });
   try {
     writeFileSync(args.out, `${JSON.stringify({ families }, null, 2)}\n`);
@@ -159,9 +201,9 @@ function run(argv) {
   return 0;
 }
 
-export function main(argv) {
+export function main(argv, limit = LIMIT) {
   try {
-    return run(argv);
+    return run(argv, limit);
   } catch (error) {
     const known = error instanceof InputError;
     console.error(`shown-lines.mjs: ${known ? '' : 'unexpected error: '}${String(error?.message ?? error).split('\n')[0]}`);
