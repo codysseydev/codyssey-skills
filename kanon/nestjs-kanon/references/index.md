@@ -4,7 +4,7 @@ The rule files of `nestjs-kanon`, the id scheme, the format every rule entry fol
 
 ## Source
 
-The pack's rules are written for a NestJS app on top of `node-kanon`. Each rule has its own id and names its origin in a `From:` line: the `node-kanon` id it is the Nest form of, or `new`. The files for modules, handlers and HTTP hold their rules. The files for persistence, testing and tooling hold scope and headings until #286, #287 and #288 fill them.
+The pack's rules are written for a NestJS app on top of `node-kanon`. Each rule has its own id and names its origin in a `From:` line: the `node-kanon` id it is the Nest form of, or `new`.
 
 The examples import with `.js`, as the files that `nest new` and `nest generate` write do (NTOOL-005).
 
@@ -64,6 +64,7 @@ The names in the index of `node-kanon` hold. A Nest app adds:
 | `src/modules/<module>/<slice>/` | one use case of the module: its handler, its controller route and their tests |
 | `src/app.module.ts` | the root module, which imports the modules and the config module |
 | `src/config/` | the config module, the only `@Global()` module |
+| `src/persistence/` | the database module and the data source that the TypeORM CLI reads |
 | `src/shared/events/` | the event publisher contract, its adapter and `EventsModule` |
 | `src/shared/http/` | the global pipe, the exception filter and the param decorators |
 
@@ -119,13 +120,37 @@ One section per file. The rows come from the rule issues.
 
 | id | title | From |
 |---|---|---|
+| `NESTPERS-001` | TypeORM 1.x is connected once, in `src/persistence/database.module.ts` | NPERS-001 |
+| `NESTPERS-002` | A module registers its own entities, in its own module file | NISO-004 |
+| `NESTPERS-003` | A column names its database type, and a relation property is typed `Relation<>` | new |
+| `NESTPERS-004` | The repository class implements the contract and keeps TypeORM behind it | NPERS-002 |
+| `NESTPERS-005` | A `where` value that can be missing is handled before the query | new |
+| `NESTPERS-006` | The unit of work wraps `DataSource.transaction()` | NPERS-007 |
+| `NESTPERS-007` | Migrations run through the TypeORM CLI on the built app, as a step of their own | NPERS-010 |
 
 ### `nestjs-testing.md`
 
 | id | title | From |
 |---|---|---|
+| `NESTTEST-001` | Vitest compiles the decorators itself | NTEST-001 |
+| `NESTTEST-002` | A test of a class builds it with `new` | NTEST-005 |
+| `NESTTEST-003` | Unit tests are `*.test.ts` files in a `tests/` folder next to the code | NARCH-001 |
+| `NESTTEST-004` | Each module has a test that starts it with its neighbours replaced | NTEST-006 |
+| `NESTTEST-005` | A provider is replaced by its token, with a fake that has a type | NTEST-002 |
+| `NESTTEST-006` | An endpoint test starts `AppModule` and sends requests with Supertest | NTEST-007 |
+| `NESTTEST-007` | No Jest | NTEST-001 |
 
 ### `nestjs-tooling.md`
 
 | id | title | From |
 |---|---|---|
+| `NESTTOOL-001` | A new app is brought to the canon before its first feature | NTOOL-001 |
+| `NESTTOOL-002` | No `@nestjs/observe` unless the project chose it | new |
+| `NESTTOOL-003` | `tsconfig.json` turns on decorators and their metadata, and leaves `erasableSyntaxOnly` out | NTOOL-002 |
+| `NESTTOOL-004` | `strictPropertyInitialization` stays on | new |
+| `NESTTOOL-005` | `tsc` 7 builds the app, not `nest build` | NTOOL-004 |
+| `NESTTOOL-006` | Every build starts from an empty `dist/`, and `incremental` is off | new |
+| `NESTTOOL-007` | `src/main.ts` stops with exit code 0 on SIGTERM, and the start test runs the built file | NTOOL-011 |
+| `NESTTOOL-008` | `typescript/consistent-type-imports` is off in a Nest project | new |
+| `NESTTOOL-009` | `.oxlintrc.json` also lists the Nest bans | NTOOL-006 |
+| `NESTTOOL-010` | No `@darraghor/eslint-plugin-nestjs-typed` | NTOOL-006 |
