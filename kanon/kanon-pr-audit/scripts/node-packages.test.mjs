@@ -7,7 +7,8 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES, parseRules } from './findings.mjs';
-import { NODE_FAMILIES, SHARED_FAMILIES, classify, globToRegExp, linkCheck, ownerOf, referenceFile, routesFor, sortNames } from './node-packages.mjs';
+import { linkCheck, sortNames } from './changes.mjs';
+import { NODE_FAMILIES, SHARED_FAMILIES, classify, globToRegExp, ownerOf, referenceFile, routesFor } from './node-packages.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'node-packages.mjs');

@@ -79,7 +79,7 @@ The changed files outside the ignored paths. `<ignores>` stands for these exclud
 ':(exclude,top,glob)**/*.tsbuildinfo'
 ```
 
-Drop as well any file whose first lines say it is generated.
+Add the pathspecs that `scripts/changes.mjs` prints for the skipped generated files (SKILL.md step 1) to `<ignores>`. Leave out no other file as generated.
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
@@ -210,6 +210,7 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 - `Not applied (condition): <id (setting found)>, ... | none`
 - `Unreviewed (no applicable rule file matches): <files> | none`
 - `Applicable, not audited (no files routed): <rule files> | none`
+- `Generated, skipped: <files>` and `Marked as generated in this change, so audited all the same: <files>`, as `scripts/changes.mjs` printed them; no line when it printed none
 
 ## Node
 
@@ -242,7 +243,7 @@ The root of a workspace (`workspaces`, or a `pnpm-workspace.yaml`) with a Node b
 
 The globs are read from the package folder, so `src/**` means `apps/api/src/**` for the package `apps/api`. A `node-*` family takes the `paths:` of its rule file. Four of them get more files, because a rule is about files its `paths:` does not name: `node-architecture` and `node-isolation` the guard test, `node-persistence` and `node-testing` every code file under `src/`. `core.md` and the `ts-*.md` files have no `paths:`; their globs are in the script. In a package with no `src/` folder the `src/` globs start at the package folder, for code files.
 
-Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. The report counts the files left out. Deleted files are not routed. With uncommitted changes in scope, a symbolic link and everything below a linked folder is left out and listed as "Symbolic links, skipped", because its target can be outside the repository. In a commit a link is safe: git shows the path it points to. An audit with uncommitted changes stops (exit 2) when the repository's own git configuration defines a filter program other than Git LFS, or an extension of Git LFS, because git would run it to read the working tree: do not change the configuration, and do not commit yourself, because `git add` runs the filter too. Tell the user which filter it is; a user who trusts it commits the changes, and the audit runs with `--head`. Submodules are not looked into: with uncommitted changes in scope a note names them. A file name that is not UTF-8 is named and not audited. An image, font, archive or media file (told by its extension and a NUL byte) is not printed, and a note names it. Every other file is shown as text. In a partial clone (`git clone --filter`) the script stops (exit 2) when contents are missing and prints the `git diff --stat` command that fetches them: run it once, then run the script again. A code file whose first five lines say that it is generated and must not be edited is listed as "Generated, skipped". That holds only when the marker was there before the change. A file that is new, renamed or newly marked is audited, and a note names it, so a change cannot take its own file out of the audit.
+Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. The report counts the files left out. Deleted files are not routed. With uncommitted changes in scope, a symbolic link and everything below a linked folder is left out and listed as "Symbolic links, skipped", because its target can be outside the repository. In a commit a link is safe: git shows the path it points to. An audit with uncommitted changes stops (exit 2) when the repository's own git configuration defines a filter program other than Git LFS, or an extension of Git LFS, because git would run it to read the working tree: do not change the configuration, and do not commit yourself, because `git add` runs the filter too. Tell the user which filter it is; a user who trusts it commits the changes, and the audit runs with `--head`. Submodules are not looked into: with uncommitted changes in scope a note names them. A file name that is not UTF-8 is named and not audited. An image, font, archive or media file (told by its extension and a NUL byte) is not printed, and a note names it. Every other file is shown as text. In a partial clone (`git clone --filter`) the script stops (exit 2) when contents are missing and prints the `git diff --stat` command that fetches them: run it once, then run the script again. A code file whose comments above the first code say that it is generated is listed as "Generated, skipped" (`isGenerated` in `scripts/changes.mjs` is the one definition for every stack). That holds only when the marker was there before the change. A file that is new, renamed or newly marked is audited, and a note names it, so a change cannot take its own file out of the audit.
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
