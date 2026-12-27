@@ -210,3 +210,23 @@ function lint(code) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// Lints many file texts with one start of `php -l`, which costs far more than reading a file. Returns the texts php
+// accepted. A text it did not accept is left out and gets a run of its own in `phpParses`, because php -l also
+// refuses the second of two files that declare one class.
+export function lintAll(codes) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-lint-'));
+  try {
+    const files = new Map([...new Set(codes)].map((code, i) => [path.join(dir, `Example${i}.php`), code]));
+    for (const [file, code] of files) writeFileSync(file, code);
+    const run = spawnSync('php', ['-l', ...files.keys()], { encoding: 'utf8' });
+    const accepted = (run.stdout ?? '').split('\n').map((line) => /^No syntax errors detected in (.+)$/.exec(line)?.[1]);
+    return accepted.filter((file) => files.has(file)).map((file) => files.get(file));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function rememberLinted(codes) {
+  for (const code of codes) lintCache.set(code, true);
+}

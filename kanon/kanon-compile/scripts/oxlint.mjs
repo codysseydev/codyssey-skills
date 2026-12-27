@@ -210,7 +210,6 @@ export function oxlintExtras(oxlintSpec, ids) {
 export function installOxlint(extras = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-oxlint-'));
   const run = spawnSync('npm', ['install', '--prefix', dir, `oxlint@${OXLINT_VERSION}`, ...extras, '--no-audit', '--no-fund', '--ignore-scripts'], { encoding: 'utf8' });
-  const bin = path.join(dir, 'node_modules', '.bin', 'oxlint');
   const dispose = () => rmSync(dir, { recursive: true, force: true });
   if (run.error || run.status !== 0) {
     const why = run.error?.code === 'ENOENT'
@@ -219,7 +218,13 @@ export function installOxlint(extras = []) {
     dispose();
     return { error: `${['oxlint', ...extras].join(', ')} could not be installed with "npm install --prefix" (prove needs Node, npm and the network): ${why}`, dispose: () => {} };
   }
-  return { run: (job) => runOxlint(bin, job), dir, dispose };
+  return { ...openOxlint(dir), dispose };
+}
+
+// The oxlint an installOxlint call put into `dir`.
+export function openOxlint(dir) {
+  const bin = path.join(dir, 'node_modules', '.bin', 'oxlint');
+  return { run: (job) => runOxlint(bin, job), dir };
 }
 
 // job: `{ config, files, cwd }`, files relative to cwd. Returns what spawnSync does, as strings. The folder of `bin`

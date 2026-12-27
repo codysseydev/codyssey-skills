@@ -25,6 +25,7 @@ import {
   parseRun,
   prove,
   proveEntry,
+  proveInParallel,
   reconcile,
   renderFragment,
   renderProofConfig,
@@ -1122,6 +1123,55 @@ function arkitectFlagged(id, classes) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// Two sound checks, one whose catalog status is stale and one whose good example trips its own rule.
+const parallelRoot = (t) => {
+  const final = { bad: 'namespace App;\n\nclass BadOne {}', good: 'namespace App;\n\nfinal class GoodOne {}' };
+  const verified = { checks: [{ tool: 'PHPArkitect', coverage: 'c', status: 'verified' }] };
+  return makeRoot(t, [
+    entry('X-001', 'PHPArkitect', { ...verified, examples: final }),
+    entry('X-002', 'PHPArkitect', { examples: final }),
+    entry('X-003', 'PHPArkitect', { ...verified, scope: 'symfony', examples: { ...final, good: final.bad } }),
+    entry('X-004', 'PHPArkitect', { ...verified, examples: final }),
+  ], { entries: Object.fromEntries(['X-001', 'X-002', 'X-003', 'X-004'].map((id) => [id, { rules: [ANY_FINAL] }])) });
+};
+
+test('prove command, real PHPArkitect: the workers report a stale status and a good example that trips, in catalog order, as prove does', { skip: ARKITECT_MISSING }, async (t) => {
+  const root = parallelRoot(t);
+  const run = cli('prove', '--root', root);
+  assert.equal(run.code, 1, run.out + run.err);
+  assert.deepEqual(run.out.trimEnd().split('\n'), [
+    'X-002: catalog status is "draft" but the proof says "verified"',
+    'X-003: catalog status is "verified" but the proof says "draft" (The good example trips the rules (1 violation(s)).)',
+  ]);
+  const inOneThread = prove(root, {});
+  for (const workers of [1, 3]) assert.deepEqual(await proveInParallel(root, {}, { workers }), inOneThread);
+});
+
+test('prove: a worker that throws or ends early fails the proof, and the other workers finish their check first', { skip: ARKITECT_MISSING }, async (t) => {
+  const root = parallelRoot(t);
+  const file = path.join(root, 'worker.mjs');
+  const done = path.join(root, 'done');
+  for (const [failure, message] of [["throw new Error('boom')", /^boom$/], ['process.exit(0)', /^a proof worker ended early \(exit 0\)$/]]) {
+    writeFileSync(file, `import { writeFileSync } from 'node:fs';
+import { parentPort } from 'node:worker_threads';
+parentPort.on('message', ({ key }) => {
+  if (key === 'PHPArkitect X-001') { ${failure}; }
+  setTimeout(() => { writeFileSync(${JSON.stringify(done)}, key); parentPort.postMessage({ key, result: { proven: true } }); }, 300);
+});
+`);
+    await assert.rejects(proveInParallel(root, {}, { workers: 2, workerFile: file }), { message });
+    assert.equal(readFileSync(done, 'utf8'), 'PHPArkitect X-002');
+    rmSync(done);
+  }
+});
+
+test('prove: a check that comes back without a result is an error, not a draft', { skip: ARKITECT_MISSING }, async (t) => {
+  const root = parallelRoot(t);
+  const file = path.join(root, 'worker.mjs');
+  writeFileSync(file, "import { parentPort } from 'node:worker_threads';\nparentPort.on('message', ({ key }) => parentPort.postMessage({ key, result: key.endsWith('X-002') ? undefined : { proven: true } }));\n");
+  await assert.rejects(proveInParallel(root, {}, { workers: 2, workerFile: file }), { message: 'no proof result for PHPArkitect X-002' });
+});
 
 test('SYM-101, real PHPArkitect: only a module\'s tests may import another module\'s factory and the listed entity, and nothing else', { skip: ARKITECT_MISSING }, () => {
   assert.deepEqual(arkitectFlagged('SYM-101', {
