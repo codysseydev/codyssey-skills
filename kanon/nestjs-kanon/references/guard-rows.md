@@ -10,17 +10,58 @@ The rows use the helper of `node-kanon`. Copy the `ts` blocks of `../../node-kan
 
 The public entry row of the node file holds as written. The module root `index.ts` re-exports the Nest module class and the exported facades. `src/app.module.ts` and the other modules import the module class through it. The event classes and error classes are in `contracts.ts` next to it, and a listener imports the event from there.
 
-Why: Nest reads classes while a file loads, in `@EventsHandler(OrderPlaced)` and in `@Module({ imports: [BillingModule] })`. If two `index` files import each other, Node can reach one of those lines before the class is initialized and throws a `ReferenceError`, so the app stops at startup. The node file explains the cycle, has the row that keeps `contracts.ts` free of `index` imports, and turns on Oxlint `import/no-cycle`, which reports the cycle.
+Why: Nest reads classes while a file loads, in `@OnEvent(OrderPlaced.name)` and in `@Module({ imports: [BillingModule] })`. If two `index` files import each other, Node can reach one of those lines before the class is initialized and throws a `ReferenceError`, so the app stops at startup. The node file explains the cycle, has the row that keeps `contracts.ts` free of `index` imports, and turns on Oxlint `import/no-cycle`, which reports the cycle.
 
 The ORM import row of the node file does not list `@nestjs/typeorm`. A Nest module file imports `TypeOrmModule` from it to register its entities, and the `forFeature` row below checks that call.
 
-## Only the config module is global
+## A module exports only its facades
 
-`@Global()` appears only under `src/config/`. The pattern also matches `@common.Global()`, `applyDecorators(Global())` and an import of `Global` under another name. The id comes from #283.
+Every name in the `exports` array of a module file under `src/modules/` ends in `Facade`, as the class in `<name>.facade.ts` does. The allowlist key is `billing -> GetCreditLimitHandler`, with every other name of the array in alphabetical order.
 
 ```ts
 guardRow({
-  id: 'NESTMOD-xxx-global',
+  id: 'NESTMOD-002',
+  files: SOURCE,
+  pattern: /\bexports\s*:\s*\[(?<names>[^\]]*)\]/,
+  judge: (match, file) => {
+    if (!/^src\/modules\/.+\.module\.\w+$/.test(file)) return null;
+    const names = (match.groups?.names ?? '').split(',').map((name) => name.trim());
+    const other = names.filter((name) => name !== '' && !/^\w+Facade$/.test(name));
+    return other.length === 0
+      ? null
+      : `${moduleOf(file, file)?.module ?? file} -> ${other.sort().join(', ')}`;
+  },
+  allowlist: [],
+  fix: 'Export a facade that calls the handler, and inject the facade in the other module.',
+});
+```
+
+Misses: an `exports` value that is a constant (`exports: PUBLIC`). A class of another module in `providers`: the NISO-002 row reports the import when the class is not a facade.
+
+## Nothing is injected into a field
+
+`@Inject()`, `@InjectRepository()` and `@InjectDataSource()` stand before a constructor parameter. The pattern finds one that ends with a semicolon, as a field does.
+
+```ts
+guardRow({
+  id: 'NESTMOD-005',
+  files: SOURCE,
+  pattern:
+    /@Inject\w*\s*\([^()]*\)\s*(?:(?:private|protected|public|readonly|declare)\s+)*#?\w+[!?]?\s*:[^;(){}]*;/,
+  allowlist: [],
+  fix: 'Move the dependency to the constructor.',
+});
+```
+
+Misses: a decorator argument with parentheses (`@Inject(getRepositoryToken(Order))`), a field with a function or object type, and a field without a semicolon.
+
+## Only the config module is global
+
+`@Global()` appears only under `src/config/`. The pattern also matches `@common.Global()`, `applyDecorators(Global())` and an import of `Global` under another name.
+
+```ts
+guardRow({
+  id: 'NESTMOD-008',
   files: SOURCE,
   except: ['src/config/**'],
   pattern: /@?\bGlobal\s*\(|(?<!\.)\bGlobal\s+as\b/,
@@ -31,13 +72,29 @@ guardRow({
 
 Misses: `global: true` in a dynamic module and `isGlobal: true` in the options of a package's module, which make a module global without the decorator. `const G = common.Global` and `common['Global']()`.
 
-## No forwardRef
+## Every provider is a singleton
 
-No code names `forwardRef`, so an import under another name is a violation at the import. The id comes from #283.
+No code names `Scope.REQUEST` or `Scope.TRANSIENT`, and none injects `REQUEST` or `INQUIRER`, which changes the scope of the class as well. An allowlist entry carries the written reason that NESTMOD-009 asks for.
 
 ```ts
 guardRow({
-  id: 'NESTMOD-xxx-forward-ref',
+  id: 'NESTMOD-009',
+  files: SOURCE,
+  pattern: /\bScope\s*\.\s*(?:REQUEST|TRANSIENT)\b|@Inject\s*\(\s*(?:REQUEST|INQUIRER)\s*\)/,
+  allowlist: [],
+  fix: 'Remove the scope and pass the data of the request as a field of the command.',
+});
+```
+
+Misses: `scope: 2`, `Scope['REQUEST']`, an import of `Scope` or `REQUEST` under another name, and `inject: [REQUEST]` in a factory provider.
+
+## No forwardRef
+
+No code names `forwardRef`, so an import under another name is a violation at the import.
+
+```ts
+guardRow({
+  id: 'NESTMOD-010',
   files: SOURCE,
   pattern: /\bforwardRef\b/,
   allowlist: [],
@@ -85,11 +142,11 @@ Misses: a foreign entity that another file of the same module re-exports, or a l
 
 ## No barrel inside a module
 
-The only `index` file of a module is its public entry, `src/modules/<module>/index.ts`, next to `contracts.ts`. A slice or another folder of the module has none. A clean project has no file to match, so the row reads every source file and judges its path. The id comes from #283.
+The only `index` file of a module is its public entry, `src/modules/<module>/index.ts`, next to `contracts.ts`. A slice or another folder of the module has none. A clean project has no file to match, so the row reads every source file and judges its path.
 
 ```ts
 guardRow({
-  id: 'NESTMOD-xxx-slice-barrel',
+  id: 'NESTMOD-011',
   files: SOURCE,
   pattern: /^/,
   judge: (_match, file) => (/^src\/modules\/[^/]+\/.+\/index\.\w+$/.test(file) ? file : null),
@@ -99,3 +156,105 @@ guardRow({
 ```
 
 Misses: a barrel under another file name, such as `place.ts` with only `export *` lines. An `index` file outside `src/modules/`.
+
+## Only the publisher names the event package
+
+`EventEmitter2` and the `EventBus` of `@nestjs/cqrs` appear only under `src/shared/events/`. A listener imports `OnEvent`, which is allowed everywhere.
+
+```ts
+guardRow({
+  id: 'NESTHAND-004',
+  files: SOURCE,
+  except: ['src/shared/events/**'],
+  pattern: /\b(?:EventEmitter2|EventBus)\b/,
+  allowlist: [],
+  fix: 'Inject EVENT_PUBLISHER and call publish().',
+});
+```
+
+Misses: Node's own `EventEmitter`. It also reports a class of the project that has the name `EventBus`.
+
+## A listener names the event class
+
+The argument of `@OnEvent()` is the `name` of a class, such as `OrderPlaced.name`.
+
+```ts
+guardRow({
+  id: 'NESTHAND-005',
+  files: SOURCE,
+  pattern: /@OnEvent\s*\((?!\s*[A-Z]\w*\.name\s*[,)])/,
+  allowlist: [],
+  fix: "Write @OnEvent(OrderPlaced.name) and import the class from the publishing module's contracts file.",
+});
+```
+
+Misses: a class that nobody publishes, and `@common.OnEvent`.
+
+## The response object is left alone
+
+`@Res()` and `@Response()` carry `passthrough: true`, and `@Next()` is not used.
+
+```ts
+guardRow({
+  id: 'NESTHTTP-001',
+  files: SOURCE,
+  pattern: /@(?:Next\s*\(|Res(?:ponse)?\s*\((?!\s*\{\s*passthrough\s*:\s*true\b))/,
+  allowlist: [],
+  fix: 'Return the result. For a cookie or a header use @Res({ passthrough: true }).',
+});
+```
+
+Misses: an import of `Res` under another name, and `response.json()` after `passthrough: true`.
+
+## Every input decorator has a schema
+
+`@Body()`, `@Param()`, `@Query()` and `@RawBody()` name `schema` in their arguments. `@Headers()` and `@Req()` are reported in every form, since they take none.
+
+```ts
+guardRow({
+  id: 'NESTHTTP-003',
+  files: SOURCE,
+  pattern:
+    /@(?:(?:Headers|Req|Request)\s*\(|(?:Body|Param|Query|RawBody)\s*\((?!\s*\{\s*schema\b))/,
+  allowlist: [],
+  fix: 'Write @Body({ schema: placeOrderSchema }). Read a header through a param decorator with a schema.',
+});
+```
+
+Misses: a custom decorator that is used without a schema, and a schema that accepts everything (`z.any()`). It reports `@Param('orderId', { schema })` too, because its messages have no field name.
+
+## One exception filter
+
+`@Catch()` appears only in `src/shared/http/error.filter.ts`, with no argument, and `UseFilters` appears nowhere.
+
+```ts
+guardRow({
+  id: 'NESTHTTP-009',
+  files: SOURCE,
+  pattern: /@Catch\s*\(\s*(?<types>[^)\s]?)|\bUseFilters\b/,
+  judge: (match, file) =>
+    match.groups?.types === '' && file === 'src/shared/http/error.filter.ts' ? null : file,
+  allowlist: [],
+  fix: 'Add the case to the filter in src/shared/http/error.filter.ts.',
+});
+```
+
+Misses: an endpoint that catches an error itself and returns an error body.
+
+## Nest exceptions stay at the HTTP edge
+
+An exception class of `@nestjs/common` is named only in a guard, a pipe or `src/shared/http/`.
+
+```ts
+guardRow({
+  id: 'NESTHTTP-010',
+  files: SOURCE,
+  except: ['src/shared/http/**', 'src/**/*.{guard,pipe}.*'],
+  pattern:
+    /\b(?:Http|BadRequest|Unauthorized|Forbidden|NotFound|MethodNotAllowed|NotAcceptable|RequestTimeout|Conflict|Gone|PreconditionFailed|PayloadTooLarge|UnsupportedMediaType|ImATeapot|Misdirected|UnprocessableEntity|InternalServerError|NotImplemented|BadGateway|ServiceUnavailable|GatewayTimeout|HttpVersionNotSupported)Exception\b/,
+  allowlist: [],
+  fix: 'Throw a class that extends DomainError, and let the filter choose the status.',
+});
+```
+
+Misses: an error class of the project with a status on it. It also reports a class of the project that has one of these names.

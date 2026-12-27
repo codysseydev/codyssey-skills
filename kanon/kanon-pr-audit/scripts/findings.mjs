@@ -39,8 +39,8 @@ export const FRAMEWORK_FAMILIES = {
     'axios', 'cmdk', 'heroicons', 'mutation-testing', 'plausible', 'radix', 'sentry', 'syntax-highlighting', 'turnstile',
     'untrusted-content', 'cloudflare',
   ],
-  // typescript-kanon and node-kanon are prose, not catalog entries. There is no nestjs list: the rule files of
-  // nestjs-kanon hold no rules yet, and every family listed here must have one.
+  // typescript-kanon and node-kanon are prose, not catalog entries. There is no nestjs list:
+  // the audit does not read the rules of nestjs-kanon yet (#289).
   node: [
     'core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling',
     'node-architecture', 'node-isolation', 'node-http', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',

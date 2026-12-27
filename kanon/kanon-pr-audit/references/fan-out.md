@@ -223,7 +223,7 @@ Each changed file belongs to the nearest folder above it that has a `package.jso
 |---|---|---|
 | lists `next` | Next.js | nothing here; the Next.js audit reads the app at the repo root |
 | lists `nuxt` or `vue` | Vue | nothing: this audit does not know Vue yet |
-| lists `@nestjs/core` | NestJS | nothing: the rule files of `nestjs-kanon` hold no rules yet |
+| lists `@nestjs/core` | NestJS | nothing: the audit does not read the rules of `nestjs-kanon` yet (#289) |
 | shows a sign of a Node backend | Node backend | `core`, the four `ts-*` families, the eight `node-*` families |
 | holds a TypeScript file | TypeScript only | `core` and the four `ts-*` families |
 | anything else | not audited | nothing |

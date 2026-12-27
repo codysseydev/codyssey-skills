@@ -190,7 +190,7 @@ const NOT_AUDITED = {
   nextjs: 'Next.js: only an app at the repository root is audited',
   'next-and-nest': 'lists both `next` and `@nestjs/core`: ask the user which pack applies',
   vue: 'Vue or Nuxt: this audit does not know Vue yet',
-  nestjs: 'NestJS: the rules of nestjs-kanon are not written yet',
+  nestjs: 'NestJS: the audit does not read the rules of nestjs-kanon yet',
 };
 const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJS', vue: 'Vue', nestjs: 'NestJS' };
 const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other: 'not audited' };

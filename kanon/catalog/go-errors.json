@@ -14,31 +14,217 @@
       "heading": "Returned errors",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOERR-001",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A returned error is not dropped.",
+          "rule": "An error returned by a call **MUST NOT** be dropped: the caller acts on it, returns it, or discards it and writes down why that is safe. A plain discard is written `_ = f() //nolint:errcheck // reason`, and a deferred call takes the same directive. Logging the error and carrying on counts as discarding it, and there an ordinary comment gives the reason.",
+          "why": "the compiler accepts a call whose error nobody reads, so a write that failed looks like one that worked, and the fault shows up later, far from its cause. Wrong: `os.WriteFile(path, invoice, 0o600)`. Wrong, because no linter reads an ordinary comment: `_ = os.Remove(tmp) // a leftover temp file does no harm`. Right: `if err := os.WriteFile(path, invoice, 0o600); err != nil { return fmt.Errorf(\"write invoice %s: %v\", path, err) }`, `_ = os.Remove(tmp) //nolint:errcheck // a leftover temp file does no harm` and `defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to roll back`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "errcheck with `check-blank: true` reports an error result that nobody reads and a discard with `_`; nolintlint with `require-explanation: true`, `require-specific: true` and `allow-unused: false` reports a `//nolint` that names no linter or gives no reason; ineffassign reports an error that is overwritten before it is read. None of them sees an error that is logged and then forgotten.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Handle Errors https://go.dev/wiki/CodeReviewComments#handle-errors",
+            "Google Go Style Decisions, Handle errors https://google.github.io/styleguide/go/decisions#handle-errors",
+            "golangci-lint, errcheck https://golangci-lint.run/docs/linters/configuration/#errcheck"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Wrapping",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOERR-002",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Wrap with `%w` what a caller may test for.",
+          "rule": "An error that comes from another package or through an interface, and that a caller may test for, **MUST** be wrapped: `fmt.Errorf` with the verb `%w` and a few words that say what failed. The end of the context that the caller passed in, cancelled or timed out, is such an error. An error that no caller has a use for follows GOERR-006.",
+          "why": "the text says which step failed, and `%w` keeps the error inside, so `errors.Is` still finds it. With `%v` the text is the same but `errors.Is(err, context.Canceled)` is false, and the HTTP layer takes a request that the client gave up for a server fault. Wrong: `if err := s.rooms.Hold(ctx, roomID); err != nil { return err }`. Right: `if err := s.rooms.Hold(ctx, roomID); err != nil { return fmt.Errorf(\"hold room %d: %w\", roomID, err) }`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "wrapcheck, with no settings, reports an error that is returned as it came from another package or from an interface method. It accepts every `fmt.Errorf`, so it does not tell `%w` from `%v`.",
+              "status": "draft"
+            },
+            {
+              "tool": "go vet",
+              "coverage": "the `printf` check reports `%w` on a value that is not an error, such as a pointer to an error, and `%w` in a function other than `fmt.Errorf`.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks, for each `%v` on an error, whether a caller may test for that error, and whether the text says what failed.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Blog, Working with Errors in Go 1.13 https://go.dev/blog/go1.13-errors#whether-to-wrap"
+          ],
+          "from": "PHP-057",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Sentinel and typed errors",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOERR-003",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "An expected failure is a named error.",
+          "rule": "A failure that a caller is expected to handle **SHOULD** be a named error: a package-level variable whose name starts with `Err` (`err` when the package keeps it to itself), or an error type when the caller needs its data. Code recognizes it with `errors.Is`, or with `errors.AsType` for a type (`errors.As` before Go 1.26), never with `==`, a type assertion or its text.",
+          "why": "a wrapped error is not equal to the error inside it, so `==` stops matching as soon as somebody adds `%w` in between, and a text changes with the next typo that is fixed. `go fix` rewrites the common form of `errors.As`, a `var` that is used only inside the `if`, to `errors.AsType`. Wrong: `if err == ErrRoomTaken {` and `if strings.Contains(err.Error(), \"room is taken\") {`. Right: `var ErrRoomTaken = errors.New(\"room is taken\")`, `if errors.Is(err, ErrRoomTaken) {` and `if limit, ok := errors.AsType[*LimitError](err); ok {`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "errorlint with `errorf: false`, `comparison: true` and `asserts: true` reports `==`, `!=`, a `switch` and a type assertion on an error; gochecknoglobals reports a package-level error variable whose name does not start with `Err` or `err`. Neither sees a comparison of the error text, and errorlint lets `io.EOF` and `sql.ErrNoRows` pass straight after some standard library calls.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package errors, AsType https://pkg.go.dev/errors#AsType",
+            "golangci-lint, errorlint https://golangci-lint.run/docs/linters/configuration/#errorlint"
+          ],
+          "from": "DESIGN-012",
+          "status": "candidate"
+        },
+        {
+          "id": "GOERR-004",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A broken business rule has an error of its module.",
+          "rule": "A use case **MUST NOT** report a broken business rule with an error made on the spot by `errors.New` or `fmt.Errorf`, or with an error of a driver or library. It returns a named error of its own module (GOERR-003), and adds detail around it with `%w`.",
+          "why": "the HTTP edge picks the status from the error, and it has nothing to test when the error is only a text. Wrong: `return errors.New(\"the room is taken\")`. Right: `return fmt.Errorf(\"room %d: %w\", in.RoomID, ErrRoomTaken)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each business rule that a use case refuses has a named error of the module.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-032",
+          "status": "candidate"
+        },
+        {
+          "id": "GOERR-005",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "An outcome of the same flow is a returned value.",
+          "rule": "An outcome that the caller handles in the same flow, such as a coupon that does not apply, **SHOULD** be a returned value (a `bool`, a result struct) or a named error, never a panic.",
+          "why": "the signature then shows both outcomes, and the caller goes on with the next step without a `recover`. Wrong: `panic(\"coupon has expired\")`. Right: `func (c Coupon) PercentOn(day time.Time) (percent int64, applies bool)`, and the caller writes `if percent, applies := coupon.PercentOn(in.Day); applies {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether an outcome that the direct caller handles is a value in the signature.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-031",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Translation at a boundary",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOERR-006",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A driver or vendor error stays inside the module.",
+          "rule": "A module **MUST** turn an error of a driver, vendor or library into an error of its own before it leaves the module: a named error for a case that a caller acts on, and for the rest a new error that keeps the text with `%v`. When the context that the caller passed in has ended, its `ctx.Err()` goes on with `%w` (GOERR-002). The module asks that context and does not test the error: a timeout of an `http.Client`, or of a context that the module derives itself, is a failure of that call and gets `%v`. Code outside the module tests no driver or vendor error.",
+          "why": "a wrapped driver error is part of what the module promises: once a caller tests for `sql.ErrNoRows`, the module cannot change its storage alone. The cost is that no code can look inside the new error, so its text has to say which step failed. Wrong: `if err != nil { return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, err) }`. Right: `switch { case errors.Is(err, sql.ErrNoRows): return Booking{}, ErrBookingNotFound; case err != nil && ctx.Err() != nil: return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, ctx.Err()); case err != nil: return Booking{}, fmt.Errorf(\"find booking %d: %v\", id, err) }`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "wrapcheck, with no settings, reports a driver or library error that is returned as it came. It accepts every `fmt.Errorf`, so it does not see a driver error that is passed on with `%w`, and it does not see `return sql.ErrNoRows`.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks, at each point where an error leaves the module, whether `errors.Is` or `errors.AsType` can still find a driver or vendor error in it, and whether the context that is asked is the one the caller passed in.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Blog, Working with Errors in Go 1.13 https://go.dev/blog/go1.13-errors#whether-to-wrap",
+            "Package database/sql, ErrNoRows https://pkg.go.dev/database/sql#ErrNoRows",
+            "Package net/http, Client.Timeout https://pkg.go.dev/net/http#Client"
+          ],
+          "from": "PHP-058",
+          "status": "candidate"
+        },
+        {
+          "id": "GOERR-007",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A batch import goes on after a bad row.",
+          "rule": "A batch import **SHOULD** record a row that fails with a named error of the module, together with its source reference such as the line number, and go on with the next row. Any other error, a cancelled context included, ends the import and is returned.",
+          "why": "one bad row then does not cost the good ones, and the recorded line lets somebody repair the row and run it again. A lost database connection is no fault of the row, and going on would record every row that is left as bad. Wrong: `if err := s.importRow(ctx, row); err != nil { return failed, err }`. Right: `if errors.Is(err, ErrRowInvalid) { failed = append(failed, FailedRow{Line: row.Line, Err: err}); continue }`, then `if err != nil { return failed, fmt.Errorf(\"import line %d: %w\", row.Line, err) }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which errors the loop goes on after, and whether each recorded row names its source line.",
+              "status": "draft"
+            }
+          ],
+          "from": "REL-001",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Panics",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOERR-008",
+          "family": "go-errors",
+          "scope": "go",
+          "keyword": "SHOULD NOT",
+          "title": "No panic for a failure that can be expected.",
+          "rule": "Code **SHOULD NOT** panic for a failure that can be expected, such as bad input or a service that is down: it returns an error. `recover` stands only at the edge of one request or one job, where it ends that piece of work as failed and keeps the panic value and the stack. The `net/http` server already does this for a request, but not for a goroutine that a handler starts: a panic there ends the process. In Go, PHP-056 covers `recover` only: it takes no type, so it is always the catch-all that rule forbids elsewhere.",
+          "why": "a panic that nobody recovers ends the whole process, with every other request in it, and the function signature does not warn the caller. Wrong: `if err != nil { panic(err) }`. Right, for the failure: `if err != nil { return Day{}, fmt.Errorf(\"%w: check-in %q: %v\", ErrDayInvalid, s, err) }`. Right, in a worker, in the function that runs one job: `defer func() { if p := recover(); p != nil { err = fmt.Errorf(\"job %d panicked: %v\\n%s\", job.ID, p, debug.Stack()) } }()`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each `panic` marks a fault in the program itself, and whether each `recover` stands at the edge of a request or a job and keeps the panic value.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go FAQ, Why does Go not have exceptions? https://go.dev/doc/faq#exceptions",
+            "Package net/http, Handler https://pkg.go.dev/net/http#Handler",
+            "Effective Go, Recover https://go.dev/doc/effective_go#recover"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
