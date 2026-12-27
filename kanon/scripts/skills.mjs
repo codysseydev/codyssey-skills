@@ -145,7 +145,6 @@ const KNOWN_TOKENS = {
     'install.mjs': file('playbooks/scripts/install.mjs'),
   },
   'nestjs-kanon': {
-    'node-http.md': file('kanon/node-kanon/references/node-http.md'),
     'plugins/nestjs/skills/nestjs-feature/references/structure.md': 'a file of nestjs/agent-skills',
     'structure.md': 'a file of nestjs/agent-skills',
   },

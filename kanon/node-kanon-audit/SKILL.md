@@ -16,4 +16,4 @@ this skill, and install it next to `core-kanon`, `typescript-kanon` and `node-ka
 codysseydev/codyssey-skills next to `node-kanon`, into `.claude/skills/` or
 `~/.claude/skills/`.
 
-NestJS packages are not audited yet: the rule files of `nestjs-kanon` hold no rules.
+NestJS packages are not audited yet: the audit does not read the rules of `nestjs-kanon` (#289).
