@@ -1381,6 +1381,7 @@ const SYMFONY_TREE = [
   ['config/packages/messenger.yaml', 'framework: {}\n', ['di', 'messenger', 'console']],
   ['config/packages/security.yaml', 'security: {}\n', ['di', 'authorization', 'http-api']],
   ['config/packages/doctrine.yaml', 'doctrine: {}\n', ['di', 'persistence']],
+  ['config/packages/prod/doctrine.yaml', 'doctrine: {}\n', ['di', 'persistence']],
   ['config/routes.yaml', 'controllers: {}\n', ['controllers', 'http-api']],
   ['migrations/Version1.php', 'namespace DoctrineMigrations;\n\nfinal class Version1 {}', ['persistence', 'isolation']],
   ['tests/Unit/MoneyTest.php', 'namespace App\\Tests\\Unit;\n\nfinal class MoneyTest {}', ['testing', 'isolation']],
@@ -1422,6 +1423,56 @@ test('symfony topic families (#257): each kind of file reaches the auditors of i
   const md = path.join(fresh('md'), 'c.md');
   assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
   assert.match(readFileSync(md, 'utf8'), /routes\/legacy\.yaml.*hotspot with no route/);
+});
+
+// Code and config that breaks the rules named, in files whose path often says nothing. The auditor that holds each rule
+// (its family in detect.json) has to get the file.
+const FRAMEWORK_YAML = "framework:\n    messenger:\n        transports:\n            async: '%env(MESSENGER_TRANSPORT_DSN)%'\n    rate_limiter:\n        login: { policy: sliding_window, limit: 5, interval: '1 minute' }\n    http_client:\n        default_options: { timeout: 5 }\n";
+const MESSENGER_YAML = "framework:\n    messenger:\n        transports:\n            async: '%env(MESSENGER_TRANSPORT_DSN)%'\n";
+const STRIPE = 'use Stripe\\StripeClient;\n\n';
+const SYMFONY_BROKEN = [
+  [['SYM-024', 'SYM-025', 'SYM-092', 'SYM-093', 'SYM-038', 'SYM-087'], 'config/packages/framework.yaml', FRAMEWORK_YAML],
+  [['SYM-024', 'SYM-025', 'SYM-092', 'SYM-093', 'SYM-038', 'SYM-087'], 'config/packages/prod/framework.yaml', FRAMEWORK_YAML],
+  [['SYM-024', 'SYM-025', 'SYM-092', 'SYM-093'], 'config/packages/prod/messenger.yaml', MESSENGER_YAML],
+  [['SYM-038'], 'config/packages/prod/rate_limiter.yaml', "framework:\n    rate_limiter: {}\n"],
+  [['SYM-055', 'SYM-056'], 'src/Webhook/GithubRequestParser.php', 'namespace App\\Webhook;\n\nfinal class GithubRequestParser extends AbstractRequestParser { protected function doParse(Request $request, string $secret): ?RemoteEvent { return null; } }'],
+  [['SYM-003'], 'src/Controller/QuoteController.php', "namespace App\\Controller;\n\n#[Route('/api/quotes')]\nfinal class QuoteController { public function __invoke(): JsonResponse { return new JsonResponse(['at' => \\time()]); } }"],
+  [['SYM-003'], 'src/Controller/DayController.php', "namespace App\\Controller;\n\n#[Route('/api/days')]\nfinal class DayController { public function __invoke(): JsonResponse { return new JsonResponse(['day' => \\date('Y-m-d')]); } }"],
+  [['SYM-003'], 'src/Entity/Voucher.php', 'namespace App\\Entity;\n\nuse Doctrine\\ORM\\Mapping as ORM;\n\n#[ORM\\Entity]\nclass Voucher { public function expired(): bool { return $this->expiresAt < \\time(); } }'],
+  [['SYM-091', 'SYM-085'], 'src/Controller/RefundController.php', `namespace App\\Controller;\n\n${STRIPE}#[Route('/api/refunds')]\nfinal class RefundController { public function __construct(private StripeClient $stripe) {} }`],
+  [['SYM-091', 'SYM-085'], 'src/EventListener/ChargeListener.php', `namespace App\\EventListener;\n\n${STRIPE}#[AsEventListener]\nfinal class ChargeListener { public function __construct(private StripeClient $stripe) {} }`],
+  [['SYM-112'], 'src/Billing/Credit.php', 'namespace App\\Billing;\n\nuse Doctrine\\ORM\\Mapping\\Entity;\n\n#[Entity]\nclass Credit {}'],
+  [['SYM-112'], 'src/Billing/Debit.php', 'namespace App\\Billing;\n\nuse Doctrine\\ORM\\Mapping\\Entity;\n\n#[Entity(repositoryClass: Debits::class)]\nclass Debit {}'],
+  [['SYM-027'], 'src/Billing/SettleInvoices.php', 'namespace App\\Billing;\n\nfinal class SettleInvoices { public function settle(): void { $this->connection->transactional(static function (): void {}); } }'],
+  [['SYM-027'], 'src/Billing/CommitInvoices.php', 'namespace App\\Billing;\n\nfinal class CommitInvoices { public function settle(): void { $this->entityManager->getConnection()->commit(); } }'],
+  [['SYM-028'], 'src/Billing/GuardedPay.php', 'namespace App\\Billing;\n\nfinal class GuardedPay { public function pay(): void { try { $this->bus->dispatch($m); } catch (\\DomainException $e) { return; } } }'],
+  [['SYM-029', 'SYM-039'], 'src/Form/OrderType.php', "namespace App\\Form;\n\nfinal class OrderType extends AbstractType { public function configureOptions(OptionsResolver $resolver): void { $resolver->setDefaults(['data_class' => Order::class]); } }"],
+  [['SYM-039'], 'src/Form/BareType.php', "namespace App\\Form;\n\nfinal class BareType extends AbstractType { public function buildForm(FormBuilderInterface $b, array $o): void { $b->add('date'); } }"],
+  [['SYM-078'], 'src/EventListener/StampOrder.php', "namespace App\\EventListener;\n\nuse Doctrine\\Persistence\\Event\\LifecycleEventArgs;\n\n#[AsDoctrineListener(event: 'postPersist')]\nfinal class StampOrder { public function postPersist(LifecycleEventArgs $args): void { $args->getObjectManager()->persist($args->getObject()); } }"],
+  [['SYM-085'], 'src/Billing/Publisher.php', 'namespace App\\Billing;\n\nuse PhpAmqpLib\\Connection\\AMQPStreamConnection;\n\nfinal class Publisher { public function __construct(private AMQPStreamConnection $c) {} }'],
+  [['SYM-085'], 'src/Billing/Factory.php', `namespace App\\Billing;\n\n${STRIPE}final class Factory { public function make(string $key): object { return new StripeClient($key); } }`],
+  [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
+  [['SYM-095'], 'src/Billing/Worker.php', 'namespace App\\Billing;\n\nfinal class Worker implements BatchHandlerInterface { private array $seen = []; }'],
+  [['SYM-099'], 'src/Billing/Sums.php', 'namespace App\\Billing;\n\nfinal class Sums { public function run($q): int { return array_sum(array_map(fn ($i) => $i->total(), $q->getResult())); } }'],
+];
+
+test('symfony topic families (#257): a file that breaks a rule reaches the auditor that holds the rule', () => {
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(SYMFONY_BROKEN.map(([, file, text]) => [file, file.endsWith('.php') ? php(text) : text])), '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const familyOf = Object.fromEntries(JSON.parse(readFileSync(realDetect, 'utf8')).rules.map((rule) => [rule.id, rule.family]));
+  const missed = SYMFONY_BROKEN.flatMap(([ids, file]) => {
+    const found = entry(coverage, file).families.map((f) => f.family);
+    return ids.filter((id) => !found.includes(familyOf[id])).map((id) => `${id} ${file}: ${familyOf[id]}`);
+  });
+  assert.deepEqual(missed, []);
+});
+
+test('symfony topic families (#257): a functional test with createClient() is no integration', () => {
+  const dir = initRepo();
+  commit(dir, { 'tests/Controller/OrderTest.php': php("namespace App\\Tests\\Controller;\n\nfinal class OrderTest extends WebTestCase { public function testShow(): void { $client = static::createClient(); $client->request('GET', '/orders/1'); } }") }, '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.ok(!entry(coverage, 'tests/Controller/OrderTest.php').families.some((f) => f.family === 'symfony-integrations' && f.reasons.includes('family signal')));
 });
 
 // ---- the real data -----------------------------------------------------------------------
