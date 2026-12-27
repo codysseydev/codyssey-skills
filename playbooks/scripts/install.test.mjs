@@ -1258,3 +1258,11 @@ test('the audit script runs from each installed set of this repo', () => {
     assert.ok(existsSync(join(out, 'findings.json')), stack);
   }
 });
+
+test('a runtime skill that exists in kanon/ is in KANON_SKILLS, so a skill stage cannot ship without its install entry', async () => {
+  const { RUNTIMES } = await import('../../kanon/kanon-pr-audit/scripts/findings.mjs');
+  const kanonDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'kanon');
+  for (const { skill } of Object.values(RUNTIMES)) {
+    if (existsSync(join(kanonDir, skill, 'SKILL.md'))) assert.ok(KANON_SKILLS.includes(skill), `${skill} is not in KANON_SKILLS`);
+  }
+});

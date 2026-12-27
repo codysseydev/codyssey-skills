@@ -25,6 +25,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -121,6 +122,42 @@ def in_the_way_at(repo, sha, files):
     return None
 
 
+def kept_runtime(repo, read_at, work_bytes):
+    """(line to append, None), or (None, reason to stop).
+
+    Discovery never writes the `runtime` key (the owner sets it), so a rerun must not delete the one the committed
+    overlay at read_at holds. Both files are read with the overlay checker's own parser, so a quoted value counts.
+    """
+    overlay = _sibling("check-overlay.py")
+    try:
+        if overlay.parse_kanon_yml(work_bytes.decode("utf-8", "replace")).get("runtime") is not None:
+            return b"", None
+    except ValueError:
+        return b"", None  # the overlay check has already refused a work file it cannot read
+    shown = git(repo, "cat-file", "blob", f"{read_at}:{OVERLAY}", check=False)
+    if shown.returncode != 0:
+        return b"", None
+    try:
+        value = overlay.parse_kanon_yml(shown.stdout.decode("utf-8", "replace")).get("runtime")
+    except ValueError as error:
+        if not re.search(rb"^runtime", shown.stdout, re.M):
+            return b"", None  # an unreadable file with no runtime line loses nothing: place it as main does
+        return None, f"the committed {OVERLAY} at {read_at[:7]} cannot be read, so its runtime key cannot be kept: {error}"
+    if not value:
+        return b"", None
+    if value not in overlay.RUNTIMES:
+        return None, f"the committed {OVERLAY} at {read_at[:7]} has runtime {value!r}, which is not a runtime value; fix it before a rerun"
+    return b"runtime: " + value.encode() + b"\n", None
+
+
+def placed_bytes(repo, read_at, rel, src):
+    data = read_bytes(src)
+    if rel != OVERLAY:
+        return data
+    line, _ = kept_runtime(repo, read_at, data)
+    return data + (b"" if not line or data.endswith(b"\n") or not data else b"\n") + line
+
+
 def place_on_branch(repo, work, branch, subject, read_at):
     """One commit on a new branch, parent read_at, made with plumbing on a temporary index.
 
@@ -131,7 +168,7 @@ def place_on_branch(repo, work, branch, subject, read_at):
     if exists:
         same = all(
             (shown := git(repo, "cat-file", "blob", f"refs/heads/{branch}:{rel}", check=False)).returncode == 0
-            and shown.stdout == read_bytes(src)
+            and shown.stdout == placed_bytes(repo, read_at, rel, src)
             for rel, src in files
         )
         if same:
@@ -140,11 +177,14 @@ def place_on_branch(repo, work, branch, subject, read_at):
     blocked = in_the_way_at(repo, read_at, files)
     if blocked:
         return stop(reason=blocked)
+    _, unreadable = kept_runtime(repo, read_at, read_bytes(files[0][1]))
+    if unreadable:
+        return stop(reason=unreadable)
     with tempfile.TemporaryDirectory(prefix="standards-discovery-") as scratch:
         index = os.path.join(scratch, "index")
         git(repo, "read-tree", read_at, index=index)
         for rel, src in files:
-            blob = text_of(git(repo, "hash-object", "-w", "--no-filters", "--stdin", input=read_bytes(src)))
+            blob = text_of(git(repo, "hash-object", "-w", "--no-filters", "--stdin", input=placed_bytes(repo, read_at, rel, src)))
             git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},{rel}", index=index)
         tree = text_of(git(repo, "write-tree", index=index))
         listed = git(repo, "diff-tree", "-r", "-z", "--no-renames", "--name-only", read_at, tree, index=index)

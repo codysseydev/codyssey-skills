@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { validate as catalogValidate } from '../../scripts/catalog.mjs';
 import {
   FRAMEWORK_FAMILIES,
+  RUNTIMES,
   SCHEMA_PATH,
   buildFindings,
   checkRepo,
@@ -29,6 +30,7 @@ import {
   validate,
   validateFindingsFile,
 } from './findings.mjs';
+import { proposal } from './runtime-signals.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -1737,6 +1739,283 @@ test('the line reader fetches a cited file that a partial clone does not have', 
   }
 });
 
+// ---- the runtime axis ----------------------------------------------------------------------
+
+// A references folder with one rule of the Swoole family, as the skill stage would generate it.
+const swooleRefs = mkdtempSync(path.join(tmpdir(), 'kanon-swoole-refs-'));
+writeFileSync(path.join(swooleRefs, 'octane-swoole.md'), '# Octane on Swoole\n\n- `OSW-001` **MUST** reset state a request leaves in a static property.\n');
+after(() => rmSync(swooleRefs, { recursive: true, force: true }));
+const swooleRules = parseRules([coreRefs, phpRefs, laravelRefs, swooleRefs]);
+const swooleLine = [{ id: 'OSW-001', file: 'app/A.php', line: 3, why: 'w', fix: 'f' }];
+const audit = (t, { yml, framework = 'laravel', families = 'octane-swoole', refs = [coreRefs, phpRefs, laravelRefs, swooleRefs], input = `${JSON.stringify(swooleLine[0])}\n` }) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-runtime-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'in.jsonl'), input);
+  const ymlArgs = yml === undefined ? [] : (writeFileSync(path.join(dir, 'k.yml'), yml), ['--kanon-yml', path.join(dir, 'k.yml')]);
+  const errors = [];
+  const quiet = console.error;
+  console.error = (m) => errors.push(m);
+  try {
+    const code = main([
+      '--framework', framework, ...refs.flatMap((r) => ['--references', r]), ...ymlArgs, '--families', families, '--base', 'b', '--head', 'h',
+      '--repo', fixtureRepo, '--input', path.join(dir, 'in.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
+    ]);
+    const out = existsSync(path.join(dir, 'f.json')) ? JSON.parse(readFileSync(path.join(dir, 'f.json'), 'utf8')) : null;
+    return { code, out, errors: errors.join('\n'), report: existsSync(path.join(dir, 'r.md')) ? readFileSync(path.join(dir, 'r.md'), 'utf8') : null };
+  } finally {
+    console.error = quiet;
+  }
+};
+
+test('runtime: the key is parsed, an unknown value fails with its line number, no key is null', () => {
+  assert.equal(parseKanonYml('mode: canon-first\nruntime: octane-swoole\n').runtime, 'octane-swoole');
+  assert.equal(parseKanonYml('mode: canon-first\n').runtime, null);
+  assert.throws(() => parseKanonYml('mode: canon-first\nruntime: swoole\n'), /line 2: runtime must be one of octane-swoole, .* \(got "swoole"\)/);
+  assert.throws(() => parseKanonYml('runtime: octane-swoole\nruntime: octane-roadrunner\n'), /line 2: runtime given twice/);
+});
+
+test('runtime: a Laravel run with no runtime key audits no runtime family; with the key it accepts the Swoole family', (t) => {
+  const without = run(null, 'laravel', swooleLine).result;
+  assert.equal(without.run.runtime, undefined);
+  assert.equal(without.findings.length, 0);
+  const noRules = buildFindings({ framework: 'laravel', rules: swooleRules, overlay: null, lines: swooleLine, base: 'b', head: 'h', modeSource: 't', families: [] });
+  assert.deepEqual(noRules.dropped.map((d) => d.reason), ['family octane-swoole is not part of a laravel audit']);
+
+  const withKey = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n' });
+  assert.equal(withKey.code, 0, withKey.errors);
+  assert.equal(withKey.out.findings.length, 1);
+  assert.equal(withKey.out.findings[0].family, 'octane-swoole');
+  assert.equal(withKey.out.run.runtime, 'octane-swoole');
+  assert.match(withKey.out.run.runtime_source, /^\.ai\/kanon\.yml at b$/);
+  assert.match(withKey.report, /Framework: laravel\. Runtime: octane-swoole \(\.ai\/kanon\.yml at b\)\./);
+});
+
+test('runtime: a runtime family needs the key, the matching framework and its references', (t) => {
+  const noKey = audit(t, { yml: 'mode: canon-first\n' });
+  assert.equal(noKey.code, 2);
+  assert.match(noKey.errors, /"octane-swoole" is a runtime family: it is audited only when \.ai\/kanon\.yml sets its runtime/);
+  const noFile = audit(t, { yml: undefined });
+  assert.equal(noFile.code, 2);
+  const otherRuntime = audit(t, { yml: 'mode: canon-first\nruntime: octane-roadrunner\n', families: 'octane-swoole' });
+  assert.equal(otherRuntime.code, 2);
+  const wrongFramework = audit(t, { yml: 'mode: canon-first\nruntime: symfony-frankenphp-worker\n', families: 'orchestration-di' });
+  assert.equal(wrongFramework.code, 2);
+  assert.match(wrongFramework.errors, /a symfony runtime, but this is a laravel audit/);
+  const noRefs = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n', refs: [coreRefs, phpRefs, laravelRefs], families: 'orchestration-di', input: '' });
+  assert.equal(noRefs.code, 0, noRefs.errors);
+  assert.ok(noRefs.out.run.notes.includes('runtime octane-swoole is set in .ai/kanon.yml at b, but the rules of laravel-octane-swoole-kanon are not installed: no runtime family was audited'));
+  assert.equal(noRefs.out.run.runtime, 'octane-swoole');
+  const asked = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n', refs: [coreRefs, phpRefs, laravelRefs] });
+  assert.equal(asked.code, 2);
+  assert.match(asked.errors, /hold no rules for octane-swoole: pass the references folder of laravel-octane-swoole-kanon/);
+  const badValue = audit(t, { yml: 'mode: canon-first\nruntime: swoole\n' });
+  assert.equal(badValue.code, 2);
+  assert.match(badValue.errors, /line 2: runtime must be one of/);
+});
+
+test('runtime: the table agrees with both schemas, no family joins a framework list and no prefix collides', () => {
+  const names = Object.keys(RUNTIMES);
+  const enumOf = (file, pick) => pick(JSON.parse(readFileSync(path.join(repoRoot, file), 'utf8')));
+  assert.deepEqual(enumOf('kanon/kanon-pr-audit/references/findings.schema.json', (j) => j.properties.run.properties.runtime.enum), names);
+  assert.deepEqual(enumOf('kanon/standards-discovery/references/kanon-yml.schema.json', (j) => j.properties.runtime.enum), names);
+  const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'));
+  const prefixes = new Set(rows.map((r) => r.prefix).filter(Boolean));
+  for (const [name, runtime] of Object.entries(RUNTIMES)) {
+    assert.ok(['laravel', 'symfony'].includes(runtime.framework), name);
+    for (const family of runtime.families) {
+      for (const list of Object.values(FRAMEWORK_FAMILIES)) assert.ok(!list.includes(family), `${family} is in a framework list`);
+      const row = rows.find((r) => r.family === family);
+      if (row !== undefined) assert.equal(JSON.parse(readFileSync(path.join(repoRoot, `kanon/catalog/${family}.json`), 'utf8')).sections.every((sec) => sec.entries.every((e) => e.id === undefined || e.scope === 'php-runtime')), true, `${family} entries are scope php-runtime`);
+    }
+  }
+  for (const prefix of ['OSW', 'ORR', 'OFP', 'SFW', 'LFC', 'SFC']) assert.ok(![...prefixes].includes(prefix) || rows.some((r) => r.prefix === prefix && Object.values(RUNTIMES).some((x) => x.families.includes(r.family))), `${prefix} is taken`);
+});
+
+// What a runtime proposal says is checked with every runtime counted as installed, unless a test says otherwise.
+const of = (framework, files, available = () => true) => proposal({ framework, files: new Map(Object.entries(files)), names: new Set(Object.keys(files)), available });
+const OCTANE = '{"require":{"laravel/octane":"^2"}}';
+const shellWords = (line) => JSON.parse(spawnSync('sh', ['-c', `node -e 'console.log(JSON.stringify(process.argv.slice(1)))' -- ${line}`], { encoding: 'utf8' }).stdout);
+
+// A copy of the script next to fake runtime skills, so that the default availability check finds them.
+const withSkills = (t, skills = ['symfony-frankenphp-kanon', 'symfony-frankenphp-classic-kanon', 'laravel-frankenphp-classic-kanon']) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'kanon-signals-skills-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scripts = path.join(root, 'kanon-pr-audit', 'scripts');
+  cpSync(here, scripts, { recursive: true });
+  for (const skill of skills) mkdirSync(path.join(root, skill, 'references'), { recursive: true });
+  return path.join(scripts, 'runtime-signals.mjs');
+};
+const signalsWith = (script, repo, framework, ...extra) => spawnSync('node', [script, '--framework', framework, '--repo', repo, ...extra], { encoding: 'utf8' });
+
+test('runtime signals: they only propose, and say so when the repo cannot tell', () => {
+  assert.equal(of('laravel', { 'composer.json': '{"require":{"laravel/framework":"^13"}}' }), null);
+
+  const octaneOnly = of('laravel', { 'composer.json': OCTANE });
+  assert.match(octaneOnly, /Octane found \(`composer\.json`\), but no file names the server, and the config default is roadrunner; the repo cannot tell the runtime/);
+  assert.match(octaneOnly, /this run audits no runtime family/);
+
+  // A lock file lists Octane's own require-dev block: that is not the project's RoadRunner.
+  const lock = JSON.stringify({ packages: [{ name: 'laravel/octane', 'require-dev': { 'spiral/roadrunner-http': '^3', 'spiral/roadrunner-cli': '^2' } }], 'packages-dev': [] });
+  assert.match(of('laravel', { 'composer.lock': lock }), /no file names the server/);
+  assert.match(of('laravel', { 'composer.lock': lock.replace('"packages-dev":[]', '"packages-dev":[{"name":"spiral/roadrunner-http"},{"name":"spiral/roadrunner-cli"}]') }), /signals point to octane-roadrunner/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'Dockerfile.prod': 'RUN pecl install swoole\n' }), /signals point to octane-swoole \(`Dockerfile\.prod`\)/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, Dockerfile: 'RUN pecl install swoole\n' }), /signals point to octane-swoole \(`Dockerfile`\)/);
+
+  const worker = of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php @frontController {\n  worker {\n    file ./public/index.php\n  }\n}\n' });
+  assert.match(worker, /signals point to symfony-frankenphp-worker\./);
+  const classic = of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  assert.match(classic, /signals point to symfony-frankenphp-classic\. Classic is only a guess/);
+  assert.match(of('laravel', { Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to laravel-frankenphp-classic/);
+  assert.match(of('laravel', { Caddyfile: 'php_server\nworker /app/w.php\n' }), /no runtime value covers a Laravel app on a hand-written worker/);
+  assert.match(of('symfony', { 'composer.json': '{"require":{"runtime/frankenphp-symfony":"^1"}}', Caddyfile: 'php_server\n' }), /old worker setup that Symfony 8 cannot install/);
+});
+
+test('runtime signals: a file that names the server is a signal, and a conflict names its files', () => {
+  assert.match(of('laravel', { 'composer.json': OCTANE, Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to octane-frankenphp \(`Dockerfile`\)/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': "<?php\nreturn ['server' => env(\"OCTANE_SERVER\", \"swoole\")];\n" }), /signals point to octane-swoole \(`config\/octane\.php`\)/);
+  // The published config's own default says roadrunner: an untouched file is no proof, alone or next to a real signal.
+  const published = "<?php\nreturn ['server' => env('OCTANE_SERVER', 'roadrunner')];\n";
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': published }), /no file names the server/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': published, Dockerfile: 'RUN pecl install swoole\n' }), /signals point to octane-swoole \(`Dockerfile`\)/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': published, Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to octane-frankenphp \(`Dockerfile`\)/);
+  const conflict = of('laravel', { 'composer.json': OCTANE, Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env.example': 'OCTANE_SERVER=frankenphp\n' });
+  assert.match(conflict, /signals conflict \(octane-frankenphp: `\.env\.example`; octane-swoole: `Dockerfile`\)/);
+});
+
+test('runtime signals: only the root composer files count, and comments are no signal', () => {
+  // A committed vendor folder holds the packages of other projects; the worktree read skips it, so the commit read does too.
+  assert.equal(of('laravel', { 'vendor/x/composer.json': OCTANE }), null);
+  assert.equal(of('laravel', { 'packages/app/composer.json': OCTANE }), null);
+  assert.equal(of('laravel', { 'composer.json': '{}', 'vendor/x/composer.lock': JSON.stringify({ packages: [{ name: 'laravel/octane' }] }) }), null);
+  const commented = {
+    Dockerfile: '# FROM dunglas/frankenphp\n   # RUN pecl install swoole\n', Caddyfile: '# php_server\n  #worker x\n', '.env.example': '# OCTANE_SERVER=swoole\n',
+    'public/index.php': '<?php\n// frankenphp_handle_request(fn() => 1);\n# frankenphp_handle_request(fn() => 1);\n/* frankenphp_handle_request(fn() => 1); */\n * frankenphp_handle_request(fn() => 1);\n',
+  };
+  assert.equal(of('laravel', { 'composer.json': OCTANE, ...commented }).includes('signals point'), false);
+  assert.equal(of('symfony', commented), null);
+  assert.match(of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n# php_server\n', Caddyfile: 'php_server\n' }), /classic/);
+});
+
+test('runtime signals: a line over the limit is not read', () => {
+  const pad = (n) => `ENV A=${'x'.repeat(n)} dunglas/frankenphp\n`;
+  assert.match(of('symfony', { Dockerfile: pad(1900) }), /signals point to symfony-frankenphp-classic/);
+  assert.equal(of('symfony', { Dockerfile: pad(2100) }), null);
+});
+
+test('runtime signals: a commit read skips vendor/ like the worktree read, and --worktree refuses a subfolder too', (t) => {
+  const script = withSkills(t);
+  const repo = makeRepo({ 'composer.json': '{}\n', 'vendor/x/Dockerfile': 'FROM dunglas/frankenphp\n', 'vendor/x/Caddyfile': 'php_server\nworker a\n', 'node_modules/y/Dockerfile': 'FROM dunglas/frankenphp\n', 'sub/README.md': 'x\n' });
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  for (const mode of [['--head', 'HEAD'], ['--worktree']]) {
+    const found = signalsWith(script, repo, 'symfony', ...mode);
+    assert.deepEqual([found.status, found.stdout], [0, ''], mode.join(' '));
+  }
+  const sub = signalsWith(script, path.join(repo, 'sub'), 'symfony', '--worktree');
+  assert.equal(sub.status, 2);
+  assert.match(sub.stderr, /top level/);
+});
+
+test('runtime signals: FRANKENPHP_CONFIG and frankenphp_handle_request name the worker mode', () => {
+  const from = { Dockerfile: 'FROM dunglas/frankenphp\n' };
+  assert.match(of('symfony', { ...from, Dockerfile: 'FROM dunglas/frankenphp\nENV FRANKENPHP_CONFIG="worker ./public/index.php"\n' }), /signals point to symfony-frankenphp-worker/);
+  assert.match(of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\nENV FRANKENPHP_CONFIG="num_threads 4"\n' }), /signals point to symfony-frankenphp-classic/);
+  assert.match(of('symfony', { ...from, 'public/index.php': '<?php\nwhile (frankenphp_handle_request(function () {})) {}\n' }), /signals point to symfony-frankenphp-worker/);
+  assert.match(of('symfony', { ...from, 'public/index.php': '<?php\nrequire "x.php";\n' }), /symfony-frankenphp-classic/);
+  assert.match(of('symfony', { 'docker-compose.yml': 'services:\n  app:\n    environment:\n      FRANKENPHP_WORKER: "1"\n    image: dunglas/frankenphp\n' }), /symfony-frankenphp-worker/);
+});
+
+test('runtime signals: a value whose rules are not installed is not recommended', () => {
+  const files = { 'composer.json': OCTANE, Dockerfile: 'RUN pecl install swoole\n' };
+  assert.equal(of('laravel', files, () => false), null);
+  assert.equal(of('laravel', { 'composer.json': OCTANE }, () => false), null);
+  assert.equal(of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' }, () => false), null);
+  assert.match(of('laravel', { 'composer.json': OCTANE }, (v) => v === 'octane-swoole'), /Choose among octane-swoole\. /);
+});
+
+test('runtime signals: the script reads a commit and prints nothing when there is no signal', (t) => {
+  const some = makeRepo({ Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  const none = makeRepo({ 'composer.json': '{}\n' });
+  after(() => { rmSync(some, { recursive: true, force: true }); rmSync(none, { recursive: true, force: true }); });
+  const installed = withSkills(t, ['symfony-frankenphp-classic-kanon']);
+  const bare = withSkills(t, []);
+  const found = signalsWith(installed, some, 'symfony', '--head', 'HEAD');
+  assert.equal(found.status, 0, found.stderr);
+  assert.match(found.stdout, /^--note 'Runtime not declared in \.ai\/kanon\.yml\. FrankenPHP found/);
+  // The skill of the value is not installed next to the script: the script recommends no key.
+  assert.deepEqual([signalsWith(bare, some, 'symfony', '--head', 'HEAD').status, signalsWith(bare, some, 'symfony', '--head', 'HEAD').stdout], [0, '']);
+  const quiet = signalsWith(installed, none, 'laravel', '--head', 'HEAD');
+  assert.deepEqual([quiet.status, quiet.stdout], [0, '']);
+  assert.equal(signalsWith(installed, some, 'php', '--head', 'HEAD').status, 2);
+  assert.equal(signalsWith(installed, some, 'symfony').status, 2);
+  assert.equal(signalsWith(installed, some, 'symfony', '--head', 'HEAD', '--worktree').status, 2);
+});
+
+test('runtime signals: the note is one shell-quoted argument, with a file name that holds a quote and a control character', (t) => {
+  const script = withSkills(t);
+  const odd = makeRepo({ "Dockerfile.it's\u0001": 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  after(() => rmSync(odd, { recursive: true, force: true }));
+  const out = signalsWith(script, odd, 'symfony', '--head', 'HEAD');
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^--note '/);
+  assert.equal(out.stdout.trim().split('\n').length, 1);
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f]/.test(out.stdout));
+  const words = shellWords(out.stdout);
+  assert.equal(words.length, 2);
+  assert.equal(words[0], '--note');
+  assert.ok(words[1].includes('Dockerfile.it\'s\\u0001'), words[1]);
+  assert.ok(!words[1].includes('\u0001'));
+  assert.match(words[1], /signals point to symfony-frankenphp-classic/);
+});
+
+test('runtime signals: the file name is a code span, and a backtick in it cannot open markdown', (t) => {
+  const script = withSkills(t);
+  const odd = makeRepo({ 'Dockerfile.a`b[x](evil)': 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  after(() => rmSync(odd, { recursive: true, force: true }));
+  const text = shellWords(signalsWith(script, odd, 'symfony', '--head', 'HEAD').stdout)[1];
+  assert.ok(text.includes('`"Dockerfile.a\\u0060b[x](evil)"`'), text);
+  const plain = makeRepo({ Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  after(() => rmSync(plain, { recursive: true, force: true }));
+  assert.match(shellWords(signalsWith(script, plain, 'symfony', '--head', 'HEAD').stdout)[1], /\(frankenphp: `Dockerfile`\)/);
+});
+
+test('runtime signals: --worktree reads the files on disk, a subfolder is refused, and big files are not read', (t) => {
+  const script = withSkills(t);
+  const repo = makeRepo({ Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n', 'vendor/x/Dockerfile': 'FROM dunglas/frankenphp\n', 'sub/README.md': 'x\n' });
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  const tree = signalsWith(script, repo, 'symfony', '--worktree');
+  assert.equal(tree.status, 0, tree.stderr);
+  assert.match(tree.stdout, /signals point to symfony-frankenphp-classic/);
+  assert.match(tree.stdout, /frankenphp: `Dockerfile`/);
+  const sub = signalsWith(script, path.join(repo, 'sub'), 'symfony', '--head', 'HEAD');
+  assert.equal(sub.status, 2);
+  assert.match(sub.stderr, /top level/);
+
+  const big = makeRepo({ Dockerfile: `FROM dunglas/frankenphp\n${'# x\n'.repeat(140000)}`, Caddyfile: 'php_server\n' });
+  after(() => rmSync(big, { recursive: true, force: true }));
+  for (const mode of [['--head', 'HEAD'], ['--worktree']]) {
+    const found = signalsWith(script, big, 'symfony', ...mode);
+    assert.equal(found.status, 0, found.stderr);
+    assert.match(found.stdout, /frankenphp: `Caddyfile`/, mode.join(' '));
+    assert.ok(!found.stdout.includes('`Dockerfile`'), mode.join(' '));
+  }
+});
+
+test('runtime signals: a hostile file costs time in proportion to its size', () => {
+  const blanks = ' \n'.repeat(40000);
+  const spaces = ' '.repeat(80000);
+  const hostile = {
+    Caddyfile: `${blanks}x`, Dockerfile: `${spaces}\nENV FRANKENPHP_CONFIG${spaces}x\n${'FRANKENPHP_CONFIG'.repeat(4000)}\n`, 'docker-compose.yml': `${blanks}${'\t'.repeat(60000)}`,
+    '.env.example': `${blanks}OCTANE_SERVER${spaces}`, 'public/index.php': `<?php\n${blanks}frankenphp_handle_request${spaces}`, 'config/octane.php': `<?php\nenv(${spaces}'OCTANE_SERVER'${spaces},`,
+    'composer.json': `{"require":{"laravel/octane":"1"${spaces}}`,
+  };
+  for (const framework of ['laravel', 'symfony']) {
+    const started = Date.now();
+    of(framework, hostile);
+    assert.ok(Date.now() - started < 3000, `${framework} took ${Date.now() - started} ms`);
+  }
+});
+
+
 // ---- lines the auditors were not shown --------------------------------------------------------
 
 const withShown = (t, shown, over = {}) => {
@@ -1854,4 +2133,13 @@ test('a bad --shown-lines file exits 2 without its text, and no output replaces 
   }
   const same = withShown(t, { families: [] }, { out: 'same' });
   assert.deepEqual([same.status, same.kept], [2, true]);
+});
+
+test('both auditor contracts forbid writing a secret into a finding, and exempt the justification quote', () => {
+  for (const file of ['kanon/kanon-pr-audit/references/auditor-contract.md', 'kanon/kanon-codebase-audit/references/auditor-contract-codebase.md']) {
+    const text = readFileSync(path.join(repoRoot, file), 'utf8').replace(/\s+/g, ' ');
+    assert.match(text, /Never write a secret into a finding: a key, a password, a token or a connection string, from a compose file, a Dockerfile, an `\.env\.example` or any other file\./, file);
+    assert.match(text, /The `justification` quote above is exempt, unless the quoted text holds a secret\./, file);
+    assert.doesNotMatch(text, /Never write a value from a file/, file);
+  }
 });
