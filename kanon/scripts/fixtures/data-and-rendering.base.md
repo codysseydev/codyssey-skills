@@ -11,6 +11,8 @@ paths:
   - 'src/features/**/utils/**'
   - 'src/features/**/types/**'
   - 'src/features/**/*.tsx'
+  - 'src/components/**/*.tsx'
+  - 'package.json'
   - 'next.config.*'
   - 'vite.config.ts'
   - '.env.example'
@@ -368,6 +370,29 @@ implementation.
   - Why: two copies of a field value drift apart, and the form library already tracks values, errors and submit state.
   - From: D46
 
+- **DATA-072. A form field is read in render with `useWatch`, never with `watch()`.** A component or hook that needs the live value of a field calls `useWatch({ control, name })`. It does not call `watch('x')`, `watch()` or `form.watch('x')` to get a value. The subscription form `watch((values) => ...)` in an effect is allowed, and so is `getValues('x')` in an event handler. `getValues('x')` is not read in render either, wherever the form comes from. A child component that gets the form through `useFormContext()` or a `form` prop reads `errors`, `isDirty` and every other form state with `useFormState({ control })`, because `formState` never updates there. Reading `formState` in the component that calls `useForm()` works, and so does passing `errors` to a child as a prop. **MUST NOT** for these two and for a `watch` that comes through a custom hook, `useFormContext()` or a prop; **SHOULD NOT** for a `watch` taken directly from `useForm()` in the same component. A form that also resets gets DATA-073 in the same change.
+  - Condition: the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.
+  - Why: the compiler caches the result of `watch('x')`, so the component keeps the first value and never shows the new one. The compiler skips a component that calls the `watch` it took directly from `useForm()`, so that shape works only through an exemption in the compiler. The same call in a custom form hook, behind `useFormContext()` or on a form object passed as a prop is compiled and goes stale. The fault shows in `next build` and in `next dev` while `reactCompiler` is on, and not in a Vitest run that has no compiler. Checked with next 16.5.3, react 19.3.1, babel-plugin-react-compiler 1.0.0 and react-hook-form 7.94.0.
+  - Check: guard-test row DATA-072: in a file that imports `react-hook-form`, no `watch(` call (bare or on a property, comments skipped) whose first argument is not a function. The row sees only files that import `react-hook-form`, and only `watch`: a child that gets the form from a prop and never imports the library is not seen, and `getValues` and `formState.errors` in render are not checked. The lint rule `react/incompatible-library` (Oxlint, `react-hooks/incompatible-library` in ESLint) does not replace the row: it reports the two direct `watch` shapes, which still work, and none of the shapes that go stale.
+  - Source: watch (React Hook Form) https://react-hook-form.com/docs/useform/watch
+  - Source: react-hooks/incompatible-library https://react.dev/reference/eslint-plugin-react-hooks/lints/incompatible-library
+  - Source: watch with the React Compiler (react-hook-form issue 11910) https://github.com/react-hook-form/react-hook-form/issues/11910
+  - From: new
+
+- **DATA-073. Every `reset` of a form passes `keepFieldsRef: true`.** A call to the `reset` of a form object (from `useForm`, `useFormContext` or a custom hook that wraps them) passes the option inline: `reset(values, { keepFieldsRef: true })`, or `reset(undefined, { keepFieldsRef: true })` to return to the default values. The project uses `react-hook-form` 7.92.0 or later, the first release where the option holds for repeated resets. A reset with `keepValues: true` or `keepDirtyValues: true` needs no option. A form with a field array does not set `shouldUnregister`: with this option or with `values`, a reset to fewer rows submits `null` for each removed row. A form whose fields are all `Controller`s may call `reset` without it, through an allowlist entry with its reason (TYPES-027). Server data that arrives after mount goes in through the `values` option of `useForm`, not through a `reset` in an effect. **MUST.**
+  - Condition: the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.
+  - Why: a plain `reset(values)` empties the form library's list of registered fields. A component the compiler has compiled caches the result of `register('x')`, so the input is never registered again: what the user types is not sent and `required` is skipped, with no error. In the checked build a submit after `reset({ x: 'a' })` sent `{"x":"a"}` whatever was typed. `keepFieldsRef` came in 7.60.0 and fails on a second reset until 7.92.0. Moving a field from `watch` to `useWatch` (DATA-072) makes a component that was skipped by the compiler compile, so it exposes this fault in a form that resets.
+  - Check: guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true`, `keepValues: true` or `keepDirtyValues: true` in its arguments. The row sees only files that import `react-hook-form`. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.
+  - Source: reset (React Hook Form) https://react-hook-form.com/docs/useform/reset
+  - Source: repeated reset with keepFieldsRef (react-hook-form issue 14022) https://github.com/react-hook-form/react-hook-form/issues/14022
+  - Source: react-hook-form 7.92.0 https://github.com/react-hook-form/react-hook-form/releases/tag/v7.92.0
+  - From: new
+
+- **DATA-074. A new or changed form is submitted once on a production build before it ships.** A form that reads a field in render, resets, or registers its inputs is filled in, reset where it resets, and submitted once in a compiled run: `next dev` with `reactCompiler` on, or `next build` followed by `next start`. The values the request carries are read, not only the screen. A Vitest test does not replace this: the test setup runs without the React Compiler, so it passes on a form that the compiled build breaks. An audit reports nothing for this rule from code alone. **SHOULD.**
+  - Condition: the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.
+  - Why: the faults of DATA-072 and DATA-073 raise no error and write nothing to the console. The page renders and the form submits, with a stale or missing value.
+  - From: new
+
 ## API calls and configuration
 
 - **DATA-039. Browser API calls use the configured `apiClient` from `src/lib/apiClient.ts`**,
@@ -463,12 +488,7 @@ implementation.
 
 ## Loading, success and error
 
-- **DATA-049. Every async flow handles loading, success and error, and shows each.** No
-  silent failures: no empty `catch`, no swallowed rejection. A `catch` that holds only a
-  comment is allowed when the comment says why the failure is safe to ignore. A mutation
-  failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError`
-  render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for
-  rendering each state.
+- **DATA-049. Every async flow handles loading, success and error, and shows each.** No silent failures: no empty `catch`, no swallowed rejection. A `catch` around one operation that holds only a comment is allowed when the comment names the failure and says why nothing is lost, and the work is optional: never a payment, a saved change or a message to a person. "Ignore errors", "should not happen" and "not important" are not reasons (PHP-056 sets the other conditions). A mutation failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError` render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for rendering each state.
   - Why: an empty `catch` hides the failure from everyone, and a failed fetch with no data shows the skeleton forever when the error is not decided first.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - From: D31

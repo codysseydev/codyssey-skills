@@ -1234,7 +1234,7 @@ const refFile = (name) => {
 };
 const factsOf = (text) => ({
   cache: /\bcacheComponents\s*:\s*true\b/.test(text),
-  compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(text),
+  compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(text) && !/\bcompilationMode\s*:\s*['"]annotation['"]/.test(text),
 });
 
 // The detection table of the old nextjs-kanon-audit SKILL.md, step 2.
@@ -1436,7 +1436,7 @@ test('nextjs routing: old and new procedures give the same applicable rule files
   assert.deepEqual(committed.fresh.notApplied, ['syntax-highlighting', 'heroicons', 'cmdk', 'mutation-testing', 'cloudflare']);
   assert.deepEqual(dirty.fresh.applied.slice(-1), ['cloudflare (wrangler.jsonc)']);
   assert.deepEqual(committed.fresh.facts, { cache: true, compiler: false });
-  assert.deepEqual(committed.fresh.notAppliedIds, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'STRUCT-029']);
+  assert.deepEqual(committed.fresh.notAppliedIds, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'DATA-072', 'DATA-073', 'DATA-074', 'STRUCT-029']);
   assert.deepEqual(committed.fresh.changed, [
     'README.md', 'app/layout.tsx', 'app/page.tsx', 'docs/guide.md', 'package.json', 'pnpm-lock.yaml', 'src/features/billing/hooks/useBilling.ts', 'src/lib/util.ts',
   ]);
