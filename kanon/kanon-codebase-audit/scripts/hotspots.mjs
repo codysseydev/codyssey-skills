@@ -310,6 +310,23 @@ function routesTable(routes, framework) {
   return table;
 }
 
+// An entry of the routes file is a list of globs, used only when a rule of the family has no detect data, or an object
+// `{ "always": true, "paths": [...], "signals": [...] }`, which routes next to the detect data of the rules: a file goes
+// to the family when a glob matches its path or its text holds a signal. `paths` and `signals` are optional.
+function compileAlways(table, families) {
+  const always = new Map();
+  for (const [family, entry] of Object.entries(table)) {
+    if (!families.has(family) || Array.isArray(entry)) continue;
+    const { always: flag, paths = [], signals = [], ...rest } = entry ?? {};
+    const texts = (list) => Array.isArray(list) && list.every((item) => typeof item === 'string' && item !== '');
+    if (flag !== true || Object.keys(rest).length > 0 || !texts(paths) || !texts(signals) || paths.length + signals.length === 0) {
+      throw new InputError(`the routes file entry of "${family}" must be a list of globs or { "always": true, "paths": [...], "signals": [...] }`);
+    }
+    always.set(family, { globs: paths.map(globToRegExp), needles: signals });
+  }
+  return always;
+}
+
 // appFolder is set only on Next.js, where the globs also follow `src/app/` when the app keeps its App Router folder there.
 function compileFallbacks(routes, framework, noDetect, families, appFolder = null) {
   const table = routesTable(routes, framework);
@@ -396,7 +413,7 @@ export function detectNextjs(all, blobs) {
   return { stack, detections, families };
 }
 
-function routeFile(file, text, rules, fallbacks, anchored = false) {
+function routeFile(file, text, rules, fallbacks, anchored = false, always = new Map()) {
   const reasons = new Map();
   const hits = {};
   const add = (family, reason) => {
@@ -415,14 +432,23 @@ function routeFile(file, text, rules, fallbacks, anchored = false) {
   for (const [family, globs] of fallbacks) {
     if (globs.some((re) => (anchored ? re.test(file) : matchesGlob(re, file)))) add(family, 'family fallback');
   }
+  for (const [family, { globs, needles }] of always) {
+    if (globs.some((re) => matchesGlob(re, file))) add(family, ALWAYS_PATH);
+    else if (needles.some((needle) => text.includes(needle))) add(family, ALWAYS_SIGNAL);
+  }
   const families = [...reasons.keys()].sort().map((family) => ({ family, reasons: reasons.get(family).sort() }));
   return { families, hits: Object.fromEntries(Object.keys(hits).sort().map((id) => [id, hits[id]])) };
 }
+
+const ALWAYS_PATH = 'family path';
+const ALWAYS_SIGNAL = 'family signal';
+const byFamilyRoute = (families) => families.some(({ reasons }) => reasons.includes(ALWAYS_PATH) || reasons.includes(ALWAYS_SIGNAL));
 
 function decide(isHotspot, families, hits) {
   if (isHotspot && families.length > 0) return { decision: 'deep' };
   if (!isHotspot && Object.keys(hits).length > 0) return { decision: 'pre-filtered' };
   if (isHotspot) return { decision: 'none', reason: 'hotspot with no route: no rule detect and no family fallback matched' };
+  if (byFamilyRoute(families)) return { decision: 'none', reason: 'not a hotspot and only a family route matched' };
   if (families.length > 0) return { decision: 'none', reason: 'not a hotspot and only a family fallback matched' };
   return { decision: 'none', reason: 'not a hotspot and no rule detect matched' };
 }
@@ -490,7 +516,8 @@ export function plan(args) {
   const runtimeFamilies = runtime === null ? [] : RUNTIMES[runtime].families;
   const compile = (families) => {
     const compiled = compileRules(detect, families);
-    return { ...compiled, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families, appRouter?.folder) };
+    const always = nextjs ? new Map() : compileAlways(routesTable(routes, args.framework), families);
+    return { ...compiled, always, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families, appRouter?.folder) };
   };
   let compiled = nextjs ? null : compile(new Set([...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies]));
 
@@ -509,7 +536,7 @@ export function plan(args) {
   const blobs = readBlobs(repo, [...new Set([...candidates, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
-  const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
+  const { rules, unmatchable, noDetect, dead, fallbacks, always } = compiled;
   // The key adds server and container files to the scope. Such a file is ranked only when a family of the declared
   // runtime routes it: a file no family reads would take a place from a PHP file that one does.
   const routedByRuntime = (f) => routeFile(f.path, blobs.get(f.sha).toString('utf8'), rules, fallbacks, nextjs).families.some(({ family }) => runtimeFamilies.includes(family));
@@ -530,7 +557,7 @@ export function plan(args) {
   const files = [];
   const deep = {};
   for (const { path: file, sha } of tree) {
-    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks, nextjs);
+    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks, nextjs, always);
     const isHotspot = hotspots.has(file);
     const verdict = decide(isHotspot, families, hits);
     files.push({ path: file, commits: counts.get(file) ?? 0, hotspot: isHotspot, ...verdict, families, hits });
@@ -553,6 +580,7 @@ export function plan(args) {
     ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections, app_router: appRouter } } : {}),
     unmatchable,
     dead_detect: dead,
+    ...(always.size === 0 ? {} : { always_families: [...always.keys()].sort() }),
     fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
     families: Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]])),
     files: files.map(({ path: p, commits, hotspot, decision, families, hits, reason }) => ({
@@ -640,6 +668,9 @@ export function renderCoverage(coverage) {
   }
   if (dead.length > 0) out.push(`- Detect unmatchable, family routed by fallback: ${dead.join(', ')}.`);
 
+  const always = coverage.always_families ?? [];
+  if (always.length > 0) out.push('', '### Family routes', '', `A file also goes to these families when its path or its text matches their entry in family-routes.json, shown below as "${ALWAYS_PATH}" or "${ALWAYS_SIGNAL}", even when no rule detect matches: ${always.join(', ')}.`);
+
   const deep = files.filter((f) => f.decision === 'deep');
   out.push('', `### Deep read (${deep.length})`, '');
   if (deep.length === 0) out.push('None.');
@@ -661,7 +692,7 @@ export function renderCoverage(coverage) {
   for (const f of hotUnread) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
   const cold = unread.filter((f) => !f.hotspot);
   const onlyFallback = cold.filter((f) => f.families.length > 0).length;
-  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`, '');
+  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback${always.length > 0 ? ' or a family route' : ''}, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`, '');
   for (const f of cold) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
 
   const odd = [...files, ...(generated ?? [])].filter((f) => unusualName(f.path));

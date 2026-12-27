@@ -108,7 +108,7 @@ const DETECT = {
   generated: 'test',
   rules: [
     { id: 'ORCH-001', family: 'orchestration-di', keyword: 'MUST' },
-    { id: 'SYM-001', family: 'symfony', keyword: 'MUST' },
+    { id: 'SYM-001', family: 'symfony-di', keyword: 'MUST' },
     { id: 'CORE-001', family: 'php-core', keyword: 'MUST NOT', signals: ['app()'] },
     { id: 'HTTP-001', family: 'http-api', keyword: 'MUST', paths: ['routes/**', '{module}-routes.php'] },
     {
@@ -122,7 +122,7 @@ const DETECT = {
 };
 const ROUTES = {
   laravel: { 'orchestration-di': ['**/*Controller.php', '**/*Job.php'], 'php-core': ['**/*.php'] },
-  symfony: { symfony: ['**/*Controller.php'], 'php-core': ['**/*.php'], reliability: [] },
+  symfony: { 'symfony-di': ['**/*Controller.php'], 'php-core': ['**/*.php'], reliability: [] },
 };
 
 const writeJson = (name, value) => {
@@ -334,7 +334,7 @@ test('framework limits the families: symfony ignores laravel-only rules', () => 
   const allowed = new Set(FRAMEWORK_FAMILIES.symfony);
   for (const family of Object.keys(coverage.families)) assert.ok(allowed.has(family), family);
   assert.equal(entry(coverage, 'app/Http/HomeController.php').decision, 'deep');
-  assert.deepEqual(entry(coverage, 'app/Http/HomeController.php').families, [{ family: 'symfony', reasons: ['family fallback'] }]);
+  assert.deepEqual(entry(coverage, 'app/Http/HomeController.php').families, [{ family: 'symfony-di', reasons: ['family fallback'] }]);
   assert.equal(entry(coverage, 'routes/web.php').decision, 'none');
   assert.equal(entry(coverage, 'app/Services/Billing.php').decision, 'deep');
   assert.equal(coverage.unmatchable.signals.length, 0);
@@ -622,11 +622,11 @@ test('ci routing: on Symfony composer.json and the workflow reach the SYM-006 an
   for (const file of CI_FILES) {
     const e = entry(coverage, file);
     assert.equal(e.decision, 'deep', file);
-    const symfony = e.families.find((f) => f.family === 'symfony');
+    const symfony = e.families.find((f) => f.family === 'symfony-di');
     const core = e.families.find((f) => f.family === 'php-core');
     assert.ok(symfony?.reasons.includes('detect paths SYM-006'), file);
     assert.ok(core?.reasons.includes('detect paths PHP-078'), file);
-    assert.ok(coverage.families.symfony.includes(file), file);
+    assert.ok(coverage.families['symfony-di'].includes(file), file);
     assert.ok(coverage.families['php-core'].includes(file), file);
   }
 });
@@ -637,10 +637,10 @@ test('ci routing: on Laravel composer.json and the workflow reach the PHP-078 au
     const e = entry(coverage, file);
     assert.equal(e.decision, 'deep', file);
     assert.ok(e.families.find((f) => f.family === 'php-core')?.reasons.includes('detect paths PHP-078'), file);
-    assert.ok(!e.families.some((f) => f.family === 'symfony'), file);
+    assert.ok(!e.families.some((f) => f.family.startsWith('symfony')), file);
     assert.ok(coverage.families['php-core'].includes(file), file);
   }
-  assert.ok(!('symfony' in coverage.families));
+  assert.ok(!Object.keys(coverage.families).some((family) => family.startsWith('symfony')));
 });
 
 test('ci routing: a workflow file gets no SYM-034 hit, a #[Route] controller still does', () => {
@@ -653,7 +653,7 @@ test('ci routing: a workflow file gets no SYM-034 hit, a #[Route] controller sti
   assert.ok(!('SYM-034' in entry(coverage, 'composer.json').hits));
   const controller = entry(coverage, 'src/Orders/CreateOrderController.php');
   assert.ok(controller.hits['SYM-034'] >= 1);
-  assert.ok(controller.families.find((f) => f.family === 'symfony')?.reasons.includes('detect signal SYM-034'));
+  assert.ok(controller.families.find((f) => f.family === 'symfony-controllers')?.reasons.includes('detect signal SYM-034'));
 });
 
 // ---- bad input ---------------------------------------------------------------------------
@@ -1297,10 +1297,10 @@ test('app router: a laravel, symfony or php plan has no app router facts and rou
   commit(dir, { 'src/app/A.php': php('class A {}'), 'src/Other.php': php('class Other {}') }, '2025-01-01T12:00:00Z');
   const routes = writeJson('routes-app.json', {
     laravel: { 'orchestration-di': ['app/**'], 'php-core': ['**/*.php'] },
-    symfony: { symfony: ['app/**'], 'php-core': ['**/*.php'], reliability: [] },
+    symfony: { 'symfony-di': ['app/**'], 'php-core': ['**/*.php'], reliability: [] },
     php: { 'php-core': ['**/*.php'], reliability: ['app/**'] },
   });
-  for (const [framework, family] of [['laravel', 'orchestration-di'], ['symfony', 'symfony'], ['php', null]]) {
+  for (const [framework, family] of [['laravel', 'orchestration-di'], ['symfony', 'symfony-di'], ['php', null]]) {
     const { coverage } = plan(dir, ['--top-percent', '100'], { framework, routes });
     assert.equal('nextjs' in coverage, false, framework);
     if (family !== null) assert.deepEqual(coverage.families[family], ['src/app/A.php'], framework);
@@ -1308,6 +1308,90 @@ test('app router: a laravel, symfony or php plan has no app router facts and rou
   commit(dir, { 'app/B.php': php('class B {}') }, '2025-02-01T12:00:00Z');
   const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'laravel', routes });
   assert.deepEqual(coverage.families['orchestration-di'], ['app/B.php', 'src/app/A.php']);
+});
+
+// ---- family routes that always count (#257) --------------------------------------------------
+const alwaysPlan = (entry_, files, detect) => {
+  const dir = initRepo();
+  commit(dir, files, '2025-01-01T12:00:00Z');
+  const routes = writeJson('routes-always.json', { symfony: { 'symfony-di': entry_, 'php-core': ['**/*.php'] } });
+  return { ...plan(dir, ['--top-percent', '100'], { framework: 'symfony', routes, ...(detect ? { detect } : {}) }), routes, dir };
+};
+const DI_WITH_DETECT = () => writeJson('detect-di.json', { generated: 'test', rules: [{ id: 'SYM-001', family: 'symfony-di', keyword: 'MUST', signals: ['app()'] }] });
+
+test('family routes: a list of globs is inert once every rule of the family has detect data, an always entry counts', () => {
+  const files = { 'src/OrderVoter.php': php('class OrderVoter {}'), 'src/Plain.php': php('class Plain { public $x = "needle"; }'), 'src/Other.php': php('class Other {}') };
+  const list = alwaysPlan(['**/*Voter.php'], files, DI_WITH_DETECT()).coverage;
+  assert.ok(!('symfony-di' in list.families));
+  assert.ok(!('always_families' in list), 'a plan without such an entry is unchanged');
+
+  const { coverage, out } = alwaysPlan({ always: true, paths: ['**/*Voter.php'], signals: ['needle'] }, files, DI_WITH_DETECT());
+  assert.deepEqual([...coverage.families['symfony-di']].sort(), ['src/OrderVoter.php', 'src/Plain.php']);
+  assert.deepEqual(entry(coverage, 'src/OrderVoter.php').families.find((f) => f.family === 'symfony-di').reasons, ['family path']);
+  assert.deepEqual(entry(coverage, 'src/Plain.php').families.find((f) => f.family === 'symfony-di').reasons, ['family signal']);
+  assert.deepEqual(coverage.always_families, ['symfony-di']);
+  assert.ok(!('symfony-di' in coverage.fallback_families));
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  assert.match(readFileSync(md, 'utf8'), /### Family routes/);
+});
+
+test('family routes: a malformed always entry exits 2 and names the family', () => {
+  for (const bad of [{ always: false, paths: ['**'] }, { paths: ['**'] }, { always: true }, { always: true, paths: '**' }, { always: true, signals: [''] }, { always: true, paths: ['**'], path: ['x'] }, null]) {
+    const dir = initRepo();
+    commit(dir, { 'src/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
+    const routes = writeJson('routes-bad.json', { symfony: { 'symfony-di': bad } });
+    const result = cli(['plan', '--repo', dir, '--framework', 'symfony', '--detect', DI_WITH_DETECT(), '--routes', routes, '--out', path.join(fresh('out'), 'c.json')]);
+    assert.equal(result.status, 2, `${JSON.stringify(bad)} ${result.stderr}`);
+    assert.match(result.stderr, /symfony-di/);
+  }
+});
+
+const MAPPED = 'use Doctrine\\ORM\\Mapping as ORM;\n\n#[ORM\\Entity]\n';
+// file, content, the Symfony auditors that must get it
+const SYMFONY_TREE = [
+  ['src/Controller/OrderController.php', "namespace App\\Controller;\n\nfinal class OrderController extends AbstractController {}", ['controllers', 'http-api', 'authorization', 'isolation']],
+  ['src/Entity/Order.php', `namespace App\\Entity;\n\n${MAPPED}class Order {}`, ['domain', 'persistence', 'messenger', 'isolation']],
+  ['src/Repository/OrderRepository.php', 'namespace App\\Repository;\n\nclass OrderRepository {}', ['persistence', 'performance', 'isolation']],
+  ['src/MessageHandler/CancelOrderHandler.php', 'namespace App\\MessageHandler;\n\n#[AsMessageHandler]\nfinal class CancelOrderHandler {}', ['messenger', 'domain', 'authorization', 'console', 'isolation']],
+  ['src/Command/ExpireOrders.php', "namespace App\\Command;\n\n#[AsCommand(name: 'app:expire')]\nfinal class ExpireOrders {}", ['console', 'messenger', 'isolation']],
+  ['src/Security/Voter/OrderVoter.php', 'namespace App\\Security\\Voter;\n\nfinal class OrderVoter extends Voter {}', ['authorization', 'isolation']],
+  ['src/ValueObject/Money.php', 'namespace App\\ValueObject;\n\nfinal class Money {}', ['domain', 'isolation']],
+  ['config/services.yaml', 'services: {}\n', ['di', 'integrations', 'isolation']],
+  ['config/packages/messenger.yaml', 'framework: {}\n', ['di', 'messenger', 'console']],
+  ['config/packages/security.yaml', 'security: {}\n', ['di', 'authorization', 'http-api']],
+  ['config/packages/doctrine.yaml', 'doctrine: {}\n', ['di', 'persistence']],
+  ['config/routes.yaml', 'controllers: {}\n', ['controllers', 'http-api']],
+  ['migrations/Version1.php', 'namespace DoctrineMigrations;\n\nfinal class Version1 {}', ['persistence', 'isolation']],
+  ['tests/Unit/MoneyTest.php', 'namespace App\\Tests\\Unit;\n\nfinal class MoneyTest {}', ['testing', 'isolation']],
+  // One folder per feature: the file name or the text has to tell the family.
+  ['src/Billing/PayInvoice/PayInvoiceController.php', "namespace Billing\\PayInvoice;\n\n#[Route('/api/x')]\nfinal class PayInvoiceController {}", ['controllers', 'http-api', 'authorization', 'isolation']],
+  ['src/Billing/PayInvoice/PayInvoiceCommandHandler.php', 'namespace Billing\\PayInvoice;\n\nfinal class PayInvoiceCommandHandler {}', ['messenger', 'domain', 'authorization', 'console', 'isolation']],
+  ['src/Billing/ShowInvoice/ShowInvoiceQueryHandler.php', 'namespace Billing\\ShowInvoice;\n\nfinal class ShowInvoiceQueryHandler {}', ['messenger', 'di', 'performance', 'isolation']],
+  ['src/Billing/Invoice.php', `namespace Billing;\n\n${MAPPED}class Invoice {}`, ['domain', 'persistence', 'isolation']],
+  ['src/Billing/InvoiceVoter.php', 'namespace Billing;\n\nfinal class InvoiceVoter {}', ['authorization', 'isolation']],
+  ['src/Billing/InvoiceAccess.php', 'namespace Billing;\n\nfinal class InvoiceAccess extends Voter {}', ['authorization', 'isolation']],
+  ['src/Billing/DoctrineInvoices.php', 'namespace Billing;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal class DoctrineInvoices {}', ['persistence', 'isolation']],
+  ['src/Billing/StripePayments.php', 'namespace Billing;\n\nfinal class StripePayments { public function __construct(private StripeClient $stripe) {} }', ['integrations', 'isolation']],
+  ['src/Billing/ExpireInvoices.php', "namespace Billing;\n\n#[AsCommand(name: 'x')]\nfinal class ExpireInvoices {}", ['console', 'isolation']],
+  ['src/Billing/Clocked.php', 'namespace Billing;\n\nfinal class Clocked { public function late(int $due): bool { return $due < time(); } }', ['di', 'isolation']],
+  ['src/Billing/billing-routes.php', 'return [];', ['controllers', 'http-api', 'isolation']],
+  ['src/Billing/Tests/InvoiceTest.php', 'namespace Billing\\Tests;\n\nfinal class InvoiceTest {}', ['testing', 'isolation']],
+];
+
+test('symfony topic families (#257): each kind of file reaches the auditors of its topics, in type folders and in feature folders', () => {
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(SYMFONY_TREE.map(([file, text]) => [file, file.endsWith('.php') ? php(text) : text])), '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const missing = SYMFONY_TREE.flatMap(([file, , topics]) => {
+    const found = entry(coverage, file).families.map((f) => f.family);
+    return topics.filter((topic) => !found.includes(`symfony-${topic}`)).map((topic) => `${file}: ${topic}`);
+  });
+  assert.deepEqual(missing, []);
+  const topics = FRAMEWORK_FAMILIES.symfony.filter((family) => family.startsWith('symfony-'));
+  assert.deepEqual(topics.filter((family) => !(family in coverage.families)), [], 'every topic family gets a file');
+  assert.deepEqual(coverage.files.filter((f) => !f.families.some(({ family }) => family.startsWith('symfony-'))).map((f) => f.path), []);
+  assert.deepEqual(coverage.always_families, [...topics].sort());
 });
 
 // ---- the real data -----------------------------------------------------------------------
@@ -1326,7 +1410,7 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
   // Node is audited by kanon-pr-audit only, so it has no routes table.
   for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES).filter(([name]) => name !== 'node')) {
     assert.deepEqual(Object.keys(routes[framework]).sort(), [...families].sort(), framework);
-    for (const globs of Object.values(routes[framework])) for (const glob of globs) globToRegExp(glob);
+    for (const entry of Object.values(routes[framework])) for (const glob of Array.isArray(entry) ? entry : entry.paths ?? []) globToRegExp(glob);
   }
   const out = plan(main, [], { detect: realDetect, routes: realRoutes });
   assert.equal(out.coverage.dirty, false);
@@ -1351,22 +1435,22 @@ test('symfony detect (#411): SYM-108 routes test files by path, SYM-100 by frame
     'src/Billing/CreateInvoiceHandler.php': php('#[AsMessageHandler]\nfinal class CreateInvoiceHandler { public function __invoke(CreateInvoice $c): void {} }'),
   }, '2025-01-01T12:00:00Z');
   const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
-  const reasons = (file) => entry(coverage, file).families.find((f) => f.family === 'symfony')?.reasons ?? [];
+  const reasons = (file, family) => entry(coverage, file).families.find((f) => f.family === family)?.reasons ?? [];
   const allReasons = (file) => entry(coverage, file).families.flatMap((f) => f.reasons);
 
-  assert.ok(reasons('tests/Unit/InvoiceTotalTest.php').includes('detect paths SYM-108'), JSON.stringify(entry(coverage, 'tests/Unit/InvoiceTotalTest.php')));
+  assert.ok(reasons('tests/Unit/InvoiceTotalTest.php', 'symfony-testing').includes('detect paths SYM-108'), JSON.stringify(entry(coverage, 'tests/Unit/InvoiceTotalTest.php')));
 
   const ledger = entry(coverage, 'src/Billing/Ledger.php');
   assert.equal(ledger.hits?.['SYM-108'], undefined);
   assert.ok(!allReasons('src/Billing/Ledger.php').some((r) => r.includes('SYM-108')));
 
-  assert.ok(reasons('src/Controller/HomeController.php').includes('detect signal SYM-100'), JSON.stringify(entry(coverage, 'src/Controller/HomeController.php')));
+  assert.ok(reasons('src/Controller/HomeController.php', 'symfony-isolation').includes('detect signal SYM-100'), JSON.stringify(entry(coverage, 'src/Controller/HomeController.php')));
 
   const totals = entry(coverage, 'src/Billing/InvoiceTotals.php');
   assert.equal(totals.hits?.['SYM-017'], undefined);
   assert.ok(!allReasons('src/Billing/InvoiceTotals.php').some((r) => r.includes('SYM-017')));
 
-  const handler = reasons('src/Billing/CreateInvoiceHandler.php');
+  const handler = reasons('src/Billing/CreateInvoiceHandler.php', 'symfony-messenger');
   assert.ok(handler.includes('detect paths SYM-017'), JSON.stringify(handler));
   assert.ok(handler.includes('detect signal SYM-017'), JSON.stringify(handler));
 
