@@ -1041,7 +1041,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review a payout or send loop with no per-record done marker or unique key, and a test that kills the run midway and starts it again. Whether the run stops or goes on at a failing record is not part of this rule: both pass when a second run does only what was not yet done.",
+              "coverage": "Review a payout or send loop with no per-record done marker or unique key, and a test that kills the run midway and starts it again. An idempotency key that belongs to the record and that the provider honours counts as once per record; a key made new for each run or attempt does not. Whether the run stops or goes on at a failing record is not part of this rule: both pass when a second run does only what was not yet done.",
               "status": "draft"
             }
           ],

@@ -884,7 +884,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "Audit and history records **MUST NOT** be written inline in handlers or entity methods; a state change **MUST** dispatch a domain event and a dedicated `final readonly` (PHP 8.2+) listener on `event.bus` **MUST** record it. One exception: a history row that the application itself reads back to decide something (a status history that a later step checks, ledger entries that a balance is counted from) is state, not an audit record or a side effect. It has to be written in the same `command.bus` transaction as the change, so a crash keeps both or neither. The exception needs code of the application that reads these rows and decides something from them; a screen, a report or an export that shows them to people does not count.",
+          "rule": "Audit and history records **MUST NOT** be written inline in handlers or entity methods; a state change **MUST** dispatch a domain event and a dedicated `final readonly` (PHP 8.2+) listener on `event.bus` **MUST** record it. One exception: a history row that the application itself reads back to decide something (a status history that a later step checks, ledger entries that a balance is counted from) is state, not an audit record or a side effect. It has to be written in the same `command.bus` transaction as the change, so a crash keeps both or neither. The exception needs code of the application that reads these rows to decide a later business change; reading them to show, report, export, prune or archive them does not count.",
           "applies_to": [
             "Message handlers",
             "Entities",
