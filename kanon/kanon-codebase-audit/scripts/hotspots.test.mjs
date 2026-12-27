@@ -1003,6 +1003,7 @@ test('nextjs: stack facts come from next.config.* at HEAD and decide the "Not ap
     [{ 'next.config.ts': 'export default { reactCompiler: false };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
     [{ 'next.config.ts': 'export default { reactCompiler: { compilationMode: "annotation" } };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
     [{ 'next.config.ts': "export default { reactCompiler: { compilationMode: 'infer' } };\n" }, { cache_components: false, react_compiler: true }, []],
+    [{ 'next.config.ts': "export default { reactCompiler: true }; // compilationMode: 'annotation' was tried\n" }, { cache_components: false, react_compiler: true }, []],
   ];
   for (const [overrides, facts, ids] of cases) {
     const { coverage } = nextPlan(nextRepo(overrides));

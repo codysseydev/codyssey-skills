@@ -1234,7 +1234,7 @@ const refFile = (name) => {
 };
 const factsOf = (text) => ({
   cache: /\bcacheComponents\s*:\s*true\b/.test(text),
-  compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(text),
+  compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(text) && !/\bcompilationMode\s*:\s*['"]annotation['"]/.test(text),
 });
 
 // The detection table of the old nextjs-kanon-audit SKILL.md, step 2.
