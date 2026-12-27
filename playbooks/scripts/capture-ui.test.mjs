@@ -22,6 +22,9 @@ after(() => {
   for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
 });
 
+// No background git maintenance in the test repositories, see tests/gitconfig.
+process.env.GIT_CONFIG_GLOBAL = fileURLToPath(new URL('../../tests/gitconfig', import.meta.url));
+
 const T0 = Date.parse('2026-01-01T12:00:00Z');
 const SHA = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0';
 

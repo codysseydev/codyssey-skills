@@ -1,0 +1,10 @@
+# The global git config of every test that creates a git repository (GIT_CONFIG_GLOBAL points here).
+#
+# git commit, merge, fetch and push otherwise start `git maintenance run --auto --detach`, which goes on
+# after the command has returned. Its repack removes an object folder while the next `git commit` writes
+# to it, and it creates files in a repository that the test is already deleting.
+#
+# It has to be a config file: git drops the GIT_CONFIG_COUNT variables and `-c` options for the receiving
+# side of a push to a local path, so maintenance would still start there.
+[maintenance]
+	auto = false

@@ -17,6 +17,9 @@ const makeTmp = (prefix) => {
 after(() => {
   for (const dir of madeFolders) rmSync(dir, { recursive: true, force: true });
 });
+
+// No background git maintenance in the test repositories, see tests/gitconfig.
+process.env.GIT_CONFIG_GLOBAL = fileURLToPath(new URL('../../tests/gitconfig', import.meta.url));
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'test-first.mjs');
 const CMD = 'sh tests/check.sh';
 

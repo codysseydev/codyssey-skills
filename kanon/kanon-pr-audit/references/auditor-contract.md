@@ -28,10 +28,21 @@ Rules of engagement:
   the rule file (for example `HTTP-001`). A violation of a nested item cites its
   parent's ID. A finding with no catalog ID is dropped.
 - `line` is a line of the head version of the file (the working tree when uncommitted
-  changes are in scope). Use `git diff <base>...<head> -- '<file>'` to see which lines
-  changed; the orchestrator gives you the shas.
+  changes are in scope). Use
+  `git --no-pager --literal-pathspecs -c core.fsmonitor=false diff --no-ext-diff
+  --no-textconv --submodule=short --ignore-submodules=dirty --text
+  <base>...<head> -- '<file>'` to see which lines changed; the orchestrator gives you
+  the shas. The options keep git from running programs that the repository
+  configures, take the file name as it is written, and show the lines of a file that
+  git would only call binary. Leave out `--text` only for a file whose extension says
+  that it is an image, a font, an archive, audio or video.
+- Run git only from the repository root: a folder of the change can itself hold git
+  files with settings that start programs.
 - Put every path you write into a shell command in single quotes, and write a single
   quote inside it as `'\''`. The change under review chooses its file names.
+- Never read a file through a symbolic link: not a link, and nothing below a linked
+  folder. Its target can be outside the repository. `git diff` shows a link as a
+  file of mode 120000 whose one line is the path it points to.
 - If you cannot point to the exact rule and the exact line, do not report it.
 - Do NOT drop a real violation because it is low-severity or "only structural";
   those are the point of this review.

@@ -11,9 +11,11 @@ import {
   FRAMEWORK_FAMILIES,
   SCHEMA_PATH,
   buildFindings,
+  checkRepo,
   loadedFamilies,
   locationSpan,
   main,
+  makeLineReader,
   moduleOf,
   nameSpan,
   proseText,
@@ -40,6 +42,8 @@ const nextRefDirs = [nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRef
 const plainPhp = path.join(here, 'fixtures', 'plain-php');
 const fixture = (name) => readFileSync(path.join(fixtures, name), 'utf8');
 const schema = () => JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
+// No background git maintenance in the test repositories, see tests/gitconfig.
+process.env.GIT_CONFIG_GLOBAL = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
 
 // A git repo holding every file the tests cite, each with 40 non-blank lines. Tags h and def456 name its commit, so
 // the fake --head values the tests pass resolve. Removed when the run ends.
@@ -1695,4 +1699,25 @@ test('cited line: a file whose first directory name starts with two dots is insi
   assert.deepEqual(git.result.dropped, []);
   const worktree = lineRun(t, { files, cited: [['..dots/a.php', 3]], extra: ['--worktree'] });
   assert.deepEqual(worktree.result.findings.map((f) => f.file), ['..dots/a.php']);
+});
+
+test('the line reader reads the commit that was asked for: no replacement object, no GIT_DIR of the caller', () => {
+  const repo = makeRepo({ 'a.ts': 'real\n' });
+  const other = makeRepo({ 'a.ts': 'other\n' });
+  const head = gitIn(repo, ['rev-parse', 'HEAD']);
+  writeFileSync(path.join(repo, 'a.ts'), '\n');
+  gitIn(repo, ['commit', '-q', '-a', '-m', 'later']);
+  gitIn(repo, ['replace', head, 'HEAD']);
+  const before = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(other, '.git');
+  try {
+    checkRepo({ repo, head });
+    const read = makeLineReader({ repo, head });
+    assert.deepEqual(read('a.ts'), { lines: ['real'] });
+    assert.deepEqual(read('a\0.ts'), { reason: `cited file is not at ${head}` });
+  } finally {
+    if (before === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = before;
+    for (const dir of [repo, other]) rmSync(dir, { recursive: true, force: true });
+  }
 });
