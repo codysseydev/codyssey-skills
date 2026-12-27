@@ -108,7 +108,7 @@ The packages below are add-ons. An add-on's rules load only when its package is 
 | Reka UI | `reka-ui` | no rule file yet |
 | Nuxt UI | `@nuxt/ui` | no rule file yet |
 | shadcn-vue | `shadcn-vue` | no rule file yet |
-| Tailwind CSS | `tailwindcss` | no rule file yet |
+| Tailwind CSS | `tailwindcss` | the conditional rules in `vue-ui.md` |
 | Nuxt Image | `@nuxt/image` | no rule file yet |
 | Nuxt Content | `@nuxt/content` | no rule file yet |
 | Mock Service Worker | `msw` | no rule file yet |
@@ -154,6 +154,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | A redirect target, the auth session, a route guard that gates content, response headers, third-party scripts, consent | `references/vue-access.md` |
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
+| Styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata | `references/vue-ui.md` |
 | The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |
@@ -226,7 +227,7 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 ## Status
 
 - The rule files are generated from the catalog and hold only their scope and section
-  headings today. #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
+  headings today. #384 and #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
   entries as `candidate`. A rule shows in its file once its entry is `active`.
 - `kanon-pr-audit` does not know Vue or Nuxt yet, so it does not read this skill. In a
   repo with no root `composer.json` and no `next` it stops and audits nothing. #399 adds
