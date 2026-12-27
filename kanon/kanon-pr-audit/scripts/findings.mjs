@@ -47,6 +47,20 @@ export const FRAMEWORK_FAMILIES = {
   ],
 };
 
+// The runtime axis. A runtime is declared by the `runtime` key of .ai/kanon.yml and never guessed: a repo with no key
+// audits no runtime family. Each runtime belongs to one framework and has one family of the `php-runtime` scope, named
+// like the runtime. The families are not in FRAMEWORK_FAMILIES: they join a run only through the key. The reference
+// file of each family is written by its own skill (kanon/<skill>/references/<family>.md); the skill is named in `skill`.
+export const RUNTIMES = {
+  'octane-swoole': { framework: 'laravel', families: ['octane-swoole'], skill: 'laravel-octane-swoole-kanon' },
+  'octane-roadrunner': { framework: 'laravel', families: ['octane-roadrunner'], skill: 'laravel-octane-roadrunner-kanon' },
+  'octane-frankenphp': { framework: 'laravel', families: ['octane-frankenphp'], skill: 'laravel-octane-frankenphp-kanon' },
+  'symfony-frankenphp-worker': { framework: 'symfony', families: ['symfony-frankenphp-worker'], skill: 'symfony-frankenphp-kanon' },
+  'laravel-frankenphp-classic': { framework: 'laravel', families: ['laravel-frankenphp-classic'], skill: 'laravel-frankenphp-classic-kanon' },
+  'symfony-frankenphp-classic': { framework: 'symfony', families: ['symfony-frankenphp-classic'], skill: 'symfony-frankenphp-classic-kanon' },
+};
+const RUNTIME_FAMILY_NAMES = new Set(Object.values(RUNTIMES).flatMap((r) => r.families));
+
 // What each framework's --references folders are, for the message that names a missing family.
 const REFERENCE_HINT = {
   laravel: 'core-kanon and php-kanon always, plus laravel-kanon for Laravel',
@@ -263,10 +277,10 @@ function scalar(raw, n) {
   return text;
 }
 
-// Returns { mode: string | null, ai_policy: 'required' | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
+// Returns { mode: string | null, ai_policy: 'required' | null, runtime: string | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
 // ai_policy marks a client repo for the AI policy check (check-policy.py); the audit ignores it.
 export function parseKanonYml(text) {
-  const out = { mode: null, ai_policy: null, overlay: [] };
+  const out = { mode: null, ai_policy: null, runtime: null, overlay: [] };
   const seenTop = new Set();
   const ids = new Map();
   const starts = [];
@@ -323,6 +337,12 @@ export function parseKanonYml(text) {
         const v = scalar(value, n);
         if (v !== 'required') fail(`ai_policy must be required (got ${JSON.stringify(v)})`);
         out.ai_policy = v;
+        top = null;
+      } else if (key === 'runtime') {
+        if (value === '') fail('runtime needs a value');
+        const v = scalar(value, n);
+        if (!Object.hasOwn(RUNTIMES, v)) fail(`runtime must be one of ${Object.keys(RUNTIMES).join(', ')} (got ${JSON.stringify(v)})`);
+        out.runtime = v;
         top = null;
       } else if (key === 'overlay') {
         if (value !== '') fail('overlay is a list');
@@ -483,10 +503,11 @@ function lineProblem(readFileLines, file, line) {
 
 // Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
 // `readFileLines`, when given, is checked last: a finding on a blank line or past the end of its file is dropped.
-export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines }) {
+export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines, runtimeSource }) {
   const mode = overlay?.mode ?? 'canon-first';
   const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
-  const inScope = new Set(FRAMEWORK_FAMILIES[framework]);
+  const runtime = overlay?.runtime ?? null;
+  const inScope = new Set([...FRAMEWORK_FAMILIES[framework], ...(runtime === null ? [] : RUNTIMES[runtime].families)]);
   const findings = [];
   const dropped = [];
   const seen = new Set();
@@ -535,7 +556,7 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
     }
   }
   return {
-    run: { mode, mode_source: modeSource, framework, families_audited: families, base, head, notes },
+    run: { mode, mode_source: modeSource, framework, ...(runtime === null ? {} : { runtime, runtime_source: runtimeSource ?? modeSource }), families_audited: families, base, head, notes },
     findings,
     dropped,
   };
@@ -587,7 +608,8 @@ export function renderReport(result, overlay = null) {
   const real = result.findings.filter((f) => f.kind === 'finding');
   const suggestions = result.findings.filter((f) => f.kind === 'suggestion');
   const out = [`## Kanon audit - ${proseText(run.base)}...${proseText(run.head)}`, ''];
-  const intro = `Mode: ${run.mode} (${proseText(run.mode_source)}). Framework: ${run.framework}.`;
+  const runtimeText = run.runtime === undefined ? '' : ` Runtime: ${run.runtime} (${proseText(run.runtime_source)}).`;
+  const intro = `Mode: ${run.mode} (${proseText(run.mode_source)}). Framework: ${run.framework}.${runtimeText}`;
   out.push(
     run.mode === 'canon-first'
       ? `${intro} Canon-only review: the project's own conventions were not used as an excuse.`
@@ -682,7 +704,8 @@ function parseArgs(argv) {
   args.familyList = [];
   if (args.families !== 'none') {
     for (const name of args.families.split(',').map((s) => s.trim())) {
-      if (!known.includes(name)) throw new Error(`--families: "${name}" is not a ${args.framework} family (one of ${known.join(', ')}, or none)`);
+      // A runtime family passes here; run() checks it against the runtime of .ai/kanon.yml.
+      if (!known.includes(name) && !RUNTIME_FAMILY_NAMES.has(name)) throw new Error(`--families: "${name}" is not a ${args.framework} family (one of ${known.join(', ')}, or none)`);
       if (!args.familyList.includes(name)) args.familyList.push(name);
     }
   }
@@ -739,6 +762,7 @@ function run(argv, options) {
       throw new Error(`the --references folders hold no rules for ${missing.join(', ')}: pass every folder a ${args.framework} audit needs (${REFERENCE_HINT[args.framework]})`);
     }
     let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
+    let runtimeSource;
     const notes = [...args.notes];
     if (args['kanon-yml'] !== undefined) {
       if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
@@ -751,8 +775,24 @@ function run(argv, options) {
           : overlay.mode === null
             ? `${from} has no mode key, canon-first by default`
             : from;
+      if (overlay.runtime !== null) {
+        const wanted = RUNTIMES[overlay.runtime];
+        if (wanted.framework !== args.framework) {
+          throw new Error(`${from} sets runtime ${overlay.runtime}, a ${wanted.framework} runtime, but this is a ${args.framework} audit: fix the key or the audit`);
+        }
+        const lacking = wanted.families.filter((f) => !have.has(f));
+        if (lacking.length > 0) {
+          throw new Error(`${from} sets runtime ${overlay.runtime}, but the --references folders hold no rules for ${lacking.join(', ')}: pass the references folder of ${wanted.skill}`);
+        }
+        runtimeSource = from;
+      }
       for (const entry of overlay.overlay) {
         if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
+      }
+    }
+    for (const name of args.familyList.filter((f) => RUNTIME_FAMILY_NAMES.has(f))) {
+      if (overlay?.runtime == null || !RUNTIMES[overlay.runtime].families.includes(name)) {
+        throw new Error(`--families: "${name}" is a runtime family: it is audited only when .ai/kanon.yml sets its runtime (${overlay?.runtime ?? 'no runtime key was read'})`);
       }
     }
     const { lines, cleanFamilies } = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
@@ -782,6 +822,7 @@ function run(argv, options) {
       modeSource,
       families: args.familyList,
       notes,
+      runtimeSource,
     });
   } catch (error) {
     console.error(`findings.mjs: ${error.message}`);

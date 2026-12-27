@@ -107,6 +107,11 @@ git show <base>:.ai/kanon.yml > <scratch>/kanon.yml
 
 Check the exit code of `git show`, not the file: the shell redirect creates an empty file even when the command fails. On failure there is no file at the base: delete the scratch file and do not pass `--kanon-yml` below, and the run is canon-first. A file with no `mode:` key, or an empty file, is also canon-first. If the script cannot parse the file it stops and names the line: report that line and stop. A `--kanon-yml` path that does not exist is an error, so never pass the flag for a file you did not save. A PR that introduces `.ai/kanon.yml` is audited canon-first, because the base has no file.
 
+**The runtime axis.** A Laravel or Symfony app may run its PHP in worker mode (Octane, FrankenPHP) and then has runtime families next to the framework's. They are audited only when the same `.ai/kanon.yml` that gives the mode has a `runtime:` key (its values are the `runtime` enum of `standards-discovery/references/kanon-yml.schema.json`: `octane-swoole`, `octane-roadrunner`, `octane-frankenphp`, `symfony-frankenphp-worker`, `laravel-frankenphp-classic`, `symfony-frankenphp-classic`). The key is read at the base ref like the mode, so a PR that adds it is audited without runtime families. A repo's files never switch a family on.
+
+- No key: audit as before, and run `node <skill>/scripts/runtime-signals.mjs --framework laravel|symfony --repo "$PWD" --head <head-sha>` (`--worktree` in place of `--head` with uncommitted changes in scope). When it prints a line, pass it as one more `--note` in step 5: it proposes a value for the key and says when the repo cannot tell (`references/runtime-signals.md` lists the signals). Never audit a runtime family because of it.
+- Key set: the family of the runtime, named like it, joins the framework's families. The scope of step 1 also takes the changed `Caddyfile*`, `.rr.yaml`, `Dockerfile*`, compose files, `.env*` files, `public/frankenphp-worker.php` and `public/index.php`. Pass the references folder of the runtime's skill to `findings.mjs` (`RUNTIMES` in the script names it: for example `laravel-octane-swoole-kanon` for `octane-swoole`), and name the family in `--families` when you spawned its auditor. The script reads the key itself from `--kanon-yml`, prints the runtime in the report header and stops when the folder is missing, the runtime belongs to the other framework, or the value is unknown. The auditor rows of these families are in `references/fan-out.md` once their skills exist.
+
 ### 4. Fan out
 
 Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. For `nextjs`, the Next.js section of `references/fan-out.md` also says how to find the applicable rule files, find the App Router folder (`app/` or `src/app/`) and route the changed files with `scripts/app-router.mjs`, compute the stack facts and the "Not applied (condition)" ids, and what framework context every auditor gets. For `node`, spawn one auditor for each prompt file the Node plan wrote. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned: step 5 needs the list.
@@ -124,6 +129,7 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
    --references <skills>/nextjs-kanon/references/add-ons \
    --references <skills>/nextjs-kanon/references/overlays] \
   [--references <skills>/typescript-kanon/references --references <skills>/node-kanon/references] \
+  [--references <skills>/<runtime-skill>/references] \
   [--kanon-yml <scratch>/kanon.yml | --kanon-yml <abs-path> --kanon-yml-from "<abs-path>"] \
   --families <family>,<family>|none \
   [--note "<text>"] \

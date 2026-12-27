@@ -1449,3 +1449,92 @@ test('index.md ID map and the Next.js catalog list the same IDs; CF-020 is depre
   assert.equal(catalog.get('CF-020'), 'deprecated');
   assert.equal(mapIds.length, 325);
 });
+
+// ---- shared families: one entry written into several references ------------------------------
+
+// A temp root with schema.json and three families: two skills (AAA, BBB) and a shared family (SHR). BBB includes SHR,
+// AAA includes it too unless `aaaIncludes` is false.
+function sharedRoot(t, { aaaIncludes = true } = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'kanon-shared-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'kanon', 'catalog'), { recursive: true });
+  cpSync(path.join(repoRoot, 'kanon', 'catalog', 'schema.json'), path.join(root, 'kanon', 'catalog', 'schema.json'));
+  writeJson(root, 'kanon/catalog/families.json', [
+    { family: 'aaa', prefix: 'AAA', reference: 'kanon/a/references/aaa.md', ...(aaaIncludes ? { include: ['shr'] } : {}) },
+    { family: 'bbb', prefix: 'BBB', reference: 'kanon/b/references/bbb.md', include: ['shr'] },
+    { family: 'shr', prefix: 'SHR', shared: true },
+  ]);
+  const entry = (id, family, text, extra = {}) => ({ id, family, scope: 'php-runtime', keyword: 'MUST', rule: `**MUST** ${text}.`, status: 'active', ...extra });
+  const family = (name, title, entries) => ({ family: name, title, intro: [`Intro of ${name}.`], sections: [{ heading: 'Rules', intro: [], list: 'bullet', entries }] });
+  writeJson(root, 'kanon/catalog/aaa.json', family('aaa', 'Family A', [entry('AAA-001', 'aaa', 'own rule of a')]));
+  writeJson(root, 'kanon/catalog/bbb.json', family('bbb', 'Family B', [entry('BBB-001', 'bbb', 'own rule of b')]));
+  writeJson(root, 'kanon/catalog/shr.json', family('shr', 'Shared rules', [
+    entry('SHR-001', 'shr', 'restart the worker', { detect: { paths: ['Caddyfile'] } }),
+    entry('SHR-002', 'shr', 'a candidate stays out', { status: 'candidate' }),
+  ]));
+  return root;
+}
+
+test('shared family: an entry is written into the reference of each family that includes it, a candidate is not', (t) => {
+  const root = sharedRoot(t);
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+  const a = read(root, 'kanon/a/references/aaa.md');
+  const b = read(root, 'kanon/b/references/bbb.md');
+  for (const text of [a, b]) {
+    assert.match(text, /`SHR-001` \*\*MUST\*\* restart the worker\./);
+    assert.ok(!text.includes('SHR-002'));
+    assert.ok(text.includes('## Shared rules\n\nIntro of shr.\n\n### Rules\n'), text);
+  }
+  assert.match(a, /`AAA-001`/);
+  assert.ok(!a.includes('BBB-001'));
+  assert.ok(a.startsWith('<!-- Generated from kanon/catalog/aaa.json and kanon/catalog/shr.json in '), a);
+  assert.ok(!existsSync(path.join(root, 'kanon', 'catalog', 'shr.md')));
+  assert.equal(run(root, 'check').status, 0);
+});
+
+test('shared family: detect.json lists a shared entry once for each including family', (t) => {
+  const root = sharedRoot(t);
+  assert.equal(run(root, 'generate').status, 0);
+  const rules = readJson(root, DETECT).rules.filter((r) => r.id === 'SHR-001');
+  assert.deepEqual(rules.map((r) => r.family), ['aaa', 'bbb']);
+  assert.deepEqual(rules[0].paths, ['Caddyfile']);
+  const solo = sharedRoot(t, { aaaIncludes: false });
+  assert.equal(run(solo, 'generate').status, 0);
+  assert.deepEqual(readJson(solo, DETECT).rules.filter((r) => r.id === 'SHR-001').map((r) => r.family), ['bbb']);
+});
+
+test('shared family: editing the shared entry fails check in every including reference', (t) => {
+  const root = sharedRoot(t);
+  assert.equal(run(root, 'generate').status, 0);
+  const cat = readJson(root, 'kanon/catalog/shr.json');
+  cat.sections[0].entries[0].rule = '**MUST** restart the worker twice.';
+  writeJson(root, 'kanon/catalog/shr.json', cat);
+  const r = run(root, 'check');
+  assert.equal(r.status, 1, r.out);
+  for (const ref of ['kanon/a/references/aaa.md', 'kanon/b/references/bbb.md']) {
+    assert.ok(r.lines.some((l) => l.startsWith(`${ref}: line `) && l.includes('(SHR-001)')), r.out);
+  }
+});
+
+test('shared family: bad rows are named (include of a non-shared family, shared row with a reference, repeated include)', (t) => {
+  const cases = [
+    [(rows) => { rows[0].include = ['bbb']; }, 'include "bbb" is not a shared family'],
+    [(rows) => { rows[0].include = ['shr', 'shr']; }, 'include "shr" is not a shared family'],
+    [(rows) => { rows[2].reference = 'kanon/x.md'; }, 'row 2: expected { family, prefix (A-Z), shared: true }'],
+    [(rows) => { rows[0].include = []; }, 'row 0: expected { family, prefix (A-Z), reference } and nothing else, or with include'],
+  ];
+  for (const [edit, message] of cases) {
+    const root = sharedRoot(t);
+    const rows = readJson(root, 'kanon/catalog/families.json');
+    edit(rows);
+    writeJson(root, 'kanon/catalog/families.json', rows);
+    const r = run(root, 'check');
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.lines.some((l) => l.includes(message)), `${message}\n${r.out}`);
+  }
+});
+
+test('the php-runtime scope is in the schema', () => {
+  assert.ok(readJson(repoRoot, 'kanon/catalog/schema.json').$defs.entry.properties.scope.enum.includes('php-runtime'));
+});

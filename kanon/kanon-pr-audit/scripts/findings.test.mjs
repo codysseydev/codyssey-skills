@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { validate as catalogValidate } from '../../scripts/catalog.mjs';
 import {
   FRAMEWORK_FAMILIES,
+  RUNTIMES,
   SCHEMA_PATH,
   buildFindings,
   checkRepo,
@@ -29,6 +30,7 @@ import {
   validate,
   validateFindingsFile,
 } from './findings.mjs';
+import { proposal } from './runtime-signals.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -1735,4 +1737,127 @@ test('the line reader fetches a cited file that a partial clone does not have', 
   } finally {
     for (const dir of [repo, home]) rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- the runtime axis ----------------------------------------------------------------------
+
+// A references folder with one rule of the Swoole family, as the skill stage would generate it.
+const swooleRefs = mkdtempSync(path.join(tmpdir(), 'kanon-swoole-refs-'));
+writeFileSync(path.join(swooleRefs, 'octane-swoole.md'), '# Octane on Swoole\n\n- `OSW-001` **MUST** reset state a request leaves in a static property.\n');
+after(() => rmSync(swooleRefs, { recursive: true, force: true }));
+const swooleRules = parseRules([coreRefs, phpRefs, laravelRefs, swooleRefs]);
+const swooleLine = [{ id: 'OSW-001', file: 'app/A.php', line: 3, why: 'w', fix: 'f' }];
+const audit = (t, { yml, framework = 'laravel', families = 'octane-swoole', refs = [coreRefs, phpRefs, laravelRefs, swooleRefs], input = `${JSON.stringify(swooleLine[0])}\n` }) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-runtime-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'in.jsonl'), input);
+  const ymlArgs = yml === undefined ? [] : (writeFileSync(path.join(dir, 'k.yml'), yml), ['--kanon-yml', path.join(dir, 'k.yml')]);
+  const errors = [];
+  const quiet = console.error;
+  console.error = (m) => errors.push(m);
+  try {
+    const code = main([
+      '--framework', framework, ...refs.flatMap((r) => ['--references', r]), ...ymlArgs, '--families', families, '--base', 'b', '--head', 'h',
+      '--repo', fixtureRepo, '--input', path.join(dir, 'in.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md'),
+    ]);
+    const out = existsSync(path.join(dir, 'f.json')) ? JSON.parse(readFileSync(path.join(dir, 'f.json'), 'utf8')) : null;
+    return { code, out, errors: errors.join('\n'), report: existsSync(path.join(dir, 'r.md')) ? readFileSync(path.join(dir, 'r.md'), 'utf8') : null };
+  } finally {
+    console.error = quiet;
+  }
+};
+
+test('runtime: the key is parsed, an unknown value fails with its line number, no key is null', () => {
+  assert.equal(parseKanonYml('mode: canon-first\nruntime: octane-swoole\n').runtime, 'octane-swoole');
+  assert.equal(parseKanonYml('mode: canon-first\n').runtime, null);
+  assert.throws(() => parseKanonYml('mode: canon-first\nruntime: swoole\n'), /line 2: runtime must be one of octane-swoole, .* \(got "swoole"\)/);
+  assert.throws(() => parseKanonYml('runtime: octane-swoole\nruntime: octane-roadrunner\n'), /line 2: runtime given twice/);
+});
+
+test('runtime: a Laravel run with no runtime key audits no runtime family; with the key it accepts the Swoole family', (t) => {
+  const without = run(null, 'laravel', swooleLine).result;
+  assert.equal(without.run.runtime, undefined);
+  assert.equal(without.findings.length, 0);
+  const noRules = buildFindings({ framework: 'laravel', rules: swooleRules, overlay: null, lines: swooleLine, base: 'b', head: 'h', modeSource: 't', families: [] });
+  assert.deepEqual(noRules.dropped.map((d) => d.reason), ['family octane-swoole is not part of a laravel audit']);
+
+  const withKey = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n' });
+  assert.equal(withKey.code, 0, withKey.errors);
+  assert.equal(withKey.out.findings.length, 1);
+  assert.equal(withKey.out.findings[0].family, 'octane-swoole');
+  assert.equal(withKey.out.run.runtime, 'octane-swoole');
+  assert.match(withKey.out.run.runtime_source, /^\.ai\/kanon\.yml at b$/);
+  assert.match(withKey.report, /Framework: laravel\. Runtime: octane-swoole \(\.ai\/kanon\.yml at b\)\./);
+});
+
+test('runtime: a runtime family needs the key, the matching framework and its references', (t) => {
+  const noKey = audit(t, { yml: 'mode: canon-first\n' });
+  assert.equal(noKey.code, 2);
+  assert.match(noKey.errors, /"octane-swoole" is a runtime family: it is audited only when \.ai\/kanon\.yml sets its runtime/);
+  const noFile = audit(t, { yml: undefined });
+  assert.equal(noFile.code, 2);
+  const otherRuntime = audit(t, { yml: 'mode: canon-first\nruntime: octane-roadrunner\n', families: 'octane-swoole' });
+  assert.equal(otherRuntime.code, 2);
+  const wrongFramework = audit(t, { yml: 'mode: canon-first\nruntime: symfony-frankenphp-worker\n', families: 'orchestration-di' });
+  assert.equal(wrongFramework.code, 2);
+  assert.match(wrongFramework.errors, /a symfony runtime, but this is a laravel audit/);
+  const noRefs = audit(t, { yml: 'mode: canon-first\nruntime: octane-swoole\n', refs: [coreRefs, phpRefs, laravelRefs], families: 'orchestration-di', input: '' });
+  assert.equal(noRefs.code, 2);
+  assert.match(noRefs.errors, /hold no rules for octane-swoole: pass the references folder of laravel-octane-swoole-kanon/);
+  const badValue = audit(t, { yml: 'mode: canon-first\nruntime: swoole\n' });
+  assert.equal(badValue.code, 2);
+  assert.match(badValue.errors, /line 2: runtime must be one of/);
+});
+
+test('runtime: the table agrees with both schemas, no family joins a framework list and no prefix collides', () => {
+  const names = Object.keys(RUNTIMES);
+  const enumOf = (file, pick) => pick(JSON.parse(readFileSync(path.join(repoRoot, file), 'utf8')));
+  assert.deepEqual(enumOf('kanon/kanon-pr-audit/references/findings.schema.json', (j) => j.properties.run.properties.runtime.enum), names);
+  assert.deepEqual(enumOf('kanon/standards-discovery/references/kanon-yml.schema.json', (j) => j.properties.runtime.enum), names);
+  const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'));
+  const prefixes = new Set(rows.map((r) => r.prefix).filter(Boolean));
+  for (const [name, runtime] of Object.entries(RUNTIMES)) {
+    assert.ok(['laravel', 'symfony'].includes(runtime.framework), name);
+    for (const family of runtime.families) {
+      for (const list of Object.values(FRAMEWORK_FAMILIES)) assert.ok(!list.includes(family), `${family} is in a framework list`);
+      const row = rows.find((r) => r.family === family);
+      if (row !== undefined) assert.equal(JSON.parse(readFileSync(path.join(repoRoot, `kanon/catalog/${family}.json`), 'utf8')).sections.every((sec) => sec.entries.every((e) => e.id === undefined || e.scope === 'php-runtime')), true, `${family} entries are scope php-runtime`);
+    }
+  }
+  for (const prefix of ['OSW', 'ORR', 'OFP', 'SFW', 'LFC', 'SFC']) assert.ok(![...prefixes].includes(prefix) || rows.some((r) => r.prefix === prefix && Object.values(RUNTIMES).some((x) => x.families.includes(r.family))), `${prefix} is taken`);
+});
+
+test('runtime signals: they only propose, and say so when the repo cannot tell', () => {
+  const of = (framework, files) => proposal({ framework, files: new Map(Object.entries(files)), names: new Set(Object.keys(files)) });
+  assert.equal(of('laravel', { 'composer.json': '{"require":{"laravel/framework":"^13"}}' }), null);
+
+  const octaneOnly = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}' });
+  assert.match(octaneOnly, /Octane found \(composer\.json\), but no file names the server, and the config default is roadrunner; the repo cannot tell the runtime/);
+  assert.match(octaneOnly, /this run audits no runtime family/);
+
+  const swoole = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', Dockerfile: 'RUN pecl install swoole\n' });
+  assert.match(swoole, /signals point to octane-swoole \(Dockerfile\)/);
+  const conflict = of('laravel', { 'composer.json': '"laravel/octane"', Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env': 'OCTANE_SERVER=frankenphp\n' });
+  assert.match(conflict, /signals for octane-frankenphp, octane-swoole conflict/);
+
+  const worker = of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php @frontController {\n  worker {\n    file ./public/index.php\n  }\n}\n' });
+  assert.match(worker, /signals point to symfony-frankenphp-worker\./);
+  const classic = of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  assert.match(classic, /signals point to symfony-frankenphp-classic\. Classic is only a guess/);
+  assert.match(of('laravel', { Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to laravel-frankenphp-classic/);
+  assert.match(of('laravel', { Caddyfile: '#worker /app/w.php\nphp_server\nworker /app/w.php\n' }), /no runtime value covers a Laravel app on a hand-written worker/);
+  assert.match(of('symfony', { 'composer.json': '"runtime/frankenphp-symfony"', Caddyfile: 'php_server\n' }), /old worker setup that Symfony 8 cannot install/);
+});
+
+test('runtime signals: the script reads a commit and prints nothing when there is no signal', () => {
+  const run = (repo, framework) => spawnSync('node', [path.join(here, 'runtime-signals.mjs'), '--framework', framework, '--repo', repo, '--head', 'HEAD'], { encoding: 'utf8' });
+  const some = makeRepo({ Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  const none = makeRepo({ 'composer.json': '{}\n' });
+  after(() => { rmSync(some, { recursive: true, force: true }); rmSync(none, { recursive: true, force: true }); });
+  const found = run(some, 'symfony');
+  assert.equal(found.status, 0, found.stderr);
+  assert.match(found.stdout, /^Runtime not declared in \.ai\/kanon\.yml\. FrankenPHP found/);
+  const quiet = run(none, 'laravel');
+  assert.deepEqual([quiet.status, quiet.stdout], [0, '']);
+  assert.equal(spawnSync('node', [path.join(here, 'runtime-signals.mjs'), '--framework', 'php', '--repo', some, '--head', 'HEAD'], { encoding: 'utf8' }).status, 2);
 });

@@ -46,5 +46,13 @@
     "turnstile": ["next.config.*", "src/**/*.tsx", "src/features/**/components/**", "app/**"],
     "untrusted-content": ["src/**/*.tsx", "src/lib/**", "src/features/**/utils/**", "app/**/*.tsx"],
     "cloudflare": ["wrangler.jsonc", "worker.js", "open-next.config.ts", "next.config.*", "public/_headers", "src/lib/cloudflare/**", "scripts/**", ".github/**", "package.json", "app/**", "src/lib/env.ts", "src/types/**", "src/features/**/types/**", "**/*.test.ts", "**/*.test.tsx"]
+  },
+  "runtime": {
+    "octane-swoole": ["config/octane.php", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env*", "app/Providers/**", "bootstrap/**"],
+    "octane-roadrunner": ["config/octane.php", ".rr.y*ml", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env*", "app/Providers/**", "bootstrap/**"],
+    "octane-frankenphp": ["config/octane.php", "Caddyfile*", "**/Caddyfile*", "public/frankenphp-worker.php", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env*", "app/Providers/**", "bootstrap/**"],
+    "symfony-frankenphp-worker": ["Caddyfile*", "**/Caddyfile*", "public/index.php", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env*", "config/**", "src/Kernel.php"],
+    "laravel-frankenphp-classic": ["Caddyfile*", "**/Caddyfile*", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env*", "config/**", "app/Providers/**"],
+    "symfony-frankenphp-classic": ["Caddyfile*", "**/Caddyfile*", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env*", "config/**", "src/Kernel.php"]
   }
 }
