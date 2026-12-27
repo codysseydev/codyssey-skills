@@ -172,7 +172,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags `getenv()` and reads of `$_ENV` and `$_SERVER` in any class outside `Framework\\`. Does not check that a value reaches the class through a `%env(...)%` parameter or the secrets vault, and is not proven on code outside a class (a bootstrap or config file).",
+              "coverage": "Flags `getenv()` and reads of `$_ENV` and `$_SERVER` in any class outside `Framework\\` that is not a PHPUnit test case. It also flags them in code outside a class, such as a bootstrap file or a plain function, so keep those files out of the analysed paths. Does not check that a value reaches the class through a `%env(...)%` parameter or the secrets vault.",
               "status": "verified"
             }
           ],
@@ -327,8 +327,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over `.github/workflows/` and the `gates` script of `composer.json` asserts that `bin/console lint:container` runs. The Symfony template does not run it in `composer gates` yet; neither kanon-compile nor an existing gate can carry it.",
+              "tool": "template gate",
+              "coverage": "`bin/console lint:container` runs in the template's `composer gates` and in a CI workflow. Neither runs it today: `composer phpstan` only warms the cache. Does not find which service is mis-wired; the command does.",
               "status": "draft"
             }
           ]
@@ -512,8 +512,8 @@
             ]
           },
           "examples": {
-            "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Request/IssueInvoiceRequest.php\nnamespace Billing\\Request;\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/Message/IssueInvoiceCommand.php\nnamespace Billing\\Message;\nfinal readonly class IssueInvoiceCommand {}\n\n// Billing/Handler/IssueInvoiceCommandHandler.php\nnamespace Billing\\Handler;\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/Resource/IssueInvoiceResource.php\nnamespace Billing\\Resource;\nfinal readonly class IssueInvoiceResource {}",
-            "good": "// Billing/IssueInvoice/IssueInvoiceController.php\nnamespace Billing\\IssueInvoice;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/IssueInvoiceRequest.php\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/IssueInvoice/IssueInvoiceCommand.php\nfinal readonly class IssueInvoiceCommand {}\n\n// Billing/IssueInvoice/IssueInvoiceCommandHandler.php\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/IssueInvoice/IssueInvoiceResource.php\nfinal readonly class IssueInvoiceResource {}"
+            "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Request/IssueInvoiceRequest.php\nnamespace Billing\\Request;\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/Message/IssueInvoiceCommand.php\nnamespace Billing\\Message;\nfinal readonly class IssueInvoiceCommand {}\nfinal readonly class GetInvoiceQuery {}\n\n// Billing/Handler/IssueInvoiceCommandHandler.php\nnamespace Billing\\Handler;\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/Resource/IssueInvoiceResource.php\nnamespace Billing\\Resource;\nfinal readonly class IssueInvoiceResource {}",
+            "good": "// Billing/IssueInvoice/IssueInvoiceController.php\nnamespace Billing\\IssueInvoice;\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/IssueInvoiceRequest.php\nfinal readonly class IssueInvoiceRequest {}\n\n// Billing/IssueInvoice/IssueInvoiceCommand.php\nfinal readonly class IssueInvoiceCommand {}\n\n// Billing/IssueInvoice/GetInvoiceQuery.php\nfinal readonly class GetInvoiceQuery {}\n\n// Billing/IssueInvoice/IssueInvoiceCommandHandler.php\nfinal readonly class IssueInvoiceCommandHandler {}\n\n// Billing/IssueInvoice/IssueInvoiceResource.php\nfinal readonly class IssueInvoiceResource {}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-service-pattern"
@@ -523,7 +523,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Reports a class in a module namespace that sits under a technical-layer namespace (`Controller`, `Request`, `Handler`, `Message` or `Resource`, singular or plural) instead of a slice folder. Does not check the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
+              "coverage": "Reports a module class under a `Controller` or `Handler` namespace, and a class named `*Command` or `*Query` under a `Message`, `Command` or `Query` namespace (singular or plural), instead of a slice folder. A class that merely shares the noun, such as an entity `Chat\\Message\\Message`, is not reported. Does not check `*Request` or `*Resource` placement, the name suffixes, the `*Job` ban or the count of slices before domain folders; those stay with review.",
               "status": "verified"
             }
           ]
@@ -1212,8 +1212,8 @@
               "status": "draft"
             },
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over the Messenger config asserts that `command.bus`, `query.bus` and `event.bus` are three separate buses. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, boots the test kernel and asserts that `command.bus`, `query.bus` and `event.bus` are three separate buses (the template config defines them). The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -1286,8 +1286,8 @@
               "status": "draft"
             },
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over the Messenger config asserts `allow_no_handlers: true` on `event.bus`. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `allow_no_handlers: true` on `event.bus` (the template config sets it). The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -1356,8 +1356,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over the Messenger config asserts that `command.bus` lists the `validation` middleware. Does not check the `Assert` constraints on command classes. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that `command.bus` lists the `validation` middleware (the template config does). Does not check the `Assert` constraints on command classes. The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -1940,8 +1940,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over `config/routes/modules.php` asserts that it imports only `<module>-routes.php` files and sets `->prefix('/api')` on each import. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that the module route files are imported as `<module>-routes.php` with the `/api` prefix set in the importing file. The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -2017,8 +2017,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over `config/packages/security.yaml` asserts `login_throttling` on each firewall that has `json_login` or `form_login`. Does not find the signup, email resend or password reset controllers that need `#[RateLimit]`. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `login_throttling` on each firewall that has `json_login` or `form_login` (the template has no login firewall yet). Does not find the signup, email resend or password reset controllers that need `#[RateLimit]`. The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -2691,7 +2691,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM`, so `'c'` and a date-only `'Y-m-d'` are reported too. Does not see the default `DateTimeNormalizer` or a format held in a variable, and does not cover dates built outside a `*Resource`.",
+              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM` or `'c'` (the same output). A date-only `'Y-m-d'` is reported too. Does not see the default `DateTimeNormalizer` or a format held in a variable, and does not cover dates built outside a `*Resource`.",
               "status": "verified"
             }
           ]
@@ -3260,8 +3260,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test walks the router and requests each POST, PUT, PATCH and DELETE route without a login, asserting 401 or 403 unless the route is on an explicit public allowlist. Needs a test in the Symfony template; kanon-compile cannot read `access_control`.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, requests every POST, PUT, PATCH and DELETE route without a login and asserts 401 or 403, except routes on an explicit public allowlist (the template has no `access_control` yet, so every route is public). The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -4701,8 +4701,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over the Messenger config asserts that `framework.messenger.routing` has no `*` key and no catch-all interface key. Does not check that each async message carries `#[AsMessage]` or a routing entry. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that `framework.messenger.routing` has no `*` key and no catch-all interface key. Does not check that each async message carries `#[AsMessage]` or a routing entry. The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -4773,8 +4773,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over the Messenger config asserts that every transport other than a sync or in-memory one sets `retry_strategy` and that `failure_transport` is set. Does not tell a transport for external calls from one for internal messages. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `retry_strategy` on every transport except sync and in-memory ones, and a `failure_transport`. The template's `async` transport has neither. Does not tell a transport for external calls from one for internal messages. The test is not written yet.",
               "status": "draft"
             }
           ]
@@ -5550,8 +5550,8 @@
           "status": "active",
           "checks": [
             {
-              "tool": "repo guard test",
-              "coverage": "A guard test over `phpunit.xml.dist` asserts that the `Zenstruck\\Foundry\\PHPUnit\\FoundryExtension` bootstrap extension is registered. Does not check `#[ResetDatabase]` on each test class, because a kernel test that never touches the database would be reported. Needs a config-assertion target that neither kanon-compile nor the Symfony template has.",
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts the `Zenstruck\\Foundry\\PHPUnit\\FoundryExtension` extension in `phpunit.xml` (the template registers it). Does not check `#[ResetDatabase]` on each test class, because a kernel test that never touches the database would be reported. The test is not written yet.",
               "status": "draft"
             }
           ]

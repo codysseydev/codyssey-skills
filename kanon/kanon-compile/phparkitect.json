@@ -218,14 +218,15 @@
       "rules": [
         {
           "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}],
-          "should": [
-            {
-              "NotResideInTheseNamespaces": [
-                "*\\Controller", "*\\Controllers", "*\\Request", "*\\Requests", "*\\Handler", "*\\Handlers",
-                "*\\Message", "*\\Messages", "*\\Resource", "*\\Resources"
-              ]
-            }
-          ]
+          "should": [{"NotResideInTheseNamespaces": ["*\\Controller", "*\\Controllers", "*\\Handler", "*\\Handlers"]}]
+        },
+        {
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"HaveNameMatching": ["*Command"]}],
+          "should": [{"NotResideInTheseNamespaces": ["*\\Message", "*\\Messages", "*\\Command", "*\\Commands"]}]
+        },
+        {
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"HaveNameMatching": ["*Query"]}],
+          "should": [{"NotResideInTheseNamespaces": ["*\\Message", "*\\Messages", "*\\Query", "*\\Queries"]}]
         }
       ],
       "proof_params": {"modules": ["Billing", "Orders"]}

@@ -619,7 +619,7 @@
           }
         ]
       },
-      "draft": "Needs a custom PHPStan rule. get() on an object typed ContainerInterface that is not a ServiceLocator: spaze matches ServiceLocator through its PSR parent, so the check trips on the good example of SYM-005. One class serves SYM-001 and SYM-005."
+      "draft": "Needs a custom PHPStan rule. It reports get() on a ContainerInterface unless the receiver is a closed locator: a ServiceLocator type, a promoted parameter or property carrying #[AutowireLocator], or a class that implements ServiceSubscriberInterface. The type alone is not enough, because spaze matches ServiceLocator through its PSR parent and so reports the good example of SYM-005. One class serves SYM-001 and SYM-005."
     },
     "SYM-004": {
       "disallowed": {
@@ -627,7 +627,8 @@
           {
             "function": "getenv()",
             "allowInInstanceOf": [
-              "Framework\\*"
+              "Framework\\*",
+              "PHPUnit\\Framework\\TestCase"
             ]
           }
         ],
@@ -638,14 +639,15 @@
               "$_SERVER"
             ],
             "allowInInstanceOf": [
-              "Framework\\*"
+              "Framework\\*",
+              "PHPUnit\\Framework\\TestCase"
             ]
           }
         ]
       }
     },
     "SYM-005": {
-      "draft": "Needs a custom PHPStan rule. The carve-out of SYM-001: get() on a ServiceLocator is allowed, on any other ContainerInterface it is reported. The same class serves SYM-001."
+      "draft": "Needs a custom PHPStan rule. The carve-out of SYM-001: get() on a closed locator (ServiceLocator, #[AutowireLocator] or getSubscribedServices()) is allowed, on any other ContainerInterface it is reported. The same class serves SYM-001."
     },
     "SYM-008": {
       "draft": "Needs a custom PHPStan rule. It reads the AST of the first argument of CacheInterface::get(), ItemInterface::tag() and ItemInterface::expiresAfter(): a literal passes the type check as a constant, so only the node kind (String_, Concat, Int_ against ClassConstFetch or MethodCall) tells a raw value from a key class."
@@ -792,7 +794,7 @@
               {
                 "position": 1,
                 "name": "format",
-                "value": "Y-m-d\\TH:i:sP"
+                "typeString": "'c'|'Y-m-d\\TH:i:sP'"
               }
             ]
           }
