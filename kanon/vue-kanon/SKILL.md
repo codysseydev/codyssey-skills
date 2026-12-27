@@ -8,7 +8,7 @@ description: >-
   host project's own conventions. It reads `typescript-kanon` and `core-kanon`, which
   must be installed next to it. Do NOT auto-apply this in a codebase with established
   team standards unless the user explicitly asks for the canon there. For a Nuxt app,
-  load `nuxt-kanon` (planned) too. The audit is `kanon-pr-audit`, which does not read
+  load `nuxt-kanon` too. The audit is `kanon-pr-audit`, which does not read
   this skill yet. This is the rulebook for WRITING code.
 ---
 
@@ -165,7 +165,7 @@ Routing is by path, one pack per `package.json` subtree. Go down the table in or
 |---|---|---|
 | 1 | the nearest `package.json` above a file decides its subtree | (as `node-kanon`) |
 | 2 | `next` | `nextjs-kanon` |
-| 3 | `nuxt` | `nuxt-kanon` (planned) over `vue-kanon` |
+| 3 | `nuxt` | `nuxt-kanon` over `vue-kanon` |
 | 4 | `vue`, no `nuxt` | `vue-kanon` |
 | 5 | `@nestjs/core` | `nestjs-kanon` with `node-kanon` below it |
 | 6 | any other `package.json` | `node-kanon` |
@@ -212,8 +212,7 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 
 - `core-kanon` and `typescript-kanon` sit below this skill and must be installed next to
   it.
-- `nuxt-kanon` (planned, #381) is the overlay for a Nuxt app. It will sit above this
-  skill.
+- `nuxt-kanon` is the overlay for a Nuxt app. It sits above this skill.
 - `kanon-pr-audit` is the audit that checks code against the Kanon. See Status for what
   it does with a Vue project today.
 - No upstream skill is named or installed (owner decision 2026-12-18). Public docs are
@@ -232,4 +231,4 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 - The Detection section of `node-kanon` does not name `vue` or `nuxt` yet and sends both
   to `node-kanon`. #382 changes it. Until then, use the table in this skill for a Vue
   project.
-- `nuxt-kanon` does not exist yet, so a Nuxt app gets no Nuxt rules.
+- The rule files of `nuxt-kanon` hold no rules yet, so a Nuxt app gets no Nuxt rules.
