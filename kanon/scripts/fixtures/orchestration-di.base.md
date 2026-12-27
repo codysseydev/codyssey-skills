@@ -136,7 +136,7 @@ jobs, application services, middleware.
   **SHOULD** be extracted into one small application-layer service.
 - Audit/history records **MUST NOT** be written inline in handlers, jobs, or model
   methods. Pattern: state change -> domain event -> a dedicated `final readonly`
-  listener records it. One exception: a history row that the application itself reads back to decide something (a status history that a later step checks, ledger entries that a balance is counted from) is state, not an audit record or a side effect. It has to be written in the same transaction as the change, so a crash keeps both or neither. The exception needs code of the application that reads these rows to decide a later business change; reading them to show, report, export, prune or archive them does not count.
+  listener records it. One exception: a history row that the application itself reads back to decide something (a status history that a later step checks, ledger entries that a balance is counted from) is state, not an audit record or a side effect. It has to be written in the same transaction as the change, so a crash keeps both or neither. The exception needs code of the application that reads these rows to decide a later business change; reading them to show, report, export, prune or archive them does not count, but counting a balance from them does.
 - Mailables **MUST** implement `ShouldQueue` and **MUST** be sent from a listener
   via an injected `Mailer`, never the `Mail` facade and never inline from a command
   handler. Email is a side effect of a domain event. A queued mailable **MUST**
