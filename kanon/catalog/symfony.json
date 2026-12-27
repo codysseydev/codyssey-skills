@@ -473,7 +473,7 @@
           ],
           "examples": {
             "bad": "namespace Reporting\\Revenue\\RecalculateRevenue;\n\nfinal readonly class RecalculateRevenueCommand\n{\n    public function __construct(public Uuid $accountId) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class RecalculateRevenueCommandHandler { /* ... */ }",
-            "good": "namespace Reporting\\Revenue\\GetRevenue;\n\nfinal readonly class GetRevenueQuery\n{\n    public function __construct(public Uuid $accountId) {}\n}\n\n#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetRevenueQueryHandler { /* ... */ }"
+            "good": "namespace Reporting\\Revenue\\GetRevenue;\n\nfinal readonly class GetRevenueQuery\n{\n    public function __construct(public Uuid $accountId) {}\n}\n\n#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetRevenueQueryHandler\n{\n    public function __invoke(GetRevenueQuery $query): RevenueResult { /* ... */ }\n}"
           },
           "lane_note": "Laravel counterpart: ARCH-003, ARCH-012 (read-only contexts, no write command in reporting).",
           "status": "active"
@@ -538,7 +538,7 @@
           ],
           "examples": {
             "bad": "// Billing/Controller/IssueInvoiceController.php\nnamespace Billing\\Controller;\n\nfinal readonly class IssueInvoiceController {}\n\n// Billing/Enum/InvoiceStatus.php\nnamespace Billing\\Enum;\n\nenum InvoiceStatus {}\n\n// Billing/Event/InvoiceIssued.php\nnamespace Billing\\Event;\n\nfinal readonly class InvoiceIssued {}\n\n// Billing/Entity/Invoice.php\nnamespace Billing\\Entity;\n\nclass Invoice {}\n\n// Billing/Repository/InvoiceRepository.php\nnamespace Billing\\Repository;\n\nfinal readonly class InvoiceRepository {}",
-            "good": "namespace Billing\\IssueInvoice;\n\n// Billing/IssueInvoice/IssueInvoiceController.php\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/InvoiceStatus.php\nenum InvoiceStatus {}\n\n// Billing/IssueInvoice/InvoiceIssued.php\nfinal readonly class InvoiceIssued {}\n\n// Billing/IssueInvoice/Invoice.php\nclass Invoice {}\n\n// Billing/IssueInvoice/InvoiceRepository.php\nfinal readonly class InvoiceRepository {}"
+            "good": "namespace Billing\\IssueInvoice;\n\n// Billing/IssueInvoice/IssueInvoiceController.php\nfinal readonly class IssueInvoiceController {}\n\n// Billing/IssueInvoice/InvoiceStatus.php\nenum InvoiceStatus: string\n{\n    case ISSUED = 'issued';\n}\n\n// Billing/IssueInvoice/InvoiceIssued.php\nfinal readonly class InvoiceIssued {}\n\n// Billing/IssueInvoice/Invoice.php\nclass Invoice {}\n\n// Billing/IssueInvoice/InvoiceRepository.php\nfinal readonly class InvoiceRepository {}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/vertical-slice-architecture"
@@ -777,7 +777,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: exactly one public method, named `__invoke`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -813,7 +813,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Return type of `__invoke` on `query.bus` handlers is a class, not `array`; on `command.bus` handlers it is `void`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {
@@ -1111,7 +1111,7 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: an event class declares no method besides the constructor.",
-              "status": "draft"
+              "status": "verified"
             },
             {
               "tool": "PHPArkitect",
@@ -1718,7 +1718,7 @@
             {
               "tool": "PHPStan",
               "coverage": "A custom rule reads the #[Route] attribute and fails a missing or non-matching name argument.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
           "examples": {

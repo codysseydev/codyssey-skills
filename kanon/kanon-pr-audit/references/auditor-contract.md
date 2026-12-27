@@ -29,8 +29,9 @@ Rules of engagement:
   parent's ID. A finding with no catalog ID is dropped.
 - `line` is a line of the head version of the file (the working tree when uncommitted
   changes are in scope). Use
-  `git --no-pager --literal-pathspecs -c core.fsmonitor=false diff --no-ext-diff
-  --no-textconv --submodule=short --ignore-submodules=dirty --text
+  `git --no-pager --literal-pathspecs -c core.fsmonitor=false
+  -c safe.bareRepository=explicit diff --no-ext-diff --no-textconv
+  --submodule=short --ignore-submodules=dirty --text
   <base>...<head> -- '<file>'` to see which lines changed; the orchestrator gives you
   the shas. The options keep git from running programs that the repository
   configures, take the file name as it is written, and show the lines of a file that

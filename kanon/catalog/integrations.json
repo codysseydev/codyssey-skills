@@ -437,9 +437,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a Saloon Request subclass that promotes a constructor property named $body.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Integrations\\Payments;\n\nuse Saloon\\Contracts\\Body\\HasBody;\nuse Saloon\\Enums\\Method;\nuse Saloon\\Http\\Request;\nuse Saloon\\Traits\\Body\\HasJsonBody;\n\nfinal class CreateChargeRequest extends Request implements HasBody\n{\n    use HasJsonBody;\n\n    protected Method $method = Method::POST;\n\n    /**\n     * @param  array<string, mixed>  $body\n     */\n    public function __construct(private readonly array $body) {}\n\n    public function resolveEndpoint(): string\n    {\n        return '/charges';\n    }\n}",
+            "good": "namespace App\\Integrations\\Payments;\n\nuse Saloon\\Contracts\\Body\\HasBody;\nuse Saloon\\Enums\\Method;\nuse Saloon\\Http\\Request;\nuse Saloon\\Traits\\Body\\HasJsonBody;\n\nfinal class CreateChargeRequest extends Request implements HasBody\n{\n    use HasJsonBody;\n\n    protected Method $method = Method::POST;\n\n    public function __construct(\n        private readonly int $amountCents,\n        private readonly string $currency,\n    ) {}\n\n    public function resolveEndpoint(): string\n    {\n        return '/charges';\n    }\n\n    /**\n     * @return array<string, int|string>\n     */\n    protected function defaultBody(): array\n    {\n        return ['amount' => $this->amountCents, 'currency' => $this->currency];\n    }\n}"
+          },
           "status": "active"
         }
       ]
