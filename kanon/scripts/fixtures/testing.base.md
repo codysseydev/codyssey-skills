@@ -16,7 +16,7 @@ them).
 - Test method names **MUST** be descriptive with the `it_` prefix, stating the
   behavior (`it_signs_up_a_member_successfully`,
   `it_returns_404_when_course_not_found`), never generic (`test_course`).
-- Tests touching the database **MUST** use `RefreshDatabase`.
+- Tests touching the database **MUST** use `RefreshDatabase`. It runs each test in one transaction, and a second connection never sees rows that are not committed. So there is one exception: a test that needs a second real connection or process (two requests that race for one row, a lock held by another session, a browser test) may use `DatabaseTruncation` or `DatabaseMigrations` instead, on a file or server database. In-memory SQLite does not count, because a second connection cannot see it. A test that one connection can run stays with `RefreshDatabase`.
 - Test data **MUST** come from factories and factory states; manual
   `Model::create([...])` where a factory state exists is a violation.
 - Tests **MAY** use facades and helpers freely. When invoking a job's `handle()`

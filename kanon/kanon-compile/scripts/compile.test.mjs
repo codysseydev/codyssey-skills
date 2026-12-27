@@ -1407,7 +1407,8 @@ test('no Pest: no rendered neon or YAML holds pest, arch( or expect(, in any cas
   const real = loadCatalog(repoRoot);
   const realSpecs = loadSpecs(repoRoot);
   for (const stack of ['laravel', 'symfony', 'php']) {
-    assert.doesNotMatch(compileStan(real, realSpecs.phpstan, {}, stack).neon, forbidden, stack);
+    // spaze's own key `typeString` holds the letters p-e-S-t; it is not Pest.
+    assert.doesNotMatch(compileStan(real, realSpecs.phpstan, {}, stack).neon.replaceAll('typeString', ''), forbidden, stack);
   }
 });
 

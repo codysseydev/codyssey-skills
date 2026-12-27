@@ -378,7 +378,8 @@
       ],
       "proof_params": {
         "event_class_names": [
-          "InvoicePaid"
+          "InvoicePaid",
+          "InvoiceRefunded"
         ]
       }
     },
@@ -621,7 +622,7 @@
           }
         ]
       },
-      "draft": "The check trips on the good example of SYM-005."
+      "draft": "Needs a custom PHPStan rule. It reports get() on a ContainerInterface unless the receiver is a closed locator: a ServiceLocator type, a promoted parameter or property carrying #[AutowireLocator], or a class that implements ServiceSubscriberInterface. The type alone is not enough, because spaze matches ServiceLocator through its PSR parent and so reports the good example of SYM-005. One class serves SYM-001 and SYM-005."
     },
     "SYM-004": {
       "disallowed": {
@@ -629,7 +630,8 @@
           {
             "function": "getenv()",
             "allowInInstanceOf": [
-              "Framework\\*"
+              "Framework\\*",
+              "PHPUnit\\Framework\\TestCase"
             ]
           }
         ],
@@ -640,15 +642,18 @@
               "$_SERVER"
             ],
             "allowInInstanceOf": [
-              "Framework\\*"
+              "Framework\\*",
+              "PHPUnit\\Framework\\TestCase"
             ]
           }
         ]
-      },
-      "draft": "Item 2 of 2 reports nothing on the bad example."
+      }
     },
     "SYM-005": {
-      "draft": "Narrows SYM-001, no check of its own."
+      "draft": "Needs a custom PHPStan rule. The carve-out of SYM-001: get() on a closed locator (ServiceLocator, #[AutowireLocator] or getSubscribedServices()) is allowed, on any other ContainerInterface it is reported. The same class serves SYM-001."
+    },
+    "SYM-008": {
+      "draft": "Needs a custom PHPStan rule. It reads the AST of the first argument of CacheInterface::get(), ItemInterface::tag() and ItemInterface::expiresAfter(): a literal passes the type check as a constant, so only the node kind (String_, Concat, Int_ against ClassConstFetch or MethodCall) tells a raw value from a key class."
     },
     "SYM-012": {
       "draft": "Needs a custom PHPStan rule."
@@ -700,6 +705,12 @@
         ]
       }
     },
+    "SYM-024": {
+      "draft": "Needs a custom PHPStan rule. It reads the attributes of each constructor parameter typed MessageBusInterface and reports one without #[Target]; a call ban cannot see parameter types or attributes."
+    },
+    "SYM-025": {
+      "draft": "Needs a custom PHPStan rule. It shares the attribute-argument reader of SYM-012: AsMessageHandler without a bus argument, or with a bus other than event.bus on a *Listener class."
+    },
     "SYM-027": {
       "disallowed": {
         "disallowedMethodCalls": [
@@ -730,6 +741,9 @@
         ]
       }
     },
+    "SYM-028": {
+      "draft": "Needs a custom PHPStan rule. It finds a Try_ node with a dispatch() MethodCall in its body and a catch type that is a subclass of a configured domain exception, and needs a domain_exception_names parameter."
+    },
     "SYM-029": {
       "draft": "Needs a custom PHPStan rule: the coverage names a request body or hydration source, which a call ban cannot see."
     },
@@ -759,8 +773,45 @@
         ]
       }
     },
+    "SYM-040": {
+      "draft": "Needs a custom PHPStan rule. It collects the mapped parameter type of every controller action in a collector, then reports a *Request class that two actions map."
+    },
+    "SYM-041": {
+      "draft": "Needs a custom PHPStan rule. ForbiddenPropertyRule takes one property name; this one reports every non-promoted property declared in a class matching *Request."
+    },
+    "SYM-042": {
+      "draft": "Needs a custom PHPStan rule. It reads the array keys of the serializationContext argument of MapRequestPayload from the AST; the good example of SYM-042 sets only ALLOW_EXTRA_ATTRIBUTES, while the rule text asks for both keys, so the example needs a decision first."
+    },
+    "SYM-043": {
+      "draft": "Needs a custom PHPStan rule. It resolves the mapped parameter type, looks for a DateTimeInterface property on that class and reads the serializationContext keys of the attribute."
+    },
     "SYM-048": {
       "draft": "Needs a custom PHPStan rule."
+    },
+    "SYM-049": {
+      "draft": "Needs a custom PHPStan rule. It reads the callback of array_map() in a *Resource class and reports one that returns an Array_ node; the good example also calls array_map(), so a call ban would flag it."
+    },
+    "SYM-052": {
+      "disallowed": {
+        "disallowedMethodCalls": [
+          {
+            "method": "DateTimeInterface::format()",
+            "disallowInInstanceOf": [
+              "*Resource"
+            ],
+            "probe": [
+              "'d/m/Y H:i'"
+            ],
+            "allowParamsInAllowed": [
+              {
+                "position": 1,
+                "name": "format",
+                "typeString": "'Y-m-d\\TH:i:sP'|'c'|'Y-m-d'"
+              }
+            ]
+          }
+        ]
+      }
     },
     "SYM-053": {
       "draft": "Needs a custom PHPStan rule."
@@ -823,7 +874,7 @@
           }
         ]
       },
-      "draft": "The good example trips the check (1 finding(s))."
+      "draft": "Needs a custom PHPStan rule. It reads the first argument of #[IsGranted] as an AST node and reports a string literal; PHPStan folds PostAbility::Publish->value into the same constant string type, so a type check reports the good example too."
     },
     "SYM-066": {
       "draft": "Needs phpstan-doctrine, which this PR does not pin: the Collection generics of an association are a Doctrine type check."
@@ -852,14 +903,29 @@
     "SYM-072": {
       "draft": "Needs a custom PHPStan rule."
     },
+    "SYM-073": {
+      "draft": "Needs a custom PHPStan rule and a module_tables parameter (module to table names), because the Kanon fixes no table naming. It parses ALTER TABLE in addSql() literals and compares the table with the migration's module."
+    },
+    "SYM-074": {
+      "draft": "Needs a custom PHPStan rule and the module_tables parameter of SYM-073. It parses the table of an INSERT, UPDATE or DELETE literal and compares it with the module of the calling class."
+    },
     "SYM-078": {
       "draft": "Needs a custom PHPStan rule."
     },
     "SYM-080": {
       "draft": "Needs a custom PHPStan rule."
     },
+    "SYM-081": {
+      "draft": "Needs a custom PHPStan rule. It reads the keys of the DiscriminatorMap array from the AST and reports a ClassConstFetch key; the keys resolve to class-name strings, which the type cannot tell from a plain identifier."
+    },
     "SYM-086": {
       "draft": "Needs a custom PHPStan rule: the coverage names a request body source, which a call ban cannot see."
+    },
+    "SYM-087": {
+      "draft": "Needs a custom PHPStan rule. It reads the attributes of each constructor parameter typed HttpClientInterface and reports one without #[Target]."
+    },
+    "SYM-095": {
+      "draft": "Needs a custom PHPStan rule and the entity_namespaces parameter of SYM-027. It reads the property types of each class with #[AsMessageHandler] and reports an entity type."
     },
     "SYM-096": {
       "disallowed": {

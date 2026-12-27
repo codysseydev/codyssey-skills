@@ -67,9 +67,7 @@ This file owns what the rules accept and how input reaches the handler.
 - A field rule **MUST** stay in the Form Request even when a value object also
   enforces it, so form users get a field-level 422 instead of a 500 (the value
   object's invariants are in `models-domain.md`).
-- `validated()` **MUST NOT** be spread into `create()`/`update()`; the handler
-  **MUST** list the columns it writes. Models are unguarded (see
-  `models-domain.md`), so every validated key would become a column write.
+- A whole input array **MUST NOT** be passed or spread into `create()`, `update()` or `fill()`; the handler **MUST** list the columns it writes. A whole input array is `validated()`, `$request->all()` or `$request->input()` without a key, or any array taken out of the input by a key (`$request->input('order')`, `$request->only(['order'])['order']`). Not a violation: one field for one listed column (`'title' => $request->input('title')`), also when that column holds JSON, whatever the client puts inside it, and `$request->only([...])` when the names it lists are the columns. Models are unguarded (see `models-domain.md`), so every key of the array would become a column write: every validated key with `validated()`, any key the client sends with `all()` and `input()`.
 - A list endpoint **MUST** bound its result set: a client-chosen limit or page size
   has a default and a maximum set in the Form Request, and the query never receives a
   null or unvalidated limit.
@@ -119,7 +117,7 @@ This file owns what the rules accept and how input reaches the handler.
 
 - Webhook routes **MUST** live in their own route file loaded via
   `loadRoutesFrom()`, behind a signature-verification middleware, CSRF-excepted in
-  `bootstrap/app.php`, and **MUST NOT** sit behind user auth middleware.
+  `bootstrap/app.php`, and **MUST NOT** sit behind user auth middleware. A signature that covers the request body **MUST** be checked against the raw body (`$request->getContent()`), never against a parsed and re-encoded copy: the copy can differ from the signed bytes, and then a genuine message is refused. A signature the code computes itself **MUST** be compared in constant time with `hash_equals()`. When the provider signs the time of sending with each delivery (a timestamp header, for example), the check **SHOULD** refuse a message older than a tolerance the project sets (the default of the provider's SDK counts), so a captured message cannot be sent again later. A date that says when the event happened, such as `created_at` in the body, is not such a timestamp, because a later retry carries the same value. Not a violation: a provider's SDK or a package that does these checks itself (the code still has to hand it the raw body when the signature covers the body), a public-key signature checked with a verify function instead of `hash_equals()`, a provider that signs something other than the raw body (selected fields, sorted form parameters, a timestamp and a token), for the raw-body part only (the check then signs what the provider's documentation names), and a provider that signs no time of sending, for the tolerance part only.
 - Webhook processing **MUST** be queued and **MUST** be idempotent with tracking:
   check an idempotency key against a tracking record and no-op on repeats BEFORE any
   domain work; then record the outcome (`markProcessed()` / `markFailed($error)`),

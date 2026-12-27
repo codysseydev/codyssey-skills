@@ -25,7 +25,7 @@ A row also fails when:
 
 ## Rule ids
 
-The rules that these rows check are not written yet. Each `id` is a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail.
+A row carries the id of the rule it checks. A rule that is not written yet has a placeholder of the form `<PREFIX>-xxx-<name>`: the issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail. The two rows of `vue-ui` (`VUI-020`, `VUI-023`) already carry the id of their written rule.
 
 ## The helper
 
@@ -202,7 +202,7 @@ guardRow({
 
 Misses: HTML written without the directive: `:innerHTML="html"`, `v-bind="{ innerHTML: html }"`, `h('div', { innerHTML: html })` or `element.innerHTML = html`. Whether a function in `SANITIZERS` cleans anything. It also reports a sanitized value that is not a direct call: a `computed` that holds `sanitizeHtml(post.body)`, `sanitizeHtml(a) + sanitizeHtml(b)`, and a call followed by `!` or `as string`. Make it one call.
 
-These limits hold for the first two rows, which read tags:
+These limits hold for every row that reads tags (`v-html`, a loop key, a condition on a loop, `VUI-023`, `VUI-020`):
 
 - A template that is not in the `.vue` file as HTML is not read: `<template lang="pug">`, `<template src="./page.html">`, a `template` string in a component object, a render function, JSX.
 - Text with a `<` followed directly by a letter outside `{{ }}` is read as a tag. The compiler reads it as a tag too.
@@ -210,11 +210,11 @@ These limits hold for the first two rows, which read tags:
 
 ## A loop has a key
 
-Every element with `v-for` has a `:key`. `v-bind:key` and the short form `:key` without a value (Vue 3.4 and later) count. On `<template v-for>` the key sits on the `<template>` tag itself. A `<template v-for>` that fills a slot, such as `<template v-for="(_, name) in $slots" #[name]="props">`, needs no key: Vue compiles it to the same code with and without one. The rule is written in #388.
+Every element with `v-for` has a `:key`. `v-bind:key` and the short form `:key` without a value (Vue 3.4 and later) count. On `<template v-for>` the key sits on the `<template>` tag itself. A `<template v-for>` that fills a slot, such as `<template v-for="(_, name) in $slots" #[name]="props">`, needs no key: Vue compiles it to the same code with and without one. The rule is `VSFC-029`.
 
 ```ts
 guardRow({
-  id: 'VSFC-xxx-v-for-key',
+  id: 'VSFC-029',
   files: VUE_FILES,
   except: INSTALLED,
   pattern: START_TAG,
@@ -232,15 +232,37 @@ guardRow({
 
 Misses: whether the key is stable and unique, so `:key="index"` passes. It also reports a key inside `v-bind="{ key: user.id }"`, and a plain `key="user"`, which gives every item the same key.
 
+## A loop has no condition on the same element
+
+An element with `v-for` has no `v-if` and no `v-else-if`. Vue evaluates the condition first, so it cannot read the loop variable: `<li v-for="user in users" v-if="user.isActive">` renders nothing and throws "Cannot read properties of undefined". `v-else` takes no expression, so it is not reported. Filter in a `computed` list, or put the `v-if` on an element inside `<template v-for>`. The rule is `VSFC-030`.
+
+```ts
+guardRow({
+  id: 'VSFC-030',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    const attributes = attributesOf(match);
+    const conditional = attributes.has('v-if') || attributes.has('v-else-if');
+    return attributes.has('v-for') && conditional ? file : null;
+  },
+  allowlist: [],
+  fix: 'Loop over a computed list that is already filtered, or move the v-if to an element inside <template v-for>.',
+});
+```
+
+Misses: a `v-if` on a component whose root element has the `v-for`, because those are two elements. A false alarm: text that looks like a tag inside a `v-pre` block, which Vue does not compile, is read as a tag. The row shares the limits of the tag reader above.
+
 ## A component name has two words
 
-The file name of a component has at least two words, split at a hyphen, an underscore or a capital letter: `UserCard.vue` or `user-card.vue`, not `Card.vue`. HTML elements have one word, so a two-word name cannot clash with one. The row judges the `.vue` files in a folder named `components` under `src/`. The root `src/App.vue` is not in such a folder, so the row does not judge it. The rule is written in #388.
+The file name of a component has at least two words, split at a hyphen, an underscore or a capital letter: `UserCard.vue` or `user-card.vue`, not `Card.vue`. HTML elements have one word, so a two-word name cannot clash with one. The row judges the `.vue` files in a folder named `components` under `src/`. The root `src/App.vue` is not in such a folder, so the row does not judge it. The rule is `VSFC-005`. `VSFC-004` sets the casing of the file name (`UserCard.vue`) and has no row, so this row accepts both forms.
 
 The row reads every `.vue` file and judges the path, because a glob for `components/` would fail with "scans no file" in a project that has no such folder yet.
 
 ```ts
 guardRow({
-  id: 'VSFC-xxx-multi-word-name',
+  id: 'VSFC-005',
   files: VUE_FILES,
   except: INSTALLED,
   pattern: /^/,
@@ -258,6 +280,8 @@ guardRow({
 Misses: a component in a folder with another name, such as `src/widgets/Card.vue`. A name set with `defineOptions({ name: 'Card' })`, and a name given in `app.component('Card', ...)`. It also reports `components/user-card/index.vue`, because Vue takes the component name from the file name.
 
 Nuxt builds a component name from the folders and the file, so `app/components/base/Button.vue` is `BaseButton`, and the file name alone does not decide. In a Nuxt app with the default `srcDir` the row passes on every file, because the components are in `app/`. With `srcDir: 'src/'` it judges `src/components/` and reports `src/components/base/Button.vue`, although the name has two words. Leave the row out of such an app. #395 decides on a row for Nuxt.
+
+A UI kit that copies components into `components/ui/` (shadcn-vue is one) brings one-word files such as `components/ui/button/Button.vue`. Put each in the allowlist with the reason "UI kit file". An `except` glob for `components/ui/**` would be shorter, but it would also hide a one-word component that someone adds there later, so the row would miss a real fault.
 
 ## The typecheck of `.vue` files is pinned
 
@@ -299,13 +323,66 @@ guardRow({
 
 Misses: a project with `.vue` files and no `vue-tsc` at all. `vue-tsc` in `optionalDependencies` or `peerDependencies`. A `vue-tsc` version outside 3.4.x, and an exact version that was never published. A TypeScript version forced by `overrides` in `pnpm-workspace.yaml`. A `package.json` in a folder above the guard test, such as the workspace root.
 
+## An image has an alt text, and a click handler sits on a button or a link
+
+Two rows for the rules `VUI-023` and `VUI-020` of `vue-ui`. Oxlint cannot check either: it reads no template. Both patterns sit in one start tag, so the tag reader of the rows above is enough. The `ts` block below uses `VUE_FILES`, `INSTALLED`, `START_TAG` and `attributesOf` from the block of the `v-html` row.
+
+`VUI-023`: every `<img>` has an `alt`. An empty `alt=""` counts, because it marks a decorative image. `:alt` and `v-bind:alt` count, with modifiers such as `:alt.attr`. In a Nuxt app with `@nuxt/image` the row also reads `<NuxtImg>`, which takes `alt` like a native `<img>` (https://nuxt.com/modules/image/usage/nuxt-img, read 2026-12-27). `<NuxtPicture>` is not read: its page does not say how it handles `alt`. A tag with an object spread, `v-bind="imageProps"` or `:="imageProps"`, is not reported, because the spread may hold the `alt`.
+
+`VUI-020`: a `<div>` or `<span>` has no click listener. `@click`, `v-on:click` and their modifiers (`@click.stop`) count when they name a handler. A bare `@click.stop` or `@click.prevent` with no value only stops the event and is not a listener. A listener on a `<button>`, an `<a>` or a `<RouterLink>` is fine.
+
+```ts
+const IMAGE_TAG = /^<(?:img|NuxtImg|nuxt-img)(?=[\s/>])/;
+const STATIC_TAG = /^<(?:div|span)(?=[\s/>])/;
+const HAS_ALT = /^(?:alt|(?::|v-bind:)alt(?:\.[\w-]+)*|v-bind|:)$/;
+const CLICK_LISTENER = /^(?:@|v-on:)click(?:\.[^\s=]+)*$/;
+
+guardRow({
+  id: 'VUI-023',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    if (!IMAGE_TAG.test(match[0])) return null;
+    const names = [...attributesOf(match).keys()];
+    return names.some((name) => HAS_ALT.test(name)) ? null : file;
+  },
+  allowlist: [],
+  fix: 'Add an alt that says what the image shows, or alt="" when it only decorates the page.',
+});
+
+guardRow({
+  id: 'VUI-020',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    if (!STATIC_TAG.test(match[0])) return null;
+    return [...attributesOf(match)].some(
+      ([name, value]) => CLICK_LISTENER.test(name) && value.trim() !== '',
+    )
+      ? file
+      : null;
+  },
+  allowlist: [],
+  fix: 'Use a <button type="button"> for an action and an <a> or <RouterLink> for a navigation, instead of a click listener on a <div> or <span>.',
+});
+```
+
+Misses for `VUI-023`: whether the text of the `alt` says anything useful, so `alt="image"` passes. An `<input type="image">`, which needs an `alt` too. An image written with `h('img', ...)` or in a render function. A `<picture>` with `<source>` elements and no `<img>`. An uppercase `<IMG>`. An `<img aria-hidden="true">` without `alt` is reported on purpose: HTML still asks for the attribute, so write `alt=""`. It reports an `<img>` whose `alt` comes from the caller through attribute fallthrough: declare an `alt` prop in the component and bind it with `:alt`.
+
+Misses for `VUI-020`: a listener written as `v-on="{ click: open }"` or with a dynamic event name, `@[event]`. A listener on another element that is not interactive, such as `<li>`, `<p>` or `<td>`. A `<div role="button" tabindex="0" @click>`: it is reported on purpose, because the rule asks for a `<button>`. A listener that only closes a layer on a click on its backdrop (`@click.self`) is reported too: put it in the allowlist with the reason, and keep the Escape key working. A click listener on a `<div>` that holds `v-html` content, to catch clicks on links inside it, is reported as well: allowlist it with the reason.
+
 ## Row index
 
-| Row | Files scanned | Rule area | Placeholder id |
+| Row | Files scanned | Rule area | Id or placeholder |
 |---|---|---|---|
 | `v-html` | `.vue` files | security | `VSEC-xxx-v-html` |
-| `v-for` without a key | `.vue` files | components | `VSFC-xxx-v-for-key` |
-| one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-xxx-multi-word-name` |
+| `v-for` without a key | `.vue` files | components | `VSFC-029` |
+| `v-if` with `v-for` on one element | `.vue` files | components | `VSFC-030` |
+| one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-005` |
 | typecheck pin | every `package.json` | tooling | `VTOOL-xxx-typecheck-pin` |
+| image without `alt` | `.vue` files | ui | `VUI-023` |
+| click listener on a `div` or `span` | `.vue` files | ui | `VUI-020` |
 
 A rule that has a row here names it in its `Check:` line.

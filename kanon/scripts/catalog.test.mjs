@@ -852,7 +852,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 55);
+  assert.equal(families.length, 56);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -1450,7 +1450,7 @@ test('index.md ID map and the Next.js catalog list the same IDs; CF-020 is depre
     'catalog ID missing from the map'
   );
   assert.equal(catalog.get('CF-020'), 'deprecated');
-  assert.equal(mapIds.length, 325);
+  assert.equal(mapIds.length, 328);
 });
 
 // ---- shared families: one entry written into several references ------------------------------

@@ -586,8 +586,8 @@ test('bad input exits 2 with a message naming it', () => {
     assert.match(result.stderr, pattern);
     assert.equal(result.stdout, '');
   };
-  bad([], /plan or report/);
-  bad(['nope'], /plan or report/);
+  bad([], /plan, report or contract/);
+  bad(['nope'], /plan, report or contract/);
   for (const flag of ['--repo', '--framework', '--detect', '--routes', '--out']) bad(without(flag), new RegExp(`missing ${flag}`));
   bad(withValue('--framework', 'rails'), /--framework must be laravel, symfony, php or nextjs/);
   bad(withValue('--framework', 'node'), /--framework node is not supported: .*kanon-pr-audit/);
@@ -975,7 +975,7 @@ test('nextjs: coverage.md prints the stack, add-ons and checked-not-applied line
   assert.match(text, /^- Stack: Cache Components on, React Compiler off \(from `next\.config\.ts`\)$/m);
   assert.match(text, /^- Add-ons: untrusted-content \(`react-markdown`\), sentry \(`@sentry\/nextjs`\), turnstile \(`app\/layout\.tsx`\), axios \(`axios`\)\. Overlay: none$/m);
   assert.match(text, /^- Checked, not applied: syntax-highlighting \(dependency react-syntax-highlighter\),.*cloudflare \(dependency @opennextjs\/cloudflare or wrangler\.jsonc\)$/m);
-  assert.match(text, /^- data-and-rendering routes files matching its fallback patterns by fallback because 71 rules have no detect\.$/m);
+  assert.match(text, /^- data-and-rendering routes files matching its fallback patterns by fallback because 74 rules have no detect\.$/m);
 });
 
 test('nextjs: repo-derived names in the Next.js header are code spans, escaped when they hold a backtick or control character', () => {
@@ -1036,10 +1036,17 @@ function notApplied(coverage) {
 
 test('nextjs: stack facts come from next.config.* at HEAD and decide the "Not applied (condition)" ids', () => {
   const cases = [
-    [{}, { cache_components: true, react_compiler: false }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'STRUCT-029']],
+    [{}, { cache_components: true, react_compiler: false }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'DATA-072', 'DATA-073', 'DATA-074', 'STRUCT-029']],
     [{ 'next.config.ts': 'export default { cacheComponents: false, reactCompiler: true };\n' }, { cache_components: false, react_compiler: true }, []],
     [{ 'next.config.ts': 'export default { reactCompiler: { compilationMode: "all" } };\n' }, { cache_components: false, react_compiler: true }, []],
-    [{ 'next.config.ts': 'export default { reactCompiler: false };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067']],
+    [{ 'next.config.ts': 'export default { reactCompiler: false };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': 'export default { reactCompiler: { compilationMode: "annotation" } };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': "export default { reactCompiler: { compilationMode: 'infer' } };\n" }, { cache_components: false, react_compiler: true }, []],
+    [{ 'next.config.ts': "export default { reactCompiler: true }; // compilationMode: 'annotation' was tried\n" }, { cache_components: false, react_compiler: true }, []],
+    [{ 'next.config.ts': "export default { images: { remotePatterns: [{ hostname: 'x.test', pathname: '/**' }] }, cacheComponents: true, reactCompiler: true, /* later comment */ };\n" }, { cache_components: true, react_compiler: true }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'STRUCT-029']],
+    [{ 'next.config.ts': "export default { cacheComponents: true, reactCompiler: true, assetPrefix: 'https://x.test' };\n" }, { cache_components: true, react_compiler: true }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'STRUCT-029']],
+    [{ 'next.config.ts': "// don't forget the compiler\nexport default { reactCompiler: { compilationMode: 'annotation' } };\n" }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': "/* it's on */ export default { cacheComponents: false, reactCompiler: true };\n" }, { cache_components: false, react_compiler: true }, []],
   ];
   for (const [overrides, facts, ids] of cases) {
     const { coverage } = nextPlan(nextRepo(overrides));
@@ -1050,7 +1057,7 @@ test('nextjs: stack facts come from next.config.* at HEAD and decide the "Not ap
   commit(dir, { 'package.json': JSON.stringify({ dependencies: { next: '16' } }), 'src/a.ts': 'export {};\n' }, '2025-01-01T12:00:00Z');
   const { coverage } = nextPlan(dir);
   assert.equal(coverage.nextjs.stack.config, null);
-  assert.deepEqual(notApplied(coverage), ['DATA-067']);
+  assert.deepEqual(notApplied(coverage), ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']);
 });
 
 test('nextjs: a whole-repo run on the fixture writes a findings.json that validates with run.framework nextjs and carries the --note lines', () => {
@@ -1065,7 +1072,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const notes = [
     `codebase audit: churn since ${coverage.window.since}, top ${coverage.top_percent}% (${coverage.hotspot_count} hotspots, ${coverage.deep_count} deep-read)`,
     'Stack: Cache Components on, React Compiler off',
-    `Not applied (condition): ${notApplied(coverage).map((id) => `${id} (${id === 'DATA-067' ? 'reactCompiler: unset' : 'cacheComponents: true'})`).join(', ')}`,
+    `Not applied (condition): ${notApplied(coverage).map((id) => `${id} (${['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074'].includes(id) ? 'reactCompiler: unset' : 'cacheComponents: true'})`).join(', ')}`,
   ];
   const refs = [path.join(repoRoot, 'kanon', 'core-kanon', 'references'), nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRefs, 'overlays')];
   const args = [
@@ -1772,4 +1779,135 @@ test('detect data (#488): ordinary files that only share a word with a rule no l
   const { coverage } = plan(dir, ['--top-percent', '100'], { detect: realDetect, routes: realRoutes });
   const reached = rows.filter(([id, file]) => entry(coverage, file).families.some((f) => f.reasons.some((r) => r.endsWith(` ${id}`))));
   assert.deepEqual(reached.map(([id, file]) => `${id} ${file}`), []);
+});
+
+// ---- generated files and the contract (#531) ------------------------------------------------
+
+const reportOf = (out) => {
+  const md = path.join(fresh('md'), 'coverage.md');
+  const result = cli(['report', '--coverage', out, '--out', md]);
+  assert.equal(result.status, 0, result.stderr);
+  return readFileSync(md, 'utf8');
+};
+const generatedSection = (text) => /^(### Generated, skipped \(\d+\)\n\n[\s\S]*?)\n\n### /m.exec(text)?.[1];
+
+test('a generated file is skipped and named in the coverage report, and no auditor gets it (Next.js)', () => {
+  const made = '/**\n * This file was auto-generated by openapi-typescript.\n * Do not make direct changes to the file.\n */\n\n';
+  const repo = nextRepo({ 'src/lib/schema.ts': `${made}export const v = 0;\n`, 'src/lib/about.ts': '// Invoices are generated by the nightly job.\nexport const a = 1;\n' });
+  for (let i = 1; i <= 5; i += 1) commit(repo, { 'src/lib/schema.ts': `${made}export const v = ${i};\n` }, `2025-04-0${i}T12:00:00Z`);
+  const { coverage, out } = nextPlan(repo);
+  assert.deepEqual(coverage.generated, [{ path: 'src/lib/schema.ts', commits: 6 }]);
+  assert.equal(entry(coverage, 'src/lib/schema.ts'), undefined);
+  assert.ok(Object.values(coverage.families).every((files) => !files.includes('src/lib/schema.ts')));
+  assert.equal(entry(coverage, 'src/lib/about.ts').decision, 'deep', 'a comment about generated things is no marker');
+  assert.equal(coverage.in_scope_count, coverage.files.length);
+  const section = generatedSection(reportOf(out));
+  assert.match(section, /^### Generated, skipped \(1\)$/m);
+  assert.match(section, /^- `src\/lib\/schema\.ts` \(6 commits\)$/m);
+  assert.match(section, /no auditor read them/);
+  assert.match(section, /a hand-written file with such a comment is skipped too, so check the names/);
+});
+
+test('a generated file takes no hotspot place from a file that is audited (PHP)', () => {
+  const dir = initRepo();
+  const files = Array.from({ length: 11 }, (_, i) => `app/M${i}/File.php`);
+  commit(dir, Object.fromEntries(files.map((file) => [file, php('$x = app();')])), '2025-01-01T12:00:00Z');
+  const made = (n) => `<?php\n\n// This file is auto-generated by a tool.\n\n$x = app(${n});\n`;
+  for (let i = 1; i <= 3; i += 1) commit(dir, { 'app/Client.php': made(i) }, `2025-02-0${i}T12:00:00Z`);
+  const { coverage } = plan(dir);
+  assert.deepEqual(coverage.generated, [{ path: 'app/Client.php', commits: 3 }]);
+  assert.deepEqual([coverage.hotspot_count, coverage.in_scope_count], [10, 11]);
+  assert.equal(coverage.files.filter((f) => f.hotspot).length, 10);
+  // The cut is a share of the files that are left: half of 11 plus 11, not half of 23.
+  commit(dir, Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`app/N${i}/File.php`, php('$x = app();')])), '2025-03-01T12:00:00Z');
+  assert.equal(plan(dir, ['--top-percent', '50']).coverage.hotspot_count, 11);
+});
+
+test('a generated workflow is skipped, a generated next.config still gives the stack facts, and an edited generated file is dirty', () => {
+  const made = '# This file is generated by a release tool. Do not edit.\n';
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('$x = app();'), '.github/workflows/release.yml': `${made}on: push\n` }, '2025-01-01T12:00:00Z');
+  assert.deepEqual(plan(dir).coverage.generated.map((f) => f.path), ['.github/workflows/release.yml']);
+  assert.equal(plan(dir).coverage.dirty, false);
+  write(dir, '.github/workflows/release.yml', made);
+  assert.equal(plan(dir).coverage.dirty, true);
+
+  const next = nextRepo({ 'next.config.ts': '// @generated\nexport default { reactCompiler: true };\n' });
+  const { coverage } = nextPlan(next);
+  assert.ok(coverage.generated.some((f) => f.path === 'next.config.ts'));
+  assert.deepEqual([coverage.nextjs.stack.config, coverage.nextjs.stack.react_compiler], ['next.config.ts', true]);
+});
+
+test('the report always says which files were skipped as generated, with an odd name escaped, and an old coverage.json claims nothing', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('$x = app();') }, '2025-01-01T12:00:00Z');
+  const none = plan(dir);
+  assert.match(generatedSection(reportOf(none.out)), /\n\nNone\.$/);
+  const old = writeJson('coverage.json', { ...none.coverage, generated: undefined });
+  assert.doesNotMatch(reportOf(old), /Generated, skipped/);
+  commit(dir, { 'app/`B\n.php': '<?php\n// @generated\n' }, '2025-01-02T12:00:00Z');
+  const text = reportOf(plan(dir).out);
+  assert.match(generatedSection(text), /^- `"app\/\\u0060B\\n\.php"` \(1 commit\)$/m);
+  assert.match(text, /### Unusual file names \(1\)/);
+});
+
+test('uncommitted text at the top of a file does not decide: HEAD does', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('$x = app();') }, '2025-01-01T12:00:00Z');
+  write(dir, 'app/A.php', '<?php\n// @generated\n');
+  assert.deepEqual(plan(dir).coverage.generated, []);
+});
+
+const contractFor = (framework) => {
+  const out = path.join(fresh('contract'), 'contract.txt');
+  const result = cli(['contract', '--framework', framework, '--out', out]);
+  assert.equal(result.status, 0, result.stderr);
+  return readFileSync(out, 'utf8');
+};
+
+test('the contract names the manifest of the framework: the PHP text is the one of the file, the Next.js text has no composer', () => {
+  const written = readFileSync(path.join(here, '..', 'references', 'auditor-contract-codebase.md'), 'utf8').split('\n```\n')[1];
+  for (const framework of ['laravel', 'symfony', 'php']) assert.equal(contractFor(framework), `${written}\n`);
+  assert.match(written, /Cite composer\.json at the line of its "scripts" key/);
+  const next = contractFor('nextjs');
+  assert.doesNotMatch(next, /composer/i);
+  const flat = next.replace(/\s+/g, ' ');
+  assert.ok(flat.includes('a CI step that no workflow and no package.json script runs'));
+  assert.ok(flat.includes('read the root package.json and every file under .github/workflows/ at HEAD'));
+  assert.ok(flat.includes('Cite package.json at the line of its "scripts" key, or line 1 when it has no "scripts" key.'));
+  assert.equal(next.split('\n').length, written.split('\n').length + 1, 'nothing else differs');
+  const result = cli(['contract', '--framework', 'node', '--out', path.join(fresh('contract'), 'x')]);
+  assert.equal(result.status, 2);
+  const none = cli(['contract', '--out', path.join(fresh('contract'), 'x')]);
+  assert.equal(none.status, 2);
+  assert.match(none.stderr, /missing --framework/);
+});
+
+test('the rest of a Next.js prompt names no composer.json either', () => {
+  const text = readFileSync(path.join(here, '..', 'references', 'auditor-contract-codebase.md'), 'utf8');
+  const block = text.split('\n```\n').find((part) => part.startsWith('Framework context (Next.js)'));
+  assert.ok(block);
+  const rules = [path.join(repoRoot, 'kanon', 'core-kanon', 'references', 'core.md'), ...['', 'add-ons', 'overlays'].flatMap((sub) => readdirSync(path.join(nextRefs, sub)).filter((name) => name.endsWith('.md')).map((name) => path.join(nextRefs, sub, name)))];
+  for (const part of [block, ...rules.map((file) => readFileSync(file, 'utf8'))]) assert.doesNotMatch(part, /composer\.json/);
+});
+
+test('a kanon-pr-audit too old to have changes.mjs exits 1 and says so', () => {
+  const home = fresh('skills');
+  const scripts = path.join(home, 'kanon-codebase-audit', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  mkdirSync(path.join(home, 'kanon-pr-audit', 'scripts'), { recursive: true });
+  for (const name of ['findings.mjs', 'app-router.mjs']) writeFileSync(path.join(home, 'kanon-pr-audit', 'scripts', name), readFileSync(path.join(path.dirname(findingsScript), name)));
+  const copy = path.join(scripts, 'hotspots.mjs');
+  writeFileSync(copy, readFileSync(script));
+  const result = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /too old: it has no scripts\/changes\.mjs/);
+});
+
+test('the skill hands out the contract that the script writes, and names the skipped files', () => {
+  const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
+  assert.match(skill, /hotspots\.mjs contract --framework laravel\|symfony\|php\|nextjs --out <scratch>\/contract\.txt/);
+  assert.match(skill, /`generated`/);
+  assert.match(skill, /\[--note "Generated, skipped: <n> files"\]/);
+  assert.match(skill, /name the path of each one under `\.github\/workflows\/`, `routes\/` or `config\/` and of a `next\.config\.\*`/);
 });

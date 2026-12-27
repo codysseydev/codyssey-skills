@@ -214,6 +214,30 @@
     "SYM-009": {
       "draft": "The coverage also fails a handler on command.bus, which needs the bus: attribute argument; no built-in PHPArkitect expression reads it. The *Command part alone would be a smaller check than the one the catalog describes."
     },
+    "SYM-010": {
+      "rules": [
+        {
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}],
+          "should": [
+            {
+              "NotResideInOneOfTheseNamespacesExactly": [
+                "*\\Controller", "*\\Controllers", "*\\Handler", "*\\Handlers", "*\\MessageHandler", "*\\MessageHandlers",
+                "*\\CommandHandler", "*\\CommandHandlers", "*\\QueryHandler", "*\\QueryHandlers"
+              ]
+            }
+          ]
+        },
+        {
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}, {"HaveNameMatching": ["*Command"]}],
+          "should": [{"NotResideInOneOfTheseNamespacesExactly": ["*\\Message", "*\\Messages", "*\\Command", "*\\Commands"]}]
+        },
+        {
+          "that": [{"ResideInOneOfTheseNamespaces": ["{modules}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}, {"HaveNameMatching": ["*Query"]}],
+          "should": [{"NotResideInOneOfTheseNamespacesExactly": ["*\\Message", "*\\Messages", "*\\Query", "*\\Queries"]}]
+        }
+      ],
+      "proof_params": {"modules": ["Billing", "Orders"]}
+    },
     "SYM-011": {
       "rules": [
         {
@@ -457,6 +481,16 @@
       },
       "draft": "Rule 1 trips on the good examples of SYM-039, SYM-050, SYM-060, SYM-083, SYM-096 and SYM-098: with domain_namespaces [*] it also selects controllers, Doctrine adapters and repositories, a query class that uses EntityManagerInterface, and a product exception that reads a Response constant. Controllers and repositories live in the same namespaces as handlers (SYM-011), so a list of namespaces cannot separate them. Class name patterns can pick out *Handler and the #[ORM\\Entity] attribute can pick out entities, but domain services share neither."
     },
+    "SYM-075": {
+      "rules": [
+        {
+          "per": "applications",
+          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}],
+          "should": [{"NotDependsOnTheseNamespaces": [["{others}"]]}]
+        }
+      ],
+      "proof_params": {"applications": ["Admin", "Customer"]}
+    },
     "SYM-076": {
       "rules": [
         {
@@ -545,6 +579,16 @@
         "cross_module_test_allowed": ["Orders\\Order\\Order"]
       }
     },
+    "SYM-102": {
+      "rules": [
+        {
+          "per": "modules",
+          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}, {"NotResideInTheseNamespaces": ["*\\Tests"]}],
+          "should": [{"NotDependsOnTheseNamespaces": [["{others}"], ["{cross_module_allowed}"]]}]
+        }
+      ],
+      "proof_params": {"modules": ["Billing", "Orders"], "cross_module_allowed": ["Billing\\IssueInvoice\\OrderTotals"]}
+    },
     "SYM-103": {
       "rules": [
         {
@@ -569,6 +613,16 @@
       "proof_params": {"applications": ["Admin", "Web"]}
     },
     "SYM-106": {
+      "rules": [
+        {
+          "per": "applications",
+          "that": [{"ResideInOneOfTheseNamespaces": ["{item}"]}],
+          "should": [{"NotDependsOnTheseNamespaces": [["{others}"]]}]
+        }
+      ],
+      "proof_params": {"applications": ["Admin", "Web"]}
+    },
+    "SYM-107": {
       "rules": [
         {
           "per": "applications",
