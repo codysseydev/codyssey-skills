@@ -378,7 +378,8 @@
       ],
       "proof_params": {
         "event_class_names": [
-          "InvoicePaid"
+          "InvoicePaid",
+          "InvoiceRefunded"
         ]
       }
     },
