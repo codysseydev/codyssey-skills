@@ -1018,33 +1018,35 @@ test('families.json view rows: a row has a prefix or a view, never both; the vie
   }
 });
 
-test('families.json: only a prefix of SPLIT_PREFIXES may be on several rows, and an ID stays unique across their files', (t) => {
+test('families.json: only the symfony-* families may share a prefix, and an ID stays unique across their files', (t) => {
   const withRows = (rows) => {
     const root = makeRoot(t);
     writeJson(root, 'kanon/catalog/families.json', [...readJson(root, 'kanon/catalog/families.json'), ...rows]);
     return root;
   };
-  const twin = (prefix) => {
-    const root = withRows([{ family: 'zz-twin', prefix, reference: 'kanon/zz/references/zz-twin.md' }]);
+  const twin = (prefix, family) => {
+    const root = withRows([{ family, prefix, reference: `kanon/zz/references/${family}.md` }]);
     const zz = httpApiCatalog(`${prefix}-900`);
-    zz.family = 'zz-twin';
-    for (const sec of zz.sections) for (const entry of sec.entries) entry.family = 'zz-twin';
-    writeJson(root, 'kanon/catalog/zz-twin.json', zz);
+    zz.family = family;
+    for (const sec of zz.sections) for (const entry of sec.entries) entry.family = family;
+    writeJson(root, `kanon/catalog/${family}.json`, zz);
     return root;
   };
 
-  const orch = run(twin('ORCH'), 'check');
-  assert.equal(orch.status, 1);
-  assert.ok(orch.lines.some((l) => l.includes('duplicate prefix "ORCH"')), orch.out);
+  for (const [prefix, family] of [['ORCH', 'zz-twin'], ['ORCH', 'symfony-twin'], ['SYM', 'zz-twin']]) {
+    const refused = run(twin(prefix, family), 'check');
+    assert.equal(refused.status, 1, `${prefix} ${family}`);
+    assert.ok(refused.lines.some((l) => l.includes(`duplicate prefix "${prefix}"`)), refused.out);
+  }
 
-  const split = twin('SYM');
+  const split = twin('SYM', 'symfony-twin');
   assert.equal(run(split, 'generate').status, 0);
   const ok = run(split, 'check');
   assert.equal(ok.status, 0, ok.out);
 
-  const clash = readJson(split, 'kanon/catalog/zz-twin.json');
+  const clash = readJson(split, 'kanon/catalog/symfony-twin.json');
   find(clash, 'SYM-900').entry.id = 'SYM-001';
-  writeJson(split, 'kanon/catalog/zz-twin.json', clash);
+  writeJson(split, 'kanon/catalog/symfony-twin.json', clash);
   const r = run(split, 'check');
   assert.equal(r.status, 1);
   assert.ok(r.lines.some((l) => l.includes('(SYM-001): duplicate ID, already used by ')), r.out);
