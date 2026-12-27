@@ -23,26 +23,28 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```ts
     // src/modules/billing/billing.module.ts
     import { Module } from '@nestjs/common';
+    import { TypeOrmModule } from '@nestjs/typeorm';
     import { CONFIG, type Config } from '../../config/config.js';
     import { EventsModule } from '../../shared/events/events.module.js';
     import { BillingFacade } from './billing.facade.js';
     import { CREDIT_LIMITS } from './credit-limit/credit-limits.js';
-    import { InMemoryCreditLimits } from './credit-limit/in-memory-credit-limits.js';
+    import { FixedCreditLimits } from './credit-limit/fixed-credit-limits.js';
     import { GetCreditLimitHandler } from './get-credit-limit/get-credit-limit.handler.js';
     import { INVOICES } from './invoice/invoices.js';
-    import { InMemoryInvoices } from './invoice/in-memory-invoices.js';
     import { IssueInvoiceHandler } from './issue-invoice/issue-invoice.handler.js';
     import { IssueInvoiceListener } from './issue-invoice/issue-invoice.listener.js';
+    import { InvoiceEntity } from './persistence/invoice.entity.js';
+    import { TypeormInvoices } from './persistence/typeorm-invoices.js';
 
     @Module({
-      imports: [EventsModule],
+      imports: [TypeOrmModule.forFeature([InvoiceEntity]), EventsModule],
       providers: [
         {
           provide: CREDIT_LIMITS,
           inject: [CONFIG],
-          useFactory: (config: Config) => new InMemoryCreditLimits(config.defaultCreditLimitInCents),
+          useFactory: (config: Config) => new FixedCreditLimits(config.defaultCreditLimitInCents),
         },
-        { provide: INVOICES, useClass: InMemoryInvoices },
+        { provide: INVOICES, useClass: TypeormInvoices },
         GetCreditLimitHandler,
         IssueInvoiceHandler,
         IssueInvoiceListener,
@@ -57,7 +59,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - From: NISO-007
 - `NESTMOD-003` **Another module's data comes from its facade or its events.** The Nest form of NISO-003 and NISO-004. `orders` does not register an entity of `billing` with `TypeOrmModule.forFeature` and does not call `getRepository` with it. This overrides item 12 of the upstream conventions (clash list in `SKILL.md`). **MUST**.
   - Why: `forFeature([Invoice])` in `OrdersModule` starts without an error and gives `orders` a repository that can write every column of the `invoices` table. The rules in the handlers of `billing` do not run for such a write.
-  - Check: guard row NISO-002 of `node-kanon` reports the import of the entity file, and the `forFeature` row in `guard-rows.md` reports the call.
+  - Check: guard row NISO-002 of `node-kanon` reports the import of the entity file, and guard row NESTPERS-002 in `guard-rows.md` reports the call.
   - Source: Modular Monolith: Draw and Enforce Module Boundaries https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries
   - From: NISO-004
 - `NESTMOD-004` **`AppModule` composes the app and owns no feature.** It is the counterpart of `src/app.ts` in NISO-011. Its `imports` hold the config module, the root modules of packages such as `TypeOrmModule.forRootAsync(...)` and the feature modules. Its `providers` hold only `APP_*` providers (NESTHTTP-002). It has no controller and exports nothing. **MUST**.
@@ -70,11 +72,12 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     import { ConfigModule } from './config/config.module.js';
     import { BillingModule } from './modules/billing/index.js';
     import { OrdersModule } from './modules/orders/index.js';
+    import { DatabaseModule } from './persistence/database.module.js';
     import { ErrorFilter } from './shared/http/error.filter.js';
     import { createInputPipe } from './shared/http/input-pipe.js';
 
     @Module({
-      imports: [ConfigModule, BillingModule, OrdersModule],
+      imports: [ConfigModule, DatabaseModule, BillingModule, OrdersModule],
       providers: [
         { provide: APP_PIPE, useFactory: createInputPipe },
         { provide: APP_FILTER, useClass: ErrorFilter },
@@ -88,7 +91,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 ## Injection
 
 - `NESTMOD-005` **A dependency is a constructor parameter, and a contract is injected by its token.** The Nest form of NISO-010. A contract is a `type`, which does not exist at run time, so its file also exports a `Symbol` with the name of the contract in capitals, and the constructor names it with `@Inject()`. The facade of another module is injected with `@Inject(BillingFacade)` and typed as a `Pick` of the methods the class calls. A handler of the same module is injected by its class into its controller, listener or facade. There is no `@Inject()` on a field and no lookup through `ModuleRef` (NISO-012). The one object a class may build in a field is Nest's `new Logger(PlaceOrderHandler.name)`, which hands each line to the logger of the app. This overrides item 23 of the upstream conventions (clash list in `SKILL.md`). **MUST**.
-  - Why: the constructor lists what the class needs, and a test passes plain objects to it. A field injection is filled only by the container, so `new PlaceOrderHandler(...)` in a test leaves it `undefined`. A contract without `@Inject()` stops the app at startup: Nest reads the type `Pick<BillingFacade, 'creditLimit'>` as `Object` and finds no provider for it.
+  - Why: the constructor lists what the class needs, and a test passes fakes for the contracts. A parameter typed as a handler class accepts no plain object, because the class has private fields, so the test builds the real handler with fakes. A field injection is filled only by the container, so `new PlaceOrderHandler(...)` in a test leaves it `undefined`. A contract without `@Inject()` stops the app at startup: Nest reads the type `Pick<BillingFacade, 'creditLimit'>` as `Object` and finds no provider for it.
 
     ```ts
     // src/modules/orders/order/order-repository.ts
@@ -132,17 +135,19 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```ts
     // src/modules/orders/orders.module.ts
     import { Module } from '@nestjs/common';
+    import { TypeOrmModule } from '@nestjs/typeorm';
     import { EventsModule } from '../../shared/events/events.module.js';
     import { BillingModule } from '../billing/index.js';
-    import { InMemoryOrders } from './order/in-memory-orders.js';
     import { ORDER_REPOSITORY } from './order/order-repository.js';
+    import { OrderEntity } from './persistence/order.entity.js';
+    import { TypeormOrders } from './persistence/typeorm-orders.js';
     import { PlaceOrderController } from './place-order/place-order.controller.js';
     import { PlaceOrderHandler } from './place-order/place-order.handler.js';
 
     @Module({
-      imports: [BillingModule, EventsModule],
+      imports: [TypeOrmModule.forFeature([OrderEntity]), BillingModule, EventsModule],
       controllers: [PlaceOrderController],
-      providers: [{ provide: ORDER_REPOSITORY, useClass: InMemoryOrders }, PlaceOrderHandler],
+      providers: [{ provide: ORDER_REPOSITORY, useClass: TypeormOrders }, PlaceOrderHandler],
     })
     export class OrdersModule {}
     ```
@@ -173,6 +178,11 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
           useFactory: (config: Config) => ({
             type: 'postgres',
             url: config.databaseUrl,
+            connectTimeoutMS: config.databaseTimeoutInMs,
+            extra: {
+              statement_timeout: config.databaseTimeoutInMs,
+              query_timeout: config.databaseTimeoutInMs,
+            },
             autoLoadEntities: true,
           }),
         }),
