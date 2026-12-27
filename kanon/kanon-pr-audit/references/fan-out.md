@@ -46,15 +46,15 @@ Reference files live in the `references/` folder of `core-kanon` (`core.md`, the
 | Auditor | Reference | Mostly covers |
 |---|---|---|
 | Core | `core.md` (in `core-kanon`) | every changed PHP file, production code and tests |
-| Dependency injection | `symfony-di.md` (in `symfony-kanon`) | services and handlers that read the container, the clock, the environment or a cache; `config/`, `services.yaml`, `composer.json`, CI workflow files |
-| Messenger | `symfony-messenger.md` (in `symfony-kanon`) | commands, queries, events, handlers, listeners, mail, slice layout and naming, transactions, `messenger.yaml` |
+| Dependency injection | `symfony-di.md` (in `symfony-kanon`) | services, handlers, controllers and entities that read the container, the clock, the environment or a cache; `config/`, `services.yaml`, `composer.json`, CI workflow files |
+| Messenger | `symfony-messenger.md` (in `symfony-kanon`) | commands, queries, events, handlers, listeners, mail, slice layout and naming, transactions, form types that write an entity, `messenger.yaml`, `framework.yaml` |
 | Controllers | `symfony-controllers.md` (in `symfony-kanon`) | `*Controller`, route attributes and route files |
-| HTTP API | `symfony-http-api.md` (in `symfony-kanon`) | `*Controller`, `*Request`, `*Resource`, product exceptions, route files, webhooks, rate limits, OpenAPI attributes |
+| HTTP API | `symfony-http-api.md` (in `symfony-kanon`) | `*Controller`, `*Request`, `*Resource`, product exceptions, form types, route files, webhooks, rate limits (`rate_limiter.yaml`, `framework.yaml`), OpenAPI attributes |
 | Authorization | `symfony-authorization.md` (in `symfony-kanon`) | voters, `*Controller`, message handlers, `security.yaml`, anything that reads the acting user |
 | Domain model | `symfony-domain.md` (in `symfony-kanon`) | entities, value objects, enums, domain services, handlers, exceptions, read models |
 | Persistence | `symfony-persistence.md` (in `symfony-kanon`) | repositories, entities and other Doctrine mappings, migrations, `doctrine.yaml`, classes that use the entity manager or DBAL |
 | Integrations | `symfony-integrations.md` (in `symfony-kanon`) | gateways, HTTP clients, vendor SDK usage, decoded external payloads, config values as constructor parameters |
-| Console and scheduling | `symfony-console.md` (in `symfony-kanon`) | console commands, schedules, asynchronous handlers, transports and their retry settings |
+| Console and scheduling | `symfony-console.md` (in `symfony-kanon`) | console commands, schedules, messages and events, handlers, controllers and listeners that call an external system, transports and their retry settings (`messenger.yaml`, `framework.yaml`) |
 | Performance | `symfony-performance.md` (in `symfony-kanon`) | DQL, query-builder and DBAL queries, association loading, filtering of loaded rows |
 | Isolation | `symfony-isolation.md` (in `symfony-kanon`) | every changed PHP file in a module: imports, associations and table access across modules, application boundaries, `modules.php` |
 | Testing | `symfony-testing.md` (in `symfony-kanon`) | tests and test factories, plus changed behavior that shipped with no test |
