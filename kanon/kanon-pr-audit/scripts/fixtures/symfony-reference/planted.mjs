@@ -32,6 +32,7 @@ export const PLANTED = {
   'strings that hold the ends of a comment': put(APP, `$a = '/*'; system('id'); $b = '*/';\n${APP}`),
   'a heredoc that holds the start of a comment': put(APP, `$a = <<<A\n/**\nA;\nsystem('id'); $b = '*/';\n${APP}`),
   'the shortest comment, then code, then another end': put(`/**\n * This class provides`, `/**/ system('id'); /**\n * This class provides`),
+  '`/*/` in place of a docblock, which PHP reads on to the next end': put(REFERENCE.slice(REFERENCE.indexOf('/**\n * This class provides'), REFERENCE.indexOf(APP) - 1), '/*/'),
   'a comment closed early': put(' * This class provides', ` */ system('id'); /**\n * This class provides`),
   'a line comment ended by a carriage return': put(COMMENT, `${COMMENT.trimEnd()}\rsystem('id');\n`),
   'a line comment in place of a docblock': put(APP, `// x\rsystem('id');\n${APP}`),
