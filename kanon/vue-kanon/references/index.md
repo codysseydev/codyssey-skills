@@ -118,6 +118,46 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VSFC-001` | No Options API and no defineComponent. | new |
+| `VSFC-002` | Components use script setup with TypeScript. | new |
+| `VSFC-003` | One component per file. | new |
+| `VSFC-004` | Component files are named in PascalCase. | new |
+| `VSFC-005` | A component name has two or more words. | new |
+| `VSFC-006` | No component name that an HTML element or a Vue built-in already has. | new |
+| `VSFC-007` | Component names go from the general word to the specific one. | new |
+| `VSFC-008` | Component names use full words. | new |
+| `VSFC-009` | A child component of one parent starts with the parent name. | new |
+| `VSFC-010` | Base components share one prefix. | new |
+| `VSFC-011` | Compiler macros are not imported. | new |
+| `VSFC-012` | Nothing is exported from script setup. | new |
+| `VSFC-013` | defineExpose is called before any await. | new |
+| `VSFC-014` | defineOptions declares only what a macro does not. | new |
+| `VSFC-015` | Props are declared with a TypeScript type. | new |
+| `VSFC-016` | defineProps and defineEmits are each called once, in one form. | new |
+| `VSFC-017` | Prop names are camelCase in the declaration and kebab-case in templates. | new |
+| `VSFC-018` | A required prop has no default. | new |
+| `VSFC-019` | No reserved prop names. | new |
+| `VSFC-020` | A default for an array or an object is a fresh value per component. | new |
+| `VSFC-021` | A component does not change a prop. | new |
+| `VSFC-022` | Emitted events are declared with a TypeScript type. | new |
+| `VSFC-023` | Events are emitted in camelCase and listened to in kebab-case. | new |
+| `VSFC-024` | A component does not reach into its parent or its children. | new |
+| `VSFC-025` | A component that passes data to a slot declares its slots. | new |
+| `VSFC-026` | A slot function receives one props object. | new |
+| `VSFC-027` | A component with v-model uses defineModel. | new |
+| `VSFC-028` | A model has no default. | new |
+| `VSFC-029` | Every v-for has a key. | new |
+| `VSFC-030` | No v-if and v-for on one element. | new |
+| `VSFC-031` | Component styles are scoped. | new |
+| `VSFC-032` | Scoped styles do not use element selectors. | new |
+| `VSFC-033` | A template expression is simple. | new |
+| `VSFC-034` | A component with no content is self-closing. | new |
+| `VSFC-035` | Component names are PascalCase in templates and in script. | new |
+| `VSFC-036` | Attribute values are quoted. | new |
+| `VSFC-037` | Directive shorthands are used everywhere. | new |
+| `VSFC-038` | The blocks of a component are in one order. | new |
+
+`provide` and `inject` have no rule here: their rules are in `vue-reactivity.md` (#389). Of the Options API rules of the style guide, the order of the options is dropped, because the pack has no Options API (Vue pack decision 6), and the empty-lines rule has no entry, because spacing is formatting. The entries are `candidate` until #399 flips them to `active`.
 
 ### `vue-reactivity.md`
 
