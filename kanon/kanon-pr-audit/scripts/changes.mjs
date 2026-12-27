@@ -311,7 +311,7 @@ function run(argv) {
   }
   // This script does not know which files a stack audits, so the note does not say that these were audited.
   const { before, now, ignored } = marks;
-  const notes = generatedNotes(before, now, ignored, 'not left out for it').map(proseText);
+  const notes = generatedNotes(before, now, ignored, 'not taken out for it; whether an auditor reads it depends on the stack').map(proseText);
   if (notes.length === 0) {
     console.log('No generated file in this change: leave none out, and add no note.');
     return 0;
