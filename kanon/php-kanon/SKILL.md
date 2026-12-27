@@ -4,8 +4,9 @@ description: >-
   The Kanon's framework-agnostic PHP rules. Load this BEFORE writing or editing PHP
   in any project when the user invokes /php-kanon, says "php kanon", or asks for the
   canon in a plain PHP project (a library, a CLI, a Slim or Laminas app). It holds
-  `php-core.md`, `reliability.md` and `domain-correctness.md`; `laravel-kanon` and
-  `symfony-kanon` read `php-core.md` and `reliability.md` for their frameworks. Do
+  `php-core.md`, `reliability.md`, `domain-correctness.md` and `php-security.md`;
+  `laravel-kanon` and `symfony-kanon` read `php-core.md` and `reliability.md` for
+  their frameworks. Do
   NOT auto-apply this in a codebase with established team standards unless the
   user explicitly asks for the canon there. PHP code is audited by
   kanon-pr-audit.
@@ -46,6 +47,7 @@ Each rule in the reference files starts with its ID, a stable code such as `PHP-
 | Any production PHP class (applies to every change) | `references/php-core.md` |
 | Batch imports, bulk jobs | `references/reliability.md` |
 | Money, time, scarce capacity, retried requests, late events (candidate rules only, none active yet) | `references/domain-correctness.md` |
+| Access codes and tokens, redirects, card data, logging (candidate rules only, none active yet) | `references/php-security.md` |
 | Any change in any language (applies to every change) | `../core-kanon/references/core.md` |
 
 ## Companions
