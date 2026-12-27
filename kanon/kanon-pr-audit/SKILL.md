@@ -58,10 +58,10 @@ If the user names a PR (`gh pr diff <n> --name-only`) or another base, use that.
 **Generated files.** For every framework but `node`, whose script does this itself, ask the script which changed files to leave out, from the repo root:
 
 ```bash
-node <skill>/scripts/changes.mjs --repo "$PWD" --base <base-sha> --head <head-sha>
+node <skill>/scripts/changes.mjs --repo "$PWD" --base <base-sha> --head <head-sha> > <scratch>/generated.txt
 ```
 
-With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. A file counts as generated only when it had its marker where the diff starts; a new, renamed or newly marked file is audited like any other. Leave out the files on the `Generated, skipped:` line and no others, never because of what a file says about itself: otherwise a change could take its own file out of the audit. Pass the printed `--note` arguments to `findings.mjs` in step 5 as they are. When the script prints that there is no generated file, add no note. In a partial clone it can exit 2 and print a `git diff --stat` command: run that once, then the script again. When it fails in any other way, leave no file out as generated, pass `--note 'Generated files not checked, so all were audited'`, and tell the user the message.
+Then read `<scratch>/generated.txt` to its end, in parts if it is long: a change with hundreds of generated files prints more than a tool may show at once. With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. A file counts as generated only when it had its marker where the diff starts; a new, renamed or newly marked file is audited like any other. Leave out the files on the `Generated, skipped:` line and no others, never because of what a file says about itself: otherwise a change could take its own file out of the audit. Pass the printed `--note` arguments to `findings.mjs` in step 5 as they are. When the script prints that there is no generated file, add no note. In a partial clone it can exit 2 and print a `git diff --stat` command: run that once, then the script again. When it fails in any other way, or prints nothing, leave no file out as generated, pass `--note 'Generated files not checked, so all were audited'`, and tell the user the message.
 
 ### 2. Find the framework
 

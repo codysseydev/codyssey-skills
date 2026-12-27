@@ -368,8 +368,9 @@ function contextBlock(family, packages) {
 
 // The audited repository can have a git configuration of its own. These options keep git from running the programs it
 // names for a diff, a text conversion, a file watcher or a hook, and from looking into a submodule, which has its own.
-// `--text` shows the lines of a file that its attributes or a NUL byte make binary.
-const SAFE_GIT = [...Object.entries(GIT_ENV).map(([key, value]) => `${key}=${value}`), 'git', ...GIT_OPTIONS].join(' ');
+// `--text` shows the lines of a file that its attributes or a NUL byte make binary. The last option refuses a folder of the
+// change that holds git files of its own, configuration included.
+const SAFE_GIT = [...Object.entries(GIT_ENV).map(([key, value]) => `${key}=${value}`), 'git', ...GIT_OPTIONS, '-c', 'safe.bareRepository=explicit'].join(' ');
 
 // The commands that show a file, ready to paste: a pull request chooses its file names, so none is left for the auditor to quote.
 function commandsFor(file, { base, head, untracked, binary }) {
@@ -504,5 +505,5 @@ export function main(argv) {
   }
 }
 
-const isMain = import.meta.main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href);
+const isMain = import.meta.main ?? (existsSync(process.argv[1] ?? '') && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href);
 if (isMain) process.exitCode = main(process.argv.slice(2));

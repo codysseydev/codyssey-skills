@@ -38,7 +38,7 @@ const CORE_PARTS = ['types-and-tests.md', 'ui-a11y-seo.md', 'design-principles.m
 export class InputError extends Error {}
 
 // The repo is untrusted: no GIT_* variable of the caller reaches git, and the repo's pager, fsmonitor, hooks and split index never run.
-// The commands that node-packages.mjs writes into a prompt use the same settings. `lazyFetch` lets git fetch an object that a
+// The commands that node-packages.mjs writes into a prompt use these settings too. `lazyFetch` lets git fetch an object that a
 // partial clone does not have. git then contacts the remote with the transport settings of the repo's own configuration,
 // which can name programs: safe only in a fresh clone, as step 1 of the skill asks for. A committed file sets them only where the
 // user's own configuration includes that file.
@@ -155,5 +155,5 @@ export function main(argv) {
   }
 }
 
-const isMain = import.meta.main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href);
+const isMain = import.meta.main ?? (existsSync(process.argv[1] ?? '') && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href);
 if (isMain) process.exitCode = main(process.argv.slice(2));

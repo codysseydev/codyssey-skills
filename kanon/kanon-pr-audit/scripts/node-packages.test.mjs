@@ -59,7 +59,7 @@ const familiesOf = (plan, file) => Object.entries(plan.families).filter(([, file
 
 const code = 'export const a = 1;\n';
 // How the commands in a prompt start: git runs no program that the configuration of the audited repository names.
-const SAFE = 'GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 git --no-pager --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.splitIndex=false';
+const SAFE = 'GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 git --no-pager --no-optional-locks -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.splitIndex=false -c safe.bareRepository=explicit';
 const DIFF = `${SAFE} --literal-pathspecs diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty --text`;
 const SHOW = `${SAFE} show --no-ext-diff --no-textconv`;
 const BACKEND = { name: 'api', type: 'module', scripts: { start: 'node src/main.ts' } };
@@ -452,6 +452,11 @@ test('a symbolic link in a commit: git shows the path it points to, never the fi
   }
 });
 
+test('fan-out.md says when a note names a submodule', () => {
+  const fanOut = readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8');
+  assert.match(fanOut, /Submodules are not looked into: a note names them, in an audit of commits only the changed ones\./);
+});
+
 test('the contracts and the skill forbid reading through a symbolic link, and quote every path', () => {
   const codebase = readFileSync(path.join(kanon, 'kanon-codebase-audit', 'references', 'auditor-contract-codebase.md'), 'utf8').split('\n```\n')[1];
   assert.match(contract, /Never read a file through a symbolic link/);
@@ -681,6 +686,24 @@ test('working tree: the listing does not look into a submodule, whose own filter
   assert.deepEqual(plan.families['ts-types'], ['src/a.ts']);
   assert.ok(plan.notes.includes('Submodules, not looked into: `sub`'), plan.notes.join('\n'));
   assert.equal(existsSync(ran), false);
+});
+
+test('the commands of a prompt refuse a folder of the change that holds git files of its own', () => {
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
+  commit(repo.dir, { 'src/a.ts': 'export const b = 2;\n' });
+  const { prompt } = planOf(repo);
+  const commands = prompt('core').split('```sh\n')[1].split('\n```')[0].split('\n');
+  assert.equal(commands.length, 2);
+  const bare = path.join(repo.dir, 'src', 'planted');
+  git(repo.dir, ['clone', '-q', '--bare', '.', bare]);
+  const run = (command, cwd) => spawnSync('bash', ['-c', `set -o pipefail; ${command}`], { cwd, encoding: 'utf8' });
+  for (const command of commands) {
+    assert.equal(run(command, repo.dir).status, 0, command);
+    const refused = run(command, bare);
+    assert.notEqual(refused.status, 0, command);
+    assert.equal(refused.stdout, '', command);
+    assert.equal(run(command.replace(' -c safe.bareRepository=explicit', ''), bare).status, 0, 'without the option git uses it');
+  }
 });
 
 test('the diff of a submodule starts no program that the submodule configures', () => {
