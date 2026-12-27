@@ -137,11 +137,11 @@ The Next.js `--note` lines (below) name the add-ons and overlay that applied, ea
 Read two stack facts from `next.config.*` at the audited head (`git ls-files -- ':(top)next.config.*'` finds it and prints its path relative to the current folder, which is the repo root only because the call opens with the `cd`; `git show '<head>:<path>'` reads it, or the working-tree file when uncommitted changes are in scope):
 
 - **Cache Components** is on only when `cacheComponents` is set to `true`; otherwise off.
-- **React Compiler** is on only when `reactCompiler` is set (to `true` or an options object); otherwise off.
+- **React Compiler** is on only when `reactCompiler` is set (to `true` or an options object); otherwise off. With `compilationMode: 'annotation'` it compiles only functions marked `"use memo"`, so it counts as off.
 
 No rule id covers these settings themselves, so a repo with `cacheComponents: true` gets no finding for that line, only the header note.
 
-A rule entry may carry a `condition` in the catalog (`kanon/catalog/<family>.json`), rendered as a `- Condition:` sub-bullet in the rule file. For each entry of an applicable rule file that has one, decide from the stack facts whether it holds ("Cache Components is off" holds when `cacheComponents` is not `true`; "the React Compiler is on" holds when `reactCompiler` is set). An entry whose condition does not hold goes to the header as "Not applied (condition)" with the setting found, for example `DATA-001 (cacheComponents: true)`, and the auditors are told to report nothing under it. An entry whose condition holds is audited as usual and is not listed. When a condition names only part of an entry ("the `Suspense` half"), the entry is listed and the auditors are told which part to skip.
+A rule entry may carry a `condition` in the catalog (`kanon/catalog/<family>.json`), rendered as a `- Condition:` sub-bullet in the rule file. For each entry of an applicable rule file that has one, decide from the stack facts whether it holds ("Cache Components is off" holds when `cacheComponents` is not `true`; "the React Compiler is on" holds when `reactCompiler` is set and its `compilationMode` is not `'annotation'`). An entry whose condition does not hold goes to the header as "Not applied (condition)" with the setting found, for example `DATA-001 (cacheComponents: true)`, and the auditors are told to report nothing under it. An entry whose condition holds is audited as usual and is not listed. When a condition names only part of an entry ("the `Suspense` half"), the entry is listed and the auditors are told which part to skip.
 
 ### Route each changed file
 

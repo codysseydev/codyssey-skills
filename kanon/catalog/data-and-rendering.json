@@ -13,6 +13,7 @@
     "src/features/**/utils/**",
     "src/features/**/types/**",
     "src/features/**/*.tsx",
+    "src/components/**/*.tsx",
     "next.config.*",
     "vite.config.ts",
     ".env.example",
@@ -578,13 +579,13 @@
           "scope": "nextjs",
           "keyword": "MUST NOT",
           "title": "A form field is read in render with `useWatch`, never with `watch()`.",
-          "rule": "A component or hook that needs the live value of a field calls `useWatch({ control, name })`. It does not call `watch('x')`, `watch()` or `form.watch('x')` to get a value. The subscription form `watch((values) => ...)` in an effect is allowed, and so is `getValues('x')` in an event handler. **MUST NOT**.",
+          "rule": "A component or hook that needs the live value of a field calls `useWatch({ control, name })`. It does not call `watch('x')`, `watch()` or `form.watch('x')` to get a value. The subscription form `watch((values) => ...)` in an effect is allowed, and so is `getValues('x')` in an event handler. `getValues('x')` in render goes stale the same way. `formState.errors` read in a child component through `useFormContext()` or a `form` prop never updates: read it with `useFormState({ control })`. **MUST NOT** for a `watch` that comes through a custom hook, `useFormContext()` or a prop; **SHOULD NOT** for one taken directly from `useForm()` in the same component. A form that also resets gets DATA-073 in the same change.",
           "condition": "the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.",
           "why": "the compiler caches the result of `watch('x')`, so the component keeps the first value and never shows the new one. The compiler skips a component that calls the `watch` it took directly from `useForm()`, so that shape works only through an exemption in the compiler. The same call in a custom form hook, behind `useFormContext()` or on a form object passed as a prop is compiled and goes stale. The fault shows in `next build` and in `next dev` while `reactCompiler` is on, and not in a Vitest run that has no compiler. Checked with next 16.5.3, react 19.3.1, babel-plugin-react-compiler 1.0.0 and react-hook-form 7.94.0.",
           "checks": [
             {
               "tool": "guard test",
-              "coverage": "guard-test row DATA-072: in a file that imports `react-hook-form`, no `watch(` call (bare or on a property, comments skipped) whose first argument is not a function. The lint rule `react/incompatible-library` (Oxlint, `react-hooks/incompatible-library` in ESLint) does not replace the row: it reports the two direct `watch` shapes, which still work, and none of the shapes that go stale.",
+              "coverage": "guard-test row DATA-072: in a file that imports `react-hook-form`, no `watch(` call (bare or on a property, comments skipped) whose first argument is not a function. The row sees only files that import `react-hook-form`, and only `watch`: a child that gets the form from a prop and never imports the library is not seen, and `getValues` and `formState.errors` in render are not checked. The lint rule `react/incompatible-library` (Oxlint, `react-hooks/incompatible-library` in ESLint) does not replace the row: it reports the two direct `watch` shapes, which still work, and none of the shapes that go stale.",
               "status": "draft"
             }
           ],
@@ -602,13 +603,13 @@
           "scope": "nextjs",
           "keyword": "MUST",
           "title": "Every `reset` of a form passes `keepFieldsRef: true`.",
-          "rule": "A call to the `reset` of a form object (from `useForm`, `useFormContext` or a custom hook that wraps them) passes the option inline: `reset(values, { keepFieldsRef: true })`, or `reset(undefined, { keepFieldsRef: true })` to return to the default values. The project uses `react-hook-form` 7.92.0 or later, the first release where the option holds for repeated resets. A form whose fields are all `Controller`s may call `reset` without it, through an allowlist entry with its reason (TYPES-027). Server data that arrives after mount goes in through the `values` option of `useForm`, not through a `reset` in an effect. **MUST**.",
+          "rule": "A call to the `reset` of a form object (from `useForm`, `useFormContext` or a custom hook that wraps them) passes the option inline: `reset(values, { keepFieldsRef: true })`, or `reset(undefined, { keepFieldsRef: true })` to return to the default values. The project uses `react-hook-form` 7.92.0 or later, the first release where the option holds for repeated resets. A reset with `keepValues: true` or `keepDirtyValues: true` needs no option. A form with a field array does not set `shouldUnregister`: with this option or with `values`, a reset to fewer rows submits `null` for each removed row. A form whose fields are all `Controller`s may call `reset` without it, through an allowlist entry with its reason (TYPES-027). Server data that arrives after mount goes in through the `values` option of `useForm`, not through a `reset` in an effect. **MUST**.",
           "condition": "the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.",
           "why": "a plain `reset(values)` empties the form library's list of registered fields. A component the compiler has compiled caches the result of `register('x')`, so the input is never registered again: what the user types is not sent and `required` is skipped, with no error. In the checked build a submit after `reset({ x: 'a' })` sent `{\"x\":\"a\"}` whatever was typed. `keepFieldsRef` came in 7.60.0 and fails on a second reset until 7.92.0. Moving a field from `watch` to `useWatch` (DATA-072) makes a component that was skipped by the compiler compile, so it exposes this fault in a form that resets.",
           "checks": [
             {
               "tool": "guard test",
-              "coverage": "guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true` in its arguments. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.",
+              "coverage": "guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true` in its arguments. The row sees only files that import `react-hook-form`. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.",
               "status": "draft"
             }
           ],
@@ -626,7 +627,7 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A new or changed form is submitted once on a production build before it ships.",
-          "rule": "A form that reads a field in render, resets, or registers its inputs is filled in, reset where it resets, and submitted once on `next build` followed by `next start`. The values the request carries are read, not only the screen. A Vitest test does not replace this: the test setup runs without the React Compiler, so it passes on a form that the compiled build breaks. **SHOULD**.",
+          "rule": "A form that reads a field in render, resets, or registers its inputs is filled in, reset where it resets, and submitted once in a compiled run: `next dev` with `reactCompiler` on, or `next build` followed by `next start`. The values the request carries are read, not only the screen. A Vitest test does not replace this: the test setup runs without the React Compiler, so it passes on a form that the compiled build breaks. An audit reports nothing for this rule from code alone. **SHOULD**.",
           "condition": "the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.",
           "why": "the faults of DATA-072 and DATA-073 raise no error and write nothing to the console. The page renders and the form submits, with a stale or missing value.",
           "from": "new",
@@ -806,7 +807,7 @@
           "scope": "nextjs",
           "keyword": "MUST",
           "title": "Every async flow handles loading, success and error, and shows each.",
-          "rule": "No silent failures: no empty `catch`, no swallowed rejection. A `catch` around one operation that holds only a comment is allowed when the comment says why the failure is safe to ignore (PHP-056 says what is not a reason). A mutation failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError` render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for rendering each state.",
+          "rule": "No silent failures: no empty `catch`, no swallowed rejection. A `catch` around one operation that holds only a comment is allowed when the comment names the failure and says why nothing is lost, and the work is optional: never a payment, a saved change or a message to a person. \"Ignore errors\", \"should not happen\" and \"not important\" are not reasons (PHP-056 sets the other conditions). A mutation failure is surfaced somewhere (`onError`, a `catch` around `mutateAsync`, or an `isError` render). Decide the error before the skeleton. **MUST** for an empty `catch`; **SHOULD** for rendering each state.",
           "why": "an empty `catch` hides the failure from everyone, and a failed fetch with no data shows the skeleton forever when the error is not decided first.",
           "from": "D31",
           "sources": [
