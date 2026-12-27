@@ -52,6 +52,7 @@ use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\NeverType;
 use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
+use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\UnionType;
 
 if (! class_exists(KanonRule::class, false)) {
@@ -665,7 +666,7 @@ if (! class_exists(KanonRule::class, false)) {
             if ($method === null || $method->stmts === null || ! $class->isClass() || $class->isAbstract() || ! $class->isSubclassOf($this->class)) {
                 return [];
             }
-            $comments = [];
+            $comments = $method->getComments();
             foreach ($method->stmts as $stmt) {
                 if (! $stmt instanceof Nop) {
                     return [];
@@ -679,11 +680,22 @@ if (! class_exists(KanonRule::class, false)) {
             return [$this->error("{$class->getDisplayName()} declares an empty {$this->method}().", $method->getStartLine())];
         }
 
+        /** Words of its own: not empty, not the stock line, not a TODO and not commented-out code. */
         private static function hasWords(Comment $comment): bool
         {
-            $text = trim((string) preg_replace('~^(/\*+|//+|#+)|\*+/$|^\s*\*+~m', '', $comment->getText()));
+            $lines = [];
+            foreach (preg_split('~\R~', $comment->getText()) ?: [] as $line) {
+                $line = trim((string) preg_replace(['~^\s*(/\*+|//+|#+|\*+(?!/))~', '~\*+/\s*$~'], '', $line));
+                if ($line !== '') {
+                    $lines[] = $line;
+                }
+            }
+            $text = implode(' ', $lines);
+            if ($text === '' || preg_match('/^(Reverse the migrations\.?|(todo|fixme|xxx)\b.*)$/i', $text) === 1) {
+                return false;
+            }
 
-            return $text !== '' && preg_match('/^Reverse the migrations\.?$/i', $text) !== 1;
+            return ! array_any($lines, static fn (string $line): bool => preg_match('/[;{}]$|->|::|\$\w|\w\(.*\)/', $line) === 1);
         }
     }
 
@@ -731,8 +743,9 @@ if (! class_exists(KanonRule::class, false)) {
     }
 
     /**
-     * A call of `method` on an Eloquent model, builder or relation takes `validated()` of a form request or a validator as its
-     * array, or spreads it into one. Only a `validated()` call with no arguments, written in the call itself.
+     * A call of `method` on an Eloquent model, builder or relation takes `validated()` of a form request or a validator, or
+     * `all()` or `input()` of a request, as its array, or spreads it into one. Only a call with no arguments, written in the
+     * call itself. A nullable receiver counts as its non-null type.
      *
      * @extends KanonRule<CallLike>
      */
@@ -744,10 +757,15 @@ if (! class_exists(KanonRule::class, false)) {
             'Illuminate\Database\Eloquent\Relations\Relation',
         ];
 
+        /** The call that hands over input without naming a key, by the classes it is read from. */
         private const SOURCES = [
-            'Illuminate\Foundation\Http\FormRequest',
-            'Illuminate\Validation\Validator',
-            'Illuminate\Contracts\Validation\Validator',
+            'validated' => [
+                'Illuminate\Foundation\Http\FormRequest',
+                'Illuminate\Validation\Validator',
+                'Illuminate\Contracts\Validation\Validator',
+            ],
+            'all' => ['Illuminate\Http\Request'],
+            'input' => ['Illuminate\Http\Request'],
         ];
 
         public function __construct(string $identifier, string $message, private readonly string $method)
@@ -765,7 +783,7 @@ if (! class_exists(KanonRule::class, false)) {
             if (! ($node instanceof MethodCall || $node instanceof StaticCall) || ! $node->name instanceof Identifier || strcasecmp($node->name->name, $this->method) !== 0) {
                 return [];
             }
-            $receiver = $node instanceof MethodCall ? $scope->getType($node->var) : ($node->class instanceof Name ? new ObjectType($scope->resolveName($node->class)) : null);
+            $receiver = $node instanceof MethodCall ? TypeCombinator::removeNull($scope->getType($node->var)) : ($node->class instanceof Name ? new ObjectType($scope->resolveName($node->class)) : null);
             if ($receiver === null || ! self::isOneOf(self::TARGETS, $receiver)) {
                 return [];
             }
@@ -784,8 +802,12 @@ if (! class_exists(KanonRule::class, false)) {
                 return array_any($value->items, static fn ($item): bool => $item->unpack && self::validated($item->value, $scope));
             }
 
-            return $value instanceof MethodCall && $value->name instanceof Identifier && strcasecmp($value->name->name, 'validated') === 0
-                && $value->getArgs() === [] && self::isOneOf(self::SOURCES, $scope->getType($value->var));
+            if (! $value instanceof MethodCall || ! $value->name instanceof Identifier || $value->getArgs() !== []) {
+                return false;
+            }
+            $classes = self::SOURCES[strtolower($value->name->name)] ?? null;
+
+            return $classes !== null && self::isOneOf($classes, TypeCombinator::removeNull($scope->getType($value->var)));
         }
 
         /** @param list<string> $classes */
@@ -870,7 +892,7 @@ if (! class_exists(KanonRule::class, false)) {
             if ($class->hasNativeMethod($this->method) && ! str_starts_with($class->getNativeMethod($this->method)->getDeclaringClass()->getName(), $this->vendorNamespace)) {
                 return [];
             }
-            $default = $class->getNativeReflection()->getProperty($this->property)->getDefaultValueExpression();
+            $default = $class->getNativeReflection()->getProperty($this->property)->getBetterReflection()->getDefaultValueExpression();
             if ($default === null || ($default instanceof ConstFetch && strcasecmp($default->name->toString(), 'null') === 0)) {
                 return [];
             }

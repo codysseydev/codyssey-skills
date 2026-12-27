@@ -278,7 +278,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a concrete subclass of `Filament\\Widgets\\Widget` whose `$pollingInterval` is not null, whether the class sets a value or inherits the `'5s'` that Filament gives stats and chart widgets. A widget that overrides `getPollingInterval()` itself, including an app widget that uses the `CanPoll` trait directly, and an abstract base class are left out. A value set in `mount()` or a view is not read.",
+              "coverage": "Flags a concrete subclass of `Filament\\Widgets\\Widget` whose `$pollingInterval` is not null, whether the class sets a value or inherits the `'5s'` that Filament gives stats and chart widgets. Justified polling is recorded with a PHPStan ignore that carries the reason, for example `// @phpstan-ignore kanon.FIL012.1 (live queue depth)`. A widget that overrides `getPollingInterval()` itself, including an app widget that uses the `CanPoll` trait directly, and an abstract base class are left out. A value set in `mount()` or a view is not read. A null set through a constant is reported, which is a false alarm.",
               "status": "verified"
             }
           ],

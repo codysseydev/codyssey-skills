@@ -4016,7 +4016,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`PrePersist`, `PostPersist`, `PreUpdate`, `PostUpdate`, `PreRemove`, `PostRemove`, `PostLoad` or `PreFlush`), also in a closure there, and anywhere in a class with `#[AsEntityListener]` (DoctrineBundle), including a method that Doctrine never calls. `persist()` for the entity that triggered the callback is not reported. A listener registered in config and `#[AsDoctrineListener]` are not found.",
+              "coverage": "Reports `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`PrePersist`, `PostPersist`, `PreUpdate`, `PostUpdate`, `PreRemove`, `PostRemove`, `PostLoad` or `PreFlush`), also in a closure there, and anywhere in a class with `#[AsEntityListener]` (DoctrineBundle), including a method that Doctrine never calls. Not found: a flush through a called repository or service, a flush in a parent class that lacks the attribute, a flush on a nullable manager property, `persist()` for the entity that triggered the callback, a listener registered in config, and `#[AsDoctrineListener]`.",
               "status": "verified"
             }
           ],
@@ -4136,7 +4136,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a migration whose own `down()` has an empty body, comments included. A migration without a `down()` is not reported, because Doctrine's default `down()` aborts the migration.",
+              "coverage": "Reports a migration whose own `down()` has an empty body, comments included. A body with only `return;` is not reported. A migration without a `down()` is not reported, because Doctrine's default `down()` aborts the migration.",
               "status": "verified"
             }
           ],

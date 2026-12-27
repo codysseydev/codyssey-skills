@@ -346,7 +346,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a string literal that starts with `abilities:` or `ability:` and is an argument of `middleware()` or `new Middleware()`, alone or inside an array. A string built with a constant, such as `'abilities:'.PublishingAbility::NAME`, is not reported, and neither is a literal held in a variable or a constant. The Gate ability in a Form Request's `authorize()` is not checked.",
+              "coverage": "Flags a string literal that starts with `abilities:` or `ability:` and is an argument of `middleware()` or `new Middleware()`, alone or inside an array. Not found: `#[Middleware('abilities:x')]`, a plain string returned from a static `middleware()` method, `Route::group(['middleware' => [...]])`, a nested array, a string built with a constant (`CheckAbilities::class.':x'`), a literal held in a variable or a constant, and the Gate ability in a Form Request's `authorize()`.",
               "status": "verified"
             }
           ],

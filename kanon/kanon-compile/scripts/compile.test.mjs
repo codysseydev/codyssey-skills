@@ -3203,6 +3203,7 @@ use Illuminate\Foundation\Http\FormRequest;
 final class SaveRequest extends FormRequest { public function authorize(): bool { return true; } }
 final class Plain { public function validated(): array { return []; } public static function create(array $a): void {} public function update(array $a): void {} }
 final class SaveHandler {
+    private function find(): ?Customer { return null; }
     public function __invoke(SaveRequest $request, Customer $customer, Plain $plain): void {
         Customer::create($request->validated()); // = HTTP-015.1
         $customer->update($request->validated()); // = HTTP-015.2
@@ -3213,7 +3214,13 @@ final class SaveHandler {
         $customer->update($data);
         Plain::create($request->validated());
         $plain->update($plain->validated());
-        $customer->update($request->all());
+        $customer->update($request->all()); // = HTTP-015.2
+        $customer->update($request->input()); // = HTTP-015.2
+        $customer->fill($request->validated()); // = HTTP-015.3
+        $customer->update($request->input('total'));
+        $customer?->update($request->validated()); // = HTTP-015.2
+        $this->find()->update($request->validated()); // = HTTP-015.2
+        // Known gap: validated('payload') is typed mixed, so the call is not read.
         $customer->update($request->validated('payload'));
         $customer->update($plain->validated());
         $customer->update(array_merge($request->validated(), []));
@@ -3314,6 +3321,26 @@ final class LineNoteDown extends Migration {
         // Irreversible: the rows were merged.
     }
 }
+final class AboveNote extends Migration {
+    /** Irreversible: the rows were merged. */
+    public function down(): void {}
+}
+final class AboveStock extends Migration {
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void {} // = PERS-001.1
+}
+final class AboveTodo extends Migration {
+    // TODO
+    public function down(): void {} // = PERS-001.1
+}
+final class TodoDown extends Migration { public function down(): void { /* TODO: write it */ } } // = PERS-001.1
+final class CodeDown extends Migration { public function down(): void { /* $this->drop('invoices'); */ } } // = PERS-001.1
+final class SchemaDown extends Migration {
+    public function down(): void { // Schema::dropIfExists('invoices'); // = PERS-001.1
+    }
+}
 final class MissingDown extends Migration { public function up(): void {} }
 final class BodyDown extends Migration { public function down(): void { $this->x(); } }
 final class Other { public function down(): void {} }
@@ -3343,6 +3370,8 @@ final class InheritsQuiet extends QuietBase {}
 final class InheritsLoud extends BaseStats {} // = FIL-012.1
 final class Overrides extends StatsOverviewWidget { protected function getPollingInterval(): ?string { return null; } }
 final class Other { protected ?string $pollingInterval = '5s'; }
+final class NoDefault extends StatsOverviewWidget { protected ?string $pollingInterval; }
+final class Untyped extends Widget { public $pollingInterval; }
 $anonymous = new class extends StatsOverviewWidget {};
 `,
   };

@@ -292,6 +292,10 @@
         {
           "rule": "ValidatedIntoWriteRule",
           "method": "update"
+        },
+        {
+          "rule": "ValidatedIntoWriteRule",
+          "method": "fill"
         }
       ]
     },

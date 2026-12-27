@@ -39,6 +39,12 @@ namespace Illuminate\Http {
         public function input($key = null, $default = null) {}
 
         /**
+         * @param  array|mixed|null  $keys
+         * @return array
+         */
+        public function all($keys = null) {}
+
+        /**
          * @param  string|null  $key
          * @param  string|array|null  $default
          * @return string|array|null
@@ -256,6 +262,12 @@ namespace Illuminate\Database\Eloquent {
          * @return bool
          */
         public function update(array $attributes = [], array $options = []) {}
+
+        /**
+         * @param  array  $attributes
+         * @return $this
+         */
+        public function fill(array $attributes) {}
 
         /**
          * @param  string  $method

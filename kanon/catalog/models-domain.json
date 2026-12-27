@@ -121,7 +121,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a public method of an Eloquent model that has no native return type and whose return statements all give a relation, as PHPStan types the returned expression: `return $this->hasMany(...)`, also with `withDefault()` or `withPivot()` after it. A PHPDoc `@return` does not count as a return type. A chain through a query method such as `->where()`, `->orderBy()` or `->latest()` is not typed as a relation and is not found, and neither is a method that returns something else on another path.",
+              "coverage": "Reports a public method of an Eloquent model that has no native return type and whose return statements all give a relation, as PHPStan types the returned expression: `return $this->hasMany(...)`, also with `withDefault()` or `withPivot()` after it. A PHPDoc `@return` does not count as a return type. A chain through `->where()`, `->orderBy()` or `->latest()` is found only when Larastan is loaded, because it types those calls as relations; the proof loads no Larastan, so the text does not claim it. A method that returns something else on another path and `getRelation($name)` are not found.",
               "status": "verified"
             }
           ],
@@ -386,7 +386,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports `save()`, also with arguments, on the first parameter of a model event method (`saving`, `updated` and the like) of a public method of a class named `*Observer` when that parameter is declared as an Eloquent model, and in the closure or arrow function given to `Model::saving()` or another model event. `update()`, `push()` and `saveQuietly()` are not reported, and neither is a parameter that the method assigns, a model held in another variable, or code inside a nested closure of the observer.",
+              "coverage": "Reports `save()`, also with arguments, on the first parameter of a model event method (`saving`, `updated` and the like) of a public method of a class named `*Observer` when that parameter is declared as an Eloquent model, and in the closure or arrow function given to `Model::saving()` or another model event. Not found: `update()`, `push()` and `saveQuietly()`, `fill([...])->save()`, `$model?->save()`, a nested closure inside the observer method or inside the `Model::saved()` closure, a parameter the method assigns, and a model held in another variable.",
               "status": "verified"
             }
           ],

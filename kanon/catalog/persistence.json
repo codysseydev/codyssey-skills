@@ -29,7 +29,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a migration whose own `down()` has an empty body. A comment with words of its own in the body counts as the irreversible note. A migration without a `down()` is not reported, and neither is a `down()` that does not undo `up()`.",
+              "coverage": "Reports a migration whose own `down()` has an empty body. A comment with words of its own, in the body or above the method, counts as the irreversible note; the stock \"Reverse the migrations.\", a TODO and commented-out code do not. A body with only `return;` is not reported. A migration without a `down()` is not reported, and neither is a `down()` that does not undo `up()`.",
               "status": "verified"
             }
           ],
@@ -278,7 +278,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a `$listen` property declared on a subclass of Laravel's `EventServiceProvider`. Event auto-discovery is not checked, and neither is an override of `shouldDiscoverEvents()`: Laravel 13 turns discovery on in `Application::configure()` unless `withEvents(false)` is called, and that call is in `bootstrap/app.php`.",
+              "coverage": "Reports a `$listen` property declared on a subclass of Laravel's `EventServiceProvider`. Not covered: event auto-discovery, an override of `shouldDiscoverEvents()` and an override of `listens()`. Laravel 13 turns discovery on in `Application::configure()` unless `withEvents(false)` is called, and that call is in `bootstrap/app.php`.",
               "status": "verified"
             }
           ],
