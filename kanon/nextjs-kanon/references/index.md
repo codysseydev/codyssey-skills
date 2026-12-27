@@ -257,7 +257,7 @@ The rule issues match these numbers. A mismatch is reported in the pull request,
 | file | frontend core | split core parts | new NX rules | clause entries | total entries |
 |---|---|---|---|---|---|
 | `structure.md` | 29 | 4 | 0 | 0 | 33 |
-| `data-and-rendering.md` | 55 | 11 | 5 | 0 | 71 |
+| `data-and-rendering.md` | 55 | 11 | 8 | 0 | 74 |
 | `types-and-tests.md` | 33 | 6 | 1 | 0 | 40 |
 | `ui-a11y-seo.md` | 58 | 10 | 2 | 0 | 70 |
 | `design-principles.md` | 15 | 1 | 4 | 0 | 20 |
@@ -279,7 +279,7 @@ The overlay holds 23 entries and 14 clause entries, because CF-020, the slot for
 
 ## Id map
 
-One row per pack id: 325 rows. A row whose file is `core.md` names a language-agnostic rule: it keeps its id, and `core-kanon` renders it. The map covers every source rule with a target in the pack and every approved new rule from the review sheet, except NX-03, which edits an existing rule. NX-08 was rejected.
+One row per pack id: 328 rows. A row whose file is `core.md` names a language-agnostic rule: it keeps its id, and `core-kanon` renders it. The map covers every source rule with a target in the pack and every approved new rule from the review sheet, except NX-03, which edits an existing rule. NX-08 was rejected.
 
 | pack id | file | layer | From | note |
 |---|---|---|---|---|
@@ -387,6 +387,9 @@ One row per pack id: 325 rows. A row whose file is `core.md` names a language-ag
 | DATA-069 | `data-and-rendering.md` | core | D64 |  |
 | DATA-070 | `data-and-rendering.md` | core | D65 |  |
 | DATA-071 | `data-and-rendering.md` | core | D67 |  |
+| DATA-072 | `data-and-rendering.md` | core | new |  |
+| DATA-073 | `data-and-rendering.md` | core | new |  |
+| DATA-074 | `data-and-rendering.md` | core | new |  |
 | TYPES-001 | `types-and-tests.md` | core | T1 |  |
 | TYPES-002 | `types-and-tests.md` | core | T2 |  |
 | TYPES-003 | `types-and-tests.md` | core | T3 |  |
