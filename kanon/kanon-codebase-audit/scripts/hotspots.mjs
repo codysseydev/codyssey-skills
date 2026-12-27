@@ -4,6 +4,7 @@
 //   node hotspots.mjs plan --repo <dir> --framework laravel|symfony|php|nextjs --detect <detect.json> --routes <family-routes.json>
 //     [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
+//   node hotspots.mjs contract --framework laravel|symfony|php|nextjs --out <contract.txt>
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { spawnSync } from 'node:child_process';
@@ -29,6 +30,7 @@ class InputError extends Error {}
 
 let FRAMEWORK_FAMILIES = null;
 let APP_ROUTER = null;
+let isGenerated = null; // the marker of kanon-pr-audit, one definition for both audits
 
 // ---- scope -----------------------------------------------------------------------------
 // For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
@@ -203,15 +205,17 @@ function churn(repo, since, present) {
 const FLAGS = {
   plan: ['repo', 'framework', 'detect', 'routes', 'since', 'top-percent', 'out'],
   report: ['coverage', 'out'],
+  contract: ['framework', 'out'],
 };
 const REQUIRED = {
   plan: ['repo', 'framework', 'detect', 'routes', 'out'],
   report: ['coverage', 'out'],
+  contract: ['framework', 'out'],
 };
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  if (!Object.hasOwn(FLAGS, command ?? '')) throw new InputError('first argument must be plan or report; see the usage at the top of hotspots.mjs');
+  if (!Object.hasOwn(FLAGS, command ?? '')) throw new InputError('first argument must be plan, report or contract; see the usage at the top of hotspots.mjs');
   const args = { command };
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i].replace(/^--/, '');
@@ -223,9 +227,11 @@ function parseArgs(argv) {
   for (const key of REQUIRED[command]) {
     if (args[key] === undefined) throw new InputError(`missing --${key}`);
   }
-  if (command === 'plan') {
+  if (args.framework !== undefined) {
     if (args.framework === 'node') throw new InputError('--framework node is not supported: the codebase audit has no routes for Node yet. kanon-pr-audit audits a branch or PR of a Node project');
     if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel, symfony, php or nextjs');
+  }
+  if (command === 'plan') {
     if (args.since !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(args.since)) throw new InputError('--since must be a date like 2025-06-30');
     if (args['top-percent'] !== undefined) {
       const n = Number(args['top-percent']);
@@ -365,11 +371,11 @@ export function detectNextjs(all, blobs) {
   });
 
   const config = all.filter((f) => NEXTJS_CONFIG.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))[0];
-  const source = config === undefined ? '' : text(config);
+  const source = config === undefined ? '' : text(config).replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (m, quote) => (quote === undefined ? '' : m));
   const stack = {
     config: config?.path ?? null,
     cache_components: /\bcacheComponents\s*:\s*true\b/.test(source),
-    react_compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(source),
+    react_compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(source) && !/\bcompilationMode\s*:\s*['"]annotation['"]/.test(source),
   };
   // `core` is the language-agnostic layer (core-kanon): it applies to every repo, with the seven core files.
   const families = new Set(['core', ...NEXTJS_CORE_FAMILIES, ...detections.filter((d) => d.applied).map((d) => d.family)]);
@@ -467,12 +473,16 @@ export function plan(args) {
   const all = listTree(repo);
   if (nextjs) appRouter = APP_ROUTER.appRouterFolder(all.map((f) => f.path));
   const matchers = nextjs ? nextjsPathMatchers(routes) : [];
-  const tree = all.filter((f) => inScope(f.path, args.framework, matchers));
-  const blobs = readBlobs(repo, [...new Set([...tree, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
+  const scoped = all.filter((f) => inScope(f.path, args.framework, matchers));
+  const blobs = readBlobs(repo, [...new Set([...scoped, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
-  const { counts, newest } = churn(repo, since, new Set(tree.map((f) => f.path)));
+  // Findings in a generated file cannot be fixed by hand. There is no earlier version to check the marker against, as the
+  // PR audit does, so the report names every file that was skipped for it.
+  const generated = scoped.filter((f) => isGenerated(blobs.get(f.sha).toString('utf8')));
+  const tree = scoped.filter((f) => !generated.includes(f));
+  const { counts, newest } = churn(repo, since, new Set(scoped.map((f) => f.path)));
   const cut = Math.min(tree.length, Math.max(MIN_HOTSPOTS, Math.ceil((args.topPercent / 100) * tree.length)));
   const ranked = tree
     .map((f) => f.path)
@@ -480,7 +490,7 @@ export function plan(args) {
     .sort((a, b) => counts.get(b) - counts.get(a) || newest.get(b) - newest.get(a) || (a < b ? -1 : a > b ? 1 : 0));
   const hotspots = new Set(pickHotspots(ranked, counts, cut, args.framework));
 
-  const dirty = tree.some((f) => differsFromHead(repo, f.path, blobs.get(f.sha)));
+  const dirty = scoped.some((f) => differsFromHead(repo, f.path, blobs.get(f.sha)));
   const files = [];
   const deep = {};
   for (const { path: file, sha } of tree) {
@@ -500,6 +510,7 @@ export function plan(args) {
     hotspot_count: hotspots.size,
     deep_count: files.filter((f) => f.decision === 'deep').length,
     in_scope_count: tree.length,
+    generated: generated.map((f) => ({ path: f.path, commits: counts.get(f.path) ?? 0 })),
     shallow,
     dirty,
     ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections, app_router: appRouter } } : {}),
@@ -563,6 +574,14 @@ export function renderCoverage(coverage) {
 
   if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
 
+  const { generated } = coverage; // a coverage.json of an older version has none
+  if (generated !== undefined) {
+    out.push('', `### Generated, skipped (${generated.length})`, '');
+    if (generated.length === 0) out.push('None.');
+    else out.push('The comments at the top of these files say that a tool writes them, so no auditor read them and they are not in the counts above. Nothing else confirms it: a hand-written file with such a comment is skipped too, so check the names.', '');
+    for (const f of generated) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')})`);
+  }
+
   const fallbackFamilies = Object.entries(coverage.fallback_families ?? {});
   const dead = coverage.dead_detect ?? [];
   if (fallbackFamilies.length > 0 || dead.length > 0) out.push('', '### Family fallback', '');
@@ -603,7 +622,7 @@ export function renderCoverage(coverage) {
   out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`, '');
   for (const f of cold) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
 
-  const odd = files.filter((f) => unusualName(f.path));
+  const odd = [...files, ...(generated ?? [])].filter((f) => unusualName(f.path));
   if (odd.length > 0) {
     out.push('', `### Unusual file names (${odd.length})`, '', 'These names hold control characters or a backtick, so they are shown JSON-escaped.', '');
     for (const f of odd) out.push(`- ${nameSpan(f.path)}`);
@@ -617,6 +636,15 @@ export function renderCoverage(coverage) {
   return out.join('\n') + '\n';
 }
 
+// ---- contract --------------------------------------------------------------------------
+// The text every auditor gets. The contract file is written for PHP; a Next.js app has its scripts in another manifest.
+export function contractFor(framework) {
+  const file = new URL('../references/auditor-contract-codebase.md', import.meta.url);
+  const text = readFileSync(file, 'utf8').split('\n```\n')[1];
+  if (text === undefined) throw new Error('references/auditor-contract-codebase.md has no fenced contract');
+  return framework === 'nextjs' ? text.replaceAll('composer.json', 'package.json').replaceAll('composer script', 'package.json script') : text;
+}
+
 // ---- main ------------------------------------------------------------------------------
 export async function main(argv) {
   try {
@@ -625,17 +653,21 @@ export async function main(argv) {
       console.error('hotspots.mjs: the kanon-pr-audit skill is missing: install it next to kanon-codebase-audit (needs ../../kanon-pr-audit/scripts/findings.mjs)');
       return 1;
     }
-    const appRouterUrl = new URL('../../kanon-pr-audit/scripts/app-router.mjs', import.meta.url);
-    if (!existsSync(appRouterUrl)) {
-      console.error('hotspots.mjs: the kanon-pr-audit skill is too old: it has no scripts/app-router.mjs. Install the current kanon-pr-audit next to kanon-codebase-audit');
+    const urls = ['app-router.mjs', 'changes.mjs'].map((name) => new URL(`../../kanon-pr-audit/scripts/${name}`, import.meta.url));
+    const absent = urls.find((url) => !existsSync(url));
+    if (absent !== undefined) {
+      console.error(`hotspots.mjs: the kanon-pr-audit skill is too old: it has no scripts/${path.posix.basename(absent.pathname)}. Install the current kanon-pr-audit next to kanon-codebase-audit`);
       return 1;
     }
-    APP_ROUTER = await import(appRouterUrl.href);
+    APP_ROUTER = await import(urls[0].href);
+    ({ isGenerated } = await import(urls[1].href));
     ({ FRAMEWORK_FAMILIES } = await import(findingsUrl.href));
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);
       writeOut(args.out, JSON.stringify(coverage, null, 2) + '\n');
+    } else if (args.command === 'contract') {
+      writeOut(args.out, `${contractFor(args.framework)}\n`);
     } else {
       const coverage = readJson(args.coverage, 'coverage file');
       if (!Array.isArray(coverage?.files) || coverage.window === undefined || coverage.unmatchable === undefined) {

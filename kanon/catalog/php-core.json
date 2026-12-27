@@ -235,29 +235,33 @@
           "family": "php-core",
           "scope": "language-agnostic",
           "keyword": "MUST NOT",
-          "rule": "A precondition **MUST NOT** be left as a comment (\"caller must ensure\"); a guard or a type enforces it.",
+          "rule": "A precondition **MUST NOT** be left as a comment (\"caller must ensure\"); a guard or a type enforces it. One form is allowed: a condition that no guard or type can check, such as whether a write on a remote server is idempotent, may be a comment at the place where the caller decides (the call site, or the option that opts in). At an option, the comment names the condition; at the call site it also says why it holds. In a language that cannot check who holds a lock, the called function may state that the caller holds it, when its name says so (Go: `removeLocked`). The shape of data from outside can be checked by parsing it, so it is not such a condition. A comment that states something a guard or a type could check stays forbidden.",
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags comments containing `caller must` or `must ensure`.",
+              "coverage": "Flags comments containing `caller must` or `must ensure`. A hit is read: it is allowed only when it states a condition no guard or type can check, at the place where the caller decides.",
               "status": "draft"
             }
           ],
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "active"
+          "status": "active",
+          "examples": {
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class RoomSync\n{\n    public function __construct(private SupplierClient $supplier) {}\n\n    public function push(RoomId $id, array $body): void\n    {\n        // PUT /rooms/{id} replaces the whole room (supplier API docs, \"Updating a room\"), so a repeat leaves the same state.\n        $this->supplier->put(\"/rooms/{$id}\", $body, retryOnTimeout: true);\n    }\n}",
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class CancelReservation\n{\n    public function __construct(private Reservations $reservations) {}\n\n    /** The caller must ensure the reservation is not checked in. */\n    public function __invoke(ReservationId $id): void\n    {\n        $this->reservations->get($id)->cancel();\n    }\n}"
+          }
         },
         {
           "id": "PHP-056",
           "family": "php-core",
           "scope": "language-agnostic",
           "keyword": "MUST NOT",
-          "rule": "Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch-all (a `catch` of the language's base exception type, of everything throwable, or with no type) it cannot act on.",
+          "rule": "Code **MUST NOT** swallow an exception: no empty `catch`, no catch that only logs and carries on, no catch-all (a `catch` of the language's base exception type, of everything throwable, or with no type) it cannot act on. One form is allowed: a `catch` around one operation whose body holds a comment that names the failure and says why nothing is lost. All of these hold: the `try` holds one call, or one read together with the parsing of its result; a call that itself does several steps with side effects does not count as one. Where the language can name a type in a `catch`, it names the expected one, never the base type. The failed work is optional: a payment, a saved change, a message to a person or a record in a batch is never dropped this way, and the caller is not told that it succeeded. A fallback the comment relies on is named. Returning a default or logging next to the comment is fine. \"Ignore errors\", \"should not happen\" and \"not important\" are not reasons. The form does not cover Go's `recover`. Every other `catch` that swallows an exception stays forbidden, and so does a catch-all wherever the language can name a type. In a language whose `catch` takes no type, the other conditions decide.",
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags `catch (\\Throwable`, `catch (\\Exception` and empty catch blocks.",
+              "coverage": "Flags `catch (\\Throwable`, `catch (\\Exception` and empty catch blocks. A grep cannot read the comment or count the steps, so a hit is read: it is allowed only when it is the one-operation form above, with a named type, optional work and a named fallback.",
               "status": "draft"
             }
           ],
@@ -265,7 +269,11 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "active"
+          "status": "active",
+          "examples": {
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class RememberTheme\n{\n    public function __construct(private ThemeCache $cache) {}\n\n    public function __invoke(string $theme): void\n    {\n        try {\n            $this->cache->put('theme', $theme);\n        } catch (CacheUnavailable) {\n            // The page renders with the default theme, so a missing cache loses nothing else.\n        }\n    }\n}",
+            "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class ConfirmStay\n{\n    public function __construct(private Payments $payments, private Rooms $rooms, private Mailer $mailer) {}\n\n    public function __invoke(Reservation $reservation): void\n    {\n        try {\n            $this->payments->capture($reservation);\n            $this->rooms->hold($reservation);\n            $this->mailer->sendConfirmation($reservation);\n        } catch (\\Throwable) {\n            // should not happen\n        }\n    }\n}"
+          }
         },
         {
           "id": "PHP-057",
