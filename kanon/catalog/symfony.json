@@ -5373,7 +5373,7 @@
           "family": "symfony",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "The test environment **SHOULD** name a database of its own: `.env.test` sets `DATABASE_URL` to a database that no other environment uses, or the Doctrine config sets `dbname_suffix` for the `test` environment (`doctrine/doctrine-bundle`). The `when@test` block of the default recipe, which adds `_test`, counts, but not on SQLite, where `dbname_suffix` has no effect. A `DATABASE_URL` with `%kernel.environment%` in the database name or file, such as the SQLite line of the default recipe, counts too. Foundry's `#[ResetDatabase]` drops and creates the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
+          "rule": "The test environment **SHOULD** name a database of its own: `.env.test` sets `DATABASE_URL` to a database that no other environment uses, or the Doctrine config sets `dbname_suffix` for the `test` environment (`doctrine/doctrine-bundle`; it has no effect on SQLite). The `when@test` block of the default recipe, which adds `_test`, counts. A `DATABASE_URL` with `%kernel.environment%` in the database name or file, such as the SQLite line of the default recipe, counts too. Foundry's `#[ResetDatabase]` drops and creates the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
           "applies_to": [
             ".env.test",
             "Doctrine config"
