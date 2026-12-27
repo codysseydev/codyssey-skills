@@ -1453,6 +1453,18 @@ const SYMFONY_BROKEN = [
   [['SYM-085'], 'src/Billing/Factory.php', `namespace App\\Billing;\n\n${STRIPE}final class Factory { public function make(string $key): object { return new StripeClient($key); } }`],
   [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
   [['SYM-095'], 'src/Billing/Worker.php', 'namespace App\\Billing;\n\nfinal class Worker implements BatchHandlerInterface { private array $seen = []; }'],
+  // One line each in a controller, which always reached the old family.
+  ...[
+    ['SYM-003', 'Micro', 'return microtime(true);'],
+    ['SYM-003', 'Created', "return \\date_create_immutable('+1 day');"],
+    ['SYM-003', 'Mutable', 'return new \\DateTime();'],
+    ['SYM-003', 'Carbon', 'return CarbonImmutable::now();'],
+    ['SYM-005', 'Tagged', "return fn (#[TaggedLocator('x')] $locator) => $locator;"],
+    ['SYM-069', 'Logic', "throw new \\LogicException('paid');"],
+    ['SYM-074', 'Pdo', "return new \\PDO($dsn);"],
+    ['SYM-072', 'Found', 'return $this->orders->findAll();'],
+    ['SYM-089', 'Bag', 'return fn (ContainerBagInterface $bag) => $bag;'],
+  ].map(([id, name, line]) => [[id], `src/Controller/${name}Controller.php`, `namespace App\\Controller;\n\n#[Route('/x')]\nfinal class ${name}Controller { public function __invoke() { ${line} } }`]),
   [['SYM-099'], 'src/Billing/Sums.php', 'namespace App\\Billing;\n\nfinal class Sums { public function run($q): int { return array_sum(array_map(fn ($i) => $i->total(), $q->getResult())); } }'],
 ];
 
