@@ -5352,8 +5352,8 @@
             ]
           },
           "examples": {
-            "bad": "namespace Admin\\Order;\n\nuse Web\\Order\\OrderPlaced;\n\nfinal readonly class PlaceOrderByStaffHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlaced($command->orderId)); // borrows the Web application's mail cascade\n    }\n}",
-            "good": "namespace Admin\\Order;\n\nfinal readonly class PlaceOrderByStaffHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlacedByStaff($command->orderId)); // Admin's own event, Admin's own listeners\n    }\n}"
+            "bad": "namespace Admin\\Order;\n\nuse Web\\Order\\OrderPlaced;\n\nfinal readonly class PlaceOrderByStaffCommandHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlaced($command->orderId)); // borrows the Web application's mail cascade\n    }\n}",
+            "good": "namespace Admin\\Order;\n\nfinal readonly class PlaceOrderByStaffCommandHandler\n{\n    public function __invoke(PlaceOrderByStaffCommand $command): void\n    {\n        $this->eventBus->dispatch(new OrderPlacedByStaff($command->orderId)); // Admin's own event, Admin's own listeners\n    }\n}"
           },
           "lane_note": "Laravel counterpart: ISO-012 (own side effects, no reuse of another application's cascades).",
           "status": "active",
