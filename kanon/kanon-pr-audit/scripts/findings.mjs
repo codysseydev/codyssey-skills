@@ -630,6 +630,18 @@ function shownLinesSection(families, shown) {
   return [...out, ''];
 }
 
+// What the verdict line says about auditors that were shown none of their lines, '' when there are none.
+function unseenText(families, shown) {
+  const blind = families.filter((family) => {
+    const entry = shown?.find((one) => one.family === family);
+    return entry?.added > 0 && entry.unseen === entry.added;
+  });
+  if (blind.length === 0) return '';
+  const [were, their] = blind.length === 1 ? ['was', 'its'] : ['were', 'their'];
+  const names = blind.length > 5 ? '' : ` (${blind.join(', ')})`;
+  return `, but ${plural(blind.length, 'auditor')} ${were} shown none of ${their} counted added lines${names}, so this does not fully cover ${their} rules`;
+}
+
 // `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out.
 export function renderReport(result, overlay = null, shown = undefined) {
   const { run } = result;
@@ -692,7 +704,7 @@ export function renderReport(result, overlay = null, shown = undefined) {
   else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
   if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
   if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
-  out.push(`**Verdict:** ${verdict}`, '');
+  out.push(`**Verdict:** ${verdict}${unseenText(run.families_audited, shown)}`, '');
   return out.join('\n');
 }
 
