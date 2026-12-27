@@ -14,6 +14,10 @@
 //   HTTP-004  Eloquent Model, ContextualAttribute, Illuminate\Container\Attributes\CurrentUser and RouteParameter
 //   MD-001, MD-002, PERF-003  Eloquent Model with its own $casts, $fillable, $guarded and $with, so a rule that takes the
 //             inherited property for one of the model trips on every model here as in a project
+//   MD-004    Eloquent Model hasMany() and belongsTo() (HasRelationships), Relations\Relation, HasOneOrMany, HasMany and BelongsTo
+//   HTTP-015  FormRequest::validated(), Eloquent Builder::create() and update(), Model::update(), HasOneOrMany::create()
+//   PERS-001  Illuminate\Database\Migrations\Migration
+//   PERS-009  Illuminate\Foundation\Support\Providers\EventServiceProvider
 //   MD-022    App\Billing\Invoice\Invoice
 //   HTTP-009  Illuminate\Foundation\Http\FormRequest (isMethod() is declared on the Symfony Request in symfony.php)
 //   INT-011, PERS-007  env(), config()
@@ -33,6 +37,12 @@ namespace Illuminate\Http {
          * @return mixed
          */
         public function input($key = null, $default = null) {}
+
+        /**
+         * @param  array|mixed|null  $keys
+         * @return array
+         */
+        public function all($keys = null) {}
 
         /**
          * @param  string|null  $key
@@ -81,7 +91,15 @@ namespace Illuminate\Http {
 }
 
 namespace Illuminate\Foundation\Http {
-    class FormRequest extends \Illuminate\Http\Request {}
+    class FormRequest extends \Illuminate\Http\Request
+    {
+        /**
+         * @param  array|int|string|null  $key
+         * @param  mixed  $default
+         * @return mixed
+         */
+        public function validated($key = null, $default = null) {}
+    }
 }
 
 namespace Illuminate\Routing {
@@ -186,6 +204,18 @@ namespace Illuminate\Database\Eloquent {
      */
     class Builder
     {
+        /**
+         * @param  array  $attributes
+         * @return TModel
+         */
+        public function create(array $attributes = []) {}
+
+        /**
+         * @param  array  $values
+         * @return int
+         */
+        public function update(array $values) {}
+
         // Real return: ($id is (Arrayable|array) ? Collection<int, TModel> : TModel|null). Collection is not shelled.
         /**
          * @param  mixed  $id
@@ -208,6 +238,8 @@ namespace Illuminate\Database\Eloquent {
     // forwards to a new instance's __call, which forwards to the Builder.
     abstract class Model
     {
+        use Concerns\HasRelationships;
+
         protected $casts = [];
 
         /** @var array<int, string> */
@@ -225,6 +257,19 @@ namespace Illuminate\Database\Eloquent {
         public static function query() {}
 
         /**
+         * @param  array  $attributes
+         * @param  array  $options
+         * @return bool
+         */
+        public function update(array $attributes = [], array $options = []) {}
+
+        /**
+         * @param  array  $attributes
+         * @return $this
+         */
+        public function fill(array $attributes) {}
+
+        /**
          * @param  string  $method
          * @param  array  $parameters
          * @return mixed
@@ -237,6 +282,98 @@ namespace Illuminate\Database\Eloquent {
          * @return mixed
          */
         public static function __callStatic($method, $parameters) {}
+    }
+}
+
+namespace Illuminate\Database\Eloquent\Concerns {
+    // The two relation methods the proofs read, with the docblocks of laravel/framework 13.x.
+    trait HasRelationships
+    {
+        /**
+         * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
+         *
+         * @param  class-string<TRelatedModel>  $related
+         * @param  string|null  $foreignKey
+         * @param  string|null  $localKey
+         * @return \Illuminate\Database\Eloquent\Relations\HasMany<TRelatedModel, $this>
+         */
+        public function hasMany($related, $foreignKey = null, $localKey = null) {}
+
+        /**
+         * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
+         *
+         * @param  class-string<TRelatedModel>  $related
+         * @param  string|null  $foreignKey
+         * @param  string|null  $ownerKey
+         * @param  string|null  $relation
+         * @return \Illuminate\Database\Eloquent\Relations\BelongsTo<TRelatedModel, $this>
+         */
+        public function belongsTo($related, $foreignKey = null, $ownerKey = null, $relation = null) {}
+    }
+}
+
+namespace Illuminate\Database\Eloquent\Relations {
+    /**
+     * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
+     * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
+     * @template TResult
+     */
+    abstract class Relation
+    {
+        /**
+         * @param  string  $method
+         * @param  array  $parameters
+         * @return mixed
+         */
+        public function __call($method, $parameters) {}
+    }
+
+    /**
+     * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
+     * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
+     * @template TResult
+     *
+     * @extends \Illuminate\Database\Eloquent\Relations\Relation<TRelatedModel, TDeclaringModel, TResult>
+     */
+    abstract class HasOneOrMany extends Relation
+    {
+        /**
+         * @param  array  $attributes
+         * @return TRelatedModel
+         */
+        public function create(array $attributes = []) {}
+    }
+
+    /**
+     * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
+     * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @extends \Illuminate\Database\Eloquent\Relations\HasOneOrMany<TRelatedModel, TDeclaringModel, array<int, TRelatedModel>>
+     */
+    class HasMany extends HasOneOrMany {}
+
+    /**
+     * @template TRelatedModel of \Illuminate\Database\Eloquent\Model
+     * @template TDeclaringModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @extends \Illuminate\Database\Eloquent\Relations\Relation<TRelatedModel, TDeclaringModel, ?TRelatedModel>
+     */
+    class BelongsTo extends Relation {}
+}
+
+namespace Illuminate\Database\Migrations {
+    abstract class Migration {}
+}
+
+namespace Illuminate\Support {
+    abstract class ServiceProvider {}
+}
+
+namespace Illuminate\Foundation\Support\Providers {
+    class EventServiceProvider extends \Illuminate\Support\ServiceProvider
+    {
+        /** @var array<string, array<int, string>> */
+        protected $listen = [];
     }
 }
 
