@@ -1382,8 +1382,8 @@ const SYMFONY_TREE = [
 
 test('symfony topic families (#257): each kind of file reaches the auditors of its topics, in type folders and in feature folders', () => {
   const dir = initRepo();
-  commit(dir, Object.fromEntries(SYMFONY_TREE.map(([file, text]) => [file, file.endsWith('.php') ? php(text) : text])), '2025-01-01T12:00:00Z');
-  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  commit(dir, { 'routes/legacy.yaml': 'legacy: {}\n', ...Object.fromEntries(SYMFONY_TREE.map(([file, text]) => [file, file.endsWith('.php') ? php(text) : text])) }, '2025-01-01T12:00:00Z');
+  const { coverage, out } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
   const missing = SYMFONY_TREE.flatMap(([file, , topics]) => {
     const found = entry(coverage, file).families.map((f) => f.family);
     return topics.filter((topic) => !found.includes(`symfony-${topic}`)).map((topic) => `${file}: ${topic}`);
@@ -1391,8 +1391,15 @@ test('symfony topic families (#257): each kind of file reaches the auditors of i
   assert.deepEqual(missing, []);
   const topics = FRAMEWORK_FAMILIES.symfony.filter((family) => family.startsWith('symfony-'));
   assert.deepEqual(topics.filter((family) => !(family in coverage.families)), [], 'every topic family gets a file');
-  assert.deepEqual(coverage.files.filter((f) => !f.families.some(({ family }) => family.startsWith('symfony-'))).map((f) => f.path), []);
+  assert.deepEqual(coverage.files.filter((f) => !f.families.some(({ family }) => family.startsWith('symfony-'))).map((f) => f.path), ['routes/legacy.yaml']);
   assert.deepEqual(coverage.always_families, [...topics].sort());
+
+  const unrouted = entry(coverage, 'routes/legacy.yaml');
+  assert.deepEqual([unrouted.decision, unrouted.families], ['none', []]);
+  assert.match(unrouted.reason, /^hotspot with no route/);
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  assert.match(readFileSync(md, 'utf8'), /routes\/legacy\.yaml.*hotspot with no route/);
 });
 
 // ---- the real data -----------------------------------------------------------------------
