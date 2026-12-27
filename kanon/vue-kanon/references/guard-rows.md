@@ -252,7 +252,7 @@ guardRow({
 });
 ```
 
-Misses: a `v-if` on a component whose root element has the `v-for`, because those are two elements. The row shares the limits of the tag reader above.
+Misses: a `v-if` on a component whose root element has the `v-for`, because those are two elements. A false alarm: text that looks like a tag inside a `v-pre` block, which Vue does not compile, is read as a tag. The row shares the limits of the tag reader above.
 
 ## A component name has two words
 
@@ -280,6 +280,8 @@ guardRow({
 Misses: a component in a folder with another name, such as `src/widgets/Card.vue`. A name set with `defineOptions({ name: 'Card' })`, and a name given in `app.component('Card', ...)`. It also reports `components/user-card/index.vue`, because Vue takes the component name from the file name.
 
 Nuxt builds a component name from the folders and the file, so `app/components/base/Button.vue` is `BaseButton`, and the file name alone does not decide. In a Nuxt app with the default `srcDir` the row passes on every file, because the components are in `app/`. With `srcDir: 'src/'` it judges `src/components/` and reports `src/components/base/Button.vue`, although the name has two words. Leave the row out of such an app. #395 decides on a row for Nuxt.
+
+A UI kit that copies components into `components/ui/` (shadcn-vue is one) brings one-word files such as `components/ui/button/Button.vue`. Put each in the allowlist with the reason "UI kit file". An `except` glob for `components/ui/**` would be shorter, but it would also hide a one-word component that someone adds there later, so the row would miss a real fault.
 
 ## The typecheck of `.vue` files is pinned
 
