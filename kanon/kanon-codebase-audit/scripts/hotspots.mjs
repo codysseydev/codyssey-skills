@@ -371,11 +371,11 @@ export function detectNextjs(all, blobs) {
   });
 
   const config = all.filter((f) => NEXTJS_CONFIG.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))[0];
-  const source = config === undefined ? '' : text(config);
+  const source = config === undefined ? '' : text(config).replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (m, quote) => (quote === undefined ? '' : m));
   const stack = {
     config: config?.path ?? null,
     cache_components: /\bcacheComponents\s*:\s*true\b/.test(source),
-    react_compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(source),
+    react_compiler: /\breactCompiler\s*:\s*(?!false\b|null\b|undefined\b)\S/.test(source) && !/\bcompilationMode\s*:\s*['"]annotation['"]/.test(source),
   };
   // `core` is the language-agnostic layer (core-kanon): it applies to every repo, with the seven core files.
   const families = new Set(['core', ...NEXTJS_CORE_FAMILIES, ...detections.filter((d) => d.applied).map((d) => d.family)]);

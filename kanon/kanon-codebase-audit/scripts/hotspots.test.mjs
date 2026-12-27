@@ -936,7 +936,7 @@ test('nextjs: coverage.md prints the stack, add-ons and checked-not-applied line
   assert.match(text, /^- Stack: Cache Components on, React Compiler off \(from `next\.config\.ts`\)$/m);
   assert.match(text, /^- Add-ons: untrusted-content \(`react-markdown`\), sentry \(`@sentry\/nextjs`\), turnstile \(`app\/layout\.tsx`\), axios \(`axios`\)\. Overlay: none$/m);
   assert.match(text, /^- Checked, not applied: syntax-highlighting \(dependency react-syntax-highlighter\),.*cloudflare \(dependency @opennextjs\/cloudflare or wrangler\.jsonc\)$/m);
-  assert.match(text, /^- data-and-rendering routes files matching its fallback patterns by fallback because 71 rules have no detect\.$/m);
+  assert.match(text, /^- data-and-rendering routes files matching its fallback patterns by fallback because 74 rules have no detect\.$/m);
 });
 
 test('nextjs: repo-derived names in the Next.js header are code spans, escaped when they hold a backtick or control character', () => {
@@ -997,10 +997,17 @@ function notApplied(coverage) {
 
 test('nextjs: stack facts come from next.config.* at HEAD and decide the "Not applied (condition)" ids', () => {
   const cases = [
-    [{}, { cache_components: true, react_compiler: false }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'STRUCT-029']],
+    [{}, { cache_components: true, react_compiler: false }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'DATA-067', 'DATA-072', 'DATA-073', 'DATA-074', 'STRUCT-029']],
     [{ 'next.config.ts': 'export default { cacheComponents: false, reactCompiler: true };\n' }, { cache_components: false, react_compiler: true }, []],
     [{ 'next.config.ts': 'export default { reactCompiler: { compilationMode: "all" } };\n' }, { cache_components: false, react_compiler: true }, []],
-    [{ 'next.config.ts': 'export default { reactCompiler: false };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067']],
+    [{ 'next.config.ts': 'export default { reactCompiler: false };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': 'export default { reactCompiler: { compilationMode: "annotation" } };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': "export default { reactCompiler: { compilationMode: 'infer' } };\n" }, { cache_components: false, react_compiler: true }, []],
+    [{ 'next.config.ts': "export default { reactCompiler: true }; // compilationMode: 'annotation' was tried\n" }, { cache_components: false, react_compiler: true }, []],
+    [{ 'next.config.ts': "export default { images: { remotePatterns: [{ hostname: 'x.test', pathname: '/**' }] }, cacheComponents: true, reactCompiler: true, /* later comment */ };\n" }, { cache_components: true, react_compiler: true }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'STRUCT-029']],
+    [{ 'next.config.ts': "export default { cacheComponents: true, reactCompiler: true, assetPrefix: 'https://x.test' };\n" }, { cache_components: true, react_compiler: true }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'STRUCT-029']],
+    [{ 'next.config.ts': "// don't forget the compiler\nexport default { reactCompiler: { compilationMode: 'annotation' } };\n" }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': "/* it's on */ export default { cacheComponents: false, reactCompiler: true };\n" }, { cache_components: false, react_compiler: true }, []],
   ];
   for (const [overrides, facts, ids] of cases) {
     const { coverage } = nextPlan(nextRepo(overrides));
@@ -1011,7 +1018,7 @@ test('nextjs: stack facts come from next.config.* at HEAD and decide the "Not ap
   commit(dir, { 'package.json': JSON.stringify({ dependencies: { next: '16' } }), 'src/a.ts': 'export {};\n' }, '2025-01-01T12:00:00Z');
   const { coverage } = nextPlan(dir);
   assert.equal(coverage.nextjs.stack.config, null);
-  assert.deepEqual(notApplied(coverage), ['DATA-067']);
+  assert.deepEqual(notApplied(coverage), ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']);
 });
 
 test('nextjs: a whole-repo run on the fixture writes a findings.json that validates with run.framework nextjs and carries the --note lines', () => {
@@ -1026,7 +1033,7 @@ test('nextjs: a whole-repo run on the fixture writes a findings.json that valida
   const notes = [
     `codebase audit: churn since ${coverage.window.since}, top ${coverage.top_percent}% (${coverage.hotspot_count} hotspots, ${coverage.deep_count} deep-read)`,
     'Stack: Cache Components on, React Compiler off',
-    `Not applied (condition): ${notApplied(coverage).map((id) => `${id} (${id === 'DATA-067' ? 'reactCompiler: unset' : 'cacheComponents: true'})`).join(', ')}`,
+    `Not applied (condition): ${notApplied(coverage).map((id) => `${id} (${['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074'].includes(id) ? 'reactCompiler: unset' : 'cacheComponents: true'})`).join(', ')}`,
   ];
   const refs = [path.join(repoRoot, 'kanon', 'core-kanon', 'references'), nextRefs, path.join(nextRefs, 'add-ons'), path.join(nextRefs, 'overlays')];
   const args = [

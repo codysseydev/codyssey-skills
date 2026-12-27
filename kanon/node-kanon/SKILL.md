@@ -160,7 +160,7 @@ that one problem is reported once, under one id.
 | TSDESIGN-007 | reading `process.env` is reported under the Node id; the clock and random values stay under the lower id | NISO-014 |
 | TSTOOL-005, TSTOOL-010 | where the Node version is written, and that every place names the same major, is reported under the Node id; the branches of a workflow stay under the lower id | NTOOL-012 |
 | TSTOOL-011 | a type imported without `type` stays under the lower id; the inline form `import { type X }` is reported under the Node id | NISO-015 |
-| PHP-056 | a swallowed promise rejection (`.catch(() => {})`, an ignored `err` argument, unread `Promise.allSettled` results) is reported under the Node id; an empty or catch-all `catch` block stays under the lower id | NREL-006 |
+| PHP-056 | a swallowed promise rejection (`.catch(() => {})`, an ignored `err` argument, unread `Promise.allSettled` results) is reported under the Node id; an empty or catch-all `catch` block stays under the lower id; the one-operation exception of PHP-056 holds for both | NREL-006 |
 | PHP-072 | reported under the Node id | NARCH-012 |
 | PHP-073 | reported under the Node id | NISO-006 |
 
