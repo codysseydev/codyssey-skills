@@ -1805,12 +1805,14 @@ test('the verdict line names the auditors that were shown none of their lines, w
   assert.equal(verdict([entry('testing', 9, null), entry('php-core', 9, null, { transcript: false })]), compliant, 'not counted');
   assert.equal(verdict(undefined), compliant, 'no counts at all');
   assert.equal(verdict([entry('core', 9, 9)]), compliant, 'an auditor that is not of this run');
-  const one = 'but the code of 1 auditor was not shown to it (testing), so this does not cover its rules';
-  const both = 'but the code of 2 auditors was not shown to them (testing, php-core), so this does not cover their rules';
+  const one = 'but 1 auditor was shown none of its counted added lines (testing), so this does not fully cover its rules';
+  const both = 'but 2 auditors were shown none of their counted added lines (testing, php-core), so this does not fully cover their rules';
   assert.equal(verdict([entry('testing', 9, 9), entry('php-core', 4, 0)]), `${compliant}, ${one}`);
   assert.equal(verdict([entry('testing', 9, 9), entry('php-core', 4, 4)]), `${compliant}, ${both}`);
   const many = ['core', 'architecture', 'php-core', 'performance', 'isolation', 'testing'];
-  assert.equal(verdict(many.map((family) => entry(family, 1, 1)), { families: many.join(',') }), `${compliant}, but the code of 6 auditors was not shown to them, so this does not cover their rules`);
+  const blind = (families) => verdict(families.map((family) => entry(family, 1, 1)), { families: families.join(',') });
+  assert.equal(blind(many.slice(0, 5)), `${compliant}, but 5 auditors were shown none of their counted added lines (core, architecture, php-core, performance, isolation), so this does not fully cover their rules`);
+  assert.equal(blind(many), `${compliant}, but 6 auditors were shown none of their counted added lines, so this does not fully cover their rules`);
 
   const finding = { id: 'TEST-001', family: 'testing', kind: 'finding', severity: 'high', keyword: 'MUST', overlay: null, file: 'app/A.php', line: 1, why: 'w', fix: 'f' };
   const run = { base: 'a', head: 'b', mode: 'canon-first', mode_source: 'default', framework: 'laravel', families_audited: ['testing', 'php-core'], notes: [] };

@@ -637,9 +637,9 @@ function unseenText(families, shown) {
     return entry?.added > 0 && entry.unseen === entry.added;
   });
   if (blind.length === 0) return '';
-  const [them, their] = blind.length === 1 ? ['it', 'its'] : ['them', 'their'];
+  const [were, their] = blind.length === 1 ? ['was', 'its'] : ['were', 'their'];
   const names = blind.length > 5 ? '' : ` (${blind.join(', ')})`;
-  return `, but the code of ${plural(blind.length, 'auditor')} was not shown to ${them}${names}, so this does not cover ${their} rules`;
+  return `, but ${plural(blind.length, 'auditor')} ${were} shown none of ${their} counted added lines${names}, so this does not fully cover ${their} rules`;
 }
 
 // `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out.
