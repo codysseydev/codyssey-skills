@@ -83,16 +83,68 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOLANG-001 | Names come from the business | ARCH-002, ARCH-013, ARCH-014, ARCH-015 |
+| GOLANG-002 | The docs hold a glossary | ARCH-004 |
+| GOLANG-003 | A constructor names its source, a call names its arguments | DESIGN-009, DESIGN-019 |
+| GOLANG-004 | No comment repeats the code | ORCH-017 |
+| GOLANG-005 | Packages and exported names have a doc comment | new |
+| GOLANG-006 | A closed set of values is a named type with constants | MD-017, MD-018, MD-020 |
+| GOLANG-007 | A number with a meaning has a name | PHP-048 |
+| GOLANG-008 | A `switch` over a closed set has no `default` | PHP-060 |
+| GOLANG-009 | A map from kind to function replaces an `if` chain | DESIGN-015 |
+| GOLANG-010 | A value type protects its fields | MD-024, MD-026 |
+| GOLANG-011 | A constructor returns a finished value or an error | MD-025, MD-027 |
+| GOLANG-012 | A slice or map is copied at a boundary | PHP-007 |
+| GOLANG-013 | Money is an `int64` of minor units | MD-035 |
+| GOLANG-014 | An amount carries its currency | MD-041 |
+| GOLANG-015 | A type without a constructor works as its zero value | new |
+| GOLANG-016 | A type answers questions about its own data | MD-028, PHP-006 |
+| GOLANG-017 | One kind of receiver and one short name per type | new |
+| GOLANG-018 | No interface without a consumer that needs one | SYM-003 |
+| GOLANG-019 | A type that does nothing replaces nil checks | PHP-004 |
+| GOLANG-020 | No stand-in for payments or authorization | PHP-062 |
+| GOLANG-021 | No package-level variable holds a service | PHP-001, PHP-002, ORCH-009 |
+| GOLANG-022 | A service keeps nothing between calls | PHP-061 |
 
 ### `go-errors.md`
 
 | id | title | From |
 |---|---|---|
+| GOERR-001 | A returned error is not dropped | new |
+| GOERR-002 | Wrap with `%w` what a caller may test for | PHP-057 |
+| GOERR-003 | An expected failure is a named error | DESIGN-012 |
+| GOERR-004 | A broken business rule has an error of its module | MD-032 |
+| GOERR-005 | An outcome of the same flow is a returned value | MD-031 |
+| GOERR-006 | A driver or vendor error stays inside the module | PHP-058 |
+| GOERR-007 | A batch import goes on after a bad row | REL-001 |
+| GOERR-008 | No panic for a failure that can be expected | new |
 
 ### `go-isolation.md`
 
 | id | title | From |
 |---|---|---|
+| GOISO-001 | A module is one business capability | ARCH-001, ARCH-011 |
+| GOISO-002 | A module imports no other module | ISO-001 |
+| GOISO-003 | A test inside a module imports no other module | ISO-018 |
+| GOISO-004 | A module that only reads changes nothing | ARCH-003 |
+| GOISO-005 | Each module has its own value types | ISO-004 |
+| GOISO-006 | Pure infrastructure may be shared | ISO-004 |
+| GOISO-007 | A reference to another module is a plain id column | ISO-005 |
+| GOISO-008 | Two applications share no application package | ISO-009, ISO-011 |
+| GOISO-009 | Each application has its own types and side effects | ISO-010, ISO-012 |
+| GOISO-010 | Private packages sit in the nested `internal/` | ISO-001 |
+| GOISO-011 | The consumer defines the interface | ISO-003 |
+| GOISO-012 | Data of another module is read through an interface | ISO-007 |
+| GOISO-013 | A request may ask another module | ISO-015 |
+| GOISO-014 | An interface has the name of its role | INT-016 |
+| GOISO-015 | An interface is small | INT-009 |
+| GOISO-016 | One gateway type per vendor | INT-001, INT-002, INT-004 |
+| GOISO-017 | One HTTP client per vendor, built in `main` | INT-005 |
+| GOISO-018 | An event is a fact, written with the change | MD-021 |
+| GOISO-019 | An event is plain data in a package of its own | MD-022, MD-023 |
+| GOISO-020 | An event is not a question | ISO-017 |
+| GOISO-021 | Only `cmd/` joins modules | ISO-002 |
+| GOISO-022 | A subcommand calls a use case | ARCH-017 |
 
 ### `go-usecases.md`
 

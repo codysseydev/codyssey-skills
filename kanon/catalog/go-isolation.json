@@ -15,37 +15,468 @@
       "heading": "Modules under internal",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOISO-001",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A module is one business capability.",
+          "rule": "Domain code **MUST** live in `internal/<module>/`, one folder per business capability, and a slice lives in the module that owns the capability. A slice that has to import another module to do its work is in the wrong module, or it needs an interface or an event (GOISO-021). There is no folder for a technical layer, such as `internal/services` or `internal/models`.",
+          "why": "bookings and invoices change for different reasons, so a change stays in one folder, and a folder per layer would spread it over all of them. Wrong: `internal/services/cancel_booking.go`. Right: `internal/booking/cancel.go`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which capability each folder under `internal/` stands for, and whether each new slice belongs to it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Organizing a Go module, Server project https://go.dev/doc/modules/layout#server-project"
+          ],
+          "from": "ARCH-001, ARCH-011",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-002",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A module imports no other module.",
+          "rule": "A package under `internal/<module>/` **MUST NOT** import a package of another module. The one exception is the events package of that module, `internal/<other>/<other>events`, and two modules may import each other's.",
+          "why": "a module can then change its types and its tables without a look at the rest of the program. Wrong, in `internal/billing/invoice.go`: `import \"example.com/hotel/internal/booking\"`. Right, in the same file: `import \"example.com/hotel/internal/booking/bookingevents\"` to hear of a booking, or an interface to ask for one (GOISO-011).",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "depguard with one rule set per module: `list-mode: lax`, `files: [\"**/internal/<module>/**\"]`, an `allow` entry that ends in `$` for the events package of each other module, and two `deny` entries for each other module, one that ends in `$` and one that ends in `/`. The keys `run.relative-path-mode: gomod` and `linters.exclusions.generated: disable` belong to it. It does not see a module that has no rule set or whose rule set holds a wrong path or folder name (both pass without a word), a file behind a build tag that is not set or for another operating system, any import while a file has a syntax error, a call through an interface, SQL on a table of another module, or a line with `//nolint:depguard`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "golangci-lint, depguard https://golangci-lint.run/docs/linters/configuration/#depguard"
+          ],
+          "from": "ISO-001",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-003",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A test inside a module imports no other module.",
+          "rule": "A test in `internal/<module>/` **MUST NOT** import another module, except its events package: it uses a fake of the interface that the module defines. A test that runs two modules together lives outside the modules, in `cmd/` or in a folder at the root of the Go module, such as `test/`.",
+          "why": "a test that builds the other module breaks when that module changes, although nothing that it tests has changed. Wrong, in `internal/billing/invoice_test.go`: `bookings := booking.NewService(nil)`. Right, in the same file: `bookings := fakeBookings{confirmed: true}`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "depguard, the rule sets of GOISO-002, whose `files` glob covers test files, in the package of the module and in its `_test` package. The finding prints GOISO-002.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-018",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-004",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A module that only reads changes nothing.",
+          "rule": "A module that only reads, such as reports, **MUST NOT** have a use case that changes the state of the business, and it emits no event. The module that owns the state changes it. A module that only reads may fill its own tables from the events of other modules.",
+          "why": "a reader of the owning module would not find the change, and its rules would not run. Wrong, in `internal/reports/`: `func (s *Service) CloseInvoice(ctx context.Context, in CloseInvoiceInput) error`. Right: `func (s *Service) Occupancy(ctx context.Context, in OccupancyInput) (Occupancy, error)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a use case of a module that only reads writes to anything but its own copy.",
+              "status": "draft"
+            }
+          ],
+          "from": "ARCH-003",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-005",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each module has its own value types.",
+          "rule": "A module **MUST** declare the value types that it needs, such as an amount, also when another module has one with the same fields. There is no shared package of domain types.",
+          "why": "a shared type changes for the reasons of every module that uses it: when billing adds a tax rate to its amount, bookings do not have to know. Wrong, in `internal/billing/invoice.go`: `Total booking.Amount`. Right: `type Amount struct` in `internal/billing/amount.go`, and another one in `internal/booking/amount.go`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a domain type is used by two modules. An import of the other module is reported by GOISO-002, a shared package outside the modules is not.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-006",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "Pure infrastructure may be shared.",
+          "rule": "A package of pure infrastructure, with no domain type and no business rule, **MAY** be imported by every module. It sits at the root of the Go module, such as `httpjson/`, and not under `internal/`, where every folder is a module.",
+          "why": "code that writes a JSON body is the same for a booking and an invoice, and no business reason changes it. Without it: `func writeJSON(w http.ResponseWriter, status int, body any) error` in each module. With it: `func Write(w http.ResponseWriter, status int, body any) error` in `httpjson/httpjson.go`, and `httpjson.Write(w, http.StatusOK, invoice)` in a module.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a shared package names anything from the business.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-007",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A reference to another module is a plain id column.",
+          "rule": "A row that belongs to a row of another module **MUST** hold its id in a plain column, with no foreign key to the table of that module.",
+          "why": "a foreign key ties the two tables together: one module cannot delete, move or rebuild its table without the other. Wrong, in `internal/billing/migrations/`: `booking_id BIGINT UNSIGNED NOT NULL, CONSTRAINT invoices_booking FOREIGN KEY (booking_id) REFERENCES bookings (id)`. Right: `booking_id BIGINT UNSIGNED NOT NULL, KEY invoices_booking (booking_id)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a `REFERENCES` in a migration names a table of another module.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-005",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-008",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "Two applications share no application package.",
+          "rule": "Two applications, such as the public API in `cmd/api` and a back office in `cmd/backoffice`, **MUST NOT** share a package that belongs to one of them: not a package under `cmd/<app>/`, and not a module, because a module belongs to one application. Neither listens to an event of the other. Programs of one application, such as `cmd/api` and its worker, share its modules.",
+          "why": "guests and staff see the same booking under different rules, so a change for the staff would change what guests can do. Wrong, in `cmd/backoffice/main.go`: `import \"example.com/hotel/internal/booking\"`, a module of the API. Right: `import \"example.com/hotel/internal/desk\"`, a module of the back office.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "depguard with one rule set per application: `list-mode: lax`, `files: [\"**/cmd/<app>/**\"]`, and two `deny` entries, one that ends in `$` and one that ends in `/`, for each module and each `cmd/` folder of the other application. It does not see a module that imports the events package of the other application, because GOISO-002 allows events packages.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "golangci-lint, depguard https://golangci-lint.run/docs/linters/configuration/#depguard"
+          ],
+          "from": "ISO-009, ISO-011",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-009",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each application has its own types and side effects.",
+          "rule": "Each application **MUST** have its own read types, write types and constants, also for a table that both applications use, and its side effects, such as history rows and mails, come from consumers of its own events. It writes no event of the other application to set off the effects there.",
+          "why": "a cancellation by the staff that is written as an event of the guests' application sends the guest a mail that says the guest cancelled. Wrong, in `internal/desk/cancel.go`: `event := bookingevents.Cancelled{BookingID: in.BookingID}`. Right: `event := deskevents.BookingCancelled{BookingID: in.BookingID}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks to which application each type, constant and event of the change belongs.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-010, ISO-012",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Nested internal",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOISO-010",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Private packages sit in the nested `internal/`.",
+          "rule": "A package that only its own module uses, such as the code that sqlc generates, **MUST** sit in `internal/<module>/internal/`. The package of the module itself holds what `cmd/` wires, and what stays private in it is unexported.",
+          "why": "the compiler refuses the import from every other module and from `cmd/`, so nobody has to remember that the package is private. Wrong: `internal/booking/db/db.go`, which `internal/billing` can import. Right: `internal/booking/internal/db/db.go`.",
+          "checks": [
+            {
+              "tool": "compiler",
+              "coverage": "`go build ./...` stops at an import of `internal/<module>/internal/` from outside `internal/<module>/` with `use of internal package ... not allowed`; for a test file `go vet ./...` and `go test ./...` do. It does not see a private package that sits outside the nested `internal/`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Command go, Internal packages https://pkg.go.dev/cmd/go#hdr-Internal_packages"
+          ],
+          "from": "ISO-001",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Consumer-owned interfaces",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOISO-011",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The consumer defines the interface.",
+          "rule": "The module that needs something from another module **MUST** define the interface for it, in its own package. The module that provides it returns a concrete type and imports nothing from the consumer.",
+          "why": "the interface then holds only what the consumer needs, and the provider does not know who uses it. A Go type satisfies an interface by its methods, so the provider does not name it. Wrong, in `internal/booking/booking.go`: `var _ billing.Bookings = (*Service)(nil)`. Right, in `internal/billing/invoice.go`: `type Bookings interface { IsConfirmed(ctx context.Context, bookingID int64) (bool, error) }`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "depguard, the rule sets of GOISO-002: a provider that names the interface has to import the consumer, and the finding prints GOISO-002. It does not see an interface that the provider declares for others.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Interfaces https://go.dev/wiki/CodeReviewComments#interfaces"
+          ],
+          "from": "ISO-003",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-012",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Data of another module is read through an interface.",
+          "rule": "A module **MUST** read data of another module through an interface that it defines itself, and it never changes that data. No query of a module names a table of another module. Two applications that use the same table are the case of GOISO-009.",
+          "why": "a query on a foreign table breaks when its owner renames a column, and it skips the rules of the owner. Wrong, in `internal/billing/queries/`: `SELECT status FROM bookings WHERE id = ?;`. Right: `confirmed, err := s.bookings.IsConfirmed(ctx, in.BookingID)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which module owns each table that a query names.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-013",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "A request may ask another module.",
+          "rule": "A module **MAY** ask another module for data while a request runs, through the interface that it defines, when the value has to be current at that moment, such as the price at the time of the booking.",
+          "why": "a copy that events keep up to date is a little behind, and for some values that is wrong. Without it: `price, err := s.copiedPrice(ctx, in.RoomID)`, from a table that events fill. With it: `price, err := s.prices.PriceOf(ctx, in.RoomID)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the value has to be current, and what the request does when the other module fails.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-015",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-014",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An interface has the name of its role.",
+          "rule": "An interface that a use case depends on **MUST** be named for its role in the business, such as `Payments`, never for the vendor. The vendor's name stays on the type behind it.",
+          "why": "a second vendor then changes one type and not every use case. Wrong: `type AcmePayClient interface {`. Right: `type Payments interface {`, with `type AcmePay struct {` behind it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the name of an interface would still be right after a change of vendor.",
+              "status": "draft"
+            }
+          ],
+          "from": "INT-016",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-015",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "An interface is small.",
+          "rule": "An interface **SHOULD** hold the methods of one capability, and a second capability gets an interface of its own.",
+          "why": "a fake in a test has to have every method, also those that the test never calls. Wrong: `type Payments interface { Charge(ctx context.Context, in ChargeInput) (ChargeStatus, error); Refund(ctx context.Context, in RefundInput) error; Payouts(ctx context.Context) ([]Payout, error) }`. Right: `type Payments interface { Charge(ctx context.Context, in ChargeInput) (ChargeStatus, error) }` and `type Refunds interface { Refund(ctx context.Context, in RefundInput) error }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether every consumer of an interface calls every method of it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Interfaces https://go.dev/wiki/CodeReviewComments#interfaces"
+          ],
+          "from": "INT-009",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Vendor gateways",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOISO-016",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "One gateway type per vendor.",
+          "rule": "Each vendor **MUST** sit behind one gateway type in the module that uses it. Its methods use the words of the module. It decodes a payload into a struct once, before any other code reads it, and turns the statuses and codes of the vendor into types of the module. No use case calls a vendor package or an HTTP client.",
+          "why": "when the vendor renames a status, one file changes. Wrong, in a use case: `if payload[\"status\"] == \"succeeded\" {`. Right, in the gateway: `func (g *AcmePay) Charge(ctx context.Context, in ChargeInput) (ChargeStatus, error)`, which ends with `switch payload.Status { case acmeSucceeded: return ChargePaid, nil; case acmeDeclined: return ChargeDeclined, nil }` and `return \"\", fmt.Errorf(\"%w: status %q\", ErrPaymentsFailed, payload.Status)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a word or a type of the vendor appears outside the gateway.",
+              "status": "draft"
+            }
+          ],
+          "from": "INT-001, INT-002, INT-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-017",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "One HTTP client per vendor, built in `main`.",
+          "rule": "The HTTP calls to a vendor **MUST** go through one type that wraps an `http.Client` and holds the base URL and the secret. `main` reads both from the configuration, builds the type once and passes it on. The gateway of GOISO-016 may be that type.",
+          "why": "one place then sets the timeout and the secret, and a test passes the address of its own server. A zero `http.Client` has no timeout. Wrong, in `internal/billing/acmepay.go`: `resp, err := http.Get(\"https://api.acmepay.example/v1/charges/\" + id)`. Right, in `cmd/api/main.go`: `payments, err := billing.NewAcmePay(billing.AcmePayConfig{ BaseURL: os.Getenv(\"ACMEPAY_URL\"), Secret: os.Getenv(\"ACMEPAY_SECRET\"), Client: &http.Client{Timeout: acmePayTimeout}, })`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where each vendor client is built and where its base URL and secret come from. noctx reports `http.Get`, because the call takes no context; it does not see the rest.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http, Client https://pkg.go.dev/net/http#Client"
+          ],
+          "from": "INT-005",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Event packages",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOISO-018",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An event is a fact, written with the change.",
+          "rule": "An event **MUST** be named as a fact in the past tense, such as `bookingevents.Confirmed`, without the word `Event`. It is a row in the outbox table of the module, written after the state change and in the same transaction. A worker sends it after the commit.",
+          "why": "an event that is sent before the commit reports a booking that a rollback takes back, and one that is sent after it is lost when the process stops in between. Wrong: `err = s.sender.Send(ctx, bookingevents.Confirmed{BookingID: in.BookingID})` before `tx.Commit()`. Right: `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindConfirmed, Payload: payload})`, with `q := db.New(tx)`, before `tx.Commit()`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the outbox row and the state change use the same transaction, and whether the name says what has happened.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-021",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-019",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An event is plain data in a package of its own.",
+          "rule": "An event **MUST** be a struct of ids, basic types and types of the standard library such as `time.Time`, with no methods. A status travels as text, `string(StatusConfirmed)`. The event sits in `internal/<module>/<module>events`, a package that imports no module, not even its own.",
+          "why": "another module imports this package, so each type in it is one that both have to agree on. Because it imports nothing, two modules can hear each other's events without an import cycle. Wrong: `type Confirmed struct { Booking booking.Booking }`. Right: `type Confirmed struct { BookingID int64; RoomID int64; ConfirmedAt time.Time }` in `internal/booking/bookingevents/events.go`.",
+          "checks": [
+            {
+              "tool": "compiler",
+              "coverage": "`go build ./...` stops with `import cycle not allowed` when an events package imports a module that imports it, directly or through others. An import that closes no cycle passes the compiler; depguard (GOISO-002) reports it when it leads to another module, unless it is an events package.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each field is an id, a basic type or a type of the standard library, and whether the package imports anything of the project.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Programming Language Specification, Import declarations https://go.dev/ref/spec#Import_declarations"
+          ],
+          "from": "MD-022, MD-023",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-020",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "An event is not a question.",
+          "rule": "An event **MUST NOT** be used to get an answer from another module. A module that needs an answer asks through an interface that it defines (GOISO-011).",
+          "why": "the answer would come from a worker at some later time, and the request would have to wait for it. Wrong: `err := s.outbox.Add(ctx, billingevents.CreditCheckRequested{GuestID: in.GuestID})`, followed by a loop that waits for the reply. Right: `ok, err := s.credit.HasCredit(ctx, in.GuestID)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the code that writes an event waits for something that a consumer of it does.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-017",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Wiring in cmd",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOISO-021",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Only `cmd/` joins modules.",
+          "rule": "Modules **MUST** work together only through an interface of the consumer or through an events package. Apart from events packages and tests of two modules, only a program under `cmd/` imports two modules: it passes the concrete type of one to the constructor of the other. Where the types in the signatures differ, a small adapter in `cmd/` converts them, and it turns a named error of the provider that the consumer has to test into the consumer's own.",
+          "why": "one file then shows which module uses which. The adapter is needed because the consumer cannot import a type or an error of the provider. Wrong, in `internal/billing/billing.go`: `return &Service{bookings: booking.NewService(db)}`. Right, in `cmd/api/main.go`: `bookings := booking.NewService(db)` and `invoices := billing.NewService(billingBookings{bookings})`, with `func (b billingBookings) Stay(ctx context.Context, bookingID int64) (billing.Stay, error)` as the adapter.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a package outside `cmd/` builds or receives a concrete type of another module, and whether an adapter does more than convert. depguard (GOISO-002) reports the import inside a module, and the compiler refuses a provider whose signature does not fit.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-002",
+          "status": "candidate"
+        },
+        {
+          "id": "GOISO-022",
+          "family": "go-isolation",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A subcommand calls a use case.",
+          "rule": "A subcommand, a program under `cmd/` that does one piece of work and ends, such as `cmd/release-holds`, **MUST** call a use case of the module that owns the work. It reads its arguments, the clock and the environment, and it holds no business rule and no query.",
+          "why": "the same work can then run from a worker or an HTTP request, and its test needs no process. Wrong, in `cmd/release-holds/main.go`: `db.ExecContext(ctx, \"DELETE FROM holds WHERE ends_at < ?\", time.Now())`. Right: `released, err := bookings.ReleaseHolds(ctx, booking.ReleaseHoldsInput{Now: time.Now()})`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a file under `cmd/` decides anything about the business or contains SQL.",
+              "status": "draft"
+            }
+          ],
+          "from": "ARCH-017",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
