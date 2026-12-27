@@ -1,0 +1,281 @@
+{
+  "family": "vue-access",
+  "title": "Vue access, security and privacy",
+  "intro": [
+    "Redirects and URLs from the API, the auth session and route guards, gated content, security headers, scripts and secrets in the page, and consent and privacy, for Vue 3 with or without Nuxt.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "paths": [
+    "**/*.vue",
+    "**/*.ts",
+    "index.html",
+    "nuxt.config.*",
+    "public/_headers",
+    "vercel.json",
+    "netlify.toml"
+  ],
+  "render_notes": true,
+  "sections": [
+    {
+      "heading": "Redirects and URLs",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VACCESS-001",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "One helper decides every redirect target.",
+          "rule": "One helper in the module that owns navigation URLs parses the value with `new URL(value, origin)`, requires the same origin, and rejects backslash and control characters. Every redirect goes through it: no second validator and no `startsWith('/')` check. The path it returns never starts with `//`: a value such as `/.//attacker.example/x` has the right origin, but its `pathname` is `//attacker.example/x`, and a browser reads that string as an address on another host. A value that already went through the helper is not parsed again with `split('?')[0].split('#')[0]`; a second helper returns `{ pathname, search, hash }` for a caller that needs the parts. A `route.query` value can be a string, `null` or an array of strings, so the helper takes `unknown`. An address on another origin that the API returns on purpose, such as a checkout or a sign-in page, is not a breach of this rule; VACCESS-003 covers it. **MUST**.",
+          "from": "ACCESS-001",
+          "why": "browsers read `/\\attacker.example` and `/<TAB>/attacker.example` as `https://attacker.example/`, so a prefix check lets an open redirect through. A check of the origin alone is not enough either: with `new URL(value, 'https://app.example')`, `/.//attacker.example/x` and `/..//attacker.example/x` both keep the origin and return the pathname `//attacker.example/x`, which resolves to the host `attacker.example` when it is used as a link or a redirect target.",
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-002",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Encode every `?redirect=` value you build.",
+          "rule": "The navigation guard or route middleware that sends a signed-out visitor to the sign-in page does it (VACCESS-007). Passing the value in the `query` object of a route location is enough, because Vue Router encodes it. A value joined into a path string is run through `encodeURIComponent` first. A value is encoded once: a value in a `query` object is not run through `encodeURIComponent` as well. A path segment that comes from user input, such as an invitation code, is encoded before it goes into a path string. A value built from a constant path needs nothing more. **SHOULD**.",
+          "from": "ACCESS-002",
+          "why": "an unencoded `&`, `?` or `#` in the value ends the parameter early, so the page after sign-in gets a different target than the one built. With Vue Router 5.7, `/a?x=1&y=2#h` joined into a string path resolved to `redirect=/a?x=1` plus a separate `y` parameter, and the same value in a `query` object came out as `redirect=/a?x=1%26y=2%23h`. Encoding it first as well gave `%252F`, which decodes once to `%2F` and not to the path.",
+          "sources": [
+            "Vue Router, route location objects https://router.vuejs.org/guide/essentials/navigation.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-003",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A URL from the API is scheme-checked before it goes into `href`, `window.open` or `location`.",
+          "rule": "One helper returns the URL or `null`, and allows `http` and `https`, plus `mailto` where a mail link is meant. `null` renders no link. The check is a second line of defense: the backend validates a user-provided URL before it saves it, and the client does not rely on that. **SHOULD**.",
+          "from": "ACCESS-003",
+          "why": "escaping text does not check a URL's scheme, so a `javascript:` URL passes through it. Vue does not block it: with Vue 3.5, `<a :href=\"url\">` rendered `href=\"javascript:...\"` for a `javascript:` value from the query string, and clicking the link ran the script. The Vue security guide gives the same warning and puts the main duty on the backend. A bound value is not the only place: an assignment to `window.location.href` or a call to `window.open` takes the same string.",
+          "sources": [
+            "https://vuejs.org/guide/best-practices/security.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-004",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Read a token from the URL once, then remove it from the address bar.",
+          "rule": "One shared composable reads the query value, keeps it in memory, and removes it from the address bar with `router.replace`, passing the query without that key and `hash: route.hash`, so the fragment stays. In Nuxt the call runs inside `onMounted`, on the client. **SHOULD**.",
+          "from": "ACCESS-004",
+          "why": "a token left in the address bar ends up in the browser history and in any link the visitor copies, so the page removes it as soon as it has read it. With Vue Router 5.7, `router.replace({ query: { ...route.query, token: undefined } })` left the address bar at `?keep=1` and the component still held the value, but it also dropped the `#sec` fragment; adding `hash: route.hash` kept it.",
+          "sources": [
+            "Vue Router, programmatic navigation https://router.vuejs.org/guide/essentials/navigation.html"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Auth session and route guards",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VACCESS-005",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "One module owns the browser auth flag.",
+          "rule": "One module owns the auth flag key and reads and writes it through shared storage helpers: a try/catch around storage, a key constant, and a parse to `unknown` with a type guard. The key is not versioned, because renaming it signs every member out; the other keys are short-lived hints. The flag is a hint for UI and cache keys, never proof of a session. **SHOULD**.",
+          "from": "ACCESS-005",
+          "why": "the cookie session is the authority and the flag only a hint; storage calls throw when storage is blocked, and one module makes the key and its shape testable.",
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-006",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "No session token or credential in browser storage.",
+          "rule": "The app does not store a session token, bearer token or credential in `localStorage`, `sessionStorage` or any script-readable cookie. The session stays in an HttpOnly cookie, and storage holds at most a hint flag (VACCESS-005). **MUST NOT**.",
+          "from": "ACCESS-006",
+          "why": "any script that runs on the page can read storage and script-readable cookies, so one injected script can carry a stored token off. An HttpOnly cookie is out of its reach.",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "grep `setItem` call sites against an allowlist of keys (consent, hint flag, UTM); fail on a key or value named token, jwt, bearer, secret or password.",
+              "status": "draft"
+            }
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-007",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Client route guards are UX only; the API enforces access.",
+          "rule": "A Vue Router navigation guard, and Nuxt route middleware, decide where a visitor goes next. They do not decide what the visitor can read. Member data comes from API calls that carry the visitor's session, never from the bundle: a lazy route chunk is a public file that anyone can request by its URL. One guard (a navigation guard, or in Nuxt one route middleware) redirects a signed-out visitor to the sign-in page with `redirect=<encoded>` (VACCESS-002), and every guarded route uses it. Second clause, when pages are rendered on a server or at build time: no member data may be in HTML that was rendered or prerendered before a session check. Route middleware runs on the server for the first request, so there it can redirect before any HTML goes out. A middleware that returns early on the server is fine when the HTML then holds only the page shell and no member data, and the data loads after sign-in from the API. A prerendered page behind a guard that redirects becomes a redirect page for every visitor, so such a page is not prerendered. **SHOULD**.",
+          "from": "ACCESS-007",
+          "why": "the visitor controls the browser and can skip any check that runs there, so only the API can refuse a request. Tested: in a Vue 3.5 app with a `beforeEach` guard that redirects every visitor, `curl` still fetched the guarded route's chunk with its text inside. In Nuxt 4.7, route middleware ran on the server and answered a `curl` request with a 302; a route whose middleware skipped the server answered 200 with the page text in the HTML. After `nuxt generate`, a prerendered route whose middleware redirects was a `<meta http-equiv=\"refresh\">` page, and a route whose middleware skipped the server held its text. Copies of the same redirect logic drift: a fix that lands in one copy misses the others.",
+          "sources": [
+            "Vue Router, navigation guards https://router.vuejs.org/guide/advanced/navigation-guards.html",
+            "Nuxt 4, route middleware https://nuxt.com/docs/4.x/directory-structure/app/middleware",
+            "Nuxt 4, rendering concepts (route rules are not a security measure) https://nuxt.com/docs/4.x/guide/concepts/rendering",
+            "Command-Query Separation (CQS) https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-query-separation",
+            "Nuxt 4, prerendering https://nuxt.com/docs/4.x/getting-started/prerendering"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-008",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Sign-out, sign-in and session expiry remove every app-prefixed storage key except a short keep-list.",
+          "rule": "One function in the member-storage module walks `localStorage` and `sessionStorage`, removes each key that starts with the app prefix and is not on the keep-list, and leaves other keys alone. The keep-list holds the keys that belong to the browser, not the member, such as the visitor's consent choice. A new key that holds member data is covered without being listed; a new browser-owned key joins the keep-list with a written reason. Sign-out, sign-in and expiry do not call `localStorage.clear()` or `sessionStorage.clear()` outside tests, and they do not try to expire `HttpOnly` cookies from script. Anything written as part of sign-out, sign-in or expiry (a toast flash, a session-expired notice, the signed-in flag) is written after the removal. **SHOULD**.",
+          "from": "ACCESS-008",
+          "why": "sign-out clears the member's stored data along with the flag. A blanket clear deletes keys other modules own, and a remove-list misses each new member key, such as a draft a new feature saves, so the list names what to keep and everything else goes.",
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-009",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "One API client sends credentials and the CSRF header, and replays once after a CSRF failure.",
+          "rule": "One API client module sends the browser's cookies with every request and copies the API's CSRF cookie into the API's CSRF header on every request. After a CSRF failure it fetches a fresh CSRF cookie once and replays the request. A per-request flag guards the replay, so a second failure rejects. In Nuxt, code that runs on the server forwards the visitor's incoming cookie to that API with `useRequestFetch`, because on the server a plain `$fetch` and a `useFetch` with a full URL both drop the browser's cookie. `useRequestFetch` also forwards the `Authorization` header to every URL it is given, so it is only for your own API. A `useFetch` call to the app's own server routes is not covered, unless that route passes the request on to that API. **MUST**.",
+          "from": "ACCESS-009",
+          "why": "the API's cookie session needs the cookie and the CSRF header on every call, and the CSRF cookie can expire while the session lives. One replay recovers; the flag stops a loop. The CSRF token is not a session credential: script reads it on purpose, and on its own it signs no one in (VACCESS-006 keeps the session cookie out of script's reach). Example, Laravel Sanctum: the client copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header, and a CSRF failure answers 419. With `fetch` the client passes `credentials: 'include'`; with axios it sets `withCredentials: true`.",
+          "checks": [
+            {
+              "tool": "unit test",
+              "coverage": "a unit test of the client: a request carries the CSRF header when the cookie exists; a mocked CSRF failure triggers exactly one CSRF-cookie request and one replay; a second failure rejects. A grep finds the credentials option in the one client file.",
+              "status": "draft"
+            }
+          ],
+          "status": "candidate",
+          "condition": "the app talks to an API that uses a cookie session and a CSRF cookie",
+          "sources": [
+            "Nuxt 4, useRequestFetch https://nuxt.com/docs/4.x/api/composables/use-request-fetch",
+            "Nuxt 4, data fetching https://nuxt.com/docs/4.x/getting-started/data-fetching"
+          ]
+        }
+      ]
+    },
+    {
+      "heading": "Gated content",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VACCESS-010",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Content access is decided by the API response; the client never infers it from an HTTP status or from client state.",
+          "rule": "**SHOULD**.",
+          "from": "ACCESS-010",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Headers, scripts and secrets",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VACCESS-011",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A new third-party script, frame or connect origin goes into the CSP in the same change.",
+          "rule": "The policy keeps one `connect-src` entry per vendor, and lives in the one place that sets response headers: in Nuxt the `routeRules` of the Nuxt config (or the `nuxt-security` module where the project uses it), in a plain Vue app, or a statically generated Nuxt app, the header configuration of the host that serves the files. Three parts are absolute: the enforced policy never contains `'unsafe-eval'`, `img-src` never contains `http:`, and `upgrade-insecure-requests` is set. A policy that lists origins and one that uses a nonce or hashes are both fine, and a stricter policy than the one described here is never a finding. A Report-Only policy only reports and never allows a script, so a vendor script that needs `eval` stays blocked by the enforced policy. A Report-Only policy MAY trial a tighter policy before it is enforced; it never loosens the enforced one. An empty `catch` in the code that builds the headers would hide a failure (PHP-056 in `core-kanon`), so none is added there. An auditor that cannot see the host's configuration reports no finding for these parts. **SHOULD**; **MUST NOT** for `'unsafe-eval'` in the enforced policy; **MUST** for the other two guarded parts.",
+          "from": "ACCESS-011",
+          "why": "a script, frame or connection to an origin the policy lacks is blocked, and one place that sets the policy keeps every origin visible. Vue itself sets no response header, so the place depends on the host. In Nuxt 4.7, a `/**` `routeRules` entry with `headers` put its headers on both a 200 page and a 302 redirect, but `nuxt generate` with the default preset wrote no `_headers` file, so a static site sets them at its host. The `nuxt-security` module defaults to a nonce in server rendering, its default `img-src` is `'self'` and `data:`, without `https:`, and it turns `upgrade-insecure-requests` on.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "for each change that adds an origin, the diff touches the one header configuration. A repo guard test with string assertions on the policy is possible for Nuxt `routeRules`; the Vue guard rows have no header row yet. The header configuration of a plain Vue app or a statically generated Nuxt app is often in the repository (`public/_headers`, `vercel.json`, `netlify.toml`); where the host's configuration is not in the repository, the audit reports no finding for these parts.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Nuxt 4, rendering concepts (route rules) https://nuxt.com/docs/4.x/guide/concepts/rendering",
+            "Nuxt modules, the nuxt-security module https://nuxt.com/modules/security",
+            "Nuxt Security, Content-Security-Policy defaults https://nuxt-security.vercel.app/headers/csp"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-012",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A password is never copied outside the form.",
+          "rule": "A password or its confirmation is held only in the form library's state or in a local `ref`. It does not go into a store, a query cache, the URL or a log, and the code does not mirror it on every keystroke. A store that must hold one clears it on success, failure and unmount. **SHOULD**.",
+          "from": "ACCESS-013",
+          "why": "every copy of a password is one more place it can leak from: a store or a cache outlives the form, and a URL or a log line is kept and shared.",
+          "status": "candidate"
+        },
+        {
+          "id": "VACCESS-013",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Every third-party script has a recorded integrity decision.",
+          "rule": "One architecture note lists each external script origin, says why it carries no `integrity` attribute (for example, the vendor changes the file in place), and names who owns its CSP entry. A new script origin joins the record in the same change as the CSP (VACCESS-011). **SHOULD**.",
+          "from": "ACCESS-014",
+          "why": "a script served from another origin can change without notice, so each origin is a reviewed decision with a named owner.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the diff that adds a script origin also changes the record. A repo guard test over the headers could assert the same parts as VACCESS-011; no guard row exists for it yet.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "OWASP ASVS 5.0, requirement 3.6.1 https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x12-V3-Web-Frontend-Security.md"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Consent and privacy",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VACCESS-014",
+          "family": "vue-access",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Optional tracking and storage run only after consent, through one module.",
+          "rule": "Anything that records a visitor beyond what sign-in, security and payment need (a session replay, a campaign or attribution value, an analytics script that sets storage or cookies, a heatmap, any optional browser storage key) starts only from one consent module, after the visitor grants it. A setting the visitor makes themselves, such as a theme, needs no consent. A third-party origin also follows VACCESS-011, and an optional third-party script is started by that module and not by its own tag. **MUST**.",
+          "from": "ACCESS-015",
+          "why": "optional tracking needs the visitor's consent first, and with one module as the only place that starts it, a new tracker cannot skip the check.",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "What is NOT a violation",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "note": "A constant literal path in a `?redirect=` value, such as `/dashboard`: VACCESS-002 covers values built from user or token input."
+        },
+        {
+          "note": "A client guard that checks the auth state and also relies on the API answering 401: the guard is UX (VACCESS-007)."
+        },
+        {
+          "note": "Tests that call `localStorage.clear()` or `sessionStorage.clear()` (VACCESS-008)."
+        }
+      ]
+    }
+  ]
+}
