@@ -109,9 +109,18 @@ Check the exit code of `git show`, not the file: the shell redirect creates an e
 
 ### 4. Fan out
 
-Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. For `nextjs`, the Next.js section of `references/fan-out.md` also says how to find the applicable rule files, find the App Router folder (`app/` or `src/app/`) and route the changed files with `scripts/app-router.mjs`, compute the stack facts and the "Not applied (condition)" ids, and what framework context every auditor gets. For `node`, spawn one auditor for each prompt file the Node plan wrote. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned: step 5 needs the list.
+Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. For `nextjs`, the Next.js section of `references/fan-out.md` also says how to find the applicable rule files, find the App Router folder (`app/` or `src/app/`) and route the changed files with `scripts/app-router.mjs`, compute the stack facts and the "Not applied (condition)" ids, and what framework context every auditor gets. For `node`, spawn one auditor for each prompt file the Node plan wrote. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned and, for every framework but `node`, write the files each one got to `<scratch>/plan.json` as `{"families": {"<family>": ["<file>", ...]}}`: step 5 needs both.
 
 ### 5. Synthesize
+
+First count the added lines that each auditor was never shown, from the transcripts of their sessions:
+
+```bash
+node <skill>/scripts/shown-lines.mjs --repo "$PWD" --base <base-sha> --head <head-sha> --plan <scratch>/plan.json \
+  --transcript <family>=<file> [--transcript <family>=<file>]... --out <scratch>/shown.json
+```
+
+For `node` the plan is `<scratch>/node/plan.json`. With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. In Claude Code the transcript of a subagent is `agent-<agent id>.jsonl` in the `subagents` folder of this session, under `~/.claude/projects/`; the result of the Agent call names the id. Pass only the transcripts of the auditors of this run, and do not open them: the script prints counts and file names. Leave out an auditor whose transcript you cannot find. When you find none, or the script fails, leave `--shown-lines` out below: the report then says that nobody checked. Do not send an auditor back to read more; the numbers are for the reader of the report.
 
 Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (a clean auditor sends its one clean line; the file is empty only when no auditor was spawned, `--families none`), then run:
 
@@ -127,6 +136,7 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
   [--kanon-yml <scratch>/kanon.yml | --kanon-yml <abs-path> --kanon-yml-from "<abs-path>"] \
   --families <family>,<family>|none \
   [--note "<text>"] \
+  [--shown-lines <scratch>/shown.json] \
   --base <base-sha> --head <head-sha> \
   --repo <repo-root> [--worktree] \
   --input <scratch>/auditor.jsonl \

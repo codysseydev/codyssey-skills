@@ -179,6 +179,11 @@ export function changesOf(repo, base, head) {
   return { listed, untracked, changed, submodules, notText, isLink, read, readBase };
 }
 
+// Not shown to an auditor, and named in a note: an image, a font, an archive and the like that holds a NUL byte. The
+// byte alone is not enough: a change could add one to hide the lines of any other file.
+const BINARY_NAME = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|br|zst|mp[34]|webm|ogg|wav|mov|wasm)$/i;
+export const isBinary = (file, text) => BINARY_NAME.test(file) && text.includes('\0');
+
 // ---- CLI -----------------------------------------------------------------------------------
 
 // What no stack audits. A committed vendor folder would fill the note.

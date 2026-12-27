@@ -5,7 +5,7 @@ One auditor per applicable family, all spawned in parallel (single message, mult
 Give each auditor these parts. This is the prompt order:
 
 1. the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read);
-2. the base and head shas, and the instruction to read `<diff> <base>...<head> -- '<file>'` (or `<diff> <base> -- '<file>'` when uncommitted changes are in scope) to see which lines changed, with `<diff>` written out as below. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope;
+2. the base and head shas, and the instruction to read `<diff> <base>...<head> -- '<file>'` (or `<diff> <base> -- '<file>'` when uncommitted changes are in scope) to see which lines changed, with `<diff>` written out as below. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope. Add this instruction in the same words, for every framework: Read every assigned file in full before you return a line: the whole file at the head version, or its whole diff when only the changed lines matter to your rules. The output of `grep`, `head` or `tail`, and output that was cut off, do not count as reading. When a command's output is cut off, read the rest in parts (`<command> | sed -n '1,400p'`, then `'401,800p'`, and so on) until you have seen the last line. Files that your list tells you not to read are the only exception.
 3. the contract in `auditor-contract.md`, verbatim;
 4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it;
 5. the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief.
@@ -285,6 +285,10 @@ A Next.js app at the root is audited with or without `typescript-kanon` and `nod
 - Reliability: skip unless the diff touches batch or bulk processing.
 - Skip any other family only when no changed file plausibly matches its row.
 - Pass the families you spawned to `scripts/findings.mjs` as `--families`; the report lists them.
+
+## Checking what the auditors were shown
+
+A report without a finding for a file reads as "this file is clean", so the audit counts what each auditor never saw. `scripts/shown-lines.mjs` (SKILL.md step 5) compares the added lines of each auditor's files with the tool results in its transcript. It needs a plan, `{"families": {"<family>": ["<file>", ...]}}` with the changed files exactly as you handed them out: write it to `<scratch>/plan.json` when you spawn the auditors. For Node, `<scratch>/node/plan.json` is that file already. The script prints counts and file names and no other text, because a transcript holds whatever the auditor read. Do not open a transcript yourself.
 
 ## Collecting the output
 

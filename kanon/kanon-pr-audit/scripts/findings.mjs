@@ -3,7 +3,7 @@
 //
 //   node findings.mjs --framework laravel|symfony|php|nextjs|node --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
-//     --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
+//     [--shown-lines <file>] --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
 //
 // --repo is the repository the findings cite (default: the current directory). Each cited file is read at <head>
 // (`git cat-file blob <head>:<file>`); a finding whose cited line is blank or past the end of the file goes to `dropped`.
@@ -12,6 +12,10 @@
 //
 // --kanon-yml-from names the overlay's source in run.mode_source in place of ".ai/kanon.yml at <base>"; pass the
 // absolute path of an overlay kept outside the repo. It needs --kanon-yml.
+//
+// --shown-lines is the file shown-lines.mjs wrote: how many added lines no tool ever showed to each auditor. The report
+// lists the numbers. Without it the report says that nobody checked. An audit of one commit (--base equal to --head
+// without --worktree, as the codebase audit runs it) has no added lines and no such section.
 //
 // Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -581,7 +585,42 @@ export function locationSpan(file, line) {
 }
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function renderReport(result, overlay = null) {
+// One auditor of a --shown-lines file, as a line of text.
+export function shownLinesText({ family, transcript, added, unseen, files }) {
+  if (!transcript) return `${family}: no transcript, ${plural(added, 'added line')} assigned`;
+  const where = files.length === 0 ? '' : `: ${files.map((entry) => `${nameSpan(entry.file)} ${entry.unseen}`).join(', ')}`;
+  return `${family}: ${unseen} of ${plural(added, 'added line')} never shown${where}`;
+}
+
+// The messages leave out what the file holds: it is made from transcripts.
+function readShownLines(file) {
+  let families;
+  try {
+    ({ families } = JSON.parse(readFileSync(file, 'utf8')));
+  } catch {
+    throw new Error(`cannot read --shown-lines ${file} as JSON`);
+  }
+  const count = (value) => Number.isInteger(value) && value >= 0;
+  const valid = Array.isArray(families) && families.every((entry) =>
+    typeof entry?.family === 'string' && typeof entry.transcript === 'boolean' && count(entry.added) && (entry.transcript ? count(entry.unseen) : entry.unseen === null)
+    && Array.isArray(entry.files) && entry.files.every((name) => typeof name?.file === 'string' && count(name.unseen)));
+  if (!valid) throw new Error(`--shown-lines ${file} is not a file that shown-lines.mjs wrote`);
+  return families;
+}
+
+function shownLinesSection(families, shown) {
+  const out = ['### Added lines never shown to an auditor', ''];
+  if (shown === null) return [...out, 'No transcripts of the auditors were available, so nobody checked what they were shown. A file without a finding may not have been read.', ''];
+  out.push('A line counts as shown when its text stands anywhere in what its tools returned, so the real number can be higher. Very short lines, lockfiles and images are not counted. A file named here was not read in full by that auditor.', '');
+  for (const family of families) {
+    const entry = shown.find((one) => one.family === family);
+    out.push(`- ${entry === undefined ? `${family}: no numbers` : shownLinesText(entry)}`);
+  }
+  return [...out, ''];
+}
+
+// `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out.
+export function renderReport(result, overlay = null, shown = undefined) {
   const { run } = result;
   const entries = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const real = result.findings.filter((f) => f.kind === 'finding');
@@ -634,6 +673,7 @@ export function renderReport(result, overlay = null) {
     for (const name of odd) out.push(`- ${nameSpan(name)}`);
     out.push('');
   }
+  if (shown !== undefined && !nothing) out.push(...shownLinesSection(run.families_audited, shown));
   const total = real.length;
   let verdict;
   if (total > 0) verdict = `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
@@ -649,7 +689,7 @@ export function renderReport(result, overlay = null) {
 
 function parseArgs(argv) {
   const args = { references: [], notes: [], worktree: false };
-  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'repo', 'input', 'out-json', 'out-report', 'families', 'note']);
+  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'repo', 'input', 'out-json', 'out-report', 'families', 'note', 'shown-lines']);
   const seen = new Set();
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i]?.replace(/^--/, '');
@@ -689,12 +729,12 @@ function parseArgs(argv) {
   return args;
 }
 
-// A first, lenient pass over argv: the paths named by --out-json, --out-report, --input and --kanon-yml.
+// A first, lenient pass over argv: the paths named by --out-json, --out-report, --input, --kanon-yml and --shown-lines.
 function pathsIn(argv) {
   const paths = {};
   for (const [i, arg] of argv.entries()) {
     const key = arg.replace(/^--/, '');
-    if (arg.startsWith('--') && ['out-json', 'out-report', 'input', 'kanon-yml'].includes(key) && typeof argv[i + 1] === 'string' && !argv[i + 1].startsWith('--')) {
+    if (arg.startsWith('--') && ['out-json', 'out-report', 'input', 'kanon-yml', 'shown-lines'].includes(key) && typeof argv[i + 1] === 'string' && !argv[i + 1].startsWith('--')) {
       paths[key] = path.resolve(argv[i + 1]);
     }
   }
@@ -714,7 +754,7 @@ export function main(argv, options = {}) {
 function run(argv, options) {
   const named = pathsIn(argv);
   const outs = ['out-json', 'out-report'].filter((k) => named[k] !== undefined);
-  const clash = outs.find((k) => ['input', 'kanon-yml', ...outs.filter((o) => o !== k)].some((other) => named[other] === named[k]));
+  const clash = outs.find((k) => ['input', 'kanon-yml', 'shown-lines', ...outs.filter((o) => o !== k)].some((other) => named[other] === named[k]));
   if (clash !== undefined) {
     console.error(`findings.mjs: --${clash} resolves to the same path as another file argument (${named[clash]}); nothing was changed`);
     return 2;
@@ -730,8 +770,11 @@ function run(argv, options) {
   let args;
   let result;
   let overlay = null;
+  let shown;
   try {
     args = parseArgs(argv);
+    if (args['shown-lines'] !== undefined) shown = readShownLines(args['shown-lines']);
+    else if (args.worktree || args.base !== args.head) shown = null;
     const rules = parseRules(args.references);
     const have = loadedFamilies(rules);
     const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
@@ -800,7 +843,7 @@ function run(argv, options) {
     return 1;
   }
   try {
-    writeFileSync(args['out-report'], renderReport(result, overlay));
+    writeFileSync(args['out-report'], renderReport(result, overlay, shown));
   } catch (error) {
     console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
     return 2;
