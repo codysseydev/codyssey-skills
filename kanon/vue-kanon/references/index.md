@@ -10,7 +10,7 @@ The rule issues (#388 to #394) add the entries to the catalog. A rule shows in i
 
 ## Layers
 
-`vue-kanon` is layer 3. It sits above `core-kanon` (layer 1) and `typescript-kanon` (layer 2) and below `nuxt-kanon` (planned, #381).
+`vue-kanon` is layer 3. It sits above `core-kanon` (layer 1) and `typescript-kanon` (layer 2) and below `nuxt-kanon`.
 
 A rule of a lower layer is cited by its id and never restated here. Where a lower rule needs a Vue form, the entry that cites it adds one line saying what the rule means in Vue code, as `SYM-001` does in `symfony-kanon`.
 
@@ -106,7 +106,7 @@ Proposed, not yet confirmed by the owner:
 | `vite.config.ts` | the Vite config |
 | `vitest.config.ts` | the Vitest config |
 
-A Nuxt project uses `app/` in place of `src/`; `nuxt-kanon` will say so (#381).
+A Nuxt project uses `app/` in place of `src/`; `nuxt-kanon` says so.
 
 ## Id map
 
