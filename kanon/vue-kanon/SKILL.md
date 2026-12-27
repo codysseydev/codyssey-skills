@@ -151,6 +151,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | A Pinia store, or a component that uses one | `references/vue-state.md` |
 | The route table, a navigation guard, a lazy route, a link | `references/vue-routing.md` |
 | `v-html`, a bound URL or attribute, content that a user or another system wrote | `references/vue-security.md` |
+| A redirect target, the auth session, a route guard that gates content, response headers, third-party scripts, consent | `references/vue-access.md` |
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
 | The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |

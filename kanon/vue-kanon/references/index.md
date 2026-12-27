@@ -25,6 +25,7 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-security.md` | `vue-security` | `VSEC` | `v-html`, URL and attribute binding, untrusted content |
 | `vue-testing.md` | `vue-testing` | `VTEST` | Vitest, Vue Test Utils, component test boundaries |
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
+| `vue-access.md` | `vue-access` | `VACCESS` | redirects and URLs from the API, the auth session, route guards, gated content, headers, third-party scripts, consent |
 
 `guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
 
@@ -148,3 +149,22 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+
+### `vue-access.md`
+
+| id | title | From |
+|---|---|---|
+| `VACCESS-001` | One helper decides every redirect target. | `ACCESS-001` |
+| `VACCESS-002` | Encode every `?redirect=` value you build. | `ACCESS-002` |
+| `VACCESS-003` | A URL from the API is scheme-checked before it goes into `href`, `window.open` or `location`. | `ACCESS-003` |
+| `VACCESS-004` | Read a token from the URL once, then remove it from the address bar. | `ACCESS-004` |
+| `VACCESS-005` | One module owns the browser auth flag. | `ACCESS-005` |
+| `VACCESS-006` | No session token or credential in browser storage. | `ACCESS-006` |
+| `VACCESS-007` | Client route guards are UX only; the API enforces access. | `ACCESS-007` |
+| `VACCESS-008` | Sign-out, sign-in and session expiry remove every app-prefixed storage key except a short keep-list. | `ACCESS-008` |
+| `VACCESS-009` | One API client sends credentials and the CSRF header, and replays once after a CSRF failure. | `ACCESS-009` |
+| `VACCESS-010` | Content access is decided by the API response; the client never infers it from an HTTP status or from client state. | `ACCESS-010` |
+| `VACCESS-011` | A new third-party script, frame or connect origin goes into the CSP in the same change. | `ACCESS-011` |
+| `VACCESS-012` | A password is never copied outside the form. | `ACCESS-013` |
+| `VACCESS-013` | Every third-party script has a recorded integrity decision. | `ACCESS-014` |
+| `VACCESS-014` | Optional tracking and storage run only after consent, through one module. | `ACCESS-015` |
