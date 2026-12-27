@@ -11,7 +11,7 @@
 //   AUTH-005  Illuminate\Foundation\Http\FormRequest
 //   AUTH-003  App\Teams\Team\Team, Eloquent Model::query(), Model::__callStatic() and Builder::find()
 //   AUTH-004  abort(), abort_if(), abort_unless(), response(), ResponseFactory, Illuminate\Http\JsonResponse and Response
-//   HTTP-004  Eloquent Model, Illuminate\Container\Attributes\Authenticated and CurrentUser
+//   HTTP-004  Eloquent Model, ContextualAttribute, Illuminate\Container\Attributes\CurrentUser and RouteParameter
 //   MD-001, MD-002, PERF-003  Eloquent Model with its own $casts, $fillable, $guarded and $with, so a rule that takes the
 //             inherited property for one of the model trips on every model here as in a project
 //   MD-022    App\Billing\Invoice\Invoice
@@ -131,6 +131,8 @@ namespace Illuminate\Contracts\Routing {
 }
 
 namespace Illuminate\Contracts\Container {
+    interface ContextualAttribute {}
+
     interface Container extends \Psr\Container\ContainerInterface
     {
         /**
@@ -153,15 +155,20 @@ namespace Illuminate\Contracts\Container {
 }
 
 namespace Illuminate\Container\Attributes {
-    // Real: implements Illuminate\Contracts\Container\ContextualAttribute.
     #[\Attribute(\Attribute::TARGET_PARAMETER)]
-    class Authenticated
+    class Authenticated implements \Illuminate\Contracts\Container\ContextualAttribute
     {
         public function __construct(public ?string $guard = null) {}
     }
 
     #[\Attribute(\Attribute::TARGET_PARAMETER)]
     class CurrentUser extends Authenticated {}
+
+    #[\Attribute(\Attribute::TARGET_PARAMETER)]
+    class RouteParameter implements \Illuminate\Contracts\Container\ContextualAttribute
+    {
+        public function __construct(public ?string $parameter = null) {}
+    }
 }
 
 namespace Illuminate\Database {
