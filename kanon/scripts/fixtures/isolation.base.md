@@ -66,7 +66,7 @@ example) are separate applications, even inside one repository.
   flushes, notification emails) **MUST** be handled by that application's own
   listeners. An application **MUST NOT** dispatch another application's domain
   events to reuse its cascades; it replicates the steps it actually needs with its
-  own write models.
+  own write models. A history row that the application reads back to decide a later business change is state, not a side effect, and is written with the change (ORCH-027).
 - A handler **MUST NOT** be a pass-through whose body only dispatches an event with
   no preceding mutation; it does real work against a write model or through a
   module-owned contract, or it does not exist. This rule never removes a slice's

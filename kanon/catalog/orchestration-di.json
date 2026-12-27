@@ -972,7 +972,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "Audit/history records **MUST NOT** be written inline in handlers, jobs, or model methods. Pattern: state change -> domain event -> a dedicated `final readonly` listener records it.",
+          "rule": "Audit/history records **MUST NOT** be written inline in handlers, jobs, or model methods. Pattern: state change -> domain event -> a dedicated `final readonly` listener records it. One exception: a history row that the application itself reads back to decide something (a status history that a later step checks, ledger entries that a balance is counted from) is state, not an audit record or a side effect. It has to be written in the same transaction as the change, so a crash keeps both or neither. The exception needs code of the application that reads these rows to decide a later business change; reading them to show, report, export, prune or archive them does not count, but counting a balance from them does.",
           "detect": {
             "signals": [
               "activity()",
@@ -984,12 +984,18 @@
               "Audit::create("
             ]
           },
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order\\Order;\nuse App\\Orders\\Order\\OrderHistory;\n\n// Only the activity tab of the admin panel shows these rows.\nfinal readonly class CancelOrderCommandHandler\n{\n    public function handle(CancelOrderCommand $command): void\n    {\n        $order = Order::query()->findOrFail($command->orderId);\n        $order->cancel();\n\n        OrderHistory::query()->create(['order_id' => $order->id, 'text' => 'Order cancelled']);\n    }\n}",
+            "good": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order\\OrderHistory;\n\n// An audit record: a listener on the event writes it.\nfinal readonly class RecordOrderCancelledListener\n{\n    public function handle(OrderCancelled $event): void\n    {\n        OrderHistory::query()->create(['order_id' => $event->orderId, 'text' => 'Order cancelled']);\n    }\n}\n\nnamespace App\\Credits\\SpendCredits;\n\nuse App\\Credits\\Account\\Account;\nuse Illuminate\\Database\\ConnectionInterface;\n\n// State: spend() adds up the ledger entries, refuses to go below zero, and writes the new entry in the same transaction.\nfinal readonly class SpendCreditsCommandHandler\n{\n    public function __construct(private ConnectionInterface $connection) {}\n\n    public function handle(SpendCreditsCommand $command): void\n    {\n        $this->connection->transaction(function () use ($command): void {\n            // The lock stops two spends from reading the same balance; spend() reads the entries after it is taken.\n            $account = Account::query()->lockForUpdate()->findOrFail($command->accountId);\n            $account->spend($command->credits);\n        });\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/accidental-vs-essential-complexity",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
           ],
           "status": "active"
         },

@@ -931,6 +931,21 @@
       "keyword": "SHOULD"
     },
     {
+      "id": "DATA-072",
+      "family": "data-and-rendering",
+      "keyword": "MUST NOT"
+    },
+    {
+      "id": "DATA-073",
+      "family": "data-and-rendering",
+      "keyword": "MUST"
+    },
+    {
+      "id": "DATA-074",
+      "family": "data-and-rendering",
+      "keyword": "SHOULD"
+    },
+    {
       "id": "DESIGN-001",
       "family": "core",
       "keyword": "SHOULD"
@@ -1581,7 +1596,8 @@
         "bootstrap/app.php"
       ],
       "signals": [
-        "loadRoutesFrom()"
+        "loadRoutesFrom()",
+        "hash_hmac("
       ]
     },
     {
@@ -4934,7 +4950,8 @@
       ],
       "signals": [
         "RequestParserInterface",
-        "PUBLIC_ACCESS"
+        "PUBLIC_ACCESS",
+        "hash_hmac("
       ]
     },
     {
@@ -5649,7 +5666,9 @@
       "family": "testing",
       "keyword": "MUST",
       "signals": [
-        "RefreshDatabase"
+        "RefreshDatabase",
+        "DatabaseTruncation",
+        "DatabaseMigrations"
       ]
     },
     {
