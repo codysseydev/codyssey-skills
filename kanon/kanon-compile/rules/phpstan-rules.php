@@ -395,8 +395,8 @@ if (! class_exists(KanonRule::class, false)) {
 
     /**
      * A message handler, a class with #[AsMessageHandler] on itself or on a method, has other public methods than __invoke(),
-     * inherited ones included. The constructor does not count. A handler whose attributes all name `exceptBus`, or a bus that
-     * cannot be read, is left out, and so is a class that implements `unlessImplements`.
+     * inherited ones included. The constructor does not count, nor do the methods the interface `unlessRequiredBy` declares, on
+     * a class that implements it. A handler whose attributes all name `exceptBus`, or a bus that cannot be read, is left out.
      *
      * @extends KanonRule<InClassNode>
      */
@@ -407,7 +407,7 @@ if (! class_exists(KanonRule::class, false)) {
             string $message,
             private readonly string $attribute,
             private readonly string $exceptBus,
-            private readonly ?string $unlessImplements = null,
+            private readonly ?string $unlessRequiredBy = null,
         ) {
             parent::__construct($identifier, $message);
         }
@@ -420,15 +420,13 @@ if (! class_exists(KanonRule::class, false)) {
         public function processNode(Node $node, Scope $scope): array
         {
             $class = $node->getClassReflection();
-            if ($this->unlessImplements !== null && $class->implementsInterface($this->unlessImplements)) {
-                return [];
-            }
+            $required = $this->unlessRequiredBy === null ? null : $class->getAncestorWithClassName($this->unlessRequiredBy);
             $attributes = $class->getAttributes();
             $public = [];
             foreach ($class->getNativeReflection()->getMethods() as $native) {
                 $method = $class->getNativeMethod($native->getName());
                 array_push($attributes, ...$method->getAttributes());
-                if ($method->isPublic() && strcasecmp($method->getName(), '__construct') !== 0) {
+                if ($method->isPublic() && strcasecmp($method->getName(), '__construct') !== 0 && ! $required?->hasNativeMethod($method->getName())) {
                     $public[] = $method->getName();
                 }
             }

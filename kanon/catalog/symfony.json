@@ -776,7 +776,7 @@
             },
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: exactly one public method, named `__invoke`. Listeners on `event.bus` and classes that implement `BatchHandlerInterface` are left out.",
+              "coverage": "Custom rule: exactly one public method, named `__invoke`. Listeners on `event.bus` are left out, and `flush()` is allowed on a handler that implements `BatchHandlerInterface`, which requires it.",
               "status": "verified"
             }
           ],
@@ -812,7 +812,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Return type of `__invoke` on `query.bus` handlers is a class, not `array`; on `command.bus` handlers it is `void`. Classes that implement `BatchHandlerInterface` are left out.",
+              "coverage": "Return type of `__invoke` on `query.bus` handlers is a class, not `array`; on `command.bus` handlers it is `void`. Classes that implement `BatchHandlerInterface` are left out: their `__invoke` returns the number of pending messages.",
               "status": "verified"
             }
           ],
@@ -1717,7 +1717,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "A custom rule reads the #[Route] attribute and fails a missing or non-matching name argument.",
+              "coverage": "A custom rule reads the #[Route] attribute and fails a missing or non-matching name argument. A one-segment name passes on every route, and a name set inside a subclass of the attribute is not read.",
               "status": "verified"
             }
           ],

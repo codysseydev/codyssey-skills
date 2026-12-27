@@ -81,7 +81,7 @@ export const RULE_ARGUMENTS = {
   ConstructorOnlyRule: { classes: ['list', true], unlessAttribute: ['string', false], unlessRequiredBy: ['string', false] },
   ParameterTypeRule: { classes: ['list', true], method: text, type: text, unlessAttribute: ['string', false], butNotAttribute: ['string', false] },
   ArrayReturnRule: { classes: ['list', true] },
-  HandlerMethodsRule: { attribute: text, exceptBus: text, unlessImplements: ['string', false] },
+  HandlerMethodsRule: { attribute: text, exceptBus: text, unlessRequiredBy: ['string', false] },
   HandlerReturnRule: { attribute: text, bus: text, returns: text, unlessImplements: ['string', false] },
   RouteNameRule: { attribute: text, demand: text },
 };

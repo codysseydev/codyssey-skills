@@ -662,7 +662,7 @@
           "rule": "HandlerMethodsRule",
           "attribute": "Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler",
           "exceptBus": "event.bus",
-          "unlessImplements": "Symfony\\Component\\Messenger\\Handler\\BatchHandlerInterface"
+          "unlessRequiredBy": "Symfony\\Component\\Messenger\\Handler\\BatchHandlerInterface"
         }
       ]
     },

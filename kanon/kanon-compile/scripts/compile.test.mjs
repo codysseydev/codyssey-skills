@@ -3198,6 +3198,9 @@ trait Flushes { public function flush(bool $force): void {} }
 #[AsMessageHandler(bus: 'command.bus')] final class EmptyCommandHandler {} // = SYM-016.1
 #[AsMessageHandler(bus: 'command.bus')] final class BatchCommandHandler implements BatchHandlerInterface { use Flushes; public function __invoke(Cmd $c, ?object $ack = null): mixed { return 1; } }
 #[AsMessageHandler(bus: 'query.bus')] final class BatchQueryHandler implements BatchHandlerInterface { use Flushes; public function __invoke(Qry $q, ?object $ack = null): mixed { return 1; } }
+#[AsMessageHandler(bus: 'command.bus')] final class WideBatchCommandHandler implements BatchHandlerInterface { use Flushes; public function __invoke(Cmd $c, ?object $ack = null): mixed { return 1; } public function other(): void {} } // = SYM-016.1
+#[AsMessageHandler(bus: 'command.bus')] final class StaticBatchCommandHandler implements BatchHandlerInterface { use Flushes; public function __invoke(Cmd $c, ?object $ack = null): mixed { return 1; } public static function more(): void {} } // = SYM-016.1
+#[AsMessageHandler(bus: 'command.bus')] final class NoInvokeBatchCommandHandler implements BatchHandlerInterface { use Flushes; } // = SYM-016.1
 #[AsMessageHandler(bus: 'command.bus')] final class MixedCommandHandler { public function __invoke(Cmd $c, ?object $ack = null): mixed { return 1; } } // = SYM-017.2
 #[\Attribute] final class AsListener extends AsMessageHandler { public function __construct() { parent::__construct(bus: 'event.bus'); } }
 #[\Attribute] final class AsHandler extends AsMessageHandler {}
@@ -3217,6 +3220,9 @@ final class Names { public const SHOW = 'orders.order.show'; }
 #[\Attribute] final class ShowRoute extends Route { public function __construct(string $path) { parent::__construct($path, name: 'orders.order.show'); } }
 #[\Attribute] final class PlainRoute extends Route {}
 #[ShowRoute('/a')] final class SubclassNameController { public function __invoke(): void {} }
+#[\Attribute] final class Get extends Route { public function __construct(string $path, ?string $name = null) { parent::__construct($path, name: $name); } }
+#[Get('/a')] final class OptionalNameController { public function __invoke(): void {} }
+#[Get('/a', name: 'orders.show')] final class SubclassWrongNameController { public function __invoke(): void {} } // = SYM-034.2
 #[PlainRoute('/a')] final class SubclassNoNameController { public function __invoke(): void {} } // = SYM-034.1
 #[Route('/a', name: 'a.b.c')] #[Route('/b', name: 'a.b.c.d')] final class TwoRoutesController { public function __invoke(): void {} } // = SYM-034.2
 #[Route('/a', name: 'orders.')] final class PrefixController {
