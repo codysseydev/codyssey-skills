@@ -15,11 +15,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A point in time **MUST** be stored and passed between systems as a UTC instant or with its offset, converted to a local time only where a person reads or enters it and shown with its zone or offset, and a date-time that arrives with no offset or zone **MUST** be refused unless the system fixes the zone in a setting.",
+          "rule": "A date-time **MUST** be stored and passed between systems as a UTC instant or with its offset, and a date-time that arrives with no offset or zone **MUST** be refused unless a setting fixes the zone (a setting that fixes UTC counts).",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review where date-times are stored, sent and shown: a field that holds a local time with no zone or offset, formatting with no zone argument, and request parsing that accepts a date-time with no offset when no setting fixes the zone. In PHP look at `new DateTimeImmutable($input)` on request input and `DateTimeZone` handling.",
+              "coverage": "Review where date-times are stored and sent: a field that holds a local time with no zone or offset, and request parsing that accepts a date-time with no offset when no setting fixes the zone. In PHP look at `new DateTimeImmutable($input)` on request input and `DateTimeZone` handling.",
               "status": "draft"
             }
           ],
@@ -81,11 +81,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "Code **MUST NOT** depend on the host's default time zone: every conversion to or from local time **MUST** name its zone from a setting, and the test suite **MUST** give the same results when run under two different host zones.",
+          "rule": "Code **MUST NOT** set or read the host's default time zone (`date_default_timezone_set()`, `date_default_timezone_get()`), and every conversion to or from a business-local time **MUST** name its zone from a setting.",
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags `date_default_timezone_get()` and `date_default_timezone_set()`, local-time formatting with no explicit zone argument, and a suite that is only ever run under one host zone.",
+              "coverage": "Flags `date_default_timezone_get()` and `date_default_timezone_set()`.",
               "status": "draft"
             }
           ],
@@ -160,12 +160,12 @@
           "id": "DC-006",
           "family": "domain-correctness",
           "scope": "php-core",
-          "keyword": "MUST",
-          "rule": "A cutoff, expiry or duration promised in hours **MUST** be computed as elapsed time between instants, never from the difference of two wall-clock readings or by moving the same clock time to another day, and each such figure **MUST** state whether it counts elapsed time or calendar days.",
+          "keyword": "SHOULD",
+          "rule": "A cutoff, expiry or duration promised in hours **SHOULD** be computed as elapsed time between instants, never from the difference of two wall-clock readings or by moving the same clock time to another day.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review cutoff and expiry code that subtracts a day from a local date-time or compares local clock text, and that each stated duration is classed as elapsed or calendar; a test that crosses both clock-change nights (a 23-hour and a 25-hour day).",
+              "coverage": "Review cutoff and expiry code that subtracts a day from a local date-time or compares local clock text; a test that crosses both clock-change nights (a 23-hour and a 25-hour day).",
               "status": "draft"
             }
           ],
@@ -189,7 +189,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A calendar-day boundary (a search by date, a daily report, a trading-day cutoff, a holiday) **MUST** be cut from the local time in the zone of the party that owns the rule, never from the UTC date or the host's zone.",
+          "rule": "A calendar-day boundary (a search by date, a daily report, a trading-day cutoff, a holiday) **MUST** be cut from the local time in the zone the business names in a setting, never from the UTC date or the host's zone unless the business names that zone.",
           "checks": [
             {
               "tool": "review",
@@ -243,18 +243,18 @@
             "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker",
             "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-009",
           "family": "domain-correctness",
           "scope": "php-core",
-          "keyword": "MUST",
-          "rule": "Code that turns a local wall time into an instant **MUST** apply one documented policy for a time that does not exist (the clock jumps forward) and a time that occurs twice (the clock goes back), resolving it to a named instant or refusing it, and **MUST** have a test on each change date.",
+          "keyword": "SHOULD",
+          "rule": "Code that turns a user-entered local wall time into an instant **SHOULD** handle a time that does not exist (the clock jumps forward) and a time that occurs twice (the clock goes back) with one stated policy, resolving it to a named instant or refusing it.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review local-to-instant conversions that give no handling of a missing or doubled local time, and the absence of a test dated on a clock-change day.",
+              "coverage": "Review local-to-instant conversions that give no handling of a missing or doubled local time.",
               "status": "draft"
             }
           ],
@@ -310,18 +310,18 @@
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-011",
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "Two time ranges on one resource **MUST** be treated as overlapping only when each starts before the other ends, so a range that starts exactly when another ends is allowed and a range that starts earlier but ends inside another is caught.",
+          "rule": "Two ranges on one resource whose end is exclusive **MUST** be treated as overlapping only when each starts before the other ends, comparing full date-times, so a range that starts exactly when another ends is allowed. A range counted in whole days with an inclusive end date follows its own stated rule.",
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags overlap checks that compare only starts or use `<=` on an end; review tests with back-to-back, one-minute-overlap and same-start pairs.",
+              "coverage": "Flags overlap checks that compare only starts or use `<=` on an exclusive end; review tests with back-to-back, one-minute-overlap and same-start pairs.",
               "status": "draft"
             }
           ],
@@ -454,7 +454,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review a read of a remaining count followed by a separate write of count minus n, and decrements with no guard; check that the claim is conditional or locked and refused when short; a test that fires two claims at the same moment.",
+              "coverage": "Review a read of a remaining count followed by a separate write of count minus n, decrements with no guard, and two basket lines for one product that are each compared with the stock on their own; check that the claim is conditional or locked and refused when short; a test that fires two claims at the same moment.",
               "status": "draft"
             }
           ],
@@ -501,14 +501,14 @@
             "Build a Two-Room Stock and Order Book https://codyssey.dev/projects/build-a-two-room-stock-and-order-book",
             "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-015",
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "An effect that must happen once (a refund, a capture, an admission, a release) **MUST** be claimed first by an atomic change on the expected current state, so a repeated or simultaneous attempt applies it once and leaves the first outcome unchanged, and the project states whether a repeat is refused or answered with that first outcome.",
+          "rule": "An effect that must happen once (a refund, a capture, an admission, a release) **MUST** be claimed first by an atomic change on the expected current state, so a repeated or simultaneous attempt applies it once and leaves the first outcome unchanged.",
           "checks": [
             {
               "tool": "review",
@@ -556,11 +556,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "SHOULD",
-          "rule": "A state change **SHOULD** be accepted only from the states that allow it and refused with the state unchanged otherwise, and a change that already happened **SHOULD** change nothing when it is repeated, whether the repeat is refused or answered as already done.",
+          "rule": "A state change **SHOULD** be accepted only from the states that allow it and refused with the state unchanged otherwise.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review a transition table per status; tests from every source state and a repeat of each legal change.",
+              "coverage": "Review a transition table per status; tests from every source state.",
               "status": "draft"
             }
           ],
@@ -597,11 +597,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "Seeding or repairing a counter, and any first-start setup, **MUST** be safe to run twice and **MUST NOT** reset or double a value that users have already changed.",
+          "rule": "A repair, backfill or first-start command that runs against production data **MUST** be safe to run twice and **MUST NOT** reset or double a value that users have already changed.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review repair or startup code that sets counters to capacity or inserts them with no existence check; a test that runs the seed twice and counts rows.",
+              "coverage": "Review repair or startup code that sets counters to capacity or inserts them with no existence check; a test that runs the command twice and counts rows.",
               "status": "draft"
             }
           ],
@@ -624,8 +624,8 @@
           "id": "DC-018",
           "family": "domain-correctness",
           "scope": "php-core",
-          "keyword": "MUST",
-          "rule": "A value that follows from other records (a balance, a remaining count, an expiry date, a right to access) **MUST** be derived from them, not kept as a separate figure that any code path can set by hand or that several flows overwrite.",
+          "keyword": "SHOULD",
+          "rule": "A value that follows from other records (a balance, a remaining count, a right to access) **SHOULD** be derived from them when read, or be written by one place that recomputes it from those records; it **SHOULD NOT** be a column that a form field or several flows set by hand. A figure fixed when a record is made, such as an order's unit price, is a snapshot and not derived.",
           "checks": [
             {
               "tool": "review",
@@ -795,7 +795,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A hold on limited capacity or credit (a seat, a stock unit, a waitlist offer, a credit with an expiry) **MUST** carry its own end instant and be released by the system when that instant passes, never by someone remembering to release it, and whether it is still usable **MUST** be decided at the moment it is used by comparing that end instant with the clock, not from a status that a cleanup job maintains.",
+          "rule": "A hold on limited capacity or credit that is meant to expire (a seat, a stock unit, a waitlist offer, a credit with an expiry) **MUST** carry its own end instant and be released by the system when that instant passes, never by someone remembering to release it, and whether it is still usable **MUST** be decided at the moment it is used by comparing that end instant with the clock, not from a status that a cleanup job maintains.",
           "checks": [
             {
               "tool": "review",
@@ -826,11 +826,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A flow that takes more than one scarce resource before it finishes (a stock hold and a card authorisation, a slot and a credit) **MUST** release every one on every failure path, including a success message that arrives after the flow was cancelled or expired, and a late completion **MUST** re-check that the hold still belongs to the caller before it confirms.",
+          "rule": "A flow that takes more than one scarce resource before it finishes (a stock hold and a card authorisation, a slot and a credit) **MUST** release every one on every failure path (or leave it as a hold with its own end instant), including a success message that arrives after the flow was cancelled or expired, and a late completion **MUST** re-check that the hold still belongs to the caller before it confirms.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review each failure path and the late-callback path for a release of every hold taken; a test that delivers the authorisation after the stock hold expired.",
+              "coverage": "Review each failure path and the late-callback path for a release of every hold taken that has no end instant of its own; a test that delivers the authorisation after the stock hold expired.",
               "status": "draft"
             }
           ],
@@ -929,11 +929,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "An endpoint that creates something or moves money and that a client may send twice (a double tap, a lost answer, a retry) **MUST** accept a caller-generated key, return the first answer for a repeat with the same content (including one that arrives at the same moment), and refuse the same key arriving with different content.",
+          "rule": "An endpoint that moves money or places an order and that a client may send twice (a double tap, a lost answer, a retry) **MUST** accept a caller-generated key, return the first answer for a repeat with the same content (including one that arrives at the same moment), and refuse the same key arriving with different content; the key is kept for a stated window.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review create, refund and payout endpoints with no key, or a key checked by lookup-then-insert; a test that sends the same request twice at once and once with changed content.",
+              "coverage": "Review order, refund and payout endpoints with no key, or a key checked by lookup-then-insert; a test that sends the same request twice at once and once with changed content.",
               "status": "draft"
             }
           ],
@@ -970,7 +970,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A call to an outside system that times out or gets no answer **MUST** be treated as an unknown outcome, its amount **MUST** stay reserved, and it **MUST** be settled by asking about or repeating the same request, never by sending a new one.",
+          "rule": "A call to an outside system that moves money and times out or gets no answer **MUST** be treated as an unknown outcome, not as a failure, and **MUST** be settled by asking the provider, or by repeating the same request with the same key while the provider still remembers it, never by sending a new one; the amount stays reserved until then, or the order is failed and a late success is voided or refunded.",
           "checks": [
             {
               "tool": "review",
@@ -1030,7 +1030,7 @@
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-025",
@@ -1070,7 +1070,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "SHOULD",
-          "rule": "A reminder or notice tied to an occurrence **SHOULD** go out once per recipient and occurrence and **SHOULD** re-read the occurrence's current state when it is sent, so a moved or cancelled occurrence sends nothing for its old time.",
+          "rule": "A queued reminder or notice about a record **SHOULD** re-read that record's current state when it is sent and send nothing if the event it announces no longer applies, and **SHOULD** go out once per recipient and occurrence.",
           "checks": [
             {
               "tool": "review",
@@ -1184,7 +1184,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "State built from messages or batches that can arrive late, twice or out of order **MUST** be derived from the event time or sequence the sender states (or from a fresh read of the source), never from arrival order, so an older message that arrives later changes nothing, any arrival order gives the same result, and events with the same time are ordered by one stated rule.",
+          "rule": "State built from messages or batches that can arrive late, twice or out of order **MUST** be derived from a sequence the sender states or from a fresh read of the source, never from arrival order, so an older message that arrives later changes nothing and any arrival order gives the same result. Where the sender gives only a time, that time **MAY** order its own messages when it is capped at the time the server received them, and events with the same time are ordered by one stated rule. Between two senders with no shared sequence, receipt order is allowed when the project states it.",
           "checks": [
             {
               "tool": "review",
@@ -1253,14 +1253,14 @@
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
             "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-029",
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A record created from a delayed or batched source (an offline terminal, a webhook, an import) **MUST** keep the time the event happened and the time the system received it as two values, the received time taken from the server's own clock, and a report **MUST** assign the record to a period by the event time.",
+          "rule": "A record created from a delayed or batched source (an offline terminal, a webhook, an import) **MUST** keep the time the event happened and the time the system received it as two values: the event time is the sender's, capped at the received time, and the received time is taken from the server's own clock; a report **MUST** assign the record to a period by the event time.",
           "checks": [
             {
               "tool": "grep",
@@ -1298,7 +1298,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "SHOULD",
-          "rule": "A deadline, limit or window that decides an outcome **SHOULD** be judged on the server's clock; a time sent by a device or caller is data to store, never the basis for the decision.",
+          "rule": "A deadline, limit or window that decides an outcome **SHOULD** be judged on the server's clock when the action reaches the server, not on a time sent by a device or caller; a system that accepts a device's own time for an offline action **SHOULD** say so, and a caller-supplied current time **MAY** replace the clock only as an explicit test or replay input, with the real clock as the fallback.",
           "checks": [
             {
               "tool": "review",
@@ -1323,8 +1323,8 @@
           "id": "DC-031",
           "family": "domain-correctness",
           "scope": "php-core",
-          "keyword": "MUST",
-          "rule": "State that depends on notices from an outside system **MUST** also be re-read from that system on a schedule, so a notice that never arrives is corrected without a person acting.",
+          "keyword": "SHOULD",
+          "rule": "State that depends on notices from an outside system (a payment status, a subscription, an entitlement) **SHOULD** also be re-read from that system on a schedule or on demand, so a notice that never arrives is corrected without a person writing the fix.",
           "checks": [
             {
               "tool": "review",
@@ -1355,7 +1355,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "SHOULD",
-          "rule": "A message that refers to something the system cannot match (a payment for an unknown order) **SHOULD** be acknowledged and recorded for an operator, not refused, so the sender does not retry it forever.",
+          "rule": "A message that refers to something the system cannot match (a payment for an unknown order) **SHOULD** be acknowledged and recorded for an operator, not refused, so the sender does not retry it forever; a malformed message or one that fails signature verification is still refused.",
           "checks": [
             {
               "tool": "review",
@@ -1407,18 +1407,18 @@
             "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
             "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-034",
           "family": "domain-correctness",
           "scope": "php-core",
-          "keyword": "MUST",
-          "rule": "A side effect that must follow a committed change (opening access after a payment, a ticket email, a follow-up charge) **MUST** still happen once after a crash between the commit and the effect, without anyone running a repair.",
+          "keyword": "SHOULD",
+          "rule": "A side effect that pays or grants (opening paid access after a payment, a follow-up charge) **SHOULD** still happen once after a crash between the commit and the effect, without anyone running a repair, for example from a durable record written in the same transaction (an outbox row or a pending status that a recovery step settles).",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review, for each follow-up effect, what happens if the process dies after the commit; a test that kills the process at that point and restarts.",
+              "coverage": "Review, for each follow-up effect that pays or grants, what happens if the process dies after the commit; a test that kills the process at that point and restarts.",
               "status": "draft"
             }
           ],
@@ -1673,7 +1673,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A record **MUST** keep the values it was made with (the unit price, a rule parameter, an end time, the business day) or point to an immutable numbered version of them, so a later change to a price, a rule or a setting never alters it.",
+          "rule": "A record of a priced or time-bound transaction (an order line, a booking, an issued statement) **MUST** keep the values it was made with (the unit price, a rule parameter, an end time) or point to an immutable numbered version of them, so a later change to a price, a rule or a setting never alters it.",
           "checks": [
             {
               "tool": "review",
@@ -1720,11 +1720,11 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "The amount of an order or payment **MUST** come from server-side data saved as a quote when the order is created, a request that names its own amount **MUST** be refused, and a payment message whose amount differs from the order **MUST NOT** mark it paid.",
+          "rule": "The amount of an order or payment **MUST** come from server-side data saved with the order when it is created, never from the request, and a payment message whose amount differs from the order **MUST NOT** mark it paid.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review an order or checkout request that accepts an amount, payment code that recomputes the price at charge time, and a test that posts a mismatching amount.",
+              "coverage": "Review an order or checkout amount taken from the request, payment code that recomputes the price at charge time, and a test that posts a mismatching amount.",
               "status": "draft"
             }
           ],
@@ -1820,7 +1820,7 @@
             "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-040",
@@ -1845,7 +1845,7 @@
             "Build a Cold Room Monitor https://codyssey.dev/projects/build-a-cold-room-monitor",
             "Build a Fridge Log for a Fish Stall https://codyssey.dev/projects/build-a-fridge-log-for-a-fish-stall"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-041",
@@ -1864,7 +1864,7 @@
             "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
           ],
-          "status": "candidate"
+          "status": "deprecated"
         },
         {
           "id": "DC-057",
@@ -2080,7 +2080,7 @@
           "family": "domain-correctness",
           "scope": "php-core",
           "keyword": "MUST NOT",
-          "rule": "A ledger, a history, an evidence record, or an issued statement or report for a closed period **MUST NOT** be edited, deleted or recomputed in place; a correction is a new entry that refers to the earlier one, says who made it and why, and keeps the earlier figure readable.",
+          "rule": "A ledger, a history, an evidence record, or an issued statement or report for a closed period **MUST NOT** be edited, deleted or recomputed in place; a correction is a new entry that refers to the earlier one, says who made it and why, and keeps the earlier figure readable. A legal erasure or retention purge is the one exception and **MUST** itself be recorded.",
           "checks": [
             {
               "tool": "grep",
@@ -2124,8 +2124,8 @@
           "id": "DC-043",
           "family": "domain-correctness",
           "scope": "php-core",
-          "keyword": "MUST",
-          "rule": "A system that holds money, balances or entitlements **MUST** have a reconciliation check that compares its records with an independent source (the provider's report, or a second calculation that shares no code), lists every difference, and exits non-zero on any difference, and the check **MUST** have been seen to fail on a planted violation.",
+          "keyword": "SHOULD",
+          "rule": "A system that holds money, balances or entitlements **SHOULD** have a reconciliation check that compares its records with an independent source (the provider's report, or a second calculation that shares no code), lists every difference and exits non-zero on any difference, and a test **SHOULD** plant a difference and expect the non-zero exit.",
           "checks": [
             {
               "tool": "review",
