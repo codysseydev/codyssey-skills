@@ -157,6 +157,7 @@ function run(argv, limit) {
   const typeAt = (commit, file) => git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', commit, '--', file]).stdout.toString('utf8').split(' ')[1];
   // The added lines of a file that are long enough, or null when they cannot be counted.
   const readLines = (file) => {
+    if (file.endsWith('/')) return null; // a folder: git would answer with the files in it
     if (head === null) {
       const type = typeInWorktree(repo, file);
       if (type === 'none') return typeAt(from, file) === undefined ? null : []; // deleted by the change
@@ -168,7 +169,7 @@ function run(argv, limit) {
       if (type !== 'blob') return type === 'commit' ? [] : null;
     }
     const text = read(file);
-    // The auditors are told not to read a lockfile or an image.
+    // The auditors are told not to read a lockfile or a binary image.
     if (path.posix.basename(file) === 'pnpm-lock.yaml' || isBinary(file, text)) return [];
     return addedLines(textAt(repo, from, file), text).map((line) => line.trim()).filter((line) => line.length >= MIN_LENGTH);
   };

@@ -592,7 +592,7 @@ const firstNames = (names) => `${names.slice(0, MAX_NAMES).join(', ')}${names.le
 // One auditor of a --shown-lines file, as a line of text. The files with the most lines come first.
 export function shownLinesText({ family, transcript, added, unseen, files, not_counted: notCounted = [] }) {
   const rest = notCounted.length === 0 ? '' : `; not counted: ${firstNames(notCounted.map(nameSpan))}`;
-  const none = transcript ? '' : 'no transcript, ';
+  const none = transcript ? '' : 'not counted, no transcript, ';
   if (added === 0) return `${family}: ${none}no countable added lines${rest}`;
   const lines = plural(added, 'added line');
   if (unseen === null) return `${family}: ${none || 'not counted, the comparison would take too long, '}${lines} assigned${rest}`;
@@ -622,7 +622,7 @@ function readShownLines(file) {
 function shownLinesSection(families, shown) {
   const out = ['### Added lines never shown to an auditor', ''];
   if (shown === null) return [...out, 'What the auditors were shown was not counted: no transcripts were available, or the count failed. A file without a finding may not have been read.', ''];
-  out.push('A line counts as shown when its text stands anywhere in what its tools returned, so the real number can be higher. Lines shorter than 10 characters, lines that only moved inside their file, `pnpm-lock.yaml` and images are not counted. A file named with a number was probably not read in full by that auditor.', '');
+  out.push('A line counts as shown when its text stands anywhere in what its tools returned, so the real number can be higher. Lines shorter than 10 characters, lines that only moved inside their file, `pnpm-lock.yaml` and binary images are not counted. A file named with a number was probably not read in full by that auditor.', '');
   for (const family of families) {
     const entry = shown.find((one) => one.family === family);
     out.push(`- ${entry === undefined ? `${family}: no numbers` : shownLinesText(entry)}`);

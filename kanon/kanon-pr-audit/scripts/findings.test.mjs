@@ -1766,7 +1766,7 @@ test('the report lists the lines each auditor was never shown, under a heading o
   assert.match(text, /^- testing: 1050 of 1120 added lines never shown: `tests\/A\.php` 1000, `"tests\/\\u0060B\.php"` 50$/m);
   assert.match(text, /^- php-core: 0 of 1 added line never shown$/m);
   assert.match(text, /anywhere in what its tools returned/);
-  assert.match(text, /shorter than 10 characters, lines that only moved inside their file, `pnpm-lock\.yaml` and images are not counted/);
+  assert.match(text, /shorter than 10 characters, lines that only moved inside their file, `pnpm-lock\.yaml` and binary images are not counted/);
   assert.match(text, /probably not read in full/);
 });
 
@@ -1786,7 +1786,7 @@ test('the report names the 20 files with the most lines never shown, and what wa
 test('without transcripts the report says so, for every auditor or for the one', (t) => {
   assert.match(section(withShown(t, undefined).report), /^What the auditors were shown was not counted: no transcripts were available, or the count failed\. A file without a finding may not have been read\.$/);
   const one = section(withShown(t, { families: [{ family: 'testing', transcript: false, added: 7, unseen: null, files: [] }] }).report);
-  assert.match(one, /^- testing: no transcript, 7 added lines assigned$/m);
+  assert.match(one, /^- testing: not counted, no transcript, 7 added lines assigned$/m);
   assert.match(one, /^- php-core: no numbers$/m);
 });
 
