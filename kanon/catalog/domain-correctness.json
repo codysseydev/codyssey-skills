@@ -193,7 +193,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review date filters and month or day grouping on UTC columns or server time; tests on the last included day, a time exactly on the cutoff and both clock-change nights (a 23-hour and a 25-hour day).",
+              "coverage": "Review date filters and month or day grouping on UTC columns or server time, unless the business names that zone; tests on the last included day, a time exactly on the cutoff and both clock-change nights (a 23-hour and a 25-hour day).",
               "status": "draft"
             }
           ],
@@ -799,7 +799,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review hold rows with no end instant, a release that needs a manual step, and spend or confirm paths that trust a status column a sweeper writes; a test that moves the clock past the end and checks the capacity is free, and one that confirms one tick before and at the end instant.",
+              "coverage": "Review hold rows that are meant to expire and have no end instant, a release that needs a manual step, and spend or confirm paths that trust a status column a sweeper writes; a test that moves the clock past the end and checks the capacity is free, and one that confirms one tick before and at the end instant.",
               "status": "draft"
             }
           ],
@@ -1302,7 +1302,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Review a refund, grading or expiry decision that reads a request-supplied timestamp.",
+              "coverage": "Review a refund, grading or expiry decision that reads a request-supplied timestamp, unless it is a stated offline time or an explicit test or replay input.",
               "status": "draft"
             }
           ],
@@ -2084,7 +2084,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Flags UPDATE or DELETE on ledger, history, evidence and issued-report tables and routes; review that corrections are inserts with an actor and a reason, that a count appends the difference, and that a late change to a closed period is a labelled entry in the next one.",
+              "coverage": "Flags UPDATE or DELETE on ledger, history, evidence and issued-report tables and routes, except a recorded legal erasure or retention purge; review that corrections are inserts with an actor and a reason, that a count appends the difference, and that a late change to a closed period is a labelled entry in the next one.",
               "status": "draft"
             }
           ],
