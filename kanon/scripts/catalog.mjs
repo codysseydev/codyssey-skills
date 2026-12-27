@@ -2,6 +2,8 @@
 // Kanon catalog: validates kanon/catalog/<family>.json and writes each family's reference .md from it.
 // A row of families.json with a `view` (a catalog scope) instead of a `prefix` has no catalog file: its reference is
 // written from the active entries of that scope in the other families, which stop rendering them.
+// A row with `shared: true` (and no reference) is a shared family: its active entries are written into the reference
+// of every row that lists it in `include`, each entry once in the catalog and once in each of those references.
 //
 //   node kanon/scripts/catalog.mjs generate [--root <dir>]
 //   node kanon/scripts/catalog.mjs check [--root <dir>] [--base <ref>]
@@ -145,8 +147,8 @@ export function validate(schema, value) {
 const isRule = (e) => typeof e === 'object' && e !== null && 'id' in e;
 
 // Line 1 of every generated reference. It is followed by a blank line, then the title.
-export const headerLine = (family) =>
-  `<!-- Generated from ${CATALOG_DIR}/${family}.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
+export const headerLine = (family, shared = []) =>
+  `<!-- Generated from ${[family, ...shared].map((f) => `${CATALOG_DIR}/${f}.json`).join(' and ')} in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->`;
 
 // Line 1 of a scope view's reference: it has no catalog file of its own.
 export const viewHeaderLine = (scope) =>
@@ -167,6 +169,7 @@ const viewFamilies = (views) => new Map(views.map((row) => [row.view, row.family
 
 // The text of DETECT_FILE: one object per active rule, sorted by ID, with `detect` copied verbatim.
 // An entry of a viewed scope is listed under the view's family, as the audit reports it.
+// An entry of a shared family is listed once for each family that includes it, because each of them audits it.
 export function renderDetect(catalogs, views = []) {
   const rules = [];
   const viewed = viewFamilies(views);
@@ -174,14 +177,18 @@ export function renderDetect(catalogs, views = []) {
     for (const { entry } of eachRule(catalog)) {
       if (entry.status !== 'active') continue;
       const { id, keyword, detect } = entry;
-      const family = viewed.get(entry.scope) ?? entry.family;
-      const item = { id, family, keyword };
-      if (detect?.paths) item.paths = detect.paths;
-      if (detect?.signals) item.signals = detect.signals;
-      rules.push(item);
+      const home = viewed.get(entry.scope) ?? entry.family;
+      const includers = catalogs.filter((c) => c.row?.include?.includes(entry.family)).map((c) => c.row.family).sort();
+      for (const family of viewed.has(entry.scope) || includers.length === 0 ? [home] : includers) {
+        const item = { id, family, keyword };
+        if (detect?.paths) item.paths = detect.paths;
+        if (detect?.signals) item.signals = detect.signals;
+        rules.push(item);
+      }
     }
   }
-  rules.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  rules.sort((a, b) => byText(a.id, b.id) || byText(a.family, b.family));
   const generated = `From ${CATALOG_DIR} by kanon/scripts/catalog.mjs generate. Do not edit.`;
   return JSON.stringify({ generated, rules }, null, 2) + '\n';
 }
@@ -240,25 +247,35 @@ function joinBlocks(blocks) {
 
 // `viewed` is the set of scopes a view row of families.json renders instead: an active entry of such a scope
 // is left out here, and appears in the view's reference.
-export function render(catalog, viewed = new Set()) {
+// `shared` is the catalogs of the shared families this family includes: each is written after the family's own
+// sections under `## <its title>`, its own section headings one level down.
+export function render(catalog, viewed = new Set(), shared = []) {
   const blocks = [
     ...frontmatter(catalog),
-    [{ line: headerLine(catalog.family), id: null }],
+    [{ line: headerLine(catalog.family, shared.map((c) => c.family)), id: null }],
     [{ line: `# ${catalog.title}`, id: null }],
   ];
   const paragraph = (text) => blocks.push([{ line: text, id: null }]);
-  catalog.intro.forEach(paragraph);
-  for (const section of catalog.sections) {
-    if (section.heading !== undefined) blocks.push([{ line: `## ${section.heading}`, id: null }]);
-    section.intro.forEach(paragraph);
-    const list = [];
-    let n = 0;
-    for (const entry of section.entries) {
-      if (isRule(entry) && (entry.status !== 'active' || viewed.has(entry.scope))) continue;
-      n += 1;
-      list.push(...itemLines(entry, catalog, section.list === 'numbered' ? `${n}.` : '-'));
+  const sections = (source, mark) => {
+    for (const section of source.sections) {
+      if (section.heading !== undefined) blocks.push([{ line: `${mark} ${section.heading}`, id: null }]);
+      section.intro.forEach(paragraph);
+      const list = [];
+      let n = 0;
+      for (const entry of section.entries) {
+        if (isRule(entry) && (entry.status !== 'active' || viewed.has(entry.scope))) continue;
+        n += 1;
+        list.push(...itemLines(entry, source, section.list === 'numbered' ? `${n}.` : '-'));
+      }
+      if (list.length > 0) blocks.push(list);
     }
-    if (list.length > 0) blocks.push(list);
+  };
+  catalog.intro.forEach(paragraph);
+  sections(catalog, '##');
+  for (const other of shared) {
+    blocks.push([{ line: `## ${other.title}`, id: null }]);
+    other.intro.forEach(paragraph);
+    sections(other, '###');
   }
   return joinBlocks(blocks);
 }
@@ -380,17 +397,27 @@ function loadFamilies(root, problems, scopes) {
       continue;
     }
     const isView = isObject && Object.hasOwn(row, 'view');
-    const shape = isView ? ['family', 'reference', 'view'] : ['family', 'prefix', 'reference'];
+    const isShared = isObject && !isView && Object.hasOwn(row, 'shared');
+    const shape = isView
+      ? ['family', 'reference', 'view']
+      : isShared
+        ? ['family', 'prefix', 'shared']
+        : ['family', 'prefix', 'reference', ...(isObject && Object.hasOwn(row, 'include') ? ['include'] : [])];
+    const stringKeys = shape.filter((k) => k !== 'shared' && k !== 'include');
     const bad =
       !isObject ||
-      Object.keys(row).sort().join() !== shape.join() ||
-      shape.some((k) => typeof row[k] !== 'string') ||
+      Object.keys(row).sort().join() !== [...shape].sort().join() ||
+      stringKeys.some((k) => typeof row[k] !== 'string') ||
+      (isShared && row.shared !== true) ||
+      (shape.includes('include') && (!Array.isArray(row.include) || row.include.length === 0 || row.include.some((f) => typeof f !== 'string'))) ||
       (!isView && !/^[A-Z]+$/.test(row.prefix));
     if (bad) {
       problems.push(
         isView
           ? `${at}: expected { family, reference, view } and nothing else for a view row`
-          : `${at}: expected { family, prefix (A-Z), reference } and nothing else`
+          : isShared
+            ? `${at}: expected { family, prefix (A-Z), shared: true } and nothing else for a shared row`
+            : `${at}: expected { family, prefix (A-Z), reference } and nothing else, or with include (a list of shared families)`
       );
       continue;
     }
@@ -399,7 +426,7 @@ function loadFamilies(root, problems, scopes) {
       continue;
     }
     let unique = true;
-    for (const key of shape) {
+    for (const key of stringKeys) {
       if (seen[key].has(row[key])) {
         problems.push(`${at}: duplicate ${key} "${row[key]}" (first in row ${seen[key].get(row[key])})`);
         unique = false;
@@ -407,7 +434,13 @@ function loadFamilies(root, problems, scopes) {
     }
     if (unique) good.push(row);
   }
-  return good;
+  // An include names a shared family, once.
+  const sharedNames = new Set(good.filter((row) => row.shared).map((row) => row.family));
+  return good.filter((row) => {
+    const wrong = (row.include ?? []).filter((f, i, all) => !sharedNames.has(f) || all.indexOf(f) !== i);
+    if (wrong.length > 0) problems.push(`${label}: row "${row.family}": include ${wrong.map((f) => JSON.stringify(f)).join(', ')} is not a shared family (a row with shared: true), or is listed twice`);
+    return wrong.length === 0;
+  });
 }
 
 function gitOut(root, args) {
@@ -551,8 +584,8 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
   const catalogProblems = problems.length;
   if (!skipReferences) {
     for (const { catalog, row } of catalogs) {
-      if (!row) continue;
-      const expected = render(catalog, viewed);
+      if (!row || row.shared) continue;
+      const expected = render(catalog, viewed, sharedOf(row, catalogs));
       const refPath = path.join(root, row.reference);
       if (!existsSync(refPath)) {
         problems.push(`${row.reference}: missing; run "node kanon/scripts/catalog.mjs generate"`);
@@ -608,6 +641,11 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
 }
 
 // The loaded catalogs in the order of the rows of families.json.
+// The catalogs of the shared families a row includes, in the order of its `include`.
+function sharedOf(row, catalogs) {
+  return (row.include ?? []).map((name) => catalogs.find((c) => c.row?.family === name)?.catalog).filter((c) => c !== undefined);
+}
+
 function byFamilyOrder(rows, catalogs) {
   return rows.flatMap((row) => catalogs.filter((c) => c.row === row));
 }
@@ -620,9 +658,9 @@ function generate(root) {
   const viewed = new Set(views.map((row) => row.view));
   const written = [];
   for (const { catalog, row } of catalogs) {
-    if (!row) continue;
+    if (!row || row.shared) continue;
     mkdirSync(path.dirname(path.join(root, row.reference)), { recursive: true });
-    writeFileSync(path.join(root, row.reference), render(catalog, viewed).text);
+    writeFileSync(path.join(root, row.reference), render(catalog, viewed, sharedOf(row, catalogs)).text);
     written.push(row.reference);
   }
   const inFamilyOrder = byFamilyOrder(rows, catalogs);

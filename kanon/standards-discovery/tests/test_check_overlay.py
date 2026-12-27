@@ -345,6 +345,56 @@ class SchemaMutations(Golden):
         code, result = self.check()
         self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
 
+    def test_a_runtime_in_the_schema_passes(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime: octane-swoole\n")
+        code, result = self.check()
+        self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
+
+    def test_a_runtime_outside_the_schema_fails(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime: swoole\n")
+        self.assertProblem("runtime", "must be one of")
+
+    def test_a_runtime_of_another_framework_fails(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime: symfony-frankenphp-worker\n")
+        self.assertProblem("runtime", "is a symfony runtime", "Framework: laravel")
+
+    def test_runtime_families_join_only_their_own_framework_and_only_with_the_key(self):
+        module = co()
+        rows = [{"family": f, "prefix": p} for f, p in (("octane-swoole", "OSW"), ("symfony-frankenphp-worker", "SFW"), ("php-core", "PHP"), ("symfony", "SYM"))]
+        kanon = {"families": rows}
+        self.assertNotIn("octane-swoole", module.silent_set(kanon, "laravel", set()))
+        self.assertNotIn("octane-swoole", module.silent_set(kanon, "symfony", set(), runtime="octane-swoole"))
+        self.assertNotIn("symfony-frankenphp-worker", module.silent_set(kanon, "laravel", set(), runtime="octane-swoole"))
+        self.assertIn("octane-swoole", module.silent_set(kanon, "laravel", set(), runtime="octane-swoole"))
+        self.assertIn("symfony-frankenphp-worker", module.silent_set(kanon, "symfony", set(), runtime="symfony-frankenphp-worker"))
+        self.assertNotIn("octane-swoole", module.silent_set(kanon, "symfony", set(), runtime="symfony-frankenphp-worker"))
+        self.assertEqual(module.silent_set(kanon, "symfony", {"symfony"}, runtime="symfony-frankenphp-worker"), {"php-core", "symfony-frankenphp-worker"})
+
+    def test_a_bare_runtime_key_is_a_problem_not_a_crash(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime:\n")
+        self.assertProblem("runtime")
+
+    def test_a_shared_family_is_a_family_of_the_runtime_that_includes_it(self):
+        module = co()
+        rows = [
+            {"family": "octane-swoole", "prefix": "OSW", "reference": "x", "include": ["runtime-common"]},
+            {"family": "octane-roadrunner", "prefix": "ORR", "reference": "y", "include": ["runtime-common"]},
+            {"family": "runtime-common", "prefix": "RT", "shared": True},
+        ]
+        kanon = {"families": rows}
+        self.assertEqual(module.framework_families(kanon, "laravel", runtime="octane-swoole") & {"runtime-common", "octane-swoole", "octane-roadrunner"}, {"runtime-common", "octane-swoole"})
+        self.assertNotIn("runtime-common", module.framework_families(kanon, "laravel"))
+        self.assertNotIn("runtime-common", module.framework_families(kanon, "symfony", runtime="octane-swoole"))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+    def test_runtimes_match_findings_runtimes(self):
+        findings = os.path.join(REPO_ROOT, "kanon", "kanon-pr-audit", "scripts", "findings.mjs")
+        script = f"import {{ RUNTIMES }} from {json.dumps('file://' + findings)}; console.log(JSON.stringify(RUNTIMES));"
+        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        theirs = {name: (r["framework"], r["families"][0]) for name, r in json.loads(done.stdout).items()}
+        self.assertEqual(co().RUNTIMES, theirs)
+
     def test_canon_first_fails_because_discovery_writes_project_first(self):
         self.edit(".ai/kanon.yml", "mode: project-first", "mode: canon-first")
         self.assertProblem("mode", "project-first")
