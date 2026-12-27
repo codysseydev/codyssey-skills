@@ -314,7 +314,9 @@ test('framework family sets cover the catalog families exactly', () => {
   assert.equal(FRAMEWORK_FAMILIES.laravel.length, 14);
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['core', 'php-core', 'reliability']);
   assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 19);
-  const all = Object.values(FRAMEWORK_FAMILIES).flat();
+  // node is left out: typescript-kanon and node-kanon are prose, not catalog families. The next test covers it.
+  const fromCatalog = Object.entries(FRAMEWORK_FAMILIES).filter(([framework]) => framework !== 'node').map(([, list]) => list);
+  const all = fromCatalog.flat();
   assert.deepEqual([...new Set(all)].sort(), [...families].sort());
   // The core layer is required by every framework: a view row of families.json, with no prefix.
   const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8'));
@@ -323,6 +325,16 @@ test('framework family sets cover the catalog families exactly', () => {
   // php-core and reliability are shared by the PHP frameworks; no other family is shared with Next.js.
   const nextOnly = FRAMEWORK_FAMILIES.nextjs.filter((f) => f !== 'core' && all.filter((x) => x === f).length > 1);
   assert.deepEqual(nextOnly, []);
+});
+
+test('the node families are the rule files of typescript-kanon and node-kanon, and every rule has a keyword', () => {
+  const [ts, node] = ['typescript-kanon', 'node-kanon'].map((name) => path.join(repoRoot, 'kanon', name, 'references'));
+  const rules = [...parseRules([coreRefs, ts, node])];
+  assert.deepEqual([...new Set(rules.map(([, rule]) => rule.family))].sort(), [...FRAMEWORK_FAMILIES.node].sort());
+  assert.deepEqual(rules.filter(([, rule]) => rule.keyword === null).map(([id]) => id), []);
+  // index.md of typescript-kanon shows an example entry with the id of a real rule.
+  assert.match(readFileSync(path.join(ts, 'index.md'), 'utf8'), /^- `TS-001`/m);
+  assert.equal(new Map(rules).get('TS-001').family, 'ts-types');
 });
 
 test('kanon.yml subset: the overlay.md example parses', () => {
@@ -819,7 +831,7 @@ test('L2 and L3: flag values and repeated flags are checked, an inherited framew
   args[args.indexOf('--framework') + 1] = 'constructor';
   const inherited = quietly(() => cli(args));
   assert.equal(inherited.value, 2);
-  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php or nextjs')));
+  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php, nextjs or node')));
   assert.equal(cli(base(dir, ['--note', 'a', '--note', 'b', '--references', symfonyRefs])), 0);
 });
 
@@ -1128,6 +1140,13 @@ test('moduleOf: nextjs gives the feature name for src/features/<name>/..., null 
   assert.equal(moduleOf('src/Controller/Z.php', 'symfony'), 'Controller');
   assert.equal(moduleOf('app/Modules/Billing/A.php'), 'Billing');
   assert.equal(moduleOf('src/features/x/a.ts', 'laravel'), 'features');
+});
+
+test('moduleOf: node gives the module of src/modules/<name>/..., with the package folder in front in a monorepo', () => {
+  assert.equal(moduleOf('src/modules/orders/place-order/place-order.handler.ts', 'node'), 'orders');
+  assert.equal(moduleOf('./apps/api/src/modules/orders/index.ts', 'node'), 'apps/api/orders');
+  assert.equal(moduleOf('apps/worker/src/modules/orders/index.ts', 'node'), 'apps/worker/orders');
+  for (const file of ['src/main.ts', 'src/shared/clock.ts', 'src/modules/index.ts', 'package.json', 'modules/orders/a.ts']) assert.equal(moduleOf(file, 'node'), null, file);
 });
 
 test('nextjs: canon-first reports a change-overlay rule as a finding, project-first as a suggestion', () => {
@@ -1455,6 +1474,18 @@ test('nextjs conditions: the catalog condition fields and the Condition lines of
 const skillMd = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
 const laravelAndNext = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'laravel-and-next');
 
+// "Node run: yes" of the Node plan.
+function nodeRun(repo) {
+  const out = mkdtempSync(path.join(tmpdir(), 'kanon-node-plan-'));
+  try {
+    const plan = spawnSync('node', [path.join(here, 'node-packages.mjs'), '--repo', repo, '--base', 'HEAD', '--head', 'HEAD', '--out', out], { encoding: 'utf8' });
+    assert.equal(plan.status, 0, plan.stderr);
+    return plan.stdout.startsWith('Node run: yes');
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+
 // Step 2 as SKILL.md words it: the root composer.json and package.json at the head.
 function frameworkOf(repo) {
   const read = (file) => {
@@ -1463,8 +1494,10 @@ function frameworkOf(repo) {
   };
   const composer = read('composer.json');
   const pkg = read('package.json');
-  const next = ['dependencies', 'devDependencies', 'optionalDependencies'].some((k) => pkg?.[k] && 'next' in pkg[k]);
-  if (composer === null && !next) return 'stop: not a Composer-based PHP repo and not a Next.js app';
+  const lists = (name) => ['dependencies', 'devDependencies', 'optionalDependencies'].some((k) => pkg?.[k] && name in pkg[k]);
+  const next = lists('next');
+  if (composer === null && !next) return nodeRun(repo) ? 'node' : 'stop: not a Composer-based PHP repo, a Next.js app or a repo with a Node or TypeScript package';
+  if (composer === null && lists('@nestjs/core')) return 'ask: audit it as nextjs or not';
   if (composer === null) return 'nextjs';
   if (next) return 'ask: PHP framework or nextjs';
   const require = composer.require ?? {};
@@ -1493,13 +1526,28 @@ test('step 2: package.json with next is nextjs, composer.json plus next stops an
   const plainAndNext = committedRepo(t, laravelAndNext, (dir) => writeFileSync(path.join(dir, 'composer.json'), '{"require":{"php":"^8.3"}}\n'));
   assert.equal(frameworkOf(plainAndNext), 'ask: PHP framework or nextjs');
   const peerOnly = committedRepo(t, nextFixture, (dir) => writeFileSync(path.join(dir, 'package.json'), '{"peerDependencies":{"next":"^16.0.0"}}\n'));
-  assert.match(frameworkOf(peerOnly), /^stop/);
+  assert.equal(frameworkOf(peerOnly), 'node');
   const dev = committedRepo(t, nextFixture, (dir) => writeFileSync(path.join(dir, 'package.json'), '{"devDependencies":{"next":"^16.0.0"}}\n'));
   assert.equal(frameworkOf(dev), 'nextjs');
   const step2 = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
   assert.match(step2, /`peerDependencies` alone does not count/);
   assert.match(step2, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
   assert.match(step2, /Do not audit both/);
+});
+
+test('step 2: node needs a Node or TypeScript package, and never comes from a repo with a root composer.json', (t) => {
+  const withPackage = (source, pkg) => committedRepo(t, source, (dir) => writeFileSync(path.join(dir, 'package.json'), `${JSON.stringify(pkg)}\n`));
+  const monorepo = path.join(here, 'fixtures', 'node-monorepo');
+  assert.equal(frameworkOf(committedRepo(t, monorepo)), 'node');
+  assert.equal(frameworkOf(withPackage(plainPhp, { name: 'assets', scripts: { start: 'node server.js' }, dependencies: { express: '5' } })), 'php');
+  const only = (keep) => committedRepo(t, monorepo, (dir) => {
+    for (const name of ['apps', 'packages', 'package.json', 'pnpm-workspace.yaml'].filter((n) => n !== keep)) rmSync(path.join(dir, name), { recursive: true });
+  });
+  assert.match(frameworkOf(only('pnpm-workspace.yaml')), /^stop/);
+  assert.match(frameworkOf(withPackage(nextFixture, { dependencies: { next: '16', '@nestjs/core': '12' } })), /^ask/);
+  const step2 = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
+  assert.match(step2, /A root `composer.json` never gives a Node audit/);
+  assert.match(step2, /`next` and `@nestjs\/core` both present in the root `package.json`: stop and ask/);
 });
 
 // ---- cited line check (#412) ----------------------------------------------------------------

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
-//   node findings.mjs --framework laravel|symfony|php|nextjs --references <dir> [--references <dir>...]
+//   node findings.mjs --framework laravel|symfony|php|nextjs|node --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
 //     --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
 //
@@ -39,6 +39,12 @@ export const FRAMEWORK_FAMILIES = {
     'axios', 'cmdk', 'heroicons', 'mutation-testing', 'plausible', 'radix', 'sentry', 'syntax-highlighting', 'turnstile',
     'untrusted-content', 'cloudflare',
   ],
+  // typescript-kanon and node-kanon are prose, not catalog entries. There is no nestjs list: the rule files of
+  // nestjs-kanon hold no rules yet, and every family listed here must have one.
+  node: [
+    'core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling',
+    'node-architecture', 'node-isolation', 'node-http', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
+  ],
 };
 
 // What each framework's --references folders are, for the message that names a missing family.
@@ -47,6 +53,7 @@ const REFERENCE_HINT = {
   symfony: 'core-kanon and php-kanon always, plus symfony-kanon for Symfony',
   php: 'core-kanon and php-kanon',
   nextjs: 'core-kanon, plus nextjs-kanon/references, nextjs-kanon/references/add-ons and nextjs-kanon/references/overlays',
+  node: 'core-kanon, typescript-kanon and node-kanon',
 };
 
 // ---- schema validator: a copy of the subset in kanon/scripts/catalog.mjs ------------------
@@ -189,10 +196,11 @@ export function validateFindingsFile(file, schemaPath = SCHEMA_PATH) {
 
 // Returns Map id -> { family, keyword | null, keywords }. Family is the reference file name without .md.
 // `keywords` holds every bold keyword of the rule line in order; `keyword` is the first, or null when there is none.
+// index.md is skipped: it describes a pack, and its example of an entry (`TS-001` in typescript-kanon) is not a rule.
 export function parseRules(dirs) {
   const rules = new Map();
   for (const dir of dirs) {
-    for (const name of readdirSync(dir).filter((n) => n.endsWith('.md')).sort()) {
+    for (const name of readdirSync(dir).filter((n) => n.endsWith('.md') && n !== 'index.md').sort()) {
       const family = name.slice(0, -3);
       for (const line of readFileSync(path.join(dir, name), 'utf8').split('\n')) {
         const m = RULE_LINE.exec(line);
@@ -352,6 +360,10 @@ export function parseKanonYml(text) {
 export function moduleOf(file, framework = 'laravel') {
   const f = file.replace(/^\.\//, '');
   if (framework === 'nextjs') return /^src\/features\/([^/]+)\//.exec(f)?.[1] ?? null;
+  if (framework === 'node') {
+    const inModule = /^(?:(.+?)\/)?src\/modules\/([^/]+)\//.exec(f);
+    return inModule === null ? null : [inModule[1], inModule[2]].filter(Boolean).join('/');
+  }
   const modules = /^(?:app|src)\/Modules\/([^/]+)\//.exec(f);
   if (modules) return modules[1];
   const top = /^(?:app|src)\/([^/]+)\//.exec(f);
@@ -674,7 +686,7 @@ function parseArgs(argv) {
   if (args['kanon-yml-from'] !== undefined && args['kanon-yml'] === undefined) throw new Error('--kanon-yml-from needs --kanon-yml');
   args.repo = args.repo ?? '.';
   if (args.references.length === 0) throw new Error('missing --references');
-  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php or nextjs');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php, nextjs or node');
   const known = FRAMEWORK_FAMILIES[args.framework];
   args.familyList = [];
   if (args.families !== 'none') {
