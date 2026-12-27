@@ -126,7 +126,7 @@ One skill sits below this one. Read it from the sibling skill folder:
 Install it next to this skill. A rule of a lower layer is cited by id, never restated.
 
 `PHP-056` (swallowed exceptions) names exceptions. In Go it covers `recover` only, the
-function that stops a panic. A returned error that the caller drops gets its own rule in
+function that stops a panic. The exception of `PHP-056` (a `catch` around one named operation, with a comment that says why the failure is safe to ignore) does not hold for `recover`: it ends a request or a job, never one operation, and it takes no type. A returned error that the caller drops gets its own rule in
 `references/go-errors.md`.
 
 ## How to apply while writing

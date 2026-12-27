@@ -559,8 +559,8 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "`validated()` **MUST NOT** be spread into `create()`/`update()`; the handler **MUST** list the columns it writes. Models are unguarded (see `models-domain.md`), so every validated key would become a column write.",
-          "why": "Models are unguarded (see `models-domain.md`), so every validated key would become a column write.",
+          "rule": "A whole input array **MUST NOT** be passed or spread into `create()`, `update()` or `fill()`; the handler **MUST** list the columns it writes. A whole input array is `validated()`, `$request->all()` or `$request->input()` without a key, or any array taken out of the input by a key (`$request->input('order')`, `$request->only(['order'])['order']`). Not a violation: one field for one listed column (`'title' => $request->input('title')`), also when that column holds JSON, whatever the client puts inside it, and `$request->only([...])` when the names it lists are the columns. Models are unguarded (see `models-domain.md`), so every key of the array would become a column write: every validated key with `validated()`, any key the client sends with `all()` and `input()`.",
+          "why": "Models are unguarded (see `models-domain.md`), so every key of the array would become a column write: every validated key with `validated()`, any key the client sends with `all()` and `input()`.",
           "detect": {
             "signals": [
               "validated(",
@@ -644,6 +644,43 @@
             "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
           ],
           "status": "active"
+        },
+        {
+          "id": "HTTP-038",
+          "family": "http-api",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "A paged query **SHOULD** order by a unique key: the last `orderBy()` is the id or another non-null column with a unique index, as the tie-breaker (`->orderByDesc('placed_at')->orderByDesc('id')`). Without one, rows with equal sort values can come back in another order for each page, so one row shows twice and another never. A paged query is one that ends in `paginate()`, `simplePaginate()` or `cursorPaginate()`, or that uses `forPage()` or `offset()` with `limit()`. Not a violation: an order that is unique without a tie-breaker (the id or a unique order number alone), an Eloquent `cursorPaginate()` with no order at all (Laravel then orders by the primary key), a `limit()` with no second page, and offset paging as such; the rule does not ask for a cursor.",
+          "why": "rows with equal sort values can come back in another order for each page, so one row shows twice and another never",
+          "detect": {
+            "signals": [
+              "->paginate(",
+              "->simplePaginate(",
+              "->cursorPaginate(",
+              "->offset(",
+              "->forPage("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Grep `paginate(`, `simplePaginate(`, `cursorPaginate(`, `forPage(` and `offset(`, and read the `orderBy()`, `latest()` and `oldest()` calls before it: a hit is a violation only when no unique column is among them. An Eloquent `cursorPaginate()` with no order at all is not one.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "$orders = Order::query()\n    ->where('customer_id', $query->customerId)\n    ->orderByDesc('placed_on')\n    ->paginate($query->perPage);",
+            "good": "$orders = Order::query()\n    ->where('customer_id', $query->customerId)\n    ->orderByDesc('placed_on')\n    ->orderByDesc('id')\n    ->paginate($query->perPage);"
+          },
+          "sources": [
+            "MySQL 8.4: LIMIT Query Optimization https://dev.mysql.com/doc/refman/8.4/en/limit-optimization.html",
+            "PostgreSQL: LIMIT and OFFSET https://www.postgresql.org/docs/current/queries-limit.html",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier",
+            "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator",
+            "Build a Cold-Chain Telemetry Platform https://codyssey.dev/projects/build-a-cold-chain-telemetry-platform"
+          ],
+          "status": "candidate"
         },
         {
           "id": "HTTP-037",
@@ -1019,14 +1056,20 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Webhook routes **MUST** live in their own route file loaded via `loadRoutesFrom()`, behind a signature-verification middleware, CSRF-excepted in `bootstrap/app.php`, and **MUST NOT** sit behind user auth middleware.",
+          "rule": "Webhook routes **MUST** live in their own route file loaded via `loadRoutesFrom()`, behind a signature-verification middleware, CSRF-excepted in `bootstrap/app.php`, and **MUST NOT** sit behind user auth middleware. A signature that covers the request body **MUST** be checked against the raw body (`$request->getContent()`), never against a parsed and re-encoded copy: the copy can differ from the signed bytes, and then a genuine message is refused. A signature the code computes itself **MUST** be compared in constant time with `hash_equals()`. When the provider signs the time of sending with each delivery (a timestamp header, for example), the check **SHOULD** refuse a message older than a tolerance the project sets (the default of the provider's SDK counts), so a captured message cannot be sent again later. A date that says when the event happened, such as `created_at` in the body, is not such a timestamp, because a later retry carries the same value. Not a violation: a provider's SDK or a package that does these checks itself (the code still has to hand it the raw body when the signature covers the body), a public-key signature checked with a verify function instead of `hash_equals()`, a provider that signs something other than the raw body (selected fields, sorted form parameters, a timestamp and a token), for the raw-body part only (the check then signs what the provider's documentation names), and a provider that signs no time of sending, for the tolerance part only.",
+          "why": "the copy can differ from the signed bytes, and then a genuine message is refused",
           "detect": {
             "paths": [
               "bootstrap/app.php"
             ],
             "signals": [
-              "loadRoutesFrom()"
+              "loadRoutesFrom()",
+              "hash_hmac("
             ]
+          },
+          "examples": {
+            "bad": "namespace App\\Billing\\Webhooks;\n\nuse Closure;\nuse Illuminate\\Http\\Request;\nuse Symfony\\Component\\HttpFoundation\\Response;\n\nfinal readonly class VerifyPaymentSignature\n{\n    public function __construct(private string $secret) {}\n\n    public function handle(Request $request, Closure $next): Response\n    {\n        // Re-encoding changes spaces, escapes and number formats, so some genuine messages fail.\n        $body = json_encode($request->all());\n\n        // === stops at the first byte that differs. The signed timestamp is never read, so an old message passes again.\n        if (hash_hmac('sha256', $request->header('X-Timestamp').'.'.$body, $this->secret) !== $request->header('X-Signature')) {\n            return new Response(status: 401);\n        }\n\n        return $next($request);\n    }\n}",
+            "good": "namespace App\\Billing\\Webhooks;\n\nuse Closure;\nuse Illuminate\\Http\\Request;\nuse Psr\\Clock\\ClockInterface;\nuse Symfony\\Component\\HttpFoundation\\Response;\n\nfinal readonly class VerifyPaymentSignature\n{\n    public function __construct(\n        private string $secret,\n        private int $toleranceInSeconds,\n        private ClockInterface $clock,\n    ) {}\n\n    public function handle(Request $request, Closure $next): Response\n    {\n        $timestamp = (string) $request->header('X-Timestamp');\n        $computed = hash_hmac('sha256', $timestamp.'.'.$request->getContent(), $this->secret);\n\n        if (! hash_equals($computed, (string) $request->header('X-Signature'))) {\n            return new Response(status: 401);\n        }\n\n        if (abs($this->clock->now()->getTimestamp() - (int) $timestamp) > $this->toleranceInSeconds) {\n            return new Response(status: 401);\n        }\n\n        return $next($request);\n    }\n}"
           },
           "sources": [
             "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
@@ -1042,7 +1085,9 @@
             "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
             "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
             "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
-            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program"
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Stripe: Receive Stripe events in your webhook endpoint https://docs.stripe.com/webhooks",
+            "PHP manual: hash_equals https://www.php.net/manual/en/function.hash-equals.php"
           ],
           "status": "active"
         },

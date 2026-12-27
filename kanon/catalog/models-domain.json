@@ -800,7 +800,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Events **MUST** carry ids and scalars (or value objects), never Eloquent models. The listener loads the entity by id. An event another module listens to **MUST** carry only ids, scalars and PHP's own types; it **MUST NOT** carry a value object or any other class of the module that dispatches it.",
+          "rule": "Events **MUST** carry ids and scalars (or value objects), never Eloquent models. A listener that needs more than the event carries loads the entity by id; one that needs nothing more loads nothing, and that is not a violation. One exception: an event that stays inside one module may carry a small read-only snapshot object with the values its listener needs (a `final readonly` class that holds no model), and that listener does not have to load the entity. An event another module listens to **MUST** carry only ids, scalars and PHP's own types; it **MUST NOT** carry a value object or any other class of the module that dispatches it.",
           "applies_to": [
             "events"
           ],
@@ -838,7 +838,7 @@
           ],
           "examples": {
             "bad": "namespace App\\Billing\\PayInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class InvoicePaid\n{\n    public function __construct(public Invoice $invoice) {}\n}",
-            "good": "namespace App\\Billing\\PayInvoice;\n\nfinal readonly class InvoicePaid\n{\n    public function __construct(public int $invoiceId) {}\n}"
+            "good": "namespace App\\Billing\\PayInvoice;\n\nfinal readonly class InvoicePaid\n{\n    public function __construct(public int $invoiceId) {}\n}\n\n// Dispatched and handled inside Billing only, so it may carry a snapshot. The listener that prints the refund slip loads nothing.\nfinal readonly class InvoiceRefunded\n{\n    public function __construct(\n        public int $invoiceId,\n        public RefundSlip $slip,\n    ) {}\n}\n\nfinal readonly class RefundSlip\n{\n    public function __construct(\n        public string $invoiceNumber,\n        public int $refundedAmountInCents,\n    ) {}\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",

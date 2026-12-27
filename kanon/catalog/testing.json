@@ -104,19 +104,59 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Tests touching the database **MUST** use `RefreshDatabase`.",
+          "rule": "Tests touching the database **MUST** use `RefreshDatabase`. It runs each test in one transaction, and a second connection never sees rows that are not committed. So there is one exception: a test that needs a second real connection or process (two requests that race for one row, a lock held by another session, a browser test) may use `DatabaseTruncation` or `DatabaseMigrations` instead, on a file or server database. In-memory SQLite does not count, because a second connection cannot see it. A test that one connection can run stays with `RefreshDatabase`.",
+          "why": "It runs each test in one transaction, and a second connection never sees rows that are not committed",
           "detect": {
             "signals": [
-              "RefreshDatabase"
+              "RefreshDatabase",
+              "DatabaseTruncation",
+              "DatabaseMigrations"
             ]
+          },
+          "examples": {
+            "bad": "namespace Tests\\Tickets\\ReserveSeat;\n\nuse App\\Tickets\\Seat\\Seat;\nuse Illuminate\\Foundation\\Testing\\DatabaseTruncation;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\n// One request on one connection: nothing here needs committed rows.\nfinal class ReserveSeatTest extends TestCase\n{\n    use DatabaseTruncation;\n\n    #[Test]\n    public function it_reserves_a_free_seat(): void\n    {\n        $seat = Seat::factory()->free()->create();\n\n        $this->postJson(\"/api/seats/{$seat->id}/reservations\")->assertCreated();\n    }\n}",
+            "good": "namespace Tests\\Tickets\\ReserveSeat;\n\nuse App\\Tickets\\Reservation\\Reservation;\nuse App\\Tickets\\Seat\\Seat;\nuse Illuminate\\Foundation\\Testing\\DatabaseMigrations;\nuse Illuminate\\Foundation\\Testing\\RefreshDatabase;\nuse Illuminate\\Process\\Pool;\nuse Illuminate\\Support\\Facades\\Process;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class ReserveSeatTest extends TestCase\n{\n    use RefreshDatabase;\n\n    #[Test]\n    public function it_reserves_a_free_seat(): void\n    {\n        $seat = Seat::factory()->free()->create();\n\n        $this->postJson(\"/api/seats/{$seat->id}/reservations\")->assertCreated();\n    }\n}\n\n// Two processes race for one seat, on the MySQL test database. Both have to see the committed seat.\n// DatabaseMigrations also cleans up afterwards; DatabaseTruncation leaves the rows of its last test for the next class.\nfinal class ReserveSeatRaceTest extends TestCase\n{\n    use DatabaseMigrations;\n\n    #[Test]\n    public function it_sells_the_last_seat_once(): void\n    {\n        $seat = Seat::factory()->free()->create();\n\n        Process::concurrently(function (Pool $pool) use ($seat): void {\n            $pool->command(\"php artisan seats:reserve {$seat->id}\");\n            $pool->command(\"php artisan seats:reserve {$seat->id}\");\n        });\n\n        $this->assertSame(1, Reservation::query()->where('seat_id', $seat->id)->count());\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/testing-pyramid",
             "Build a Lunch Order Book https://codyssey.dev/projects/build-a-lunch-order-book",
             "Build a Diary and Job Sheet for a One-Van Electrician https://codyssey.dev/projects/build-a-diary-and-job-sheet-for-a-one-van-electrician",
-            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet"
+            "Build a Weekly Dinner-Box Order Sheet https://codyssey.dev/projects/build-a-weekly-dinner-box-order-sheet",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
           ],
           "status": "active"
+        },
+        {
+          "id": "TEST-019",
+          "family": "testing",
+          "scope": "laravel",
+          "keyword": "SHOULD",
+          "rule": "The test run **SHOULD** name a database of its own: `phpunit.xml`, `phpunit.xml.dist` or `.env.testing` sets `DB_DATABASE` (or `DB_URL`) to a database that no other environment uses, or `DB_CONNECTION` to a connection of `config/database.php` that has such a database of its own. `DB_DATABASE` does not count while `.env` sets `DB_URL` and the test run does not empty or replace it. The `sqlite` connection with `:memory:`, which a new Laravel project has, counts. `RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
+          "why": "`RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`",
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "Look for `DB_DATABASE` or `DB_URL` in `phpunit.xml`, `phpunit.xml.dist` and `.env.testing`. A `DB_CONNECTION` whose entry in `config/database.php` has a database of its own passes. Otherwise a violation is a project with migrations where none of the three files sets one, or where the value is the database `.env.example` names.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<!-- phpunit.xml: no DB_ line, and there is no .env.testing, so the tests connect to the database in .env -->\n<php>\n    <env name=\"APP_ENV\" value=\"testing\"/>\n    <env name=\"CACHE_STORE\" value=\"array\"/>\n</php>",
+            "good": "<!-- phpunit.xml -->\n<php>\n    <env name=\"APP_ENV\" value=\"testing\"/>\n    <env name=\"DB_CONNECTION\" value=\"mysql\"/>\n    <env name=\"DB_DATABASE\" value=\"testing\"/>\n</php>"
+          },
+          "sources": [
+            "Laravel: phpunit.xml of a new project https://github.com/laravel/laravel/blob/13.x/phpunit.xml",
+            "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator",
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+          ],
+          "lane_note": "Symfony counterpart: SYM-124 (test database of its own).",
+          "status": "candidate"
         },
         {
           "id": "TEST-005",

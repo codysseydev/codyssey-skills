@@ -31,6 +31,11 @@ not re-derive those families' per-line findings.
   - Write slice: `{Action}Command`, `{Action}CommandHandler`, `{Action}Controller`,
     `{Action}Request`, `{Action}Resource` (when a body is returned), a named route,
     tests, and a past-tense domain event when state changes.
+  - Write slice with no HTTP route (its command is dispatched by a job, a listener or
+    a console command, for example): `{Action}Command`, `{Action}CommandHandler`,
+    tests, the command's entry in the module's `Bus::map([...])` (ARCH-009), and a
+    past-tense domain event when state changes. It has no controller, request,
+    resource or named route; that they are missing is not a violation.
   - Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`,
     `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria
     listing **MAY** omit the query object.

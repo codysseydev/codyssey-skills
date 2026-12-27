@@ -86,8 +86,8 @@ Five folders, five different jobs:
 - `vue-kanon`: the Vue 3 rules, with or without Nuxt, layer 3 above `core-kanon` and
   `typescript-kanon`. It can be loaded alone with `/vue-kanon`. Its rule files (`vue-components.md`,
   `vue-reactivity.md`, `vue-state.md`, `vue-routing.md`, `vue-security.md`, `vue-testing.md`,
-  `vue-tooling.md`, `vue-access.md`) are generated from the catalog and hold scope and headings
-  only. #388, #389, #390, #391, #392, #393 and #394 add the entries to the catalog, and #386
+  `vue-tooling.md`, `vue-ui.md`, `vue-access.md`) are generated from the catalog and hold scope and headings
+  only. #384, #388, #389, #390, #391, #392, #393 and #394 add the entries to the catalog, and #386
   added the `vue-access` entries as `candidate`; a rule shows in its file once its entry is
   `active`. `kanon-pr-audit` does not know Vue yet (#399).
 - `nuxt-kanon`: the Nuxt 4 overlay, layer 4 above `vue-kanon`, whose rules it reads. Install it next to
