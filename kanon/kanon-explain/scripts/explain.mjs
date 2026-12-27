@@ -5,7 +5,7 @@
 //
 // Plain node, no packages, no network. Exit 0 ok, 1 unexpected error or own output failing its schema, 2 bad input.
 // Needs kanon-pr-audit installed next to this skill: it validates the findings file with that skill's schema.
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { locationSpan, nameSpan, proseText, unusualName, validate, validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
@@ -237,5 +237,5 @@ export function main(argv) {
   }
 }
 
-const isMain = import.meta.main ?? (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href);
+const isMain = import.meta.main ?? (existsSync(process.argv[1] ?? '') && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href);
 if (isMain) process.exitCode = main(process.argv.slice(2));

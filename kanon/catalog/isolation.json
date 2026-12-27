@@ -210,7 +210,7 @@
           ],
           "examples": {
             "bad": "namespace Billing\\Invoices;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\BelongsTo;\nuse Orders\\Order\\Order; // another module's model\n\nfinal class Invoice extends Model\n{\n    public function order(): BelongsTo\n    {\n        return $this->belongsTo(Order::class);\n    }\n}",
-            "good": "namespace Billing\\Invoices;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Invoice extends Model\n{\n    // order_id is a plain ULID column; no relationship to the Orders module\n    protected $fillable = ['order_id', 'total_in_cents'];\n}"
+            "good": "namespace Billing\\Invoices;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Invoice extends Model\n{\n    // order_id is a plain ULID column; no relationship to the Orders module\n    protected $table = 'billing_invoices';\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
