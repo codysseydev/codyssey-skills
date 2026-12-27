@@ -97,7 +97,7 @@ What a Nuxt app needs where a lower layer reads differently. Each row is a `cand
 | b | the `vue-kanon` rules that will name `import { ref } from 'vue'` (none is written yet) | a file imports what it uses from `vue` | framework APIs are auto-imported (owner decision 2026-12-18) | the Overrides table in `SKILL.md`, #395 | candidate |
 | c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. With the pins only in an isolated package it exits 1. Recommended for #398, not decided by the owner: pin `vue-tsc` and `typescript` 6.0.3 exactly in the `package.json` of the Nuxt app, and use `tsc` 7 only in `.ts`-only packages. | #398 | candidate |
 
-Sources, read on 2026-12-27 and not checked on a generated project:
+Sources, read on 2026-12-27:
 
 - Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27. A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and the other two need it in `sharedTsConfig` and `nodeTsConfig`.
 - Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`, and runs of `nuxt typecheck` in a Nuxt 4.7.1 app on 2026-12-27.
