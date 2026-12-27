@@ -219,6 +219,29 @@ test('bad input exits 2 and names the problem', () => {
   bad(run(repo, files, { core: file }, []), /exactly one of/);
 });
 
+test('two commits without a common one exit 2, say what helps and write nothing: an orphan branch and a shallow clone', () => {
+  const repo = repoWith({ 'package.json': JSON.stringify({ name: 'api', scripts: { start: 'node src/main.ts' } }), 'src/a.ts': '// @generated\n' });
+  git(repo.dir, ['checkout', '-q', '--orphan', 'alone']);
+  commit(repo.dir, { 'src/a.ts': '// @generated\nexport const alone = 1;\n' });
+  git(repo.dir, ['checkout', '-q', '-b', 'work', 'main']);
+  commit(repo.dir, { 'src/a.ts': '// @generated\nexport const work = 1;\n' });
+  git(repo.dir, ['checkout', '-q', 'main']);
+  for (const text of ['one', 'two']) commit(repo.dir, { 'other.txt': text });
+  const shallow = path.join(scratch, `shallow-${counter++}`);
+  git(scratch, ['clone', '-q', '--depth', '1', '--no-single-branch', `file://${repo.dir}`, shallow]);
+  const plan = path.join(scratch, `plan-${counter++}.json`);
+  writeFileSync(plan, JSON.stringify({ families: { core: ['src/a.ts'] } }));
+  for (const [dir, base, head] of [[repo.dir, 'main', 'alone'], [shallow, 'origin/main', 'origin/work']]) {
+    for (const [script, extra] of [['changes', () => []], ['node-packages', (out) => ['--out', out]], ['shown-lines', (out) => ['--plan', plan, '--out', out]]]) {
+      const out = path.join(scratch, `out-${counter++}`);
+      const done = spawnSync('node', [path.join(here, `${script}.mjs`), '--repo', dir, '--base', base, '--head', head, ...extra(out)], { encoding: 'utf8' });
+      assert.equal(done.status, 2, `${script}: ${done.stderr}`);
+      assert.match(done.stderr, /have no common commit.*git fetch --unshallow/, script);
+      assert.deepEqual([done.stdout, existsSync(out)], ['', false], script);
+    }
+  }
+});
+
 test('a big change is counted in seconds', () => {
   const repo = repoWith({ 'src/a.ts': 'x\n' });
   commit(repo.dir, { 'src/a.ts': body('line', 20_000) });

@@ -163,12 +163,19 @@ export function readerOf(repo, head) {
   };
 }
 
-// The commit a change starts from.
-export const startOf = (repo, base, head) => (head === null ? base : git(repo, ['merge-base', base, head]).stdout.toString('utf8').trim());
+// The commit a change starts from. An empty answer would name the index in `<commit>:<file>`, so it stops the script.
+export function startOf(repo, base, head) {
+  if (head === null) return base;
+  const found = git(repo, ['merge-base', base, head]);
+  const commit = found.stdout.toString('utf8').trim();
+  if (found.status !== 0 || commit === '') throw new InputError(`${base} and ${head} have no common commit, so there is no change to audit: in a shallow clone, fetch the full history with \`git fetch --unshallow\`; otherwise check the base`);
+  return commit;
+}
 
 // The files a change touches, from `base` to the commit `head`, or to the working tree when `head` is null. `changed` are
 // the ones to read: `links`, `submodules` and `notText`, the names that are not UTF-8, are left out of it.
 export function changesOf(repo, base, head) {
+  const from = startOf(repo, base, head);
   const added = sortNames(head === null ? gitOutput(repo, ['ls-files', '-z', '--others', '--exclude-standard']) : Buffer.alloc(0));
   const untracked = new Set(added.files);
   const range = head === null ? base : `${base}...${head}`;
@@ -183,7 +190,6 @@ export function changesOf(repo, base, head) {
   // Links are left out here and of the files node-packages.mjs reads, so `read` never sees one.
   const changed = listed.filter((file) => !isLink(file) && !submodules.includes(file));
   const read = readerOf(repo, head);
-  const from = startOf(repo, base, head);
   const readBase = (file) => textAt(repo, from, file);
   return { listed, untracked, changed, submodules, notText, isLink, read, readBase };
 }
