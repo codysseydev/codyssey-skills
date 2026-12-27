@@ -27,9 +27,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a `$casts` property declared on an Eloquent model.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Payment;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Payment extends Model\n{\n    protected $casts = ['paid_at' => 'immutable_datetime'];\n}",
+            "good": "namespace App\\Billing\\Payment;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Payment extends Model\n{\n    /**\n     * @return array<string, string>\n     */\n    protected function casts(): array\n    {\n        return ['paid_at' => 'immutable_datetime'];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests"
           ],
@@ -55,9 +59,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a `$fillable` or `$guarded` property declared on an Eloquent model.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Members\\Member;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Member extends Model\n{\n    protected $fillable = ['name', 'email'];\n}\n\nfinal class MemberNote extends Model\n{\n    protected $guarded = [];\n}",
+            "good": "namespace App\\Members\\Member;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Member extends Model\n{\n    protected $table = 'members';\n}\n\n// Model::unguard() runs once in a service provider; the Form Request validates the input."
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -493,9 +501,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a trait declared in application code.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Pricing;\n\ntrait CalculatesVat\n{\n    public function vatCents(int $netCents): int\n    {\n        return intdiv($netCents * 20, 100);\n    }\n}",
+            "good": "namespace App\\Billing\\Pricing;\n\nfinal readonly class VatCalculator\n{\n    public function vatCents(int $netCents): int\n    {\n        return intdiv($netCents * 20, 100);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/dont-put-business-rules-in-traits",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
@@ -637,9 +649,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a non-backed enum, a case name that is not UPPER_CASE, or an enum class name ending in `Enum`.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Subscription;\n\nenum SubscriptionStatusEnum\n{\n    case Active;\n    case Cancelled;\n}",
+            "good": "namespace App\\Billing\\Subscription;\n\nenum SubscriptionStatus: string\n{\n    case ACTIVE = 'active';\n    case CANCELLED = 'cancelled';\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
@@ -809,9 +825,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report an event constructor parameter typed as an Eloquent model.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\PayInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class InvoicePaid\n{\n    public function __construct(public Invoice $invoice) {}\n}",
+            "good": "namespace App\\Billing\\PayInvoice;\n\nfinal readonly class InvoicePaid\n{\n    public function __construct(public int $invoiceId) {}\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -847,9 +867,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Custom rule: report a method other than the constructor on an event class.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Bookings\\CancelBooking;\n\nfinal readonly class BookingCancelled\n{\n    public function __construct(public int $bookingId, public int $refundCents) {}\n\n    public function isRefunded(): bool\n    {\n        return $this->refundCents > 0;\n    }\n}",
+            "good": "namespace App\\Bookings\\CancelBooking;\n\nfinal readonly class BookingCancelled\n{\n    public function __construct(public int $bookingId, public int $refundCents) {}\n}\n\n// The listener decides whether there is anything to refund."
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-events",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/event-bus",
