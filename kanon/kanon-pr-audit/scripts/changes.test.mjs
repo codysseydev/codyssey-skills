@@ -139,8 +139,48 @@ for (const [stack, ext, dir] of [['PHP', 'php', 'app'], ['Next.js', 'ts', 'src/l
 }
 
 test('the places where a marker does not count, at the root of the repository only', () => {
-  for (const file of ['.github/workflows/ci.yml', 'routes/web.php', 'routes/api/v1.php', 'config/app.php', 'config/packages/security.yaml', 'next.config.ts', 'next.config.mjs']) assert.equal(alwaysAudited(file), true, file);
-  for (const file of ['app/config/a.php', 'src/routes/a.ts', 'src/routes.ts', 'configs/a.php', 'x/.github/workflows/ci.yml', '.github/dependabot.yml', 'web/next.config.ts', 'next.config.d/a.ts', 'next-config.ts', 'xroutes/a.php']) assert.equal(alwaysAudited(file), false, file);
+  const places = [
+    '.github/workflows/ci.yml', 'routes/web.php', 'routes/api/v1.php', 'config/app.php', 'config/packages/security.yaml', 'bootstrap/app.php', 'bootstrap/cache/x.php',
+    'next.config.ts', 'next.config.mjs', 'middleware.ts', 'src/middleware.js', 'proxy.ts', 'src/proxy.mts', 'wrangler.jsonc', 'wrangler.json', 'wrangler.toml',
+  ];
+  const others = [
+    'app/config/a.php', 'src/routes/a.ts', 'src/routes.ts', 'configs/a.php', 'x/.github/workflows/ci.yml', '.github/dependabot.yml', 'web/next.config.ts', 'next.config.d/a.ts', 'next-config.ts', 'xroutes/a.php',
+    'app/bootstrap/a.php', 'bootstrap.php', 'app/middleware.ts', 'web/src/middleware.ts', 'src/lib/proxy.ts', 'src/middleware/a.ts', 'src/middleware.d/a.ts', 'src/my-proxy.ts', 'middlewares.ts', 'src/next.config.ts', 'src/wrangler.jsonc', 'wrangler.jsonc.bak', 'wrangler.yml', 'wrangler-jsonc',
+  ];
+  for (const file of places) assert.equal(alwaysAudited(file, '// @generated\n'), true, file);
+  for (const file of others) assert.equal(alwaysAudited(file, '// @generated\n'), false, file);
+});
+
+const REFERENCE = MARKED['Symfony, config/reference.php (PhpConfigReferenceDumpPass.php)'];
+
+test('config/reference.php: only that path, and only with the comment of Symfony first', () => {
+  assert.equal(alwaysAudited('config/reference.php', REFERENCE), false);
+  assert.equal(alwaysAudited('config/reference.php', REFERENCE.replaceAll('\n', '\r\n')), false, 'CRLF');
+  for (const file of ['config/services.php', 'config/packages/reference.php', 'config/reference.php.php', 'config/reference_php', 'routes/reference.php']) assert.equal(alwaysAudited(file, REFERENCE), true, file);
+  const other = {
+    'another marker': '<?php\n// @generated\n',
+    'the comment after another one': REFERENCE.replace('// This', '// Reviewed by hand.\n// This'),
+    'the comment after code': REFERENCE.replace('// This', 'require "x.php";\n// This'),
+    'text before the opening tag': `x${REFERENCE}`,
+    'half of the comment': REFERENCE.replace(' Bundles SHOULD NOT rely on its content.', ''),
+    'more on the line': REFERENCE.replace('its content.', 'its content. Edited by hand.'),
+    'no comment': '<?php\nreturn [];\n',
+  };
+  for (const [name, text] of Object.entries(other)) assert.equal(alwaysAudited('config/reference.php', text), true, name);
+});
+
+test('config/reference.php in a change: skipped when it had the comment of Symfony before and after, audited otherwise', () => {
+  const later = REFERENCE.replace('// This', '// Reviewed by hand.\n// This');
+  const run = (before, after) => {
+    const repo = repoWith({ 'config/reference.php': before });
+    commit(repo.dir, { 'config/reference.php': `${after}// more\n` });
+    return generatedIn(repo).split('\n')[0];
+  };
+  const ignored = 'Marked as generated, in a place where the comment does not count, so not left out for it: `config/reference.php`';
+  assert.equal(run(REFERENCE, REFERENCE), 'Generated, skipped: `config/reference.php`');
+  assert.equal(run(marker.php, REFERENCE), ignored);
+  assert.equal(run(REFERENCE, later), ignored);
+  assert.match(run('<?php\n', REFERENCE), /^Marked as generated in this change, so not left out for it: /);
 });
 
 test('a marker that a file had before the change does not count in such a place', () => {

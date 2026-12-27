@@ -4,7 +4,7 @@
 //   node changes.mjs --repo <root> --base <sha> (--head <sha> | --worktree)
 //
 // The audit of every stack leaves out a generated file only when it had its marker where the diff starts, so that a
-// change cannot take its own file out of the audit, and never in the places of ALWAYS_AUDITED. node-packages.mjs applies this itself. For the other stacks this
+// change cannot take its own file out of the audit, and not in the places of ALWAYS_AUDITED. node-packages.mjs applies this itself. For the other stacks this
 // script prints which changed files to leave out, git pathspecs that do it, and the --note arguments for findings.mjs.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { isUtf8 } from 'node:buffer';
@@ -53,15 +53,32 @@ export function isGenerated(text) {
 
 // The places, from the root of the repository, where a marker takes no file out of either audit. Nothing verifies a marker,
 // and what stands here is often written by hand and decides who gets in, what runs and with which secrets.
-export const ALWAYS_AUDITED = [/^\.github\/workflows\//, /^routes\//, /^config\//, /^next\.config\.[^/]+$/];
-export const alwaysAudited = (file) => ALWAYS_AUDITED.some((place) => place.test(file));
+export const ALWAYS_AUDITED = [
+  /^\.github\/workflows\//,
+  /^routes\//,
+  /^config\//,
+  /^bootstrap\//, // Laravel sets up its middleware there
+  /^next\.config\.[^/]+$/,
+  /^(?:src\/)?(?:middleware|proxy)\.[^/]+$/, // Next.js
+  /^wrangler\.(?:jsonc?|toml)$/, // Wrangler reads each of the three
+];
+// The one exception: Symfony writes this long file itself, whenever the configuration of a bundle changes. It has to
+// start with the comment of Symfony (PhpConfigReferenceDumpPass.php).
+const SYMFONY_REFERENCE = /^<\?php\s+\/\/ This file is auto-generated and is for apps only\. Bundles SHOULD NOT rely on its content\.\r?\n/;
+
+export function alwaysAudited(file, text) {
+  if (file === 'config/reference.php' && SYMFONY_REFERENCE.test(text)) return false;
+  return ALWAYS_AUDITED.some((place) => place.test(file));
+}
 
 // 'before': the file had its marker where the diff starts. 'now': this change brought it. 'ignored': the file had it, in
 // a place where it does not count. null: no marker. Only a file marked 'before' is left out.
 export function markedSince(file, read, readBase) {
-  if (!isGenerated(read(file))) return null;
-  if (!isGenerated(readBase(file))) return 'now';
-  return alwaysAudited(file) ? 'ignored' : 'before';
+  const text = read(file);
+  if (!isGenerated(text)) return null;
+  const before = readBase(file);
+  if (!isGenerated(before)) return 'now';
+  return alwaysAudited(file, text) || alwaysAudited(file, before) ? 'ignored' : 'before';
 }
 
 // `kept` says what became of the marked files that are not skipped.

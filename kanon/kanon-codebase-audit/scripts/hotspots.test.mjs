@@ -1802,6 +1802,21 @@ test('a marker takes no file out of the plan in a place that is always audited, 
     + Object.keys(kept).map((file) => `\`${file}\` (${{ deep: 'deep read', none: 'no read' }[entry(coverage, file).decision]})`).join(', ') + '.');
 });
 
+test('config/reference.php is skipped and named with the comment of Symfony first, and stays in the plan otherwise', () => {
+  const symfony = '// This file is auto-generated and is for apps only. Bundles SHOULD NOT rely on its content.\n';
+  const planned = (text) => {
+    const dir = initRepo();
+    commit(dir, { 'src/A.php': php('$x = 1;'), 'config/reference.php': text }, '2025-01-01T12:00:00Z');
+    const { coverage, out } = plan(dir, [], { framework: 'symfony' });
+    return [coverage.generated.map((f) => f.path), coverage.marked_not_skipped, entry(coverage, 'config/reference.php') !== undefined, /^- `config\/reference\.php` \(1 commit\)$/m.test(generatedSection(reportOf(out)))];
+  };
+  const file = 'config/reference.php';
+  assert.deepEqual(planned(`<?php\n\n${symfony}\nfinal class App {}\n`), [[file], [], false, true]);
+  assert.deepEqual(planned(`<?php\n\n// By hand.\n${symfony}\nfinal class App {}\n`), [[], [file], true, false]);
+  assert.deepEqual(planned('<?php\n\n// @generated\nfinal class App {}\n'), [[], [file], true, false]);
+  assert.deepEqual(planned(`<?php\n\nfinal class App {}\n${symfony}`), [[], [], true, false]);
+});
+
 test('the line about such files does not say that an auditor read a file that none read', () => {
   const dir = initRepo();
   const busy = Array.from({ length: 11 }, (_, i) => `app/M${i}/File.php`);
@@ -1812,9 +1827,9 @@ test('the line about such files does not say that an auditor read a file that no
 });
 
 test('a generated next.config stays in the plan and gives the stack facts, one below the root is skipped, and an edited skipped file is dirty', () => {
-  const next = nextRepo({ 'next.config.ts': '// @generated\nexport default { reactCompiler: true };\n', 'src/next.config.ts': '// @generated\n' });
+  const next = nextRepo({ 'next.config.ts': '// @generated\nexport default { reactCompiler: true };\n', 'src/next.config.ts': '// @generated\n', 'src/proxy.ts': '// @generated\n', 'wrangler.jsonc': '// @generated\n{}\n' });
   const { coverage } = nextPlan(next);
-  assert.deepEqual(coverage.marked_not_skipped, ['next.config.ts']);
+  assert.deepEqual(coverage.marked_not_skipped, ['next.config.ts', 'src/proxy.ts', 'wrangler.jsonc']);
   assert.equal(entry(coverage, 'next.config.ts').decision, 'deep');
   assert.deepEqual(coverage.generated.map((f) => f.path), ['src/next.config.ts']);
   assert.deepEqual([coverage.nextjs.stack.config, coverage.nextjs.stack.react_compiler], ['next.config.ts', true]);
@@ -1896,7 +1911,7 @@ test('a kanon-pr-audit too old to have changes.mjs exits 1 and says so', () => {
   assert.match(result.stderr, /too old: it has no scripts\/changes\.mjs/);
 
   const current = readFileSync(path.join(path.dirname(findingsScript), 'changes.mjs'), 'utf8');
-  writeFileSync(path.join(home, 'kanon-pr-audit', 'scripts', 'changes.mjs'), current.replace('export const alwaysAudited', 'const alwaysAudited'));
+  writeFileSync(path.join(home, 'kanon-pr-audit', 'scripts', 'changes.mjs'), current.replace('export function alwaysAudited', 'function alwaysAudited'));
   const before = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
   assert.equal(before.status, 1);
   assert.match(before.stderr, /too old: its scripts\/changes\.mjs has no alwaysAudited/);

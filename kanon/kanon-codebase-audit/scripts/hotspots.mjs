@@ -482,8 +482,9 @@ export function plan(args) {
   const { rules, unmatchable, noDetect, dead, fallbacks } = compiled;
   // Findings in a generated file cannot be fixed by hand. There is no earlier version to check the marker against, as the
   // PR audit does, so the report names every file that was skipped for it, and in some places the marker does not count.
-  const marked = scoped.filter((f) => isGenerated(blobs.get(f.sha).toString('utf8')));
-  const generated = marked.filter((f) => !alwaysAudited(f.path));
+  const textOf = (f) => blobs.get(f.sha).toString('utf8');
+  const marked = scoped.filter((f) => isGenerated(textOf(f)));
+  const generated = marked.filter((f) => !alwaysAudited(f.path, textOf(f)));
   const tree = scoped.filter((f) => !generated.includes(f));
   const { counts, newest } = churn(repo, since, new Set(scoped.map((f) => f.path)));
   const cut = Math.min(tree.length, Math.max(MIN_HOTSPOTS, Math.ceil((args.topPercent / 100) * tree.length)));
@@ -514,7 +515,7 @@ export function plan(args) {
     deep_count: files.filter((f) => f.decision === 'deep').length,
     in_scope_count: tree.length,
     generated: generated.map((f) => ({ path: f.path, commits: counts.get(f.path) ?? 0 })),
-    marked_not_skipped: marked.filter((f) => alwaysAudited(f.path)).map((f) => f.path),
+    marked_not_skipped: marked.filter((f) => !generated.includes(f)).map((f) => f.path),
     shallow,
     dirty,
     ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections, app_router: appRouter } } : {}),
