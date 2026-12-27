@@ -128,9 +128,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a controller action parameter typed as an Eloquent model, which is route-model binding.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ShowInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ShowInvoiceController\n{\n    public function __invoke(Invoice $invoice): InvoiceResource\n    {\n        return new InvoiceResource($invoice);\n    }\n}",
+            "good": "namespace App\\Billing\\ShowInvoice;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\n\nfinal readonly class ShowInvoiceController\n{\n    public function __construct(private Dispatcher $dispatcher) {}\n\n    public function __invoke(int $invoiceId): InvoiceResource\n    {\n        return new InvoiceResource($this->dispatcher->dispatch(new ShowInvoiceQuery($invoiceId)));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-ownership-checks",
@@ -744,9 +748,13 @@
             {
               "tool": "PHPStan",
               "coverage": "Flags a controller action whose return type is array.",
-              "status": "draft"
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\ShowInvoiceTotals;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\n\nfinal readonly class ShowInvoiceTotalsController\n{\n    public function __construct(private Dispatcher $dispatcher) {}\n\n    /**\n     * @return array<string, int>\n     */\n    public function __invoke(int $invoiceId): array\n    {\n        $totals = $this->dispatcher->dispatch(new ShowInvoiceTotalsQuery($invoiceId));\n\n        return ['net' => $totals->netCents, 'gross' => $totals->grossCents];\n    }\n}",
+            "good": "namespace App\\Billing\\ShowInvoiceTotals;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\n\nfinal readonly class ShowInvoiceTotalsController\n{\n    public function __construct(private Dispatcher $dispatcher) {}\n\n    public function __invoke(int $invoiceId): InvoiceTotalsResource\n    {\n        return new InvoiceTotalsResource($this->dispatcher->dispatch(new ShowInvoiceTotalsQuery($invoiceId)));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api"
           ],

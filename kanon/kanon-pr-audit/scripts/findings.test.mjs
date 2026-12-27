@@ -1721,3 +1721,18 @@ test('the line reader reads the commit that was asked for: no replacement object
     for (const dir of [repo, other]) rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the line reader fetches a cited file that a partial clone does not have', () => {
+  const repo = makeRepo({ 'a.ts': 'old\n' });
+  const head = gitIn(repo, ['rev-parse', 'HEAD']);
+  writeFileSync(path.join(repo, 'a.ts'), 'new\n');
+  gitIn(repo, ['commit', '-q', '-a', '-m', 'later']);
+  for (const key of ['uploadpack.allowFilter', 'uploadpack.allowAnySHA1InWant']) gitIn(repo, ['config', key, 'true']);
+  const home = mkdtempSync(path.join(tmpdir(), 'kanon-partial-'));
+  try {
+    gitIn(home, ['clone', '-q', '--filter=blob:none', `file://${repo}`, 'clone']);
+    assert.deepEqual(makeLineReader({ repo: path.join(home, 'clone'), head })('a.ts'), { lines: ['old'] });
+  } finally {
+    for (const dir of [repo, home]) rmSync(dir, { recursive: true, force: true });
+  }
+});
