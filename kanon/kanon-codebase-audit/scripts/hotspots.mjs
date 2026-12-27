@@ -365,7 +365,7 @@ export function detectNextjs(all, blobs) {
   });
 
   const config = all.filter((f) => NEXTJS_CONFIG.test(f.path)).sort((a, b) => (a.path < b.path ? -1 : 1))[0];
-  const source = config === undefined ? '' : text(config).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const source = config === undefined ? '' : text(config).replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1|\/\*[\s\S]*?\*\/|\/\/.*$/gm, (m, quote) => (quote === undefined ? '' : m));
   const stack = {
     config: config?.path ?? null,
     cache_components: /\bcacheComponents\s*:\s*true\b/.test(source),

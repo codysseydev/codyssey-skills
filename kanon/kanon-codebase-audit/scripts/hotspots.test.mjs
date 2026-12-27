@@ -1004,6 +1004,10 @@ test('nextjs: stack facts come from next.config.* at HEAD and decide the "Not ap
     [{ 'next.config.ts': 'export default { reactCompiler: { compilationMode: "annotation" } };\n' }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
     [{ 'next.config.ts': "export default { reactCompiler: { compilationMode: 'infer' } };\n" }, { cache_components: false, react_compiler: true }, []],
     [{ 'next.config.ts': "export default { reactCompiler: true }; // compilationMode: 'annotation' was tried\n" }, { cache_components: false, react_compiler: true }, []],
+    [{ 'next.config.ts': "export default { images: { remotePatterns: [{ hostname: 'x.test', pathname: '/**' }] }, cacheComponents: true, reactCompiler: true, /* later comment */ };\n" }, { cache_components: true, react_compiler: true }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'STRUCT-029']],
+    [{ 'next.config.ts': "export default { cacheComponents: true, reactCompiler: true, assetPrefix: 'https://x.test' };\n" }, { cache_components: true, react_compiler: true }, ['DATA-001', 'DATA-003', 'DATA-005', 'DATA-006', 'DATA-007', 'DATA-065', 'STRUCT-029']],
+    [{ 'next.config.ts': "// don't forget the compiler\nexport default { reactCompiler: { compilationMode: 'annotation' } };\n" }, { cache_components: false, react_compiler: false }, ['DATA-067', 'DATA-072', 'DATA-073', 'DATA-074']],
+    [{ 'next.config.ts': "/* it's on */ export default { cacheComponents: false, reactCompiler: true };\n" }, { cache_components: false, react_compiler: true }, []],
   ];
   for (const [overrides, facts, ids] of cases) {
     const { coverage } = nextPlan(nextRepo(overrides));
