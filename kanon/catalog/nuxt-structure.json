@@ -1,0 +1,46 @@
+{
+  "family": "nuxt-structure",
+  "title": "Nuxt structure",
+  "paths": [
+    "app/**",
+    "shared/**",
+    "nuxt.config.ts"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Structure of a Nuxt app: the project layout, `nuxt.config.ts`, modules, layers, plugins, route middleware and the auto-import rules.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
+  ],
+  "sections": [
+    {
+      "heading": "Layout",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Config and modules",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Plugins and middleware",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Auto-imports",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Layers",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}
