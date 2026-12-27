@@ -866,7 +866,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: report a method other than the constructor on an event class.",
+              "coverage": "Custom rule: report a method other than the constructor on an event class. `broadcastOn()` is allowed on an event that implements `ShouldBroadcast`, which requires it.",
               "status": "verified"
             }
           ],

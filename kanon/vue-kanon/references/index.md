@@ -4,13 +4,13 @@ The rule files of `vue-kanon`, the id scheme, the format every rule entry follow
 
 ## Source
 
-The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the seven rule files below from it, so they are never edited by hand. This index is not generated.
+The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the rule files below from it, so they are never edited by hand. This index is not generated.
 
-The rule issues (#388 to #394) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the seven catalog files are proposed, not yet confirmed by the owner.
+The rule issues (#384, #388 to #394 and #386) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the catalog files are proposed, not yet confirmed by the owner.
 
 ## Layers
 
-`vue-kanon` is layer 3. It sits above `core-kanon` (layer 1) and `typescript-kanon` (layer 2) and below `nuxt-kanon` (planned, #381).
+`vue-kanon` is layer 3. It sits above `core-kanon` (layer 1) and `typescript-kanon` (layer 2) and below `nuxt-kanon`.
 
 A rule of a lower layer is cited by its id and never restated here. Where a lower rule needs a Vue form, the entry that cites it adds one line saying what the rule means in Vue code, as `SYM-001` does in `symfony-kanon`.
 
@@ -25,8 +25,12 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-security.md` | `vue-security` | `VSEC` | `v-html`, URL and attribute binding, untrusted content |
 | `vue-testing.md` | `vue-testing` | `VTEST` | Vitest, Vue Test Utils, component test boundaries |
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
+| `vue-ui.md` | `vue-ui` | `VUI` | styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata |
+| `vue-access.md` | `vue-access` | `VACCESS` | redirects and URLs from the API, the auth session, route guards, gated content, headers, third-party scripts, consent |
 
-Three more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384), `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
+`guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
+
+One more family joins this table when the design rules are copied: `vue-design` (`VDESIGN`, #385). `vue-ui` (`VUI`, #384) and `vue-access` (`VACCESS`, #386) are in the table.
 
 `nuxt-kanon` owns the prefixes `NUXT`, `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. `NUXT` is a strict prefix of the other four. Ids stay unique because the letters of an id end at the hyphen.
 
@@ -36,7 +40,7 @@ The names, families and prefixes were confirmed by the owner on 2026-12-18.
 
 Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. A prefix matches `^[A-Z]+$`. An id is never reused, also when its rule is dropped. A rule cites another rule by its id.
 
-`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. The planned `VUI`, `VDESIGN` and `VACCESS` end with `UI`, `DESIGN` and `ACCESS` in the same way. Match on the whole id, from its first letter to the hyphen.
+`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. `VUI`, `VACCESS` and the planned `VDESIGN` end with `UI`, `ACCESS` and `DESIGN` in the same way. Match on the whole id, from its first letter to the hyphen.
 
 ## Entry format
 
@@ -106,7 +110,7 @@ Proposed, not yet confirmed by the owner:
 | `vite.config.ts` | the Vite config |
 | `vitest.config.ts` | the Vitest config |
 
-A Nuxt project uses `app/` in place of `src/`; `nuxt-kanon` will say so (#381).
+A Nuxt project uses `app/` in place of `src/`; `nuxt-kanon` says so.
 
 ## Id map
 
@@ -116,6 +120,46 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VSFC-001` | No Options API and no defineComponent. | new |
+| `VSFC-002` | Components use script setup with TypeScript. | new |
+| `VSFC-003` | One component per file. | new |
+| `VSFC-004` | Component files are named in PascalCase. | new |
+| `VSFC-005` | A component name has two or more words. | new |
+| `VSFC-006` | No component name that an HTML element or a Vue built-in already has. | new |
+| `VSFC-007` | Component names go from the general word to the specific one. | new |
+| `VSFC-008` | Component names use full words. | new |
+| `VSFC-009` | A child component of one parent starts with the parent name. | new |
+| `VSFC-010` | Base components share one prefix. | new |
+| `VSFC-011` | Compiler macros are not imported. | new |
+| `VSFC-012` | No value is exported from script setup. | new |
+| `VSFC-013` | defineExpose is called before any await. | new |
+| `VSFC-014` | defineOptions declares only what a macro does not. | new |
+| `VSFC-015` | Props are declared with a TypeScript type. | new |
+| `VSFC-016` | defineProps and defineEmits are each called once, in one form. | new |
+| `VSFC-017` | Prop names are camelCase in the declaration and kebab-case in templates. | new |
+| `VSFC-018` | A required prop has no default. | new |
+| `VSFC-019` | No reserved prop names. | new |
+| `VSFC-020` | A default for an array or an object is a fresh value per component. | new |
+| `VSFC-021` | A component does not change a prop. | new |
+| `VSFC-022` | Emitted events are declared with a TypeScript type. | new |
+| `VSFC-023` | Events are emitted in camelCase and listened to in kebab-case. | new |
+| `VSFC-024` | A component does not reach into its parent or its children. | new |
+| `VSFC-025` | A component that passes data to a slot declares its slots. | new |
+| `VSFC-026` | A slot function receives one props object. | new |
+| `VSFC-027` | A component with v-model uses defineModel. | new |
+| `VSFC-028` | A model has no default. | new |
+| `VSFC-029` | Every v-for has a key. | new |
+| `VSFC-030` | No v-if and v-for on one element. | new |
+| `VSFC-031` | Component styles are scoped. | new |
+| `VSFC-032` | Scoped styles do not use element selectors. | new |
+| `VSFC-033` | A template expression is simple. | new |
+| `VSFC-034` | A component with no content is self-closing. | new |
+| `VSFC-035` | Component names are PascalCase in templates and in script. | new |
+| `VSFC-036` | Attribute values are quoted. | new |
+| `VSFC-037` | Directive shorthands are used everywhere. | new |
+| `VSFC-038` | The blocks of a component are in one order. | new |
+
+`provide` and `inject` have no rule here: their rules are in `vue-reactivity.md` (#389). Of the Options API rules of the style guide, the order of the options is dropped, because the pack has no Options API (Vue pack decision 6), and the empty-lines rule has no entry, because spacing is formatting. The entries are `candidate` until #399 flips them to `active`.
 
 ### `vue-reactivity.md`
 
@@ -146,3 +190,86 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+
+### `vue-ui.md`
+
+| id | title | From |
+|---|---|---|
+| `VUI-001` | Style with Tailwind 4 utilities and the tokens in the `@theme` block of the app's global stylesheet. | `UI-001` |
+| `VUI-002` | Corner radius follows a small set of named roles. | `UI-002` |
+| `VUI-003` | Container padding follows a small set of named roles. | `UI-003` |
+| `VUI-004` | Text color follows three roles. | `UI-004` |
+| `VUI-005` | Every utility class in source exists in the Tailwind output, and a color utility names a token defined in `@theme`. | `UI-005` |
+| `VUI-006` | A shared primitive whose callers pass overlapping utilities merges the caller's `class` with `twMerge`. | `UI-006` |
+| `VUI-007` | A call site does not restyle a primitive. | `UI-007` |
+| `VUI-008` | Z-index goes through one constants module. | `UI-008` |
+| `VUI-009` | Full-width blocks use one page-container constant, which fixes the page width and gutter. | `UI-009` |
+| `VUI-010` | Headings take their size from the base h1 to h6 scale in the app's global stylesheet. | `UI-010` |
+| `VUI-011` | Name the properties in `transition-*`; no `transition-all`. | `UI-011` |
+| `VUI-012` | The sticky header offset is one CSS variable. | `UI-012` |
+| `VUI-013` | Build mobile-first. | `UI-013` |
+| `VUI-014` | A page shell that fills the screen uses `min-h-dvh`, not `min-h-screen`. | `UI-014` |
+| `VUI-015` | A rendered page has exactly one `<main>`, and the shell owns it. | `UI-015` |
+| `VUI-016` | Text that comes from the API wraps long unbroken words. | `UI-016` |
+| `VUI-017` | A responsive variant is one tree. | `UI-017` |
+| `VUI-018` | A skeleton occupies the final box, and column widths do not use `ch` units. | `UI-018` |
+| `VUI-019` | Fixed and sticky chrome does not hide a focused control. | `UI-019` |
+| `VUI-020` | Use semantic elements. | `UI-020` |
+| `VUI-021` | Keep one keyboard focus style. | `UI-022` |
+| `VUI-022` | Heading levels do not skip, and a page has one `h1`. | `UI-023` |
+| `VUI-023` | Every image has an `alt`. | `UI-024` |
+| `VUI-024` | Respect reduced motion with one global rule. | `UI-025` |
+| `VUI-025` | Loading and error feedback is visible and worded for the reader. | `UI-026` |
+| `VUI-026` | Run an automated accessibility check. | `UI-027` |
+| `VUI-027` | A modal moves focus in, keeps it inside, and returns it. | `UI-028` |
+| `VUI-028` | A form reports a failed submit to the keyboard and the screen reader user. | `UI-029` |
+| `VUI-029` | A view switch that does not go through the router announces itself. | `UI-030` |
+| `VUI-030` | A raw `<button>` sets `type`. | `UI-031` |
+| `VUI-031` | A message that disappears on a timer can be read at the reader's pace. | `UI-032` |
+| `VUI-032` | Text color pairs meet 4.5:1 (3:1 for large text and UI borders). | `UI-033` |
+| `VUI-033` | A pointer target is at least 24 by 24 CSS pixels, and a control a finger meets reaches 40 by 40 with one shared class. | `UI-034` |
+| `VUI-034` | A live region exists before its message does. | `UI-035` |
+| `VUI-035` | A button group that selects one option exposes the selection. | `UI-036` |
+| `VUI-036` | A skeleton or spinner announces that content is loading. | `UI-037` |
+| `VUI-037` | A disabled control states why in text. | `UI-038` |
+| `VUI-038` | A global overlay is rendered once, in the root component. | `UI-039` |
+| `VUI-039` | Use the shared primitives before hand-building a control. | `UI-040` |
+| `VUI-040` | One dialog approach across the app. | `UI-041` |
+| `VUI-041` | A new shared primitive is added to the project's component catalog. | `UI-042` |
+| `VUI-042` | Index keys only for static or skeleton lists. | `UI-044` |
+| `VUI-043` | Touch and wheel listeners that never call `preventDefault` pass `{ passive: true }`. | `UI-045` |
+| `VUI-044` | A new tab is opened safely, through one helper. | `UI-046` |
+| `VUI-045` | Internal links use `RouterLink`; an external URL is a plain `<a>`. | `UI-047` |
+| `VUI-046` | A navigation is a `RouterLink`, not a `<button>` that calls `router.push`. | `UI-048` |
+| `VUI-047` | A field that asks for a WCAG 1.3.5 input purpose sets `autocomplete`. | `UI-050` |
+| `VUI-048` | An image that can be the largest element above the fold is not lazy. | `UI-053` |
+| `VUI-049` | Files in the immutable assets folder are never replaced in place. | `UI-055` |
+| `VUI-050` | A new page type adds a default description to the description table beside the metadata builders, | `UI-058` |
+| `VUI-051` | A build that is not the production site keeps crawlers out through one production flag, with a test for both branches. | `UI-060` |
+| `VUI-052` | `og:image` order for detail pages: | `UI-062` |
+| `VUI-053` | Declare `1200x630` only on cards known to be that size: | `UI-063` |
+| `VUI-054` | Every static page card is wired and present. | `UI-064` |
+| `VUI-055` | A static card carries the page's own `h1` word for word | `UI-065` |
+| `VUI-056` | An embargoed detail page builds its metadata with the one teaser builder, never with the published-page builder and never by hand. | `UI-066` |
+| `VUI-057` | Embargoed items stay out of listings. | `UI-067` |
+| `VUI-058` | An aggregate file fetches its lists with `Promise.allSettled`. | `UI-068` |
+| `VUI-059` | A page that replaces a layout's `og:image` also replaces or clears the width, height and alt text the layout declares. | `UI-061` |
+
+### `vue-access.md`
+
+| id | title | From |
+|---|---|---|
+| `VACCESS-001` | One helper decides every redirect target. | `ACCESS-001` |
+| `VACCESS-002` | Encode every `?redirect=` value you build. | `ACCESS-002` |
+| `VACCESS-003` | A URL from the API is scheme-checked before it goes into `href`, `window.open` or `location`. | `ACCESS-003` |
+| `VACCESS-004` | Read a token from the URL once, then remove it from the address bar. | `ACCESS-004` |
+| `VACCESS-005` | One module owns the browser auth flag. | `ACCESS-005` |
+| `VACCESS-006` | No session token or credential in browser storage. | `ACCESS-006` |
+| `VACCESS-007` | Client route guards are UX only; the API enforces access. | `ACCESS-007` |
+| `VACCESS-008` | Sign-out, sign-in and session expiry remove every app-prefixed storage key except a short keep-list. | `ACCESS-008` |
+| `VACCESS-009` | One API client sends credentials and the CSRF header, and replays once after a CSRF failure. | `ACCESS-009` |
+| `VACCESS-010` | Content access is decided by the API response; the client never infers it from an HTTP status or from client state. | `ACCESS-010` |
+| `VACCESS-011` | A new third-party script, frame or connect origin goes into the CSP in the same change. | `ACCESS-011` |
+| `VACCESS-012` | A password is never copied outside the form. | `ACCESS-013` |
+| `VACCESS-013` | Every third-party script has a recorded integrity decision. | `ACCESS-014` |
+| `VACCESS-014` | Optional tracking and storage run only after consent, through one module. | `ACCESS-015` |

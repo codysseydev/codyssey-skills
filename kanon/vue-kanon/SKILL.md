@@ -8,7 +8,7 @@ description: >-
   host project's own conventions. It reads `typescript-kanon` and `core-kanon`, which
   must be installed next to it. Do NOT auto-apply this in a codebase with established
   team standards unless the user explicitly asks for the canon there. For a Nuxt app,
-  load `nuxt-kanon` (planned) too. The audit is `kanon-pr-audit`, which does not read
+  load `nuxt-kanon` too. The audit is `kanon-pr-audit`, which does not read
   this skill yet. This is the rulebook for WRITING code.
 ---
 
@@ -77,8 +77,9 @@ owner decisions of 2026-12-18, except the one for Vue Test Utils, which is the n
   `tsconfig`.
 - **Lint**: Oxlint, caret range. It lints only the `<script>` blocks of a `.vue` file
   (https://oxc.rs/docs/guide/usage/linter.html, read 2026-12-17). Vitest guard rows cover
-  the template rules it cannot express; #383 writes the first rows. The type-aware lint
-  gap in `.vue` files is accepted: logic that needs type-aware lint lives in `.ts` files.
+  the template rules it cannot express; the first rows are in `references/guard-rows.md`.
+  The type-aware lint gap in `.vue` files is accepted: logic that needs type-aware lint
+  lives in `.ts` files.
 - **Format**: Oxfmt, caret range. A Vue sample is compared against Prettier before the
   tooling rules are written (#394).
 - **Vite+**: an optional wrapper in a plain Vue project (`vp check`, `vp test`,
@@ -107,7 +108,7 @@ The packages below are add-ons. An add-on's rules load only when its package is 
 | Reka UI | `reka-ui` | no rule file yet |
 | Nuxt UI | `@nuxt/ui` | no rule file yet |
 | shadcn-vue | `shadcn-vue` | no rule file yet |
-| Tailwind CSS | `tailwindcss` | no rule file yet |
+| Tailwind CSS | `tailwindcss` | the conditional rules in `vue-ui.md` |
 | Nuxt Image | `@nuxt/image` | no rule file yet |
 | Nuxt Content | `@nuxt/content` | no rule file yet |
 | Mock Service Worker | `msw` | no rule file yet |
@@ -150,8 +151,11 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | A Pinia store, or a component that uses one | `references/vue-state.md` |
 | The route table, a navigation guard, a lazy route, a link | `references/vue-routing.md` |
 | `v-html`, a bound URL or attribute, content that a user or another system wrote | `references/vue-security.md` |
+| A redirect target, the auth session, a route guard that gates content, response headers, third-party scripts, consent | `references/vue-access.md` |
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
+| Styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata | `references/vue-ui.md` |
+| The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |
 | Functions that hold rules, mappers, error handling, a function's parameters | `../typescript-kanon/references/ts-design.md` |
@@ -165,7 +169,7 @@ Routing is by path, one pack per `package.json` subtree. Go down the table in or
 |---|---|---|
 | 1 | the nearest `package.json` above a file decides its subtree | (as `node-kanon`) |
 | 2 | `next` | `nextjs-kanon` |
-| 3 | `nuxt` | `nuxt-kanon` (planned) over `vue-kanon` |
+| 3 | `nuxt` | `nuxt-kanon` over `vue-kanon` |
 | 4 | `vue`, no `nuxt` | `vue-kanon` |
 | 5 | `@nestjs/core` | `nestjs-kanon` with `node-kanon` below it |
 | 6 | any other `package.json` | `node-kanon` |
@@ -212,8 +216,7 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 
 - `core-kanon` and `typescript-kanon` sit below this skill and must be installed next to
   it.
-- `nuxt-kanon` (planned, #381) is the overlay for a Nuxt app. It will sit above this
-  skill.
+- `nuxt-kanon` is the overlay for a Nuxt app. It sits above this skill.
 - `kanon-pr-audit` is the audit that checks code against the Kanon. See Status for what
   it does with a Vue project today.
 - No upstream skill is named or installed (owner decision 2026-12-18). Public docs are
@@ -223,13 +226,13 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 
 ## Status
 
-- The seven rule files are generated from the catalog and hold only their scope and section
-  headings today. #388 to #394 add the entries to the catalog. A rule shows in its file once
-  its entry is `active`.
+- The rule files are generated from the catalog and hold only their scope and section
+  headings today. #384 and #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
+  entries as `candidate`. A rule shows in its file once its entry is `active`.
 - `kanon-pr-audit` does not know Vue or Nuxt yet, so it does not read this skill. In a
   repo with no root `composer.json` and no `next` it stops and audits nothing. #399 adds
   both.
 - The Detection section of `node-kanon` does not name `vue` or `nuxt` yet and sends both
   to `node-kanon`. #382 changes it. Until then, use the table in this skill for a Vue
   project.
-- `nuxt-kanon` does not exist yet, so a Nuxt app gets no Nuxt rules.
+- The rule files of `nuxt-kanon` hold no rules yet, so a Nuxt app gets no Nuxt rules.
