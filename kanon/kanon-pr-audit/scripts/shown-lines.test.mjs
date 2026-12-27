@@ -9,9 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { main, neverShown, shownText } from './shown-lines.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const kanon = path.join(here, '..', '..');
 // No background git maintenance in the test repositories, see tests/gitconfig.
-const gitconfig = path.join(kanon, '..', 'tests', 'gitconfig');
+const gitconfig = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
 const scratch = mkdtempSync(path.join(tmpdir(), 'shown-lines-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let counter = 0;
