@@ -15,6 +15,7 @@
 // folders next to kanon-pr-audit. Beside a Next.js app at the root, typescript-kanon and node-kanon may be missing: the
 // packages that need them are then named as not audited, so the Next.js audit goes on.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
+import { isUtf8 } from 'node:buffer';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -495,10 +496,18 @@ function refuseFilters(repo) {
   }
 }
 
-function gitNames(repo, args) {
+function gitOutput(repo, args) {
   const result = git(repo, args);
   if (result.status !== 0) throw new Error(`git ${args[0]} failed in ${repo}: ${result.stderr.toString('utf8').split('\n')[0]}`);
-  return names(result.stdout);
+  return result.stdout;
+}
+
+const gitNames = (repo, args) => names(gitOutput(repo, args));
+
+// The file names git prints, and apart from them the ones that are not UTF-8: no command can name such a file.
+export function sortNames(buffer) {
+  const raw = buffer.toString('latin1').split('\0').filter((name) => name !== '').map((name) => Buffer.from(name, 'latin1'));
+  return { files: raw.filter((name) => isUtf8(name)).map(String), notText: raw.filter((name) => !isUtf8(name)).map(String) };
 }
 
 // A partial clone fetches the contents of a file when git first needs them, and the commands of the prompts do not fetch.
@@ -517,9 +526,9 @@ function textAt(repo, commit, file) {
   throw new InputError(`cannot read ${JSON.stringify(file)} at ${commit}: in a partial clone, check out that commit first`);
 }
 
-// The submodules of the working tree. git compares one by the commit it is at, not by its files.
-function submodulesOf(repo) {
-  return [...new Set(gitNames(repo, ['ls-files', '-s', '-z']).filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1)))];
+// The submodules of the working tree, or of the commit `head`. git compares one by the commit it is at, not by its files.
+function submodulesOf(repo, head) {
+  return [...new Set(gitNames(repo, head === null ? ['ls-files', '-s', '-z'] : ['ls-tree', '-r', '-z', head]).filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1)))];
 }
 
 function run(argv) {
@@ -540,15 +549,19 @@ function run(argv) {
   }
 
   if (head === null) refuseFilters(repo);
-  const untracked = new Set(head === null ? gitNames(repo, ['ls-files', '-z', '--others', '--exclude-standard']) : []);
+  const added = sortNames(head === null ? gitOutput(repo, ['ls-files', '-z', '--others', '--exclude-standard']) : Buffer.alloc(0));
+  const untracked = new Set(added.files);
   const range = head === null ? base : `${base}...${head}`;
-  const listed = [...new Set([...gitNames(repo, ['diff', '--name-only', '-z', '--diff-filter=d', ...DIFF_OPTIONS, range, '--']), ...untracked])];
+  // Without --no-renames git reads contents here, and a partial clone fails before needContents can say what to do.
+  const diffed = sortNames(gitOutput(repo, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', ...DIFF_OPTIONS, range, '--']));
+  const listed = [...new Set([...diffed.files, ...untracked])];
+  const notText = [...diffed.notText, ...added.notText];
   needContents(repo, range);
-  const submodules = head === null ? submodulesOf(repo) : [];
-  const notText = listed.filter((file) => file.includes('\uFFFD')); // no command can name such a file
+  // In an audit of commits only a changed one is worth a note.
+  const submodules = submodulesOf(repo, head).filter((file) => head === null || listed.includes(file));
   const isLink = head === null ? linkCheck(repo) : () => false; // `git show` of a link prints the path it points to
   // Links are left out here and in `files` below, so `read` never sees one.
-  const changed = listed.filter((file) => !isLink(file) && !submodules.includes(file) && !notText.includes(file));
+  const changed = listed.filter((file) => !isLink(file) && !submodules.includes(file));
   const read = (file) => {
     if (head !== null) return textAt(repo, head, file);
     try {

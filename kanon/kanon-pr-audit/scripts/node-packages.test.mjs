@@ -7,7 +7,7 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES, parseRules } from './findings.mjs';
-import { NODE_FAMILIES, SHARED_FAMILIES, classify, globToRegExp, linkCheck, ownerOf, referenceFile, routesFor } from './node-packages.mjs';
+import { NODE_FAMILIES, SHARED_FAMILIES, classify, globToRegExp, linkCheck, ownerOf, referenceFile, routesFor, sortNames } from './node-packages.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'node-packages.mjs');
@@ -461,7 +461,7 @@ test('the contracts and the skill forbid reading through a symbolic link, and qu
 
 test('the diff of a file is written down once in fan-out.md and once in the contract, with the options of the Node commands', () => {
   const fanOut = readFileSync(path.join(here, '..', 'references', 'fan-out.md'), 'utf8');
-  const wanted = `git --no-pager --literal-pathspecs -c core.fsmonitor=false diff ${DIFF.split(' diff ')[1]}`;
+  const wanted = `git --no-pager --literal-pathspecs -c core.fsmonitor=false -c safe.bareRepository=explicit diff ${DIFF.split(' diff ')[1]}`;
   assert.equal(fanOut.split(wanted).length, 2);
   assert.doesNotMatch(fanOut, /git diff [^`]*'<file>'/);
   assert.ok(contract.replace(/\s+/g, ' ').includes(`\`${wanted} <base>...<head> -- '<file>'\``));
@@ -642,6 +642,18 @@ test('working tree: a filter program of the repository stops the audit before it
   assert.equal(run([...args, '--worktree']).status, 0);
 });
 
+test('working tree: a filter is found however its key is written', () => {
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
+  const config = path.join(repo.dir, '.git/config');
+  const plain = readFileSync(config);
+  for (const text of ['[FILTER "X y"]\n\tCLEAN = cat\n', '[Filter "X y"]\n\tProcess = cat\n', '[LFS "Extension.X y"]\n\tClean = cat\n']) {
+    writeFileSync(config, Buffer.concat([plain, Buffer.from(text)]));
+    const stopped = run(['--repo', repo.dir, '--base', repo.base, '--worktree', '--out', path.join(scratch, `out-${counter++}`)]);
+    assert.equal(stopped.status, 2, text);
+    assert.match(stopped.stderr, /`X y`/, text);
+  }
+});
+
 test('working tree: a filter whose name is not UTF-8 is found, in every locale', () => {
   const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
   const config = path.join(repo.dir, '.git/config');
@@ -670,7 +682,7 @@ test('working tree: the listing does not look into a submodule, whose own filter
   assert.equal(existsSync(ran), false);
 });
 
-test('prompt: the diff of a submodule starts no program that the submodule configures', () => {
+test('the diff of a submodule starts no program that the submodule configures', () => {
   const ran = path.join(scratch, `ran-${counter++}`);
   const program = path.join(scratch, `ext-${counter++}.sh`);
   writeFileSync(program, `#!/bin/sh\necho x >> '${ran}'\n`, { mode: 0o755 });
@@ -682,11 +694,24 @@ test('prompt: the diff of a submodule starts no program that the submodule confi
   commit(sub, { 'a.txt': 'y\n' });
   git(sub, ['config', 'diff.external', program]);
   git(repo.dir, ['config', 'diff.submodule', 'diff']);
+  // The submodule is at another commit: not a file for an auditor, in the working tree and in a commit.
+  const check = (head) => {
+    const { plan } = planOf({ dir: repo.dir, base }, [], head);
+    assert.deepEqual(plan.families, {});
+    assert.deepEqual(plan.unreviewed, []);
+    assert.ok(plan.notes.includes('Submodules, not looked into: `src/sub.ts`'), plan.notes.join('\n'));
+  };
+  check(['--worktree']);
   commit(repo.dir, {});
-  assert.match(shownBy(repo, planOf({ dir: repo.dir, base }), 'src/sub.ts'), /^\+Subproject commit/m);
+  check(['--head', 'HEAD']);
+  const shown = spawnSync('bash', ['-c', `${DIFF} ${base} HEAD -- 'src/sub.ts'`], { cwd: repo.dir, encoding: 'utf8' });
+  assert.match(shown.stdout, /^\+Subproject commit/m);
   assert.equal(existsSync(ran), false);
   spawnSync('git', ['-C', repo.dir, 'diff', base, 'HEAD'], { encoding: 'utf8' });
   assert.equal(existsSync(ran), true, 'the test program does run without the options');
+  const other = commit(repo.dir, { 'src/a.ts': 'export const b = 2;\n' });
+  const later = planOf({ dir: repo.dir, base: git(repo.dir, ['rev-parse', 'HEAD~1']) }, [], ['--head', other]).plan;
+  assert.ok(later.notes.every((note) => !note.startsWith('Submodules')), 'an unchanged submodule is not named in an audit of commits');
 });
 
 // A clone without the contents of old files, as `git clone --filter=blob:none` makes it.
@@ -714,6 +739,19 @@ test('a partial clone: missing contents stop the plan with the command that fetc
   }
 });
 
+test('a partial clone: a rename stops the plan with the command, not with an unexpected error', () => {
+  const long = Array.from({ length: 30 }, (_, i) => `export const a${i} = ${i};\n`).join('');
+  const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': long });
+  git(repo.dir, ['mv', 'src/a.ts', 'src/b.ts']);
+  const head = commit(repo.dir, { 'src/b.ts': `${long}export const more = 1;\n` });
+  const dir = partialClone(repo);
+  const stopped = run(['--repo', dir, '--base', repo.base, '--head', head, '--out', path.join(scratch, `out-${counter++}`)]);
+  assert.equal(stopped.status, 2, stopped.stderr);
+  assert.ok(stopped.stderr.includes(`git diff --stat ${repo.base}...${head}`), stopped.stderr);
+  git(dir, ['diff', '--stat', `${repo.base}...${head}`]);
+  assert.deepEqual(planOf({ dir, base: repo.base }, [], ['--head', head]).plan.families['ts-types'], ['src/b.ts']);
+});
+
 test('a partial clone at another commit: a package.json that is not there stops the plan', () => {
   const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
   const branch = commit(repo.dir, { 'package.json': { ...BACKEND, name: 'later' } });
@@ -727,15 +765,20 @@ test('a partial clone at another commit: a package.json that is not there stops 
   assert.match(stopped.stderr, /"package\.json".*check out/);
 });
 
+test('sortNames tells a name that is not UTF-8 from one that holds U+FFFD', () => {
+  const buffer = Buffer.concat([Buffer.from('a\uFFFD.ts\0é ü.ts\0'), Buffer.from([0x61, 0xff]), Buffer.from('.ts\0')]);
+  assert.deepEqual(sortNames(buffer), { files: ['a\uFFFD.ts', 'é ü.ts'], notText: ['a\uFFFD.ts'] });
+});
+
 test('scope: what the ignored paths leave out is counted, and a name that is not UTF-8 is named', () => {
   const repo = repoWith({ 'package.json': BACKEND, 'src/a.ts': code });
   commit(repo.dir, { 'src/node_modules/x.js': code, '.claude/worktrees/w/a.ts': code, 'src/x.tsbuildinfo': '{}', 'src/b.ts': code });
   const blob = git(repo.dir, ['rev-parse', 'HEAD:src/b.ts']);
-  const entry = Buffer.concat([Buffer.from(`100644 ${blob}\tsrc/`), Buffer.from([0x62, 0xff]), Buffer.from('.ts\0')]);
+  const entry = Buffer.concat([Buffer.from(`100644 ${blob}\tsrc/c\uFFFD.ts\x00100644 ${blob}\tsrc/b\uFFFD.ts\x00100644 ${blob}\tsrc/`), Buffer.from([0x62, 0xff]), Buffer.from('.ts\0')]);
   assert.equal(spawnSync('git', ['-C', repo.dir, 'update-index', '-z', '--index-info'], { input: entry }).status, 0);
   const head = git(repo.dir, ['commit-tree', git(repo.dir, ['write-tree']), '-p', 'HEAD', '-m', 'c']);
   const { plan } = planOf(repo, [], ['--head', head]);
-  assert.deepEqual(plan.families['ts-types'], ['src/b.ts']);
+  assert.deepEqual(plan.families['ts-types'], ['src/b.ts', 'src/b\uFFFD.ts', 'src/c\uFFFD.ts'], 'a name with a real U+FFFD is UTF-8');
   assert.ok(plan.notes.includes('Under node_modules/ or .claude/worktrees/, or a *.tsbuildinfo file, skipped: 3 changed files'), plan.notes.join('\n'));
   assert.ok(plan.notes.includes('File names that are not UTF-8, not audited: `src/b\uFFFD.ts`'), plan.notes.join('\n'));
 });

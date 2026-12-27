@@ -15,7 +15,7 @@ For `node` a script puts these parts together: see the Node section.
 `<diff>` stands for this command in the whole file. It reads the name of a file as it is written, shows lines that an attribute or a NUL byte would hide, and starts no program that the repository or a submodule configures. Leave out `--text` only for a file whose extension says that it is an image, a font, an archive, audio or video, never because git calls a file binary.
 
 ```bash
-git --no-pager --literal-pathspecs -c core.fsmonitor=false diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty --text
+git --no-pager --literal-pathspecs -c core.fsmonitor=false -c safe.bareRepository=explicit diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=dirty --text
 ```
 
 Reference files live in the `references/` folder of `core-kanon` (`core.md`, the language-agnostic rules, for every framework), `php-kanon` (`php-core.md`, `reliability.md`), `laravel-kanon` (every other family except `symfony`) and `symfony-kanon` (`symfony.md`), and for Next.js in `nextjs-kanon/references/` (the seven core files), `nextjs-kanon/references/add-ons/` and `nextjs-kanon/references/overlays/`; for Node in `typescript-kanon/references/` (the four `ts-*.md` files) and `node-kanon/references/` (the eight `node-*.md` files). They sit next to this skill: `.claude/skills/` in a project install, `~/.claude/skills/` in a global install.
