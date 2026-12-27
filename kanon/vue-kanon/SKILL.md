@@ -77,8 +77,9 @@ owner decisions of 2026-12-18, except the one for Vue Test Utils, which is the n
   `tsconfig`.
 - **Lint**: Oxlint, caret range. It lints only the `<script>` blocks of a `.vue` file
   (https://oxc.rs/docs/guide/usage/linter.html, read 2026-12-17). Vitest guard rows cover
-  the template rules it cannot express; #383 writes the first rows. The type-aware lint
-  gap in `.vue` files is accepted: logic that needs type-aware lint lives in `.ts` files.
+  the template rules it cannot express; the first rows are in `references/guard-rows.md`.
+  The type-aware lint gap in `.vue` files is accepted: logic that needs type-aware lint
+  lives in `.ts` files.
 - **Format**: Oxfmt, caret range. A Vue sample is compared against Prettier before the
   tooling rules are written (#394).
 - **Vite+**: an optional wrapper in a plain Vue project (`vp check`, `vp test`,
@@ -152,6 +153,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | `v-html`, a bound URL or attribute, content that a user or another system wrote | `references/vue-security.md` |
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
+| The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |
 | Functions that hold rules, mappers, error handling, a function's parameters | `../typescript-kanon/references/ts-design.md` |

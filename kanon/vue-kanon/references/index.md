@@ -26,6 +26,8 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-testing.md` | `vue-testing` | `VTEST` | Vitest, Vue Test Utils, component test boundaries |
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
 
+`guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
+
 Three more families join this table when the UI rules are copied: `vue-ui` (`VUI`, #384), `vue-design` (`VDESIGN`, #385) and `vue-access` (`VACCESS`, #386).
 
 `nuxt-kanon` owns the prefixes `NUXT`, `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. `NUXT` is a strict prefix of the other four. Ids stay unique because the letters of an id end at the hyphen.

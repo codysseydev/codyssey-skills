@@ -27,6 +27,8 @@ A rule of a lower layer is cited by its id and never restated here. A `vue-kanon
 | `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, server middleware, server utils |
 | `nuxt-tooling.md` | `nuxt-tooling` | `NUXTTOOL` | Nuxt CLI, generated types and tsconfig, test utils, build and deploy settings |
 
+`guard-rows.md` is not a rule file. It holds the guard-test row for `process.env` in `server/`, and it is written by hand.
+
 The family `nuxt-page` (`NUXTPAGE`) joins this table when #387 copies the eleven page rules. `NUXT` is a strict prefix of `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. Ids stay unique because the letters of an id end at the hyphen.
 
 The names, families and prefixes are owner decisions of 2026-12-18.
