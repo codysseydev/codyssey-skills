@@ -3432,7 +3432,7 @@ namespace Orders;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PostUpdateEventArgs;
 use Doctrine\ORM\Mapping as ORM;
-use Symfony\Bridge\Doctrine\Attribute\AsEntityListener;
+use Doctrine\Bundle\DoctrineBundle\Attribute\AsEntityListener;
 final class Logs { public function flush(): void {} }
 final class Stamper { public function __construct(private EntityManagerInterface $em) {} public function stamp(): void { $this->em->flush(); } }
 #[AsEntityListener(event: 'postPersist', entity: Order::class)]

@@ -910,7 +910,7 @@
     },
     "SYM-078": {
       "imports": {
-        "AsEntityListener": "Symfony\\Bridge\\Doctrine\\Attribute\\AsEntityListener",
+        "AsEntityListener": "Doctrine\\Bundle\\DoctrineBundle\\Attribute\\AsEntityListener",
         "Events": "Doctrine\\ORM\\Events",
         "PostUpdateEventArgs": "Doctrine\\ORM\\Event\\PostUpdateEventArgs"
       },

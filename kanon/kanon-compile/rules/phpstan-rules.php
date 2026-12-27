@@ -986,7 +986,7 @@ if (! class_exists(KanonRule::class, false)) {
             };
             $wanted = $this->demand === 'lifecycle'
                 ? array_map(static fn (string $name): string => "Doctrine\\ORM\\Mapping\\{$name}", self::LIFECYCLE)
-                : ['Symfony\Bridge\Doctrine\Attribute\AsEntityListener'];
+                : ['Doctrine\Bundle\DoctrineBundle\Attribute\AsEntityListener'];
             if (! array_any($names, static fn (string $name): bool => in_array(strtolower($name), array_map(strtolower(...), $wanted), true))) {
                 return [];
             }

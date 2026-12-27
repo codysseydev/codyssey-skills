@@ -10,7 +10,7 @@
 // Doctrine\ORM\Mapping OneToMany, ManyToOne, OneToOne, ManyToMany   SYM-098 (fetch: 'EAGER').
 // Doctrine\Persistence ObjectManager   SYM-027 (flush), SYM-078 (flush), SYM-111 (persist).
 // Doctrine\Persistence\Event LifecycleEventArgs, Doctrine\ORM\Event PostPersistEventArgs, PostUpdateEventArgs   SYM-078 (getObjectManager).
-// Symfony\Bridge\Doctrine\Attribute AsEntityListener, Doctrine\ORM\Mapping PrePersist, PostUpdate   SYM-078 (the attribute names the
+// Doctrine\Bundle\DoctrineBundle\Attribute AsEntityListener, Doctrine\ORM\Mapping PrePersist, PostUpdate   SYM-078 (the attribute names the
 //   examples carry; PHPStan only reads the attributes of a class it can resolve).
 // Doctrine\Migrations AbstractMigration   SYM-080 (down).
 // Doctrine\Persistence ObjectManager, ObjectRepository and Doctrine\Common\Collections\Selectable are the real parents.
@@ -321,7 +321,7 @@ namespace Doctrine\ORM\Event {
     final class PostUpdateEventArgs extends \Doctrine\Persistence\Event\LifecycleEventArgs {}
 }
 
-namespace Symfony\Bridge\Doctrine\Attribute {
+namespace Doctrine\Bundle\DoctrineBundle\Attribute {
     #[\Attribute(\Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
     class AsEntityListener
     {
@@ -332,7 +332,6 @@ namespace Symfony\Bridge\Doctrine\Attribute {
             public ?string $entityManager = null,
             public ?string $entity = null,
             public ?int $priority = null,
-            public ?string $connection = null,
         ) {}
     }
 }
