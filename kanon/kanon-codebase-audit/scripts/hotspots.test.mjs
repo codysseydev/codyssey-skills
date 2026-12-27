@@ -1839,6 +1839,8 @@ test('the report always says which files were skipped as generated, with an odd 
   const text = reportOf(plan(dir).out);
   assert.match(generatedSection(text), /^- `"app\/\\u0060B\\n\.php"` \(1 commit\)$/m);
   assert.match(text, /### Unusual file names \(1\)/);
+  commit(dir, { 'config/`B\n.php': '<?php\n// @generated\n' }, '2025-01-03T12:00:00Z');
+  assert.match(keptLine(reportOf(plan(dir).out)), /: `"config\/\\u0060B\\n\.php"` \(/);
 });
 
 test('uncommitted text at the top of a file does not decide: HEAD does', () => {
