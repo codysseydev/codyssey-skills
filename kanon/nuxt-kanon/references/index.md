@@ -1,0 +1,136 @@
+# Nuxt Kanon: index
+
+The rule files of `nuxt-kanon`, the id scheme, the format every rule entry follows, the names rules may cite, the id map and the clash lists.
+
+## Source
+
+The pack's rules are written for Nuxt 4 on Nitro 2. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the four rule files below from it, so they are never edited by hand. This index is not generated.
+
+The rule issues (#395 to #398) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the four catalog files are proposed; the owner has not decided on them.
+
+The globs start at the repo root. They do not match a Nuxt app in a subfolder such as `apps/web/`, or an app that keeps its pages in the project root instead of `app/`.
+
+## Layers
+
+`nuxt-kanon` is layer 4. It sits above `core-kanon` (layer 1), `typescript-kanon` (layer 2) and `vue-kanon` (layer 3). There is no layer above it.
+
+A rule of a lower layer is cited by its id and never restated here. A `vue-kanon` rule that reads differently in a Nuxt app gets a row in the Overrides table of `SKILL.md`.
+
+`node-kanon` is not a layer of this pack. Whether a rule for `server/` may cite its ids is open (#397).
+
+## Files, families and prefixes
+
+| file | family | prefix | holds |
+|---|---|---|---|
+| `nuxt-structure.md` | `nuxt-structure` | `NUXT` | project layout, `nuxt.config.ts`, modules, layers, plugins, middleware, auto-import rules |
+| `nuxt-data.md` | `nuxt-data` | `NUXTDATA` | `useFetch`, `useAsyncData`, `$fetch`, `useState`, payload and cache keys |
+| `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, server middleware, server utils |
+| `nuxt-tooling.md` | `nuxt-tooling` | `NUXTTOOL` | Nuxt CLI, generated types and tsconfig, test utils, build and deploy settings |
+
+`guard-rows.md` is not a rule file. It holds the guard-test row for `process.env` in `server/`, and it is written by hand.
+
+The family `nuxt-page` (`NUXTPAGE`) joins this table when #387 copies the eleven page rules. `NUXT` is a strict prefix of `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. Ids stay unique because the letters of an id end at the hyphen.
+
+The names, families and prefixes are owner decisions of 2026-12-18.
+
+## Id scheme
+
+Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. A prefix matches `^[A-Z]+$`. An id is never reused, also when its rule is dropped. A rule cites another rule by its id. Match on the whole id, from its first letter to the hyphen.
+
+## Entry format
+
+The generator prints an entry in this shape. The catalog field behind each line is in parentheses:
+
+```
+  - `NUXTDATA-001` **<title>** <rule text> **MUST**.
+    - Condition: <the stack setting the rule assumes>   (catalog field `condition`)
+    - Why: <reason, with a neutral example>             (`why`)
+    - Check: <Oxlint rule, tsconfig option, guard-test row>  (`checks[].coverage`)
+    - Source: <public URL>                              (`sources`)
+    - From: <the nextjs-kanon id of a copied rule> or new  (`from`)
+```
+
+- The id is in a code span, the shape `RULE_LINE` in `kanon/kanon-pr-audit/scripts/findings.mjs` reads.
+- An entry requires `id`, `family`, `scope`, `keyword`, `rule` and `status`. The first bold keyword in `rule` equals `keyword`.
+- `scope` is `nuxt` for every entry of this pack.
+- `status` follows `vue-kanon` (#380, open question 2): entries are written as `candidate`, and #399 flips them to `active`. The reason is that an `active` entry of a family that no framework lists fails `findings.test.mjs`. Only `active` entries are printed, so a `candidate` rule is in the catalog and in the id map below, and not in its rule file.
+- `render_notes: true` in a family's catalog file prints the sub-bullets. A sub-bullet appears only where the entry has the field.
+- The example above is indented inside its fence. `parseRules` in `findings.mjs` reads every `*.md` file in a rules folder, this one included, without tracking fences, and registers any line that starts with a dash or a number and a code-span id as a rule. No line of this file may start that way.
+
+## Source policy
+
+A rule cites a public documentation page (nuxt.com, nitro.build, h3.dev, vuejs.org, vitest.dev, oxc.rs) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
+
+## Names rules may cite
+
+The places in the table "Layout the rules may name" of `SKILL.md`. That list is proposed; the owner has not decided on it.
+
+## Id map
+
+One section per file. Each rule issue fills only its own table.
+
+### `nuxt-structure.md`
+
+| id | title | From |
+|---|---|---|
+
+### `nuxt-data.md`
+
+| id | title | From |
+|---|---|---|
+
+### `nuxt-server.md`
+
+| id | title | From |
+|---|---|---|
+
+### `nuxt-tooling.md`
+
+| id | title | From |
+|---|---|---|
+
+## Clashes with the layers below
+
+What a Nuxt app needs where a lower layer reads differently. Each row is a `candidate`: the Nuxt rule that settles it is not written yet.
+
+| # | lower layer | what it says | what a Nuxt app has | settled by | status |
+|---|---|---|---|---|---|
+| a | TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. The files for `app/`, `shared/` and the config files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`, and leave out the other four flags. The file for `server/` turns on `noUncheckedIndexedAccess` only, because Nitro 2 writes it, so five of the six flags are missing there. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | #398 | candidate |
+| b | the `vue-kanon` rules that will name `import { ref } from 'vue'` (none is written yet) | a file imports what it uses from `vue` | framework APIs are auto-imported (owner decision 2026-12-18) | the Overrides table in `SKILL.md`, #395 | candidate |
+| c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. With the pins only in an isolated package it exits 1. Recommended for #398, not decided by the owner: pin `vue-tsc` and `typescript` 6.0.3 exactly in the `package.json` of the Nuxt app, and use `tsc` 7 only in `.ts`-only packages. | #398 | candidate |
+
+Sources, read on 2026-12-27:
+
+- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27. A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and the other two need it in `sharedTsConfig` and `nodeTsConfig`.
+- Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`, and runs of `nuxt typecheck` in a Nuxt 4.7.1 app on 2026-12-27.
+
+## Upstream statements a rule could contradict
+
+Statements in upstream agent skills and in the official docs that a Nuxt or Vue rule could contradict. Nothing is installed from these sources (owner decision 2026-12-18). Every statement is paraphrased and cited, not copied. A row stays `candidate` until a rule exists; a rule that contradicts a row names it by its number and changes its status.
+
+All sixteen rows were read again at their pinned commits on 2026-12-27. The two `nuxt/nuxt` pages are pinned on the `main` branch, which holds the docs of Nuxt 5; the docs at the tag `v4.7.1` say the same on both points.
+
+| # | Item | Upstream says (paraphrase) | Source | Rule area | Status |
+|---|---|---|---|---|---|
+| C1 | default stack of a Vue best-practices skill | the Composition API with `<script setup lang="ts">` is the default, and the Options API skill loads only for a project that uses that API; its description claims every Vue task, which competes with this pack's own trigger | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/SKILL.md | Composition API only | candidate |
+| C2 | Options API skill | a whole skill on the Options API; installing the repository whole installs it | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-options-api-best-practices/SKILL.md | Options API out | candidate |
+| C3 | API style in the Vue docs | both styles cover the common cases; for production, the Composition API with single-file components for a full application, and the Options API without build tools or for low-complexity use | https://github.com/vuejs/docs/blob/f66b582/src/guide/introduction.md ("Which to Choose?"), live at https://vuejs.org/guide/introduction.html | Composition API only | candidate |
+| C4 | primitives and objects | always declare a primitive with `shallowRef`; use `reactive()` for one object whose properties change in place, `ref()` when the whole value is often replaced, and `shallowRef()` for a value that must not be proxied | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/references/reactivity.md | `ref` over `reactive` | candidate |
+| C5 | a community preference | prefer `shallowRef` over `ref` when deep reactivity is not needed | https://github.com/antfu/skills/blob/33347c7/skills/vue/SKILL.md ("Preferences") | `ref` over `reactive` | candidate |
+| C6 | props destructure, for | use reactive props destructure on Vue 3.5 and later, and pass a destructured prop to `watch` through a getter | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/references/component-data-flow.md | props destructure | candidate |
+| C7 | props destructure, against | discourages reactive props destructure | https://github.com/antfu/skills/blob/33347c7/skills/vue/SKILL.md ("Preferences") | props destructure | candidate |
+| C8 | `v-html` in a skill | never with untrusted or user-provided content; trusted or sanitized HTML is allowed | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/references/sfc.md | `v-html` | candidate |
+| C9 | Vue security guide on HTML | HTML from a user is never fully safe, except in a sandboxed iframe or in a part of the app that only its author sees; a team may weigh the risk for a feature that needs it | https://github.com/vuejs/docs/blob/f66b582/src/guide/best-practices/security.md, live at https://vuejs.org/guide/best-practices/security.html | `v-html` | candidate |
+| C10 | Pinia store syntax | option stores and setup stores are both supported, and the reader picks the more comfortable one | https://github.com/vuejs/pinia/blob/fd007fb/packages/docs/core-concepts/index.md, live at https://pinia.vuejs.org/core-concepts/ | Pinia setup stores | candidate |
+| C11 | where shared state lives | a small app without server rendering may use a singleton composable or a VueUse global-state helper; Pinia is for server rendering, Nuxt and larger apps | https://github.com/vuejs-ai/skills/blob/198f0cd/skills/vue-best-practices/references/state-management.md | Pinia for shared state | candidate |
+| C12 | component test tooling | Vitest for unit tests and for components that render headlessly, Vue Test Utils as the low-level library, Testing Library as an alternative, a browser-based runner where styles or native events matter | https://github.com/vuejs/docs/blob/f66b582/src/guide/scaling-up/testing.md, live at https://vuejs.org/guide/scaling-up/testing.html | Vitest with Vue Test Utils | candidate |
+| C13 | `$fetch` | right for requests that an event triggers; `useFetch` or `useAsyncData` for initial data; `$fetch` alone in setup can fetch twice. A rule that bans `$fetch` outright would contradict both sources | https://github.com/nuxt/nuxt/blob/d764c80/docs/1.getting-started/12.data-fetching.md, live at https://nuxt.com/docs/4.x/getting-started/data-fetching; https://github.com/antfu/skills/blob/33347c7/skills/nuxt/references/best-practices-data-fetching.md | `useFetch` against `$fetch` | candidate |
+| C14 | auto-imports | auto-import is the default, for framework functions and for the project's own composables, utils and components; an explicit import goes through `#imports`; `imports.autoImport: false` turns auto-import off, and `imports.scan: false` turns it off for the project's own composables and utils only | https://github.com/nuxt/nuxt/blob/d764c80/docs/3.guide/1.concepts/3.auto-imports.md, live at https://nuxt.com/docs/4.x/guide/concepts/auto-imports | explicit against auto imports | candidate |
+| C15 | composable imports | a composable imports another one directly when a root `composables/index.ts` barrel exists; auto-import is fine in a flat layout | https://github.com/vinayakkulkarni/vue-nuxt-best-practices/blob/4e202e8/skills/nuxt-best-practices/rules/imports-direct-composable-imports.md | explicit against auto imports | candidate |
+| C16 | install bundle | installing one of the two skill repositories whole also installs skills that touch Kanon areas without matching them; the overlay would need an include list | https://github.com/vuejs-ai/skills/tree/198f0cd, https://github.com/antfu/skills/tree/33347c7 | all areas | candidate |
+
+Where the sources disagree with each other, any stance of the pack clashes with one of them. C6 and C7 disagree on props destructure. C4 and C5 disagree with the Vue docs, which recommend `ref()` as the primary API for reactive state (https://vuejs.org/guide/essentials/reactivity-fundamentals.html).
+
+`imports.scan: false` in C14 is the setting closest to the owner decision that project code is imported explicitly. It has limits: components have a setting of their own (`components.dirs`), and with layers it breaks the override of one layer by another. #395 decides on it.
+
+A row is not listed where the pack already agrees with the sources: `ref()` as the default, every state property returned from a setup store, `vue-tsc` for the typecheck, validated server input, and `useRuntimeConfig` instead of `process.env`.
