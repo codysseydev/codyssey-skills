@@ -70,8 +70,16 @@ import { UsageError, classifyLock, inspectLock, locksDir } from './pick-up.mjs';
 
 export const FACTORY_SKILLS = ['bootstrap', 'brief-to-backlog', 'brief-writer', 'event-model', 'factory-onboard', 'factory-run'];
 export const KANON_SKILLS = ['core-kanon', 'go-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-explain', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nestjs-kanon', 'nextjs-kanon', 'nextjs-kanon-audit', 'node-kanon', 'node-kanon-audit', 'nuxt-kanon', 'php-kanon', 'standards-discovery', 'symfony-kanon', 'typescript-kanon', 'vue-kanon'];
-// Files that moved to another skill folder, relative to the skills dir. The install deletes these and nothing else.
-export const MOVED_FILES = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
+// Files that moved to another skill folder or were split into several files, relative to the skills dir. The install
+// deletes these and nothing else. A leftover catalog/symfony.json would hold every SYM ID a second time, and kanon-explain
+// stops on an ID that is in two catalog files.
+export const MOVED_FILES = [
+  'laravel-kanon/references/php-core.md',
+  'laravel-kanon/references/reliability.md',
+  'symfony-kanon/references/symfony.md',
+  'standards-discovery/kanon/symfony-kanon/references/symfony.md',
+  'standards-discovery/kanon/catalog/symfony.json',
+];
 export const FACTORY_TASKS = ['factory-pickup', 'factory-pickup-frontend', 'factory-pickup-tools', 'factory-pickup-projects', 'factory-sweep'];
 export const KANON_AUDIT_SKILLS = ['kanon-pr-audit', 'kanon-codebase-audit'];
 export const DEFAULT_REF = 'origin/main';
