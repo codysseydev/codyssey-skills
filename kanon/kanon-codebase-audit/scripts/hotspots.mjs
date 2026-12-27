@@ -23,7 +23,7 @@ export const NEXTJS_ROOT_CONFIG = [/^[^/]+\.config\.[^/]+$/, /^tsconfig[^/]*\.js
 export const NEXTJS_EXCLUDED_FILES = ['pnpm-lock.yaml'];
 // With a `runtime` key in .ai/kanon.yml the server and container files are in scope too, and so are the worker entry
 // scripts under public/, which SKIP_SEGMENTS would otherwise skip. Without the key none of this applies.
-export const RUNTIME_FILES = [/^Caddyfile[^/]*$/, /^\.rr\.ya?ml$/, /^Dockerfile[^/]*$/, /^[^/]+\.dockerfile$/, /^(?:docker-)?compose[^/]*\.ya?ml$/, /^\.env(?:\.[^/]+)*$/];
+export const RUNTIME_FILES = [/^Caddyfile[^/]*$/, /^\.rr\.ya?ml$/, /^Dockerfile[^/]*$/, /^[^/]+\.dockerfile$/, /^(?:docker-)?compose[^/]*\.ya?ml$/, /^\.env\.(?:example|dist)$/];
 export const RUNTIME_WORKER_ENTRIES = ['public/frankenphp-worker.php', 'public/index.php'];
 export const DEFAULT_TOP_PERCENT = 20;
 export const MIN_HOTSPOTS = 10;
@@ -594,7 +594,7 @@ export function renderCoverage(coverage) {
   if (coverage.shallow) out.push('', 'Shallow clone: the history is cut, so churn counts are incomplete.');
   if (coverage.dirty) out.push('', 'An in-scope file differs from HEAD (edited, missing, replaced by a symlink, or not a regular file). Only content at HEAD was read; the working-tree versions were excluded.');
 
-  if (coverage.runtime !== undefined) out.push('', `Runtime: ${coverage.runtime}, from .ai/kanon.yml. Server and container files (Caddyfile, .rr.yaml, Dockerfile, compose files, .env) and worker entry scripts under public/ are in scope.`);
+  if (coverage.runtime !== undefined) out.push('', `Runtime: ${coverage.runtime}, from .ai/kanon.yml. Server and container files (Caddyfile, .rr.yaml, Dockerfile, compose files, .env.example, .env.dist) and worker entry scripts under public/ are in scope.`);
 
   if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
 

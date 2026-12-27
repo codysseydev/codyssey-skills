@@ -15,7 +15,7 @@ import { proseText } from './findings.mjs';
 
 const READ_LIMIT = 512 * 1024;
 // Files whose text is read. A path matches when its base name does.
-const CANDIDATES = [/^composer\.(json|lock)$/, /^Dockerfile/, /\.dockerfile$/, /^(docker-)?compose[^/]*\.ya?ml$/, /^Caddyfile/, /^\.env(\.[a-z]+)*$/, /^(index|worker|frankenphp-worker)\.php$/, /^\.rr\.ya?ml$/];
+const CANDIDATES = [/^composer\.(json|lock)$/, /^Dockerfile/, /\.dockerfile$/, /^(docker-)?compose[^/]*\.ya?ml$/, /^Caddyfile/, /^\.env\.(example|dist)$/, /^(index|worker|frankenphp-worker)\.php$/, /^\.rr\.ya?ml$/];
 
 function gitOut(repo, args) {
   const r = git(repo, args);

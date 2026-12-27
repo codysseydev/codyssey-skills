@@ -1847,7 +1847,7 @@ test('runtime signals: they only propose, and say so when the repo cannot tell',
 
   const swoole = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', Dockerfile: 'RUN pecl install swoole\n' });
   assert.match(swoole, /signals point to octane-swoole \(Dockerfile\)/);
-  const conflict = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env': 'OCTANE_SERVER=frankenphp\n' });
+  const conflict = of('laravel', { 'composer.json': '{"require":{"laravel/octane":"^2"}}', Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env.example': 'OCTANE_SERVER=frankenphp\n' });
   assert.match(conflict, /signals for octane-frankenphp, octane-swoole conflict/);
 
   const worker = of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php @frontController {\n  worker {\n    file ./public/index.php\n  }\n}\n' });

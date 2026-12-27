@@ -383,7 +383,7 @@ test('framework php: the plain-PHP fixture exits 0 and its class is routed to ph
 
 // ---- the runtime axis --------------------------------------------------------------------
 test('runtime: worker entry scripts, Caddyfile and .rr.yaml are in scope only with the key; public/build/app.js never', () => {
-  const files = ['public/frankenphp-worker.php', 'public/index.php', 'Caddyfile', 'docker/Caddyfile.dev', '.rr.yaml', 'Dockerfile', 'compose.yaml', '.env.example', 'public/build/app.js', 'public/other.php', 'vendor/x/Caddyfile'];
+  const files = ['public/frankenphp-worker.php', 'public/index.php', 'Caddyfile', 'docker/Caddyfile.dev', '.rr.yaml', 'Dockerfile', 'compose.yaml', '.env.example', '.env', 'public/build/app.js', 'public/other.php', 'vendor/x/Caddyfile'];
   const without = files.filter((f) => inScope(f, 'laravel'));
   assert.deepEqual(without, []);
   assert.deepEqual(files.filter((f) => inScope(f, 'laravel', [], 'octane-frankenphp')), ['public/frankenphp-worker.php', 'public/index.php', 'Caddyfile', 'docker/Caddyfile.dev', '.rr.yaml', 'Dockerfile', 'compose.yaml', '.env.example']);
