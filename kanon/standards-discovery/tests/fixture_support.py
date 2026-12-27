@@ -1,4 +1,5 @@
 """Shared helpers for the discovery tests: the fixture client repo, the work folder, a snapshot."""
+import atexit
 import hashlib
 import importlib.util
 import json
@@ -23,6 +24,20 @@ EXPECTED_PHP = os.path.join(FIXTURES, "expected-php")
 RECORDS = os.path.join(FIXTURES, "records")
 RECORDS_DISCOVERY = os.path.join(FIXTURES, "records-discovery")
 MODEL = "claude-opus-5-5"
+
+
+def put_git_itself_on_path():
+    """Put the folder of the git program first on PATH.
+
+    On macOS /usr/bin/git is a launcher that looks the real git up on every call, which takes about as long as the call
+    itself, and these tests start git thousands of times.
+    """
+    folder = subprocess.run(["git", "--exec-path"], check=True, capture_output=True, text=True).stdout.strip()
+    if os.access(os.path.join(folder, "git"), os.X_OK):
+        os.environ["PATH"] = folder + os.pathsep + os.environ["PATH"]
+
+
+put_git_itself_on_path()
 
 # No background git maintenance in the test repositories, see tests/gitconfig.
 GIT_ENV = {
@@ -109,6 +124,21 @@ def snapshot(root):
     return seen
 
 
+_templates = {}
+
+
+def copy_of(build, dest):
+    """What build(dest) makes and returns, as a copy of one that is built once per test process. Nothing writes to the original."""
+    if build not in _templates:
+        folder = tempfile.mkdtemp()
+        atexit.register(shutil.rmtree, folder, True)
+        repo = os.path.join(folder, "repo")
+        _templates[build] = (repo, build(repo))
+    repo, info = _templates[build]
+    shutil.copytree(repo, dest, symlinks=True)
+    return dict(info)
+
+
 def build_client(dest):
     """The fixture repo in dest: three commits, a feature branch, CLAUDE.fixture.md as CLAUDE.md and AGENTS.fixture.md as AGENTS.md.
 
@@ -169,18 +199,39 @@ def build_php_client(dest):
     return {"read_at": git(dest, "rev-parse", "HEAD")}
 
 
+_policy_and_inventory = {}
+
+
+def policy_and_inventory(record, repo):
+    """What the real policy check and the real inventory print for record and repo.
+
+    Both run once per test process for the same record and the same files in repo, .git included. The tests of the two
+    scripts run them themselves.
+    """
+    with open(record, "rb") as handle:
+        key = (record, handle.read(), tuple(
+            (path, os.lstat(os.path.join(repo, path)).st_mode, seen and seen[0]) for path, seen in sorted(snapshot(repo).items())
+        ))
+    if key not in _policy_and_inventory:
+        code, policy, err = run_script("check-policy.py", "--record", record, "--repo", repo, "--model", MODEL)
+        assert code == 0, (policy, err)
+        with tempfile.TemporaryDirectory() as folder:
+            put(folder, "policy.json", policy)
+            code, inventory, err = run_script("inventory.py", "--policy", os.path.join(folder, "policy.json"), "--repo", repo)
+        assert code == 0, (inventory, err)
+        _policy_and_inventory[key] = (policy, inventory)
+    return _policy_and_inventory[key]
+
+
 def make_work(client, dest, record, repo, expected=EXPECTED):
     """A work folder for the fixture client: the expected files with their placeholders filled,
     and policy.json written by the real policy check."""
     shutil.copytree(expected, dest)
     text = read(dest, "standards-report.md").replace("READ_AT", client["read_at"]).replace("COMMIT_2", client.get("commit_2", ""))
     put(dest, "standards-report.md", text)
-    code, out, err = run_script("check-policy.py", "--record", record, "--repo", repo, "--model", MODEL)
-    assert code == 0, (out, err)
-    put(dest, "policy.json", out)
-    code, out, err = run_script("inventory.py", "--policy", os.path.join(dest, "policy.json"), "--repo", repo)
-    assert code == 0, (out, err)
-    put(dest, "inventory.json", out)
+    policy, inventory = policy_and_inventory(record, repo)
+    put(dest, "policy.json", policy)
+    put(dest, "inventory.json", inventory)
     return dest
 
 
@@ -192,12 +243,12 @@ class TempDirs(unittest.TestCase):
 
     def client(self):
         repo = os.path.join(self.tmp(), "client")
-        info = build_client(repo)
+        info = copy_of(build_client, repo)
         return repo, info
 
     def nextjs_client(self, files=None):
         repo = os.path.join(self.tmp(), "nextjs-client")
-        return repo, build_nextjs_client(repo, files)
+        return repo, build_nextjs_client(repo, files) if files else copy_of(build_nextjs_client, repo)
 
     def nextjs_work_for(self, repo, info, record=None):
         record = record or os.path.join(RECORDS, "allowing.md")
@@ -205,7 +256,7 @@ class TempDirs(unittest.TestCase):
 
     def php_client(self):
         repo = os.path.join(self.tmp(), "php-client")
-        return repo, build_php_client(repo)
+        return repo, copy_of(build_php_client, repo)
 
     def php_work_for(self, repo, info, record=None):
         record = record or os.path.join(RECORDS, "allowing.md")

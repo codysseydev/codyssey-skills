@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+import fixture_support  # noqa: F401  puts git itself on PATH, before GIT_ENV copies the environment
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "check-policy.py")
 RECORDS = os.path.join(HERE, "fixtures", "records")
