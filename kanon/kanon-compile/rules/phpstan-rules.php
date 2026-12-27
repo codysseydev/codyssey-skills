@@ -680,22 +680,22 @@ if (! class_exists(KanonRule::class, false)) {
             return [$this->error("{$class->getDisplayName()} declares an empty {$this->method}().", $method->getStartLine())];
         }
 
-        /** Words of its own: not empty, not the stock line, not a TODO and not commented-out code. */
+        /** Words of its own: not empty, not the stock line, not a doc tag other than @todo, not a TODO, not commented-out code. */
         private static function hasWords(Comment $comment): bool
         {
             $lines = [];
             foreach (preg_split('~\R~', $comment->getText()) ?: [] as $line) {
                 $line = trim((string) preg_replace(['~^\s*(/\*+|//+|#+|\*+(?!/))~', '~\*+/\s*$~'], '', $line));
-                if ($line !== '') {
+                if ($line !== '' && preg_match('/^@(?!todo)/i', $line) !== 1) {
                     $lines[] = $line;
                 }
             }
             $text = implode(' ', $lines);
-            if ($text === '' || preg_match('/^(Reverse the migrations\.?|(todo|fixme|xxx)\b.*)$/i', $text) === 1) {
+            if ($text === '' || preg_match('/^(Reverse the migrations\.?|[@\s-]*(todo|fixme|xxx)\b.*)$/i', $text) === 1) {
                 return false;
             }
 
-            return ! array_any($lines, static fn (string $line): bool => preg_match('/[;{}]$|->|::|\$\w|\w\(.*\)/', $line) === 1);
+            return ! array_all($lines, static fn (string $line): bool => preg_match('/^(\$\w|\w+::|\w+\(|return\b|[{}()\[\];])/', $line) === 1);
         }
     }
 

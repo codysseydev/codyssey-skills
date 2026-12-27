@@ -121,7 +121,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a public method of an Eloquent model that has no native return type and whose return statements all give a relation, as PHPStan types the returned expression: `return $this->hasMany(...)`, also with `withDefault()` or `withPivot()` after it. A PHPDoc `@return` does not count as a return type. A chain through `->where()`, `->orderBy()` or `->latest()` is found only when Larastan is loaded, because it types those calls as relations; the proof loads no Larastan, so the text does not claim it. A method that returns something else on another path and `getRelation($name)` are not found.",
+              "coverage": "Reports a public method of an Eloquent model that has no native return type and whose return statements all give a relation, as PHPStan types the returned expression: `return $this->hasMany(...)`, also with `withDefault()` or `withPivot()` after it. A PHPDoc `@return` does not count as a return type. A chain through `->where()`, `->orderBy()` or `->latest()` is found only when Larastan is loaded, because it types those calls as relations; the proof loads no Larastan, so the text does not claim it. A method that returns something else on another path is not found, and `getRelation($name)` is not found on a model (it is reported on a query builder).",
               "status": "verified"
             }
           ],

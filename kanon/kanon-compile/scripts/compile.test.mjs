@@ -3200,11 +3200,12 @@ $anonymous = new class extends Model { public function lines() { return $this->h
 namespace App\Writes;
 use App\Rel\Customer;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Request;
 final class SaveRequest extends FormRequest { public function authorize(): bool { return true; } }
 final class Plain { public function validated(): array { return []; } public static function create(array $a): void {} public function update(array $a): void {} }
 final class SaveHandler {
     private function find(): ?Customer { return null; }
-    public function __invoke(SaveRequest $request, Customer $customer, Plain $plain): void {
+    public function __invoke(SaveRequest $request, Customer $customer, Plain $plain, ?Request $maybeRequest): void {
         Customer::create($request->validated()); // = HTTP-015.1
         $customer->update($request->validated()); // = HTTP-015.2
         Customer::query()->create($request->validated()); // = HTTP-015.1
@@ -3220,6 +3221,7 @@ final class SaveHandler {
         $customer->update($request->input('total'));
         $customer?->update($request->validated()); // = HTTP-015.2
         $this->find()->update($request->validated()); // = HTTP-015.2
+        $customer->update($maybeRequest->all()); // = HTTP-015.2
         // Known gap: validated('payload') is typed mixed, so the call is not read.
         $customer->update($request->validated('payload'));
         $customer->update($plain->validated());
@@ -3341,6 +3343,35 @@ final class SchemaDown extends Migration {
     public function down(): void { // Schema::dropIfExists('invoices'); // = PERS-001.1
     }
 }
+final class OldStock extends Migration {
+    /**
+     * Reverse the migrations.
+     *
+     * @return void
+     */
+    public function down(): void {} // = PERS-001.1
+}
+final class TagOnly extends Migration {
+    /** @return void */
+    public function down(): void {} // = PERS-001.1
+}
+final class InheritDoc extends Migration {
+    /** @inheritDoc */
+    public function down(): void {} // = PERS-001.1
+}
+final class ThrowsTag extends Migration {
+    /** @throws \Throwable */
+    public function down(): void {} // = PERS-001.1
+}
+final class TodoTag extends Migration {
+    /** @todo write it */
+    public function down(): void {} // = PERS-001.1
+}
+final class DashTodo extends Migration { public function down(): void { /* - TODO write it */ } } // = PERS-001.1
+final class NoteParens extends Migration { public function down(): void { /* Irreversible: the deleted row(s) cannot be restored. */ } }
+final class NoteStatic extends Migration { public function down(): void { /* Irreversible, see MergeInvoices::up() for what was merged. */ } }
+final class NoteCall extends Migration { public function down(): void { /* Cannot be reversed: up() drops the data. */ } }
+final class NoteDollar extends Migration { public function down(): void { /* Irreversible: the old $total values are gone. */ } }
 final class MissingDown extends Migration { public function up(): void {} }
 final class BodyDown extends Migration { public function down(): void { $this->x(); } }
 final class Other { public function down(): void {} }

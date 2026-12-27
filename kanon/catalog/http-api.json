@@ -591,7 +591,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags `create()`, `update()` and `fill()` on an Eloquent model, builder or relation, also on a nullable receiver, whose argument is `validated()`, or `all()` or `input()` without a key, or an array that spreads one of them. Not found: `validated('key')` (typed mixed), the call kept in a variable first, `array_merge()`, `validated() + [...]`, `safe()`, `$request->validate([...])`, `new Post($request->validated())`, `updateOrCreate()`, `firstOrCreate()`, `forceCreate()` and `DB::table()->update()`.",
+              "coverage": "Flags `create()`, `update()` and `fill()` on an Eloquent model, builder or relation, also on a nullable receiver, whose argument is `validated()`, or `all()` or `input()` without a key, or an array that spreads one of them. Not found: `validated('key')` (typed mixed), the call kept in a variable first, `array_merge()`, `validated() + [...]`, `safe()`, the `Request::all()` facade, `$request->input(null)`, `$request?->all()`, `forceFill()`, `$request->validate([...])`, `new Post($request->validated())`, `updateOrCreate()`, `firstOrCreate()`, `forceCreate()` and `DB::table()->update()`.",
               "status": "verified"
             }
           ],

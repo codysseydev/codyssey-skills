@@ -29,7 +29,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Reports a migration whose own `down()` has an empty body. A comment with words of its own, in the body or above the method, counts as the irreversible note; the stock \"Reverse the migrations.\", a TODO and commented-out code do not. A body with only `return;` is not reported. A migration without a `down()` is not reported, and neither is a `down()` that does not undo `up()`.",
+              "coverage": "Reports a migration whose own `down()` has an empty body. A comment with words of its own, in the body or above the method, counts as the irreversible note; the stock \"Reverse the migrations.\", doc tags other than `@todo`, a TODO and commented-out PHP code do not, but commented-out SQL does. A body with only `return;` is not reported. A migration without a `down()` is not reported, and neither is a `down()` that does not undo `up()`.",
               "status": "verified"
             }
           ],
