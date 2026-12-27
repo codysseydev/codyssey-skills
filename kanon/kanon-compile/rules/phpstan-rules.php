@@ -520,8 +520,9 @@ if (! class_exists(KanonRule::class, false)) {
                 return [];
             }
             $list = $public === [] ? 'none' : implode(', ', array_map(static fn (string $name): string => "{$name}()", $public));
+            $missing = in_array('__invoke', array_map(strtolower(...), $public), true) ? '' : " {$class->getDisplayName()} has no __invoke().";
 
-            return [$this->error("The public methods of {$class->getDisplayName()} are: {$list}.", $node->getStartLine())];
+            return [$this->error("The public methods of {$class->getDisplayName()} are: {$list}.{$missing}", $node->getStartLine())];
         }
     }
 
