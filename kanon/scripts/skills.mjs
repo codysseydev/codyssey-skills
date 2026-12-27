@@ -137,7 +137,6 @@ const KNOWN_TOKENS = {
   'kanon-explain': {
     'explanations.md': 'the report the script writes',
     'families.json': file('kanon/catalog/families.json'),
-    'schema.json': file('kanon/catalog/schema.json'),
   },
   'kanon-pr-audit': {
     '<skill>/.installed-sha': INSTALLED_SHA,

@@ -13,21 +13,31 @@ import { locationSpan, nameSpan, proseText, unusualName, validate, validateFindi
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'explanations.schema.json');
 const FLAGS = ['findings', 'catalog', 'out-json', 'out-report'];
-const NOT_A_FAMILY_FILE = new Set(['schema.json', 'families.json']);
 const SEVERITY_RANK = { high: 0, med: 1, low: 2 };
 export const NO_SOURCE = 'No Codyssey source yet.';
 
 // Plain code-unit order, so the output does not depend on the locale.
 const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// Reads every family file in the catalog folder and indexes the entries by ID. Throws on bad input.
+// Reads the family files that have a row in families.json and indexes the entries by ID. Throws on bad input. A file
+// without a row is left alone: an install can leave the file of a family that was split or renamed.
 export function loadCatalog(dir) {
-  let names;
+  let present;
   try {
-    names = readdirSync(dir).filter((n) => n.endsWith('.json') && !NOT_A_FAMILY_FILE.has(n)).sort(byteOrder);
+    present = readdirSync(dir);
   } catch (error) {
     throw new Error(`cannot read the catalog folder ${dir}: ${error.message}`);
   }
+  const rowsFile = path.join(dir, 'families.json');
+  let rows;
+  try {
+    rows = JSON.parse(readFileSync(rowsFile, 'utf8'));
+  } catch (error) {
+    throw new Error(`${rowsFile}: not readable as JSON: ${error.message}`);
+  }
+  if (!Array.isArray(rows)) throw new Error(`${rowsFile}: expected a list of families`);
+  const listed = new Set(rows.map((row) => `${row?.family}.json`));
+  const names = present.filter((n) => listed.has(n)).sort(byteOrder);
   const index = new Map();
   for (const name of names) {
     const file = path.join(dir, name);
