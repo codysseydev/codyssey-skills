@@ -5,6 +5,8 @@ paths:
   - 'index.html'
   - 'nuxt.config.*'
   - 'public/_headers'
+  - 'vercel.json'
+  - 'netlify.toml'
 ---
 
 <!-- Generated from kanon/catalog/vue-access.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

@@ -5,6 +5,8 @@ paths:
   - 'index.html'
   - 'nuxt.config.*'
   - 'public/_headers'
+  - 'vercel.json'
+  - 'netlify.toml'
 ---
 
 # Vue access, security and privacy

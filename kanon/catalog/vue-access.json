@@ -10,7 +10,9 @@
     "**/*.ts",
     "index.html",
     "nuxt.config.*",
-    "public/_headers"
+    "public/_headers",
+    "vercel.json",
+    "netlify.toml"
   ],
   "render_notes": true,
   "sections": [
@@ -143,7 +145,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "One API client sends credentials and the CSRF header, and replays once after a CSRF failure.",
-          "rule": "One API client module sends the browser's cookies with every request and copies the API's CSRF cookie into the API's CSRF header on every request. After a CSRF failure it fetches a fresh CSRF cookie once and replays the request. A per-request flag guards the replay, so a second failure rejects. In Nuxt, code that runs on the server forwards the visitor's incoming cookie to that API with `useRequestFetch`, because a plain `$fetch` on the server does not carry the browser's cookies. A `useFetch` call to the app's own server routes is not covered. **MUST**.",
+          "rule": "One API client module sends the browser's cookies with every request and copies the API's CSRF cookie into the API's CSRF header on every request. After a CSRF failure it fetches a fresh CSRF cookie once and replays the request. A per-request flag guards the replay, so a second failure rejects. In Nuxt, code that runs on the server forwards the visitor's incoming cookie to that API with `useRequestFetch`, because on the server a plain `$fetch` and a `useFetch` with a full URL both drop the browser's cookie. `useRequestFetch` also forwards the `Authorization` header to every URL it is given, so it is only for your own API. A `useFetch` call to the app's own server routes is not covered, unless that route passes the request on to that API. **MUST**.",
           "from": "ACCESS-009",
           "why": "the API's cookie session needs the cookie and the CSRF header on every call, and the CSRF cookie can expire while the session lives. One replay recovers; the flag stops a loop. The CSRF token is not a session credential: script reads it on purpose, and on its own it signs no one in (VACCESS-006 keeps the session cookie out of script's reach). Example, Laravel Sanctum: the client copies the `XSRF-TOKEN` cookie into the `X-XSRF-TOKEN` header, and a CSRF failure answers 419. With `fetch` the client passes `credentials: 'include'`; with axios it sets `withCredentials: true`.",
           "checks": [
@@ -190,13 +192,13 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "A new third-party script, frame or connect origin goes into the CSP in the same change.",
-          "rule": "The policy keeps one `connect-src` entry per vendor, and lives in the one place that sets response headers: in Nuxt the `routeRules` of the Nuxt config (or the `nuxt-security` module where the project uses it), in a plain Vue app, or a statically generated Nuxt app, the header configuration of the host that serves the files. Three parts are absolute: the enforced policy never contains `'unsafe-eval'`, `img-src` never contains `http:`, and `upgrade-insecure-requests` is set. A policy that lists origins and one that uses a nonce or hashes are both fine, and a stricter policy than the one described here is never a finding. A Report-Only policy only reports and never allows a script, so a vendor script that needs `eval` stays blocked by the enforced policy. A Report-Only policy MAY trial a tighter policy before it is enforced; it never loosens the enforced one. An empty `catch` in the code that builds the headers would hide a failure (PHP-056 in `core-kanon`), so none is added there. An auditor that cannot see the host's configuration reports these parts as not checked, not as a violation. **SHOULD**; **MUST NOT** for `'unsafe-eval'` in the enforced policy; **MUST** for the other two guarded parts.",
+          "rule": "The policy keeps one `connect-src` entry per vendor, and lives in the one place that sets response headers: in Nuxt the `routeRules` of the Nuxt config (or the `nuxt-security` module where the project uses it), in a plain Vue app, or a statically generated Nuxt app, the header configuration of the host that serves the files. Three parts are absolute: the enforced policy never contains `'unsafe-eval'`, `img-src` never contains `http:`, and `upgrade-insecure-requests` is set. A policy that lists origins and one that uses a nonce or hashes are both fine, and a stricter policy than the one described here is never a finding. A Report-Only policy only reports and never allows a script, so a vendor script that needs `eval` stays blocked by the enforced policy. A Report-Only policy MAY trial a tighter policy before it is enforced; it never loosens the enforced one. An empty `catch` in the code that builds the headers would hide a failure (PHP-056 in `core-kanon`), so none is added there. An auditor that cannot see the host's configuration reports no finding for these parts. **SHOULD**; **MUST NOT** for `'unsafe-eval'` in the enforced policy; **MUST** for the other two guarded parts.",
           "from": "ACCESS-011",
-          "why": "a script, frame or connection to an origin the policy lacks is blocked, and one place that sets the policy keeps every origin visible. Vue itself sets no response header, so the place depends on the host. In Nuxt 4.7, a `/**` `routeRules` entry with `headers` put its headers on both a 200 page and a 302 redirect, but `nuxt generate` with the default preset wrote no `_headers` file, so a static site sets them at its host. The `nuxt-security` module defaults to a nonce in server rendering, `https` and `data:` are not in its default `img-src`, and it turns `upgrade-insecure-requests` on.",
+          "why": "a script, frame or connection to an origin the policy lacks is blocked, and one place that sets the policy keeps every origin visible. Vue itself sets no response header, so the place depends on the host. In Nuxt 4.7, a `/**` `routeRules` entry with `headers` put its headers on both a 200 page and a 302 redirect, but `nuxt generate` with the default preset wrote no `_headers` file, so a static site sets them at its host. The `nuxt-security` module defaults to a nonce in server rendering, its default `img-src` is `'self'` and `data:`, without `https:`, and it turns `upgrade-insecure-requests` on.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "for each change that adds an origin, the diff touches the one header configuration. A repo guard test with string assertions on the policy is possible for Nuxt `routeRules`; the Vue guard rows have no header row yet. Where the header configuration is not in the repository (a plain Vue app, a statically generated Nuxt app), the audit cannot see it and reports the check as not checked.",
+              "coverage": "for each change that adds an origin, the diff touches the one header configuration. A repo guard test with string assertions on the policy is possible for Nuxt `routeRules`; the Vue guard rows have no header row yet. The header configuration of a plain Vue app or a statically generated Nuxt app is often in the repository (`public/_headers`, `vercel.json`, `netlify.toml`); where the host's configuration is not in the repository, the audit reports no finding for these parts.",
               "status": "draft"
             }
           ],
