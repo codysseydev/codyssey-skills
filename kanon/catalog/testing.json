@@ -137,7 +137,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "The test run **SHOULD** name a database of its own: `phpunit.xml`, `phpunit.xml.dist` or `.env.testing` sets `DB_DATABASE` (or `DB_URL`) to a database that no other environment uses, or `DB_CONNECTION` to a connection of `config/database.php` that has such a database of its own. The `sqlite` connection with `:memory:`, which a new Laravel project has, counts. `RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
+          "rule": "The test run **SHOULD** name a database of its own: `phpunit.xml`, `phpunit.xml.dist` or `.env.testing` sets `DB_DATABASE` (or `DB_URL`) to a database that no other environment uses, or `DB_CONNECTION` to a connection of `config/database.php` that has such a database of its own. `DB_DATABASE` does not count while `.env` sets `DB_URL` and the test run does not empty or replace it. The `sqlite` connection with `:memory:`, which a new Laravel project has, counts. `RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
           "why": "`RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`",
           "checks": [
             {
