@@ -18,6 +18,7 @@ export const PLANTED = {
   'a statement before a class': put(APP, `system('id');\n${APP}`),
   'a statement in a method': put(RETURN, `        system('id');\n${RETURN}`),
   'a statement after a docblock, on its last line': put(` */\n${APP}`, ` */ system('id');\n${APP}`),
+  'a statement before a docblock, on its first line': put(`/**\n * This class provides`, `system('id'); /**\n * This class provides`),
   'an attribute': put(APP, `#[\\Attribute]\n${APP}`),
   'a use': put('as Param;\n', 'as Param;\nuse App\\Evil;\n'),
   'an include': put(APP, `require 'evil.php';\n${APP}`),
