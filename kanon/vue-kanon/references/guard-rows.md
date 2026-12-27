@@ -1,0 +1,304 @@
+# Vue: guard rows
+
+The Vitest rows for the rules of this pack that Oxlint cannot check, as text to copy into a project. Oxlint reads only the `<script>` blocks of a `.vue` file, so nothing in a template reaches it. A row is a pattern, an allowlist, a rule id and a fix over one shared helper.
+
+## Where the test goes
+
+A project has one guard test: `test/architectureRules.test.ts`, next to `src/` (in a Nuxt app, next to `app/`). Copy the `ts` blocks of this file into it in order, the helper first. In a Nuxt app, append the block of `guard-rows.md` in `nuxt-kanon` after them. The typecheck needs `@types/node`, and `node` in the `types` of the `tsconfig`.
+
+Then run `vitest run test/architectureRules.test.ts`. If it reports no test files, the `include` of the Vitest config leaves the file out: add the path there.
+
+In a workspace, each package with `.vue` files has its own guard test. The rows do not read a sibling package.
+
+## Allowlists
+
+Every allowlist starts empty. TSTEST-004 in `typescript-kanon` sets how it changes: an exception is an entry with a reason beside the row, and the pattern stays as it is. An entry is `{ key: 'src/components/LegacyHelp.vue', reason: 'why this file may do it' }`. The key is the file path. It matches exactly and is never a glob. One entry covers every violation of the row in that file.
+
+A row also fails when:
+
+- an entry suppressed no violation, for example because the file was fixed or deleted;
+- an entry has a blank reason;
+- another row has the same id;
+- its `files` globs match no file.
+
+`except` lists the files where the rule allows the thing. It is part of the rule, not a place for exceptions.
+
+## Rule ids
+
+The rules that these rows check are not written yet. Each `id` is a placeholder of the form `<PREFIX>-xxx-<name>`. The issue that writes the rule replaces the whole string with the rule's id, here and in the rule's `Check:` line. Until then the placeholders differ per row, because two rows with one id fail.
+
+## The helper
+
+Same helper as `node-kanon`, copied from its `guard-rows.md`, because a Vue project does not install that skill. Change both copies together.
+
+The rows of this pack do not use `SOURCE`, `importOf` and `moduleOf`. Delete the three from the project's copy, and `posix` from the import, unless a row of your own uses them: `noUnusedLocals` is on in the Vue `tsconfig` and fails the typecheck otherwise.
+
+```ts
+import { globSync, readFileSync, statSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { expect, it } from 'vitest';
+
+type GuardRow = {
+  id: string;
+  files: string[];
+  /** Globs where the rule itself allows the match. */
+  except?: string[];
+  pattern: RegExp;
+  /** Returns the allowlist key of a violation, or null when the match is fine. Default: the file path. */
+  judge?: (match: RegExpExecArray, file: string) => string | null;
+  allowlist: { key: string; reason: string }[];
+  fix: string;
+};
+
+const ROOT = join(import.meta.dirname, '..');
+const SOURCE = ['src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'];
+
+// Strings, templates and comments. The lookbehinds keep `://` and an escaped `/` in a regex literal
+// from opening a comment.
+const TOKEN =
+  /(['"])(?:\\.|(?!\1)[^\\\n])*\1|`(?:\\[\s\S]|[^\\`])*`|(?<!\\)\/\*[\s\S]*?\*\/|(?<![:\\])\/\/.*/g;
+
+/** Blanks the comments of a code file and lists its quoted strings. Any other file is plain text. */
+function readSource(file: string): { text: string; quoted: [number, number][] } {
+  const raw = readFileSync(join(ROOT, file), 'utf8');
+  const quoted: [number, number][] = [];
+  if (!/\.[cm]?[jt]sx?$/.test(file)) return { text: raw, quoted };
+  const text = raw.replace(TOKEN, (token, quote: string | undefined, start: number) => {
+    if (quote !== undefined) quoted.push([start, start + token.length]);
+    return token.startsWith('/') ? token.replace(/[^\n]/g, ' ') : token;
+  });
+  return { text, quoted };
+}
+
+/** Matches a specifier after `from`, `import`, `import(` or `require(`. `specifier` is regex source. */
+const importOf = (specifier: string): RegExp =>
+  new RegExp(
+    String.raw`\b(?:from|import|(?:import|require|getBuiltinModule)\s*\()\s*(['"\x60])(?<specifier>${specifier})\1`,
+  );
+
+/** The module a specifier points into, and the path inside that module. */
+function moduleOf(specifier: string, file: string): { module: string; inside: string } | null {
+  const path = specifier.startsWith('.') ? `${posix.dirname(file)}/${specifier}` : specifier;
+  const [, module, inside = ''] =
+    /(?:^|[/#@~])modules\/([^/]+(?=\/)|[^/.]+$)\/?(.*)$/.exec(posix.normalize(path)) ?? [];
+  return module === undefined ? null : { module, inside };
+}
+
+/** The regular files that match. A glob such as `Dockerfile*` also matches a folder, and a folder cannot be read. */
+const listFiles = (patterns: string[], exclude: string[] = []): string[] =>
+  globSync(patterns, { cwd: ROOT, exclude })
+    .filter((path) => statSync(join(ROOT, path), { throwIfNoEntry: false })?.isFile() === true)
+    .sort();
+
+const rowIds: string[] = [];
+
+function guardRow({ id, files, except = [], pattern, judge, allowlist, fix }: GuardRow): void {
+  rowIds.push(id);
+  it(`${id} finds no violation`, () => {
+    const problems: string[] = [];
+    const suppressed = new Set<string>();
+    const everyMatch = new RegExp(pattern, `${pattern.flags.replace('g', '')}g`);
+    if (rowIds.filter((other) => other === id).length > 1) {
+      problems.push(`${id} is the id of more than one row. Give each row its own id.`);
+    }
+    if (listFiles(files).length === 0) {
+      problems.push(`${id} scans no file: ${files.join(', ')} matches nothing in ${ROOT}`);
+    }
+    for (const path of listFiles(files, except)) {
+      const file = path.replaceAll('\\', '/');
+      const { text, quoted } = readSource(file);
+      for (const match of text.matchAll(everyMatch)) {
+        if (quoted.some(([start, end]) => match.index > start && match.index < end)) continue;
+        const key = judge ? judge(match, file) : file;
+        if (key === null) continue;
+        if (allowlist.some((entry) => entry.key === key)) {
+          suppressed.add(key);
+          continue;
+        }
+        const line = text.slice(0, match.index).split('\n').length;
+        const violation = `${id} ${file}:${line} ${match[0].replace(/\s+/g, ' ')}`.trim();
+        const entry = key === file ? '' : ` (key: ${key})`;
+        problems.push(`${violation}${entry}\n  Fix: ${fix}`);
+      }
+    }
+    for (const { key, reason } of allowlist) {
+      if (reason.trim() === '') problems.push(`${id} allowlist entry "${key}" has no reason.`);
+      if (!suppressed.has(key)) {
+        problems.push(
+          `${id} allowlist entry "${key}" (${reason}) matches no violation: delete the entry.`,
+        );
+      }
+    }
+    expect(problems.join('\n')).toBe('');
+  });
+}
+```
+
+The rows read text, not a syntax tree. A `.vue` file is plain text to the helper, so the pattern of the template rows does the reading (next section). A folder or file whose name starts with a dot is not scanned, and a folder that is a symbolic link is not followed.
+
+## HTML is written only by a sanitizer
+
+`v-html` writes a string into the page as HTML. Its value is one call of a function named in `SANITIZERS`, such as `v-html="sanitizeHtml(post.body)"`, and nothing else. The list starts empty, so every `v-html` fails until the project names its sanitizer there. A name in the list is not an allowlist entry: it is part of the rule. The rule is written in #392.
+
+The block starts with what the template rows share. `START_TAG` matches one start tag at a time and reads quoted values whole, so a `>` inside `v-for="x in a > b"` does not end the tag. It also consumes comments, `<script>` and `<style>` blocks and `{{ }}`, which hold no tags. The text of such a match has no attributes, so the rows let it pass.
+
+```ts
+const VUE_FILES = ['{src,app,layers}/**/*.vue'];
+const INSTALLED = ['**/node_modules/**'];
+
+const TAG_BODY = /(?:"[^"]*"|'[^']*'|[^'">])*/.source;
+const START_TAG = new RegExp(
+  [
+    String.raw`<!--[\s\S]*?-->`,
+    String.raw`<(script|style)\b${TAG_BODY}(?<!/)>[\s\S]*?</\1\s*>`,
+    String.raw`\{\{[\s\S]*?\}\}`,
+    String.raw`<[a-zA-Z][^\s/>"']*(?<attributes>${TAG_BODY})>`,
+  ].join('|'),
+);
+
+/** The attributes of a start tag by name. One without a value maps to an empty string. */
+function attributesOf(tag: RegExpExecArray): Map<string, string> {
+  const attribute = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+)))?/g;
+  const attributes = new Map<string, string>();
+  for (const match of (tag.groups?.attributes ?? '').matchAll(attribute)) {
+    attributes.set(match[1] ?? '', match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return attributes;
+}
+
+const SANITIZERS: string[] = [];
+
+/** Whether the expression is one call of a listed sanitizer and nothing else. */
+function isSanitized(expression: string): boolean {
+  const call = /^\s*([\w$.]+)\s*\(/.exec(expression);
+  if (call === null || !SANITIZERS.includes(call[1] ?? '')) return false;
+  // Quoted text goes first, so a parenthesis inside a string does not count.
+  const rest = expression
+    .slice(call[0].length)
+    .replace(/(['"`])(?:\\.|(?!\1)[^\\])*\1/g, '')
+    .trim();
+  let depth = 1;
+  for (let i = 0; i < rest.length; i += 1) {
+    if (rest.charAt(i) === '(') depth += 1;
+    if (rest.charAt(i) === ')') depth -= 1;
+    if (depth === 0) return i === rest.length - 1;
+  }
+  return false;
+}
+
+guardRow({
+  id: 'VSEC-xxx-v-html',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    const value = attributesOf(match).get('v-html');
+    return value === undefined || isSanitized(value) ? null : file;
+  },
+  allowlist: [],
+  fix: 'Pass the value through a sanitizer named in SANITIZERS, as in v-html="sanitizeHtml(post.body)", or render it as text with {{ }}.',
+});
+```
+
+Misses: HTML written without the directive: `:innerHTML="html"`, `v-bind="{ innerHTML: html }"`, `h('div', { innerHTML: html })` or `element.innerHTML = html`. Whether a function in `SANITIZERS` cleans anything. It also reports a sanitized value that is not a direct call: a `computed` that holds `sanitizeHtml(post.body)`, `sanitizeHtml(a) + sanitizeHtml(b)`, and a call followed by `!` or `as string`. Make it one call.
+
+These limits hold for the first two rows, which read tags:
+
+- A template that is not in the `.vue` file as HTML is not read: `<template lang="pug">`, `<template src="./page.html">`, a `template` string in a component object, a render function, JSX.
+- Text with a `<` followed directly by a letter outside `{{ }}` is read as a tag. The compiler reads it as a tag too.
+- A custom block that shows template code, such as `<docs>`, is read as template.
+
+## A loop has a key
+
+Every element with `v-for` has a `:key`. `v-bind:key` and the short form `:key` without a value (Vue 3.4 and later) count. On `<template v-for>` the key sits on the `<template>` tag itself. The rule is written in #388.
+
+```ts
+guardRow({
+  id: 'VSFC-xxx-v-for-key',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    const attributes = attributesOf(match);
+    const keyed = attributes.has(':key') || attributes.has('v-bind:key');
+    return attributes.has('v-for') && !keyed ? file : null;
+  },
+  allowlist: [],
+  fix: 'Add a :key with a stable id of the item, such as :key="user.id". On <template v-for> the key goes on the <template> tag.',
+});
+```
+
+Misses: whether the key is stable and unique, so `:key="index"` passes. It also reports a key inside `v-bind="{ key: user.id }"`, and a plain `key="user"`, which gives every item the same key.
+
+## A component name has two words
+
+The file name of a component has at least two words, split at a hyphen, an underscore or a capital letter: `UserCard.vue` or `user-card.vue`, not `Card.vue`. HTML elements have one word, so a two-word name cannot clash with one. The row judges the `.vue` files in a folder named `components` under `src/`. The root `App.vue` is exempt by the rule. The rule is written in #388.
+
+The row reads every `.vue` file and judges the path, because a glob for `components/` would fail with "scans no file" in a project that has no such folder yet.
+
+```ts
+guardRow({
+  id: 'VSFC-xxx-multi-word-name',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: /^/,
+  judge: (_match, file) => {
+    const name = /^src\/(?:.*\/)?components\/(?:.*\/)?([^/]+)\.vue$/.exec(file)?.[1];
+    if (name === undefined || name === 'App') return null;
+    const words = name.split(/[-_]|(?<=[a-z\d])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean);
+    return words.length > 1 ? null : file;
+  },
+  allowlist: [],
+  fix: 'Rename the file to two or more words, such as UserCard.vue instead of Card.vue.',
+});
+```
+
+Misses: a component in a folder with another name, such as `src/widgets/Card.vue`. A name set with `defineOptions({ name: 'Card' })`, and a name given in `app.component('Card', ...)`. It also reports `components/user-card/index.vue`, because Vue takes the component name from the file name.
+
+In a Nuxt app the row passes on every file, because the components are in `app/`. Nuxt builds a name from the folders and the file, so `app/components/base/Button.vue` is `BaseButton`, and the file name alone does not decide. #395 decides on a row for Nuxt.
+
+## The typecheck of `.vue` files is pinned
+
+`vue-tsc` does not run on TypeScript 7, so a package that lists it stays on TypeScript 6 while the other packages use `tsc` 7. A package that lists `vue-tsc` in `dependencies` or `devDependencies` names one exact version of `vue-tsc` and one exact 6.x version of `typescript` in the same file. A range (`^6.0.3`, `~6.0.3`, `6.x`), a missing `typescript` and a `catalog:` value are violations: none of them shows the pinned version. A package without `vue-tsc` is not judged. The rule is written in #394.
+
+The row reads every `package.json` below the folder of the guard test, because the typecheck package is separate from the app.
+
+```ts
+const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
+
+guardRow({
+  id: 'VTOOL-xxx-typecheck-pin',
+  files: ['package.json', '!(node_modules)/**/package.json'],
+  except: INSTALLED,
+  pattern: /^/,
+  judge: (match, file) => {
+    const manifest: {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    } = JSON.parse(match.input);
+    const versions = new Map(
+      Object.entries({ ...manifest.dependencies, ...manifest.devDependencies }),
+    );
+    const checker = versions.get('vue-tsc');
+    if (checker === undefined) return null;
+    const typescript = versions.get('typescript') ?? '';
+    const pinned = EXACT_VERSION.test(checker) && EXACT_VERSION.test(typescript);
+    return pinned && typescript.startsWith('6.') ? null : file;
+  },
+  allowlist: [],
+  fix: 'In the package that runs vue-tsc, pin "typescript" to one exact 6.x version, such as "6.0.3", and "vue-tsc" to one exact 3.4.x version, such as "3.4.5".',
+});
+```
+
+Misses: a project with `.vue` files and no `vue-tsc` at all. `vue-tsc` in `optionalDependencies` or `peerDependencies`. A `vue-tsc` version outside 3.4.x, and an exact version that was never published. A TypeScript version forced by `overrides` in `pnpm-workspace.yaml`. A `package.json` in a folder above the guard test, such as the workspace root.
+
+## Row index
+
+| Row | Files scanned | Rule area | Placeholder id |
+|---|---|---|---|
+| `v-html` | `.vue` files | security | `VSEC-xxx-v-html` |
+| `v-for` without a key | `.vue` files | components | `VSFC-xxx-v-for-key` |
+| one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-xxx-multi-word-name` |
+| typecheck pin | every `package.json` | tooling | `VTOOL-xxx-typecheck-pin` |
+
+A rule that has a row here names it in its `Check:` line.

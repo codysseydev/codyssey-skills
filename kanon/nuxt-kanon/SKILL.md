@@ -123,6 +123,7 @@ Each rule in the reference files starts with its ID, a stable code such as `NUXT
 | `useFetch`, `useAsyncData`, `$fetch`, `useState`, a cache key | `references/nuxt-data.md` |
 | A route, middleware or util in `server/`, input validation, runtime config | `references/nuxt-server.md` |
 | The Nuxt CLI, generated types, the typecheck, `@nuxt/test-utils`, build and deploy settings | `references/nuxt-tooling.md` |
+| The project's guard test, `test/architectureRules.test.ts` | `../vue-kanon/references/guard-rows.md`, then `references/guard-rows.md` |
 | A component, a composable, a store, the template, a component test | the matching file in `../vue-kanon/references/`, from the table in `../vue-kanon/SKILL.md` |
 | Types, TypeScript tests, functions that hold rules, `package.json`, CI | the matching file in `../typescript-kanon/references/`, from the same table |
 
