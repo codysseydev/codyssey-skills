@@ -35,7 +35,8 @@ const MARKERS = [
 const THIS_FILE = /\bthis (?:file|class|code) (?:is|was|has been) auto(?:matically)?[- ]?generated(?:\.(?!\w)| (?:by|from)\b| and is for apps only\b|[ \t]*(?:\*\/|$|\r?\n[ \t]*(?:\/\/|#|\*(?!\/))?[ \t]*(?:\r?\n|\*\/|\/\*|$)))/i;
 // protobuf, and many others: two halves, on one line or on neighbouring ones. Each alone also describes invoices.
 const GENERATED = /\bgenerated\b/i;
-const DO_NOT_EDIT = /\bdo not (?:edit|modify|change)\b/i;
+// "Do not edit the generated client" stands in a file written by hand that speaks of another one.
+const DO_NOT_EDIT = /\bdo not (?:edit|modify|change)\b(?! (?:(?:the|any|these|those) )?(?:auto-?)?generated\b| the copy\b)/i;
 // A starter file, written once by a tool and then edited by hand.
 const STARTER = /\b(?:feel free to|you can|you may|please) (?:edit|modify|change|customi[sz]e)\b/i;
 
