@@ -1839,4 +1839,5 @@ test('the skill hands out the contract that the script writes, and names the ski
   const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
   assert.match(skill, /hotspots\.mjs contract --framework laravel\|symfony\|php\|nextjs --out <scratch>\/contract\.txt/);
   assert.match(skill, /`generated`/);
+  assert.match(skill, /name the path of each one under `\.github\/workflows\/`, `routes\/` or `config\/` and of a `next\.config\.\*`/);
 });
