@@ -591,10 +591,14 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags validated() passed straight into create() or update().",
-              "status": "draft"
+              "coverage": "Flags `create()`, `update()` and `fill()` on an Eloquent model, builder or relation, also on a nullable receiver, whose argument is `validated()`, or `all()` or `input()` without a key, or an array that spreads one of them. Not found: `validated('key')` (typed mixed), the call kept in a variable first, `array_merge()`, `validated() + [...]`, `safe()`, the `Request::all()` facade, `$request->input(null)`, `$request?->all()`, `forceFill()`, `$request->validate([...])`, `new Post($request->validated())`, `updateOrCreate()`, `firstOrCreate()`, `forceCreate()` and `DB::table()->update()`.",
+              "status": "verified"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class SaveInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /** @return array<string, list<string>> */\n    public function rules(): array\n    {\n        return ['customer_id' => ['required', 'integer'], 'total_in_cents' => ['required', 'integer']];\n    }\n}\n\nfinal class SaveInvoiceHandler\n{\n    public function create(SaveInvoiceRequest $request): void\n    {\n        Invoice::create($request->validated());\n    }\n\n    public function update(SaveInvoiceRequest $request, Invoice $invoice): void\n    {\n        $invoice->update([...$request->validated(), 'status' => 'draft']);\n    }\n\n    public function fill(SaveInvoiceRequest $request, Invoice $invoice): void\n    {\n        $invoice->fill($request->all());\n    }\n}",
+            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class SaveInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /** @return array<string, list<string>> */\n    public function rules(): array\n    {\n        return ['customer_id' => ['required', 'integer'], 'total_in_cents' => ['required', 'integer']];\n    }\n}\n\nfinal class SaveInvoiceHandler\n{\n    public function create(SaveInvoiceRequest $request): void\n    {\n        Invoice::create([\n            'customer_id' => $request->validated('customer_id'),\n            'total_in_cents' => $request->validated('total_in_cents'),\n        ]);\n    }\n\n    public function update(SaveInvoiceRequest $request, Invoice $invoice): void\n    {\n        $invoice->update(['total_in_cents' => $request->validated('total_in_cents')]);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/dont-spread-validated-into-create",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",

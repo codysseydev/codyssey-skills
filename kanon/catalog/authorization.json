@@ -327,6 +327,10 @@
             "capability-gated endpoints",
             "Gate ability checks in a Form Request `authorize()`"
           ],
+          "examples": {
+            "bad": "namespace App\\Publishing;\n\nuse Illuminate\\Support\\Facades\\Route;\n\nfinal class PublishingRoutes\n{\n    public function boot(): void\n    {\n        Route::post('/posts', PublishPostController::class)->middleware('abilities:publish');\n        Route::delete('/posts/{id}', RetractPostController::class)->middleware(['auth:sanctum', 'ability:publish,retract']);\n    }\n}",
+            "good": "namespace App\\Publishing;\n\nuse Illuminate\\Support\\Facades\\Route;\n\nfinal class PublishingAbility\n{\n    public const NAME = 'publish';\n}\n\nfinal class PublishingRoutes\n{\n    public function boot(): void\n    {\n        Route::post('/posts', PublishPostController::class)->middleware('abilities:'.PublishingAbility::NAME);\n    }\n}"
+          },
           "detect": {
             "signals": [
               "'abilities:",
@@ -342,8 +346,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags an `abilities:` middleware argument that is one whole string literal. Misses a string built from a variable that is not a constant.",
-              "status": "draft"
+              "coverage": "Flags a string literal that starts with `abilities:` or `ability:` and is an argument of `middleware()` or `new Middleware()`, alone or inside an array. Not found: `#[Middleware('abilities:x')]`, a plain string returned from a static `middleware()` method, `Route::group(['middleware' => [...]])`, a nested array, a string built with a constant (`CheckAbilities::class.':x'`), a literal held in a variable or a constant, and the Gate ability in a Form Request's `authorize()`.",
+              "status": "verified"
             }
           ],
           "sources": [

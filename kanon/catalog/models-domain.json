@@ -108,6 +108,10 @@
           "applies_to": [
             "relationship methods"
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Customer extends Model\n{\n    public function invoices()\n    {\n        return $this->hasMany(Invoice::class);\n    }\n}",
+            "good": "namespace App\\Billing\\Invoice;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\HasMany;\n\nfinal class Customer extends Model\n{\n    public function invoices(): HasMany\n    {\n        return $this->hasMany(Invoice::class);\n    }\n}"
+          },
           "detect": {
             "signals": [
               ": HasMany",
@@ -117,8 +121,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Report a relationship method on an Eloquent model that has no native return type.",
-              "status": "draft"
+              "coverage": "Reports a public method of an Eloquent model that has no native return type and whose return statements all give a relation, as PHPStan types the returned expression: `return $this->hasMany(...)`, also with `withDefault()` or `withPivot()` after it. A PHPDoc `@return` does not count as a return type. A chain through `->where()`, `->orderBy()` or `->latest()` is found only when Larastan is loaded, because it types those calls as relations; the proof loads no Larastan, so the text does not claim it. A method that returns something else on another path is not found, and `getRelation($name)` is not found on a model (it is reported on a query builder).",
+              "status": "verified"
             }
           ],
           "status": "active"
@@ -368,6 +372,10 @@
             "model observers",
             "model events"
           ],
+          "examples": {
+            "bad": "namespace App\\Billing\\Subscription;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Subscription extends Model\n{\n    protected static function booted(): void\n    {\n        static::updating(function (Subscription $subscription): void {\n            $subscription->renewed_at = now();\n            $subscription->save();\n        });\n    }\n}\n\nfinal class SubscriptionObserver\n{\n    public function saved(Subscription $subscription): void\n    {\n        $subscription->status = 'active';\n        $subscription->save();\n    }\n}",
+            "good": "namespace App\\Billing\\Subscription;\n\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Subscription extends Model\n{\n    protected static function booted(): void\n    {\n        static::updating(function (Subscription $subscription): void {\n            $subscription->renewed_at = now();\n        });\n    }\n}\n\nfinal class SubscriptionObserver\n{\n    public function saving(Subscription $subscription): void\n    {\n        $subscription->status = 'active';\n    }\n}"
+          },
           "detect": {
             "signals": [
               "save()",
@@ -378,8 +386,8 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Custom rule: report a `save()` call on the triggering model inside an observer or a model-event callback.",
-              "status": "draft"
+              "coverage": "Reports `save()`, also with arguments, on the first parameter of a model event method (`saving`, `updated` and the like) of a public method of a class named `*Observer` when that parameter is declared as an Eloquent model, and in the closure or arrow function given to `Model::saving()` or another model event. Not found: `update()`, `push()` and `saveQuietly()`, `fill([...])->save()`, `$model?->save()`, a nested closure inside the observer method or inside the `Model::saved()` closure, a parameter the method assigns, and a model held in another variable.",
+              "status": "verified"
             }
           ],
           "sources": [

@@ -11,22 +11,48 @@ declare(strict_types=1);
 
 namespace Kanon\PHPStan;
 
+use PhpParser\Comment;
 use PhpParser\Node;
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\AssignOp;
+use PhpParser\Node\Expr\AssignRef;
+use PhpParser\Node\Expr\CallLike;
+use PhpParser\Node\Expr\Closure;
+use PhpParser\Node\Expr\ConstFetch;
+use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\New_;
+use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\Identifier;
+use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\EnumCase;
+use PhpParser\Node\Stmt\Foreach_;
+use PhpParser\Node\Stmt\Nop;
 use PhpParser\Node\Stmt\Trait_;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor;
+use PhpParser\NodeVisitorAbstract;
 use PHPStan\Analyser\Scope;
 use PHPStan\Node\ClassPropertyNode;
 use PHPStan\Node\InClassMethodNode;
 use PHPStan\Node\InClassNode;
+use PHPStan\Node\MethodReturnStatementsNode;
+use PHPStan\Node\ReturnStatement;
 use PHPStan\Reflection\AttributeReflection;
 use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ExtendedMethodReflection;
 use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
+use PHPStan\Type\NeverType;
 use PHPStan\Type\ObjectType;
 use PHPStan\Type\Type;
+use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\UnionType;
 
 if (! class_exists(KanonRule::class, false)) {
@@ -101,6 +127,63 @@ if (! class_exists(KanonRule::class, false)) {
 
             return count($strings) === 1 ? $strings[0]->getValue() : false;
         }
+
+        /**
+         * Every node of the statements for which `match` answers true. Closures, arrow functions and nested classes are not
+         * entered, because what they hold runs somewhere else.
+         *
+         * @param array<Node> $stmts
+         * @param callable(Node): bool $match
+         *
+         * @return list<Node>
+         */
+        protected static function find(array $stmts, callable $match): array
+        {
+            $visitor = new class($match) extends NodeVisitorAbstract {
+                /** @var list<Node> */
+                public array $found = [];
+
+                /** @param callable(Node): bool $match */
+                public function __construct(private $match) {}
+
+                public function enterNode(Node $node)
+                {
+                    if ($node instanceof Closure || $node instanceof ArrowFunction || $node instanceof Class_) {
+                        return NodeVisitor::DONT_TRAVERSE_CHILDREN;
+                    }
+                    if (($this->match)($node)) {
+                        $this->found[] = $node;
+                    }
+
+                    return null;
+                }
+            };
+            (new NodeTraverser($visitor))->traverse($stmts);
+
+            return $visitor->found;
+        }
+
+        /**
+         * The `save()` calls on `$variable` in the statements, none when the variable is assigned in them: it may no longer
+         * be the model that came in.
+         *
+         * @param array<Node> $stmts
+         *
+         * @return list<Node>
+         */
+        protected static function saveCalls(array $stmts, string $variable): array
+        {
+            $is = static fn (mixed $node): bool => $node instanceof Variable && $node->name === $variable;
+            $assigned = self::find($stmts, static fn (Node $node): bool => (($node instanceof Assign || $node instanceof AssignRef || $node instanceof AssignOp) && $is($node->var))
+                || ($node instanceof Foreach_ && ($is($node->valueVar) || $is($node->keyVar))));
+
+            return $assigned !== [] ? [] : self::find($stmts, static fn (Node $node): bool => $node instanceof MethodCall && $is($node->var)
+                && $node->name instanceof Identifier && strcasecmp($node->name->name, 'save') === 0);
+        }
+
+        /** The Eloquent model events, in lower case. */
+        protected const MODEL_EVENTS = ['retrieved', 'creating', 'created', 'updating', 'updated', 'saving', 'saved', 'deleting', 'deleted',
+            'trashed', 'forcedeleting', 'forcedeleted', 'restoring', 'restored', 'replicating'];
 
         /** The line of a method the class body declares, otherwise (a trait or a parent declares it) the line of the class. */
         protected static function lineOf(InClassNode $node, string $method): int
@@ -438,8 +521,9 @@ if (! class_exists(KanonRule::class, false)) {
                 return [];
             }
             $list = $public === [] ? 'none' : implode(', ', array_map(static fn (string $name): string => "{$name}()", $public));
+            $missing = in_array('__invoke', array_map(strtolower(...), $public), true) ? '' : " {$class->getDisplayName()} has no __invoke().";
 
-            return [$this->error("The public methods of {$class->getDisplayName()} are: {$list}.", $node->getStartLine())];
+            return [$this->error("The public methods of {$class->getDisplayName()} are: {$list}.{$missing}", $node->getStartLine())];
         }
     }
 
@@ -548,6 +632,400 @@ if (! class_exists(KanonRule::class, false)) {
             };
 
             return $found === null ? null : $this->error("The route of {$where} {$found}.", $line);
+        }
+    }
+
+    /**
+     * A subclass of `class` declares `method` in its own body, and the body is empty. A missing or an inherited method is not
+     * read. With `commentCounts` a body that holds only a comment is an intended gap, if the comment has words of its own: a
+     * bare marker and the stock "Reverse the migrations." do not.
+     *
+     * @extends KanonRule<InClassNode>
+     */
+    final class EmptyMethodRule extends KanonRule
+    {
+        public function __construct(
+            string $identifier,
+            string $message,
+            private readonly string $class,
+            private readonly string $method,
+            private readonly bool $commentCounts = false,
+        ) {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return InClassNode::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $class = $node->getClassReflection();
+            $method = $node->getOriginalNode()->getMethod($this->method);
+            if ($method === null || $method->stmts === null || ! $class->isClass() || $class->isAbstract() || ! $class->isSubclassOf($this->class)) {
+                return [];
+            }
+            $comments = $method->getComments();
+            foreach ($method->stmts as $stmt) {
+                if (! $stmt instanceof Nop) {
+                    return [];
+                }
+                array_push($comments, ...$stmt->getComments());
+            }
+            if ($this->commentCounts && array_any($comments, static fn (Comment $comment): bool => self::hasWords($comment))) {
+                return [];
+            }
+
+            return [$this->error("{$class->getDisplayName()} declares an empty {$this->method}().", $method->getStartLine())];
+        }
+
+        /** Words of its own: not empty, not the stock line, not a doc tag other than @todo, not a TODO, not commented-out code. */
+        private static function hasWords(Comment $comment): bool
+        {
+            $lines = [];
+            foreach (preg_split('~\R~', $comment->getText()) ?: [] as $line) {
+                $line = trim((string) preg_replace(['~^\s*(/\*+|//+|#+|\*+(?!/))~', '~\*+/\s*$~'], '', $line));
+                if ($line !== '' && preg_match('/^@(?!todo)/i', $line) !== 1) {
+                    $lines[] = $line;
+                }
+            }
+            $text = implode(' ', $lines);
+            if ($text === '' || preg_match('/^(Reverse the migrations\.?|[@\s-]*(todo|fixme|xxx)\b.*)$/i', $text) === 1) {
+                return false;
+            }
+
+            return ! array_all($lines, static fn (string $line): bool => preg_match('/^(\$\w|\w+::|\w+\(|return\b|[{}()\[\];])/', $line) === 1);
+        }
+    }
+
+    /**
+     * A public method of a subclass of `class` has no native return type, and every return statement gives a value that is
+     * certainly a `relation`. Reads the type PHPStan infers for the returned expression.
+     *
+     * @extends KanonRule<MethodReturnStatementsNode>
+     */
+    final class RelationReturnTypeRule extends KanonRule
+    {
+        public function __construct(string $identifier, string $message, private readonly string $class, private readonly string $relation)
+        {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return MethodReturnStatementsNode::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $class = $node->getClassReflection();
+            $method = $node->getMethodReflection();
+            if ($node->hasNativeReturnTypehint() || $node->isGenerator() || ! $method->isPublic() || $method->isStatic() || ! $class->isSubclassOf($this->class)) {
+                return [];
+            }
+            $returns = $node->getReturnStatements();
+            $relation = new ObjectType($this->relation);
+            $allRelations = $returns !== [] && ! array_any($returns, static function (ReturnStatement $return) use ($relation): bool {
+                $value = $return->getReturnNode()->expr;
+                if ($value === null) {
+                    return true;
+                }
+                $type = $return->getScope()->getType($value);
+
+                return $type instanceof NeverType || ! $relation->isSuperTypeOf($type)->yes();
+            });
+
+            return $allRelations
+                ? [$this->error("{$class->getDisplayName()}::{$method->getName()}() returns a relation and has no return type.", $node->getClassMethod()->getStartLine())]
+                : [];
+        }
+    }
+
+    /**
+     * A call of `method` on an Eloquent model, builder or relation takes `validated()` of a form request or a validator, or
+     * `all()` or `input()` of a request, as its array, or spreads it into one. Only a call with no arguments, written in the
+     * call itself. A nullable receiver counts as its non-null type.
+     *
+     * @extends KanonRule<CallLike>
+     */
+    final class ValidatedIntoWriteRule extends KanonRule
+    {
+        private const TARGETS = [
+            'Illuminate\Database\Eloquent\Model',
+            'Illuminate\Database\Eloquent\Builder',
+            'Illuminate\Database\Eloquent\Relations\Relation',
+        ];
+
+        /** The call that hands over input without naming a key, by the classes it is read from. */
+        private const SOURCES = [
+            'validated' => [
+                'Illuminate\Foundation\Http\FormRequest',
+                'Illuminate\Validation\Validator',
+                'Illuminate\Contracts\Validation\Validator',
+            ],
+            'all' => ['Illuminate\Http\Request'],
+            'input' => ['Illuminate\Http\Request'],
+        ];
+
+        public function __construct(string $identifier, string $message, private readonly string $method)
+        {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return CallLike::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            if (! ($node instanceof MethodCall || $node instanceof StaticCall) || ! $node->name instanceof Identifier || strcasecmp($node->name->name, $this->method) !== 0) {
+                return [];
+            }
+            $receiver = $node instanceof MethodCall ? TypeCombinator::removeNull($scope->getType($node->var)) : ($node->class instanceof Name ? new ObjectType($scope->resolveName($node->class)) : null);
+            if ($receiver === null || ! self::isOneOf(self::TARGETS, $receiver)) {
+                return [];
+            }
+            foreach ($node->getArgs() as $arg) {
+                if (self::validated($arg->value, $scope)) {
+                    return [$this->error("{$this->method}() takes validated().", $node->getStartLine())];
+                }
+            }
+
+            return [];
+        }
+
+        private static function validated(Node $value, Scope $scope): bool
+        {
+            if ($value instanceof Array_) {
+                return array_any($value->items, static fn ($item): bool => $item->unpack && self::validated($item->value, $scope));
+            }
+
+            if (! $value instanceof MethodCall || ! $value->name instanceof Identifier || $value->getArgs() !== []) {
+                return false;
+            }
+            $classes = self::SOURCES[strtolower($value->name->name)] ?? null;
+
+            return $classes !== null && self::isOneOf($classes, TypeCombinator::removeNull($scope->getType($value->var)));
+        }
+
+        /** @param list<string> $classes */
+        private static function isOneOf(array $classes, Type $type): bool
+        {
+            return ! $type instanceof NeverType && array_any($classes, static fn (string $class): bool => (new ObjectType($class))->isSuperTypeOf($type)->yes());
+        }
+    }
+
+    /**
+     * A call of `middleware()` or `new Middleware()` has an argument, or an element of an array argument, that is one string
+     * literal starting with `prefix`. A string built with a constant, or a constant itself, is not read.
+     *
+     * @extends KanonRule<CallLike>
+     */
+    final class MiddlewareLiteralRule extends KanonRule
+    {
+        public function __construct(string $identifier, string $message, private readonly string $prefix)
+        {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return CallLike::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $takes = match (true) {
+                $node instanceof MethodCall, $node instanceof StaticCall => $node->name instanceof Identifier && strcasecmp($node->name->name, 'middleware') === 0,
+                $node instanceof New_ => $node->class instanceof Name && strcasecmp($scope->resolveName($node->class), 'Illuminate\Routing\Controllers\Middleware') === 0,
+                default => false,
+            };
+            if (! $takes) {
+                return [];
+            }
+            $errors = [];
+            foreach ($node->getArgs() as $arg) {
+                $values = $arg->value instanceof Array_ ? array_map(static fn ($item) => $item?->value, $arg->value->items) : [$arg->value];
+                foreach ($values as $value) {
+                    if ($value instanceof String_ && str_starts_with($value->value, $this->prefix)) {
+                        $errors[] = $this->error("The middleware \"{$value->value}\" is written as a string literal.", $value->getStartLine());
+                    }
+                }
+            }
+
+            return $errors;
+        }
+    }
+
+    /**
+     * A concrete subclass of `class` ends up with a `property` that is not null, declared in its own body or inherited, also
+     * from a trait. A class that gets `method` from outside `vendorNamespace` is left out, because that method decides.
+     *
+     * @extends KanonRule<InClassNode>
+     */
+    final class DefaultPropertyRule extends KanonRule
+    {
+        public function __construct(
+            string $identifier,
+            string $message,
+            private readonly string $class,
+            private readonly string $property,
+            private readonly string $method,
+            private readonly string $vendorNamespace,
+        ) {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return InClassNode::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $class = $node->getClassReflection();
+            if (! $class->isClass() || $class->isAbstract() || $class->isAnonymous() || ! $class->isSubclassOf($this->class) || ! $class->getNativeReflection()->hasProperty($this->property)) {
+                return [];
+            }
+            if ($class->hasNativeMethod($this->method) && ! str_starts_with($class->getNativeMethod($this->method)->getDeclaringClass()->getName(), $this->vendorNamespace)) {
+                return [];
+            }
+            $default = $class->getNativeReflection()->getProperty($this->property)->getBetterReflection()->getDefaultValueExpression();
+            if ($default === null || ($default instanceof ConstFetch && strcasecmp($default->name->toString(), 'null') === 0)) {
+                return [];
+            }
+
+            return [$this->error("{$class->getDisplayName()} does not set \${$this->property} to null.", $node->getStartLine())];
+        }
+    }
+
+    /**
+     * A method of a class named like `classes` that is named as an Eloquent model event and whose first parameter is declared as
+     * a `model` calls `save()` on it, the model that triggered the event. Nothing is read when the method assigns to that variable.
+     *
+     * @extends KanonRule<InClassMethodNode>
+     */
+    final class ObserverSaveRule extends KanonRule
+    {
+        /** @param list<string> $classes */
+        public function __construct(string $identifier, string $message, private readonly array $classes, private readonly string $model)
+        {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return InClassMethodNode::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $class = $node->getClassReflection();
+            $method = $node->getOriginalNode();
+            if (! $class->isClass() || ! self::named($class, $this->classes) || ! $method->isPublic() || ! in_array(strtolower($method->name->name), self::MODEL_EVENTS, true)) {
+                return [];
+            }
+            $parameters = $node->getMethodReflection()->getOnlyVariant()->getParameters();
+            if (! isset($parameters[0]) || ! (new ObjectType($this->model))->isSuperTypeOf($parameters[0]->getNativeType())->yes()) {
+                return [];
+            }
+            $model = $method->params[0]->var ?? null;
+            if (! $model instanceof Variable || ! is_string($model->name)) {
+                return [];
+            }
+
+            return array_map(
+                fn (Node $call): IdentifierRuleError => $this->error("{$class->getDisplayName()}::{$method->name->name}() calls save() on \${$model->name}.", $call->getStartLine()),
+                self::saveCalls($method->stmts ?? [], $model->name),
+            );
+        }
+    }
+
+    /**
+     * A model event registered with `Model::saving(function ($model) { ... })` or another event name, on a subclass of
+     * `class`, calls `save()` on the first parameter of its closure or arrow function. Nothing is read when it assigns to that variable.
+     *
+     * @extends KanonRule<StaticCall>
+     */
+    final class ModelEventSaveRule extends KanonRule
+    {
+        public function __construct(string $identifier, string $message, private readonly string $class)
+        {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return StaticCall::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            if (! $node->name instanceof Identifier || ! $node->class instanceof Name || ! in_array(strtolower($node->name->name), self::MODEL_EVENTS, true)
+                || ! (new ObjectType($this->class))->isSuperTypeOf(new ObjectType($scope->resolveName($node->class)))->yes()) {
+                return [];
+            }
+            $callback = ($node->getArgs()[0] ?? null)?->value;
+            $model = $callback instanceof Closure || $callback instanceof ArrowFunction ? ($callback->params[0]->var ?? null) : null;
+            if (! ($callback instanceof Closure || $callback instanceof ArrowFunction) || ! $model instanceof Variable || ! is_string($model->name)) {
+                return [];
+            }
+
+            return array_map(
+                fn (Node $call): IdentifierRuleError => $this->error("The {$node->name->name} callback calls save() on \${$model->name}.", $call->getStartLine()),
+                self::saveCalls($callback instanceof Closure ? $callback->stmts : [$callback->expr], $model->name),
+            );
+        }
+    }
+
+    /**
+     * `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`demand` is `lifecycle`), or anywhere
+     * in a class with `#[AsEntityListener]` (`demand` is `listener`). The attributes are read by name, so a listener that is
+     * registered in a config file is not found.
+     *
+     * @extends KanonRule<MethodCall>
+     */
+    final class FlushInCallbackRule extends KanonRule
+    {
+        private const LIFECYCLE = ['PrePersist', 'PostPersist', 'PreUpdate', 'PostUpdate', 'PreRemove', 'PostRemove', 'PostLoad', 'PreFlush'];
+
+        public function __construct(string $identifier, string $message, private readonly string $demand)
+        {
+            parent::__construct($identifier, $message);
+        }
+
+        public function getNodeType(): string
+        {
+            return MethodCall::class;
+        }
+
+        public function processNode(Node $node, Scope $scope): array
+        {
+            $class = $scope->getClassReflection();
+            $method = $scope->getFunction();
+            if (! $node->name instanceof Identifier || strcasecmp($node->name->name, 'flush') !== 0 || $class === null || $method === null) {
+                return [];
+            }
+            $receiver = $scope->getType($node->var);
+            if ($receiver instanceof NeverType || ! (new ObjectType('Doctrine\Persistence\ObjectManager'))->isSuperTypeOf($receiver)->yes()) {
+                return [];
+            }
+            $names = match ($this->demand) {
+                'lifecycle' => array_map(static fn (AttributeReflection $a): string => $a->getName(), $method->getAttributes()),
+                'listener' => array_map(static fn (AttributeReflection $a): string => $a->getName(), $class->getAttributes()),
+                default => throw new \InvalidArgumentException("Unknown demand {$this->demand}."),
+            };
+            $wanted = $this->demand === 'lifecycle'
+                ? array_map(static fn (string $name): string => "Doctrine\\ORM\\Mapping\\{$name}", self::LIFECYCLE)
+                : ['Doctrine\Bundle\DoctrineBundle\Attribute\AsEntityListener'];
+            if (! array_any($names, static fn (string $name): bool => in_array(strtolower($name), array_map(strtolower(...), $wanted), true))) {
+                return [];
+            }
+            $where = $this->demand === 'lifecycle' ? "the lifecycle callback {$class->getDisplayName()}::{$method->getName()}()" : "the entity listener {$class->getDisplayName()}";
+
+            return [$this->error("flush() is called in {$where}.", $node->getStartLine())];
         }
     }
 }

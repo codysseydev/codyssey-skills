@@ -4,7 +4,7 @@
 //   node changes.mjs --repo <root> --base <sha> (--head <sha> | --worktree)
 //
 // The audit of every stack leaves out a generated file only when it had its marker where the diff starts, so that a
-// change cannot take its own file out of the audit. node-packages.mjs applies this itself. For the other stacks this
+// change cannot take its own file out of the audit, and not in the places of ALWAYS_AUDITED. node-packages.mjs applies this itself. For the other stacks this
 // script prints which changed files to leave out, git pathspecs that do it, and the --note arguments for findings.mjs.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { isUtf8 } from 'node:buffer';
@@ -51,18 +51,99 @@ export function isGenerated(text) {
   return THIS_FILE.test(header) || close.some((pair) => GENERATED.test(pair) && DO_NOT_EDIT.test(pair));
 }
 
-// 'before': the file had its marker where the diff starts. 'now': this change brought it. null: no marker.
-export function markedSince(file, read, readBase) {
-  if (!isGenerated(read(file))) return null;
-  return isGenerated(readBase(file)) ? 'before' : 'now';
+// The places where a marker takes no file out of either audit: folders and files at the root of the repository, and server
+// and container files in any folder. Nothing verifies a marker, and what stands here is often written by hand and decides
+// who gets in, what runs and with which secrets.
+export const ALWAYS_AUDITED = [
+  /^\.github\/workflows\//,
+  /^routes\//,
+  /^config\//,
+  /^bootstrap\//, // Laravel sets up its middleware there
+  /^next\.config\.[^/]+$/,
+  /^(?:src\/)?(?:middleware|proxy)\.[^/]+$/, // Next.js
+  /^wrangler\.(?:jsonc?|toml)$/, // Wrangler reads each of the three
+  // RUNTIME_FILES and RUNTIME_WORKER_ENTRIES in hotspots.mjs of kanon-codebase-audit; its tests compare the two.
+  /(?:^|\/)(?:Caddyfile[^/]*|Dockerfile[^/]*|[^/]+\.dockerfile|(?:docker-)?compose[^/]*\.ya?ml|\.rr\.ya?ml|\.env\.(?:example|dist))$/,
+  /^public\/(?:index|frankenphp-worker)\.php$/,
+];
+// The one exception: Symfony writes this long file itself (PhpConfigReferenceDumpPass.php, one text in the branches 7.4 to 8.2). Its
+// comment can be copied, so the whole file has to be this text, byte for byte, with any docblock at each `/** */`.
+const SYMFONY_REFERENCE = String.raw`<?php
+
+// This file is auto-generated and is for apps only. Bundles SHOULD NOT rely on its content.
+
+namespace Symfony\Component\DependencyInjection\Loader\Configurator;
+
+use Symfony\Component\Config\Loader\ParamConfigurator as Param;
+
+/** */
+final class App
+{
+    /** */
+    public static function config(array $config): array
+    {
+        /** @var ConfigType $config */
+        $config = AppReference::config($config);
+
+        return $config;
+    }
 }
 
-// `kept` says what became of a newly marked file.
-export function generatedNotes(before, now, kept) {
+namespace Symfony\Component\Routing\Loader\Configurator;
+
+/** */
+final class Routes
+{
+    /** */
+    public static function config(array $config): array
+    {
+        return $config;
+    }
+}
+`.split('/** */');
+
+function isSymfonyReference(text) {
+  let at = 0;
+  for (const [i, code] of SYMFONY_REFERENCE.entries()) {
+    if (i > 0) {
+      // As PHP reads it: a comment ends at the first `*/` behind its `/*`, so `/**/` is a whole one.
+      const end = text.startsWith('/*', at) ? text.indexOf('*/', at + 2) : -1;
+      if (end === -1) return false;
+      at = end + 2;
+    }
+    if (!text.startsWith(code, at)) return false;
+    at += code.length;
+  }
+  return at === text.length;
+}
+
+const SYMFONY_REFERENCE_FILE = 'config/reference.php';
+
+export function alwaysAudited(file, text) {
+  if (file === SYMFONY_REFERENCE_FILE && isSymfonyReference(text)) return false;
+  return ALWAYS_AUDITED.some((place) => place.test(file));
+}
+
+// Why a skipped file was skipped, when it is not only for its marker.
+export const skipReason = (file) => (file === SYMFONY_REFERENCE_FILE ? "Symfony's generated reference, code part unchanged" : null);
+
+// 'before': the file had its marker where the diff starts. 'now': this change brought it. 'ignored': the file had it, in
+// a place where it does not count. null: no marker. Only a file marked 'before' is left out.
+export function markedSince(file, read, readBase) {
+  const text = read(file);
+  if (!isGenerated(text)) return null;
+  const before = readBase(file);
+  if (!isGenerated(before)) return 'now';
+  return alwaysAudited(file, text) || alwaysAudited(file, before) ? 'ignored' : 'before';
+}
+
+// `kept` says what became of the marked files that are not skipped.
+export function generatedNotes(before, now, ignored, kept) {
   const spans = (files) => files.map(nameSpan).join(', ');
   return [
-    ...(before.length > 0 ? [`Generated, skipped: ${spans(before)}`] : []),
+    ...(before.length > 0 ? [`Generated, skipped: ${before.map((file) => `${nameSpan(file)}${skipReason(file) === null ? '' : ` (${skipReason(file)})`}`).join(', ')}`] : []),
     ...(now.length > 0 ? [`Marked as generated in this change, so ${kept}: ${spans(now)}`] : []),
+    ...(ignored.length > 0 ? [`Marked as generated, in a place where the comment does not count, so ${kept}: ${spans(ignored)}`] : []),
   ];
 }
 
@@ -227,14 +308,14 @@ function run(argv) {
   const repo = topLevel(args.repo);
   const base = commitOf(repo, 'base', args.base);
   const { changed, read, readBase } = changesOf(repo, base, args.worktree ? null : commitOf(repo, 'head', args.head));
-  const before = [];
-  const now = [];
+  const marks = { before: [], now: [], ignored: [] };
   for (const file of changed.filter((name) => !NEVER_AUDITED.test(name)).sort()) {
     const marked = markedSince(file, read, readBase);
-    if (marked !== null) (marked === 'before' ? before : now).push(file);
+    if (marked !== null) marks[marked].push(file);
   }
   // This script does not know which files a stack audits, so the note does not say that these were audited.
-  const notes = generatedNotes(before, now, 'not left out for it').map(proseText);
+  const { before, now, ignored } = marks;
+  const notes = generatedNotes(before, now, ignored, 'not taken out for it; whether an auditor reads it depends on the stack').map(proseText);
   if (notes.length === 0) {
     console.log('No generated file in this change: leave none out, and add no note.');
     return 0;

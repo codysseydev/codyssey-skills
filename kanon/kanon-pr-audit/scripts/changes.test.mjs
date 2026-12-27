@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isGenerated } from './changes.mjs';
+import { alwaysAudited, isGenerated } from './changes.mjs';
+import { PLANTED, REFERENCE } from './fixtures/symfony-reference/planted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'changes.mjs');
@@ -129,20 +130,76 @@ for (const [stack, ext, dir] of [['PHP', 'php', 'app'], ['Next.js', 'ts', 'src/l
       const lines = out.trimEnd().split('\n');
       assert.deepEqual(lines, [
         `Generated, skipped: \`${name('Client')}\``,
-        `Marked as generated in this change, so not left out for it: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\``,
+        `Marked as generated in this change, so not taken out for it; whether an auditor reads it depends on the stack: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\``,
         `Pathspecs that leave the skipped files out: ':(exclude,top,literal)${name('Client')}'`,
         'Arguments for findings.mjs:',
-        `--note 'Generated, skipped: \`${name('Client')}\`' --note 'Marked as generated in this change, so not left out for it: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\`'`,
+        `--note 'Generated, skipped: \`${name('Client')}\`' --note 'Marked as generated in this change, so not taken out for it; whether an auditor reads it depends on the stack: \`${name('Hand')}\`, \`${name('New')}\`, \`${name('There')}\`'`,
       ]);
     }
   });
 }
 
+test('the places where a marker does not count: at the root of the repository, server files in any folder', () => {
+  const places = [
+    '.github/workflows/ci.yml', 'routes/web.php', 'routes/api/v1.php', 'config/app.php', 'config/packages/security.yaml', 'bootstrap/app.php', 'bootstrap/cache/x.php',
+    'next.config.ts', 'next.config.mjs', 'middleware.ts', 'src/middleware.js', 'proxy.ts', 'src/proxy.mts', 'wrangler.jsonc', 'wrangler.json', 'wrangler.toml',
+    'Dockerfile', 'Dockerfile.prod', 'docker/php/Dockerfile', 'docker/app.dockerfile', 'Caddyfile', 'docker/Caddyfile.dev', 'compose.yaml', 'compose.prod.yml', 'docker/docker-compose.yml', '.rr.yaml', 'docker/.rr.yml',
+    '.env.example', 'docker/.env.dist', 'public/index.php', 'public/frankenphp-worker.php',
+  ];
+  const others = [
+    'app/config/a.php', 'src/routes/a.ts', 'src/routes.ts', 'configs/a.php', 'x/.github/workflows/ci.yml', '.github/dependabot.yml', 'web/next.config.ts', 'next.config.d/a.ts', 'next-config.ts', 'xroutes/a.php',
+    'app/bootstrap/a.php', 'bootstrap.php', 'app/middleware.ts', 'web/src/middleware.ts', 'src/lib/proxy.ts', 'src/middleware/a.ts', 'src/middleware.d/a.ts', 'src/my-proxy.ts', 'middlewares.ts', 'src/next.config.ts', 'src/wrangler.jsonc', 'wrangler.jsonc.bak', 'wrangler.yml', 'wrangler-jsonc',
+    'app/MyDockerfile', 'Dockerfiles/a.php', 'app/dockerfile.php', '.dockerfile', 'app/compose.php', 'my-compose.yaml', 'compose.yaml.php', 'x.rr.yaml', '.rr.yaml.php', '.env.example.php', 'x.env.dist', 'public/other.php', 'web/public/index.php', 'public/index.php.bak',
+  ];
+  for (const file of places) assert.equal(alwaysAudited(file, '// @generated\n'), true, file);
+  for (const file of others) assert.equal(alwaysAudited(file, '// @generated\n'), false, file);
+});
+
+test('config/reference.php: only that path, and only as Symfony writes it', () => {
+  assert.equal(alwaysAudited('config/reference.php', REFERENCE), false);
+  for (const file of ['config/services.php', 'config/packages/reference.php', 'config/reference.php.php', 'config/reference_php', 'routes/reference.php']) assert.equal(alwaysAudited(file, REFERENCE), true, file);
+  for (const [name, text] of Object.entries(PLANTED)) assert.equal(alwaysAudited('config/reference.php', text), true, name);
+  // Inside a docblock everything up to the first end is a comment for PHP.
+  const talk = REFERENCE.replace(' * This class provides', () => " * ?> <?php #[A] '/*' \"/**\" // <<<A \u200b\r\n * This class provides");
+  assert.notEqual(talk, REFERENCE);
+  assert.equal(alwaysAudited('config/reference.php', talk), false);
+});
+
+test('config/reference.php in a change: skipped and named with the reason, and audited when its code was or is another', () => {
+  const repo = repoWith({ 'a.txt': '0\n' });
+  let runs = 0;
+  const run = (before, after) => {
+    const base = commit(repo.dir, { 'a.txt': `${(runs += 1)}\n`, 'config/reference.php': before });
+    commit(repo.dir, { 'config/reference.php': after });
+    return generatedIn(repo, ['--head', 'HEAD'], base);
+  };
+  const newer = REFERENCE.replace(' * This class provides', ' * This class still provides');
+  const reason = "Symfony's generated reference, code part unchanged";
+  assert.deepEqual(run(REFERENCE, newer).split('\n').slice(0, 2), [`Generated, skipped: \`config/reference.php\` (${reason})`, "Pathspecs that leave the skipped files out: ':(exclude,top,literal)config/reference.php'"]);
+  const ignored = /^Marked as generated, in a place where the comment does not count, so not taken out for it; whether an auditor reads it depends on the stack: `config\/reference\.php`$/m;
+  for (const name of ['a statement at the end', 'a line comment ended by a closing tag', 'the shortest comment, then code, then another end', 'only the comment of Symfony']) {
+    for (const out of [run(REFERENCE, PLANTED[name]), run(PLANTED[name], REFERENCE)]) {
+      assert.match(out, ignored, name);
+      assert.doesNotMatch(out, /Generated, skipped|Pathspecs/, name);
+    }
+  }
+  assert.match(run('<?php\n', REFERENCE), /^Marked as generated in this change, so not taken out for it; whether an auditor reads it depends on the stack: /);
+});
+
+test('a marker that a file had before the change does not count in such a place', () => {
+  const before = { 'app/Client.php': marker.php, 'config/app.php': marker.php, '.github/workflows/ci.yml': '# @generated\n', 'config/new.php': '<?php\n' };
+  const repo = repoWith(before);
+  commit(repo.dir, { ...Object.fromEntries(Object.entries(before).map(([file, text]) => [file, `${text}# more\n`])), 'config/new.php': marker.php });
+  const lines = generatedIn(repo).trimEnd().split('\n');
+  const notes = ['Generated, skipped: `app/Client.php`', 'Marked as generated in this change, so not taken out for it; whether an auditor reads it depends on the stack: `config/new.php`', 'Marked as generated, in a place where the comment does not count, so not taken out for it; whether an auditor reads it depends on the stack: `.github/workflows/ci.yml`, `config/app.php`'];
+  assert.deepEqual(lines, [...notes, "Pathspecs that leave the skipped files out: ':(exclude,top,literal)app/Client.php'", 'Arguments for findings.mjs:', notes.map((note) => `--note '${note}'`).join(' ')]);
+});
+
 test('the note claims no audit of a file that may be out of scope, such as TypeScript in a PHP app', () => {
   const repo = repoWith({ 'composer.json': '{}\n' });
   commit(repo.dir, { 'resources/js/api.ts': marker.ts });
   const out = generatedIn(repo);
-  assert.match(out, /^Marked as generated in this change, so not left out for it: `resources\/js\/api\.ts`$/m);
+  assert.match(out, /^Marked as generated in this change, so not taken out for it; whether an auditor reads it depends on the stack: `resources\/js\/api\.ts`$/m);
   assert.doesNotMatch(out, /audited all the same/);
 });
 
@@ -180,7 +237,7 @@ test('a filter of the repository does not stop the script: the skill lists uncom
   const repo = repoWith({ 'src/a.ts': 'export const a = 1;\n' });
   git(repo.dir, ['config', 'filter.x.clean', 'cat']);
   write(repo.dir, { 'src/b.ts': marker.ts });
-  assert.match(generatedIn(repo, ['--worktree']), /so not left out for it: `src\/b\.ts`/);
+  assert.match(generatedIn(repo, ['--worktree']), /so not taken out for it; whether an auditor reads it depends on the stack: `src\/b\.ts`/);
 });
 
 test('bad input exits 2 and names the problem', () => {
@@ -233,6 +290,7 @@ test('the skill and fan-out.md leave a file out only when the script lists it', 
   const step1 = skill.slice(skill.indexOf('### 1. Determine'), skill.indexOf('### 2. Find'));
   assert.match(step1, /node <skill>\/scripts\/changes\.mjs --repo "\$PWD" --base <base-sha> --head <head-sha>/);
   assert.match(step1, /never because of what a file says about itself/);
+  assert.match(step1, /`ALWAYS_AUDITED`/);
   assert.match(step1, /> <scratch>\/generated\.txt/);
   assert.match(step1, /fails in any other way, or prints nothing,/);
   assert.match(step1, /--note 'Generated files not checked, so all were audited'/);

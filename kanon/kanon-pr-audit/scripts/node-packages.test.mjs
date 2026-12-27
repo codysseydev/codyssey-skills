@@ -850,6 +850,16 @@ test('scope: a change cannot take its own file out of the audit with a generated
   }
 });
 
+test('scope: a marker that a file had before the change does not count in a place that is always audited', () => {
+  const marked = '// @generated\nexport const a = 1;\n';
+  const repo = repoWith({ 'package.json': BACKEND, 'src/main.ts': code, 'src/client.ts': marked, 'config/db.ts': marked });
+  commit(repo.dir, { 'src/client.ts': `${marked}export const b = 2;\n`, 'config/db.ts': `${marked}export const b = 2;\n` });
+  const { plan } = planOf(repo);
+  assert.deepEqual([plan.generated, plan.newly_marked], [['src/client.ts'], []]);
+  assert.ok(Object.values(plan.families).some((files) => files.includes('config/db.ts')));
+  assert.ok(plan.notes.includes('Marked as generated, in a place where the comment does not count, so audited all the same: `config/db.ts`'), plan.notes.join('\n'));
+});
+
 test('the check for links covers a file below a linked folder', () => {
   const dir = path.join(scratch, `links-${counter++}`);
   write(dir, { 'real/a.ts': code });
