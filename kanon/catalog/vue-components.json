@@ -680,7 +680,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "Every v-for has a key.",
-          "rule": "An element with `v-for` has a `:key` with a stable id of the item, such as `:key=\"user.id\"`. On `<template v-for>` the key sits on the `<template>` tag. A `<template v-for>` that fills a slot (`<template v-for=\"(_, name) in $slots\" #[name]=\"props\">`) needs no key. The loop index is not a key for a list built from data. A static list or a skeleton, whose items are never reordered, filtered or inserted, may use the index or the loop number (`v-for=\"n in 3\" :key=\"n\"`). **MUST**.",
+          "rule": "An element with `v-for` has a `:key` with a stable id of the item, such as `:key=\"user.id\"`. On `<template v-for>` the key sits on the `<template>` tag. A `<template v-for>` that fills a slot (`<template v-for=\"(_, name) in $slots\" #[name]=\"props\">`) needs no key. The loop index is not a key for a list built from data. A static list or a skeleton, whose items are never reordered, filtered or inserted, may use the index or the loop number (`v-for=\"n in 3\" :key=\"n\"`). `VUI-042` repeats this exception for the `vue-ui` family. **MUST**.",
           "why": "without a key Vue patches the elements in place, so the state of a child component or the focus of an input stays on the wrong row after a sort. The key is required on a component.",
           "checks": [
             {
