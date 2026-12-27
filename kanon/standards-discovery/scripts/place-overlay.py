@@ -25,7 +25,6 @@ import argparse
 import importlib.util
 import json
 import os
-import re
 import shlex
 import shutil
 import sys
@@ -122,20 +121,38 @@ def in_the_way_at(repo, sha, files):
     return None
 
 
-RUNTIME_LINE = re.compile(rb"^runtime:[ \t]*([A-Za-z0-9-]+)[ \t]*\r?$", re.M)
+def kept_runtime(repo, read_at, work_bytes):
+    """(line to append, None), or (None, reason to stop).
+
+    Discovery never writes the `runtime` key (the owner sets it), so a rerun must not delete the one the committed
+    overlay at read_at holds. Both files are read with the overlay checker's own parser, so a quoted value counts.
+    """
+    overlay = _sibling("check-overlay.py")
+    try:
+        if overlay.parse_kanon_yml(work_bytes.decode("utf-8", "replace")).get("runtime") is not None:
+            return b"", None
+    except ValueError:
+        return b"", None  # the overlay check has already refused a work file it cannot read
+    shown = git(repo, "cat-file", "blob", f"{read_at}:{OVERLAY}", check=False)
+    if shown.returncode != 0:
+        return b"", None
+    try:
+        value = overlay.parse_kanon_yml(shown.stdout.decode("utf-8", "replace")).get("runtime")
+    except ValueError as error:
+        return None, f"the committed {OVERLAY} at {read_at[:7]} cannot be read, so its runtime key cannot be kept: {error}"
+    if not value:
+        return b"", None
+    if value not in overlay.RUNTIMES:
+        return None, f"the committed {OVERLAY} at {read_at[:7]} has runtime {value!r}, which is not a runtime value; fix it before a rerun"
+    return b"runtime: " + value.encode() + b"\n", None
 
 
 def placed_bytes(repo, read_at, rel, src):
-    """The bytes to place for rel. A `runtime` line of the committed overlay at read_at survives: discovery
-    never writes the key (the owner sets it), so a rerun must not delete it."""
     data = read_bytes(src)
-    if rel != OVERLAY or RUNTIME_LINE.search(data):
+    if rel != OVERLAY:
         return data
-    shown = git(repo, "cat-file", "blob", f"{read_at}:{rel}", check=False)
-    kept = RUNTIME_LINE.search(shown.stdout) if shown.returncode == 0 else None
-    if kept is None:
-        return data
-    return data + (b"" if data.endswith(b"\n") or not data else b"\n") + b"runtime: " + kept.group(1) + b"\n"
+    line, _ = kept_runtime(repo, read_at, data)
+    return data + (b"" if not line or data.endswith(b"\n") or not data else b"\n") + line
 
 
 def place_on_branch(repo, work, branch, subject, read_at):
@@ -144,6 +161,9 @@ def place_on_branch(repo, work, branch, subject, read_at):
     Nothing touches the owner's index, working tree or HEAD, and no hook runs.
     """
     files = files_to_place(work)
+    _, unreadable = kept_runtime(repo, read_at, read_bytes(files[0][1]))
+    if unreadable:
+        return stop(reason=unreadable)
     exists = git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False).returncode == 0
     if exists:
         same = all(

@@ -1873,7 +1873,11 @@ test('runtime signals: they only propose, and say so when the repo cannot tell',
 test('runtime signals: a file that names the server is a signal, and a conflict names its files', () => {
   assert.match(of('laravel', { 'composer.json': OCTANE, Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to octane-frankenphp \(`Dockerfile`\)/);
   assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': "<?php\nreturn ['server' => env(\"OCTANE_SERVER\", \"swoole\")];\n" }), /signals point to octane-swoole \(`config\/octane\.php`\)/);
-  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': "<?php\nreturn ['server' => env('OCTANE_SERVER', 'roadrunner')];\n" }), /signals point to octane-roadrunner \(`config\/octane\.php`\)/);
+  // The published config's own default says roadrunner: an untouched file is no proof, alone or next to a real signal.
+  const published = "<?php\nreturn ['server' => env('OCTANE_SERVER', 'roadrunner')];\n";
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': published }), /no file names the server/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': published, Dockerfile: 'RUN pecl install swoole\n' }), /signals point to octane-swoole \(`Dockerfile`\)/);
+  assert.match(of('laravel', { 'composer.json': OCTANE, 'config/octane.php': published, Dockerfile: 'FROM dunglas/frankenphp\n' }), /signals point to octane-frankenphp \(`Dockerfile`\)/);
   const conflict = of('laravel', { 'composer.json': OCTANE, Dockerfile: 'CMD php artisan octane:start --server=swoole\n', '.env.example': 'OCTANE_SERVER=frankenphp\n' });
   assert.match(conflict, /signals conflict \(octane-frankenphp: `\.env\.example`; octane-swoole: `Dockerfile`\)/);
 });
@@ -1890,6 +1894,25 @@ test('runtime signals: only the root composer files count, and comments are no s
   assert.equal(of('laravel', { 'composer.json': OCTANE, ...commented }).includes('signals point'), false);
   assert.equal(of('symfony', commented), null);
   assert.match(of('symfony', { Dockerfile: 'FROM dunglas/frankenphp\n# php_server\n', Caddyfile: 'php_server\n' }), /classic/);
+});
+
+test('runtime signals: a line over the limit is not read', () => {
+  const pad = (n) => `ENV A=${'x'.repeat(n)} dunglas/frankenphp\n`;
+  assert.match(of('symfony', { Dockerfile: pad(1900) }), /signals point to symfony-frankenphp-classic/);
+  assert.equal(of('symfony', { Dockerfile: pad(2100) }), null);
+});
+
+test('runtime signals: a commit read skips vendor/ like the worktree read, and --worktree refuses a subfolder too', (t) => {
+  const script = withSkills(t);
+  const repo = makeRepo({ 'composer.json': '{}\n', 'vendor/x/Dockerfile': 'FROM dunglas/frankenphp\n', 'vendor/x/Caddyfile': 'php_server\nworker a\n', 'node_modules/y/Dockerfile': 'FROM dunglas/frankenphp\n', 'sub/README.md': 'x\n' });
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  for (const mode of [['--head', 'HEAD'], ['--worktree']]) {
+    const found = signalsWith(script, repo, 'symfony', ...mode);
+    assert.deepEqual([found.status, found.stdout], [0, ''], mode.join(' '));
+  }
+  const sub = signalsWith(script, path.join(repo, 'sub'), 'symfony', '--worktree');
+  assert.equal(sub.status, 2);
+  assert.match(sub.stderr, /top level/);
 });
 
 test('runtime signals: FRANKENPHP_CONFIG and frankenphp_handle_request name the worker mode', () => {
@@ -2112,9 +2135,11 @@ test('a bad --shown-lines file exits 2 without its text, and no output replaces 
   assert.deepEqual([same.status, same.kept], [2, true]);
 });
 
-test('both auditor contracts forbid writing a value from a file into a finding', () => {
+test('both auditor contracts forbid writing a secret into a finding, and exempt the justification quote', () => {
   for (const file of ['kanon/kanon-pr-audit/references/auditor-contract.md', 'kanon/kanon-codebase-audit/references/auditor-contract-codebase.md']) {
     const text = readFileSync(path.join(repoRoot, file), 'utf8').replace(/\s+/g, ' ');
-    assert.match(text, /Never write a value from a file into a finding: a compose file, a Dockerfile or an `\.env\.example` can hold a key, a password or a token\./, file);
+    assert.match(text, /Never write a secret into a finding: a key, a password, a token or a connection string, from a compose file, a Dockerfile, an `\.env\.example` or any other file\./, file);
+    assert.match(text, /The `justification` quote above is exempt, unless the quoted text holds a secret\./, file);
+    assert.doesNotMatch(text, /Never write a value from a file/, file);
   }
 });

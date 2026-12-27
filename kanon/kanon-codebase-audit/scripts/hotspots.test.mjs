@@ -429,7 +429,9 @@ const yml = (text) => {
 };
 const runtimeRules = [
   { id: 'OSW-001', family: 'octane-swoole', keyword: 'MUST' }, { id: 'ORR-001', family: 'octane-roadrunner', keyword: 'MUST' }, { id: 'SFW-001', family: 'symfony-frankenphp-worker', keyword: 'MUST' },
+  { id: 'LFC-001', family: 'laravel-frankenphp-classic', keyword: 'MUST' }, { id: 'SFC-001', family: 'symfony-frankenphp-classic', keyword: 'MUST' },
 ];
+const CLASSIC_LARAVEL = ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml'];
 const runtimeFiles = {
   'composer.json': '{}\n', 'config/octane.php': php('return [];'), 'config/services.yaml': 'x: 1\n', 'src/Kernel.php': php('class Kernel {}'), 'app/A.php': php('class A {}'), 'Caddyfile': 'worker x\n', '.rr.yaml': '\n', Dockerfile: 'FROM x\n',
   'compose.yaml': 'x: 1\n', '.env.example': 'A=1\n', 'public/index.php': php('echo 1;'), 'public/frankenphp-worker.php': php('echo 2;'),
@@ -453,6 +455,13 @@ test('runtime: each runtime routes its own files and only those are ranked', () 
   const worker = of('symfony', 'symfony-frankenphp-worker');
   assert.deepEqual(served(worker, 'symfony-frankenphp-worker'), ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml', 'public/index.php', 'src/Kernel.php']);
   assert.ok(!worker.files.some((f) => f.path === '.rr.yaml'));
+
+  const classicLaravel = of('laravel', 'laravel-frankenphp-classic');
+  assert.deepEqual(served(classicLaravel, 'laravel-frankenphp-classic'), CLASSIC_LARAVEL);
+  for (const file of ['.rr.yaml', 'public/index.php', 'public/frankenphp-worker.php']) assert.ok(!classicLaravel.files.some((f) => f.path === file), file);
+  const classicSymfony = of('symfony', 'symfony-frankenphp-classic');
+  assert.deepEqual(served(classicSymfony, 'symfony-frankenphp-classic'), ['.env.example', 'Caddyfile', 'Dockerfile', 'compose.yaml', 'config/octane.php', 'config/services.yaml', 'src/Kernel.php']);
+  for (const file of ['.rr.yaml', 'public/index.php']) assert.ok(!classicSymfony.files.some((f) => f.path === file), file);
 });
 
 test('runtime: a server file no family routes takes no place in the ranking', () => {

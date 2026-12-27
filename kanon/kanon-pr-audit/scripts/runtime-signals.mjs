@@ -50,6 +50,7 @@ function composerNames(files) {
 // { files: Map path -> text, names: Set of every path } at a commit or in the working tree. Both skip the same folders
 // and large files, so the two modes agree.
 function readRepo({ repo, head, worktree }) {
+  topLevel(repo); // --repo on a subfolder would list only that folder (or read its files as the root), so both modes refuse it
   const names = new Set();
   const files = new Map();
   if (worktree) {
@@ -68,7 +69,6 @@ function readRepo({ repo, head, worktree }) {
     walk(repo, '');
     return { files, names };
   }
-  topLevel(repo); // --repo on a subfolder would list only that folder and find nothing
   const listing = gitOut(repo, ['ls-tree', '-r', '-z', '--name-only', head]);
   if (listing === null) throw new Error(`--head ${head} is not a commit in ${repo}`);
   for (const name of listing.split('\0').filter(Boolean)) {
@@ -112,7 +112,8 @@ export function proposal({ framework, files, names, available = installed }) {
   const docker = /^(Dockerfile.*|.*\.dockerfile|(docker-)?compose.*\.ya?ml)$/;
   const env = /^\.env\./;
   const packages = composerNames(files);
-  const octaneServer = find(files, /^config\/octane\.php$/, /env\([ \t]*['"]OCTANE_SERVER['"][ \t]*,[ \t]*['"](frankenphp|(?:open)?swoole|roadrunner)['"]/);
+  // The published config has `env('OCTANE_SERVER', 'roadrunner')`: that default is what an untouched file says, so it proves nothing.
+  const octaneServer = find(files, /^config\/octane\.php$/, /env\([ \t]*['"]OCTANE_SERVER['"][ \t]*,[ \t]*['"](frankenphp|(?:open)?swoole)['"]/);
   add('frankenphp', find(files, docker, /dunglas\/frankenphp|php\/frankenphp/));
   add('frankenphp', find(files, /^Caddyfile/, /^[ \t]*(php_server\b|php\b|frankenphp[ \t]*\{)/));
   add('frankenphp', find(files, docker, /FRANKENPHP_CONFIG|CADDY_GLOBAL_OPTIONS|octane:frankenphp/));
@@ -122,7 +123,7 @@ export function proposal({ framework, files, names, available = installed }) {
   add('octane', packages.has('laravel/octane') ? (files.has('composer.json') ? 'composer.json' : 'composer.lock') : names.has('config/octane.php') ? 'config/octane.php' : undefined);
   add('octane-frankenphp', [...names].find((n) => n === 'public/frankenphp-worker.php') ?? find(files, docker, /octane:frankenphp|--server=frankenphp|dunglas\/frankenphp|php\/frankenphp/) ?? find(files, env, /^OCTANE_SERVER=frankenphp/) ?? (octaneServer?.match[1] === 'frankenphp' ? octaneServer : undefined));
   add('octane-swoole', find(files, docker, /pecl install (open)?swoole|--server=(open)?swoole/) ?? find(files, env, /^OCTANE_SERVER=(open)?swoole/) ?? (/swoole/.test(octaneServer?.match[1] ?? '') ? octaneServer : undefined));
-  add('octane-roadrunner', find(files, docker, /--server=roadrunner/) ?? find(files, env, /^OCTANE_SERVER=roadrunner/) ?? (octaneServer?.match[1] === 'roadrunner' ? octaneServer : undefined) ?? (packages.has('spiral/roadrunner-http') && packages.has('spiral/roadrunner-cli') ? (files.has('composer.json') ? 'composer.json' : 'composer.lock') : undefined));
+  add('octane-roadrunner', find(files, docker, /--server=roadrunner/) ?? find(files, env, /^OCTANE_SERVER=roadrunner/) ?? (packages.has('spiral/roadrunner-http') && packages.has('spiral/roadrunner-cli') ? (files.has('composer.json') ? 'composer.json' : 'composer.lock') : undefined));
   add('legacy-symfony-runtime', packages.has('runtime/frankenphp-symfony') ? (files.has('composer.json') ? 'composer.json' : 'composer.lock') : undefined);
 
   const span = (list) => list.filter((k) => hit[k] !== undefined);
