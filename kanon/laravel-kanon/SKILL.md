@@ -39,8 +39,8 @@ Rules use RFC-2119 keywords, and they mean it:
    Application-layer classes MUST orchestrate only; business logic MUST live in domain
    model methods; infrastructure MUST live in dedicated service classes.
 2. Features ship as vertical slices: one action folder holding the command/query,
-   handler, controller, request, resource, route entry, and tests together. A slice
-   that nothing calls over HTTP has no controller, request, resource or route.
+   handler, controller, request, resource, route entry, and tests together. A write
+   slice that nothing calls over HTTP has no controller, request, resource or route.
 3. Modules are bounded contexts. Nothing crosses a module boundary except contracts
    and domain events. No cross-module imports, relationships, or foreign keys.
 4. Dependencies are injected as contracts. Facades and global helpers are banned in
