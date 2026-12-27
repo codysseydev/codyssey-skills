@@ -1447,5 +1447,5 @@ test('index.md ID map and the Next.js catalog list the same IDs; CF-020 is depre
     'catalog ID missing from the map'
   );
   assert.equal(catalog.get('CF-020'), 'deprecated');
-  assert.equal(mapIds.length, 325);
+  assert.equal(mapIds.length, 328);
 });
