@@ -291,6 +291,14 @@ test('a family without a finding and without a clean line is named on stderr, in
   assert.doesNotMatch(full.report, /no clean line|no answer/);
 });
 
+test('the report says at its top that severity comes from the keyword and does not rank the effect on users (#530)', () => {
+  const run = { base: 'a', head: 'b', mode: 'canon-first', mode_source: 'default', framework: 'nextjs', families_audited: ['typescript'], notes: ['n'] };
+  const top = (over) => renderReport({ run: { ...run, ...over }, findings: [], dropped: [] }).split('\nNote: n')[0];
+  const sentence = 'Severity comes from the keyword of the rule (MUST is high, SHOULD is med) and does not rank the effect on users.';
+  for (const mode of ['canon-first', 'project-first']) assert.ok(top({ mode }).split('\n').includes(sentence), mode);
+  assert.ok(!top({ families_audited: [] }).includes(sentence), 'nothing was audited');
+});
+
 test('prose from an auditor still exits 2', (t) => {
   const prose = 'No violations found. REL-001 applies only to batch imports and bulk jobs processing many records; neither assigned file does that.\n';
   assert.equal(cleanRun(t, 'reliability', prose).code, 2);

@@ -692,6 +692,7 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
   const nothing = run.families_audited.length === 0;
   out.push(`Families audited: ${nothing ? 'none' : run.families_audited.join(', ')}.`);
   if (nothing) out.push('Nothing was in scope for the Kanon: no audit ran.');
+  else out.push('Severity comes from the keyword of the rule (MUST is high, SHOULD is med) and does not rank the effect on users.');
   for (const note of run.notes) out.push(`Note: ${proseText(note)}`);
   out.push('');
   const locations = (g) => g.map((f) => locationSpan(f.file, f.line)).join(', ');
