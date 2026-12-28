@@ -1208,7 +1208,7 @@ test('prove command: a signal ends it at once, with its tools, and leaves nothin
     php: parallelRoot(t), // the workers wait for PHPArkitect
     npm: makeRoot(t, [lint], { entries: {} }, { oxlint: { packages: {}, entries: { 'X-001': { rules: { 'no-var': 'error' } } } } }), // the main thread waits for the install
   };
-  for (const [tool, to, signal] of [['php', 'process', 'SIGTERM'], ['php', 'group', 'SIGTERM'], ['npm', 'process', 'SIGTERM'], ['npm', 'group', 'SIGINT'], ['php', 'process', 'SIGKILL']]) {
+  for (const [tool, to, signal] of [['php', 'process', 'SIGTERM'], ['php', 'group', 'SIGTERM'], ['npm', 'process', 'SIGTERM'], ['npm', 'group', 'SIGINT'], ['npm', 'process', 'SIGHUP'], ['php', 'process', 'SIGKILL']]) {
     const what = `${signal} to the ${to} while ${tool} runs`;
     const bin = path.join(roots[tool], 'bin');
     const temp = mkdtempSync(path.join(roots[tool], 'tmp-'));
@@ -1233,6 +1233,17 @@ test('prove command: a signal ends it at once, with its tools, and leaves nothin
       for (const pid of [run.pid, ...(existsSync(pids) ? readFileSync(pids, 'utf8').trim().split('\n').map(Number) : [])]) if (alive(pid)) process.kill(pid, 'SIGKILL');
     }
   }
+});
+
+test('prove command: a proof that something else kills fails, and leaves nothing in the temporary folder', (t) => {
+  const root = makeRoot(t, [entry('X-001', 'Oxlint', { scope: 'nextjs', examples: { bad: 'export const a = 1;', good: 'export const a = 1;' } })], { entries: {} }, { oxlint: { packages: {}, entries: { 'X-001': { rules: { 'no-var': 'error' } } } } });
+  const bin = path.join(root, 'bin');
+  const temp = mkdtempSync(path.join(root, 'tmp-'));
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nkill -9 $PPID\n'); // its parent is the process that proves
+  chmodSync(path.join(bin, 'npm'), 0o755);
+  const run = spawnSync(process.execPath, [script, 'prove', '--root', root], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TMPDIR: temp } });
+  assert.deepEqual([run.status, run.signal, run.stdout, readdirSync(temp)], [137, null, '', []], run.stderr);
 });
 
 test('prove: a check that comes back without a result is an error, not a draft', { skip: ARKITECT_MISSING }, async (t) => {

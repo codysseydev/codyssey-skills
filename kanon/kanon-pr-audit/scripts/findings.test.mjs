@@ -1,7 +1,7 @@
 // node --test kanon/kanon-pr-audit/scripts/findings.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -2120,6 +2120,26 @@ test('runtime signals: --worktree reads the files on disk, a subfolder is refuse
   const wide = makeRepo({ Dockerfile: `FROM dunglas/frankenphp\n${'# \u20ac\n'.repeat(120000)}`, Caddyfile: 'php_server\n' });
   after(() => rmSync(wide, { recursive: true, force: true }));
   for (const mode of [['--head', 'HEAD'], ['--worktree']]) assert.ok(!signalsWith(script, wide, 'symfony', ...mode).stdout.includes('`Dockerfile`'), mode.join(' '));
+});
+
+test('runtime signals: --head stops git at the read limit', (t) => {
+  const script = withSkills(t);
+  const repo = makeRepo({ Dockerfile: 'FROM dunglas/frankenphp\n', Caddyfile: 'php_server\n' });
+  const bin = mkdtempSync(path.join(tmpdir(), 'kanon-git-'));
+  t.after(() => { for (const dir of [repo, bin]) rmSync(dir, { recursive: true, force: true }); });
+  // A git that sends 8 MB for each file, and says so in a file of its own when all of it was taken.
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" cat-file blob "*) echo x >> '${bin}/asked'; head -c 8000000 /dev/zero && echo x >> '${bin}/whole';; *) exec '${real}' "$@";; esac\n`);
+  chmodSync(path.join(bin, 'git'), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  try {
+    const run = signalsWith(script, repo, 'symfony', '--head', 'HEAD');
+    assert.equal(run.status, 0, run.stderr);
+  } finally {
+    process.env.PATH = before;
+  }
+  assert.deepEqual([existsSync(path.join(bin, 'asked')), existsSync(path.join(bin, 'whole'))], [true, false]);
 });
 
 test('runtime signals: a hostile file costs time in proportion to its size', () => {
