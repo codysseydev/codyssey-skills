@@ -856,7 +856,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Every static page card is wired and present.",
-          "rule": "Each static page has a 1200x630 card: a file in the public folder for static cards with an entry in the card manifest, or one the site generates at build or request time. Its metadata points `og:image` and `twitter:image` at its own card with `summary_large_image`. A page with a `noindex` robots meta, a detail page (VUI-052) and a page that always redirects and renders nothing need no card. **SHOULD**.",
+          "rule": "Each static page has a 1200x630 card: a file in the public folder for static cards with an entry in the card manifest, or one the site generates at build or request time. Its metadata points `og:image` and `twitter:image` at its own card with `summary_large_image`. A page that sets its own `noindex` robots meta, a detail page (VUI-052) and a page that always redirects and renders nothing need no card. **SHOULD**.",
           "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`, and plain Vue with a server entry or a prerender step. A route with `ssr: false` in `routeRules` is out.",
           "why": "a page without its own card shares the fallback image, and a card missing from `public/` breaks the preview.",
           "from": "UI-064",

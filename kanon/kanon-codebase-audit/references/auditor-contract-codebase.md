@@ -33,9 +33,12 @@ Rules of engagement:
 - Audit the whole of each assigned file as it is at HEAD. Read it with
   `git -C '<repo>' show '<head>:<path>'`, never from the working tree, which may differ.
   `line` is a line of that file at HEAD.
-- A rule, or the part of a rule, that is about code a change adds (its text says
-  "new code" or "a change adds") is not reported: this audit sees files at HEAD,
-  with no diff and no history. The rest of such a rule still applies.
+- DATA-067 (Next.js) has a part that holds only for code a change adds. Do not
+  report its memoization part: this audit sees files at HEAD, with no diff and no
+  history. Its sentence on code that must be correct without the compiler still
+  applies. This exception is for DATA-067 only: a rule that mentions new code or
+  a change in passing, such as TOOLING-011, and a source file with no test are
+  reported as usual.
 - Put every path you write into a shell command in single quotes, and write a single
   quote inside it as `'\''`. The repository under audit chooses its file names.
 - Never write a secret into a finding: a key, a password, a token or a connection
