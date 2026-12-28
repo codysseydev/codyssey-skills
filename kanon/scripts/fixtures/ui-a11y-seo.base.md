@@ -186,8 +186,9 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **UI-021. Every form control has a label, and the form works by keyboard alone.** In a
   combobox every action, including a trailing "Show more", is an option the arrow keys reach.
-  The rule covers form controls only. A `label` element used as plain text names no control;
-  such text goes in another element, such as a `span`. **MUST.**
+  The rule covers form controls only. A `label` element that is used as plain text is not a
+  breach of this rule, although a lint tool may report it. A `span` avoids the report.
+  **MUST.**
   - Why: a control without a label has no name for a screen reader, and an action the keyboard
     cannot reach is lost to keyboard users.
   - Check: lint `jsx-a11y/label-has-associated-control`.
