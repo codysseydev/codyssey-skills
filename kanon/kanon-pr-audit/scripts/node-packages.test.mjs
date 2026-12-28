@@ -933,10 +933,18 @@ const noteOf = (plan, start) => plan.notes.find((n) => n.startsWith(start));
 test('highestMajor: the newest major a range allows', () => {
   const cases = {
     '^3.5.0': 3, '~3.5': 3, '3': 3, '3.x': 3, 'v3.1.0': 3, '^2.7.16': 2, '^2 || ^3': 3, '>=2': Infinity, '>2 <4': 3, '>=2 <3': 2, '2 - 3': 3,
-    '<3': 2, '<3.5.0': 3, '<=3': 3, '*': Infinity, latest: Infinity, 'npm:vue@^2.7': 2, 'npm:@vue/compat@^3.5': 3, 'workspace:^2.7': 2, 'workspace:*': Infinity,
+    '> 2': Infinity, '>= 2': Infinity, '>= 3': Infinity, '>= 2 < 3': 2, '^ 2': 2, '~ 2.7': 2, '<= 2': 2, '>2': Infinity, '<3': 2, '<3.5.0': 3, '<=3': 3, '*': Infinity, latest: Infinity, 'npm:vue@^2.7': 2, 'npm:@vue/compat@^3.5': 3, 'workspace:^2.7': 2, 'workspace:*': Infinity,
   };
   for (const [range, major] of Object.entries(cases)) assert.equal(highestMajor(range), major, range);
   assert.equal(highestMajor('github:vuejs/core'), null);
+  // A token that cannot be read makes the range unreadable, and an unreadable range counts as current.
+  assert.equal(highestMajor('>=2 junk'), null);
+  assert.equal(highestMajor('2.x || garbage'), null);
+  assert.equal(kindOf({ dependencies: { vue: '>= 2' } }), 'vue');
+  assert.equal(kindOf({ dependencies: { vue: '> 2' } }), 'vue');
+  assert.equal(kindOf({ dependencies: { vue: '>= 3' } }), 'vue');
+  assert.equal(kindOf({ dependencies: { vue: '>=2 junk' } }), 'vue');
+  assert.equal(kindOf({ dependencies: { vue: '>= 2 < 3' } }), 'vue2');
 });
 
 test('classify: Vue and Nuxt apps, versions, and what is not an app', () => {
@@ -1099,10 +1107,28 @@ const CASES = {
     expect: { 'server/api/pay.ts': 'nuxt', 'app/app.vue': 'nuxt', 'nuxt.config.ts': 'nuxt', 'app/Foo.php': 'php' },
   },
 };
+Object.assign(CASES, {
+  'a root composer.json with a Vue 2 package.json': {
+    base: { ...COMPOSER, 'package.json': { name: 'assets', dependencies: { vue: '^2.7.0' } }, 'src/x.ts': code, 'resources/js/a.js': code },
+    expect: { 'src/x.ts': 'none', 'resources/js/a.js': 'none' },
+  },
+  'a root composer.json, a Vue app and a package.json that cannot be read': {
+    base: { ...COMPOSER, 'package.json': APP, 'resources/js/App.vue': 'a\n', 'packages/broken/package.json': '{ not json', 'packages/broken/src/a.ts': code },
+    expect: { 'resources/js/App.vue': 'vue', 'packages/broken/src/a.ts': 'vue' },
+  },
+  'a Vue app and a Vue 2 app': {
+    base: { 'apps/new/package.json': APP, 'apps/new/src/App.vue': 'a\n', 'apps/old/package.json': { name: 'old', dependencies: { vue: '^2.7.0' } }, 'apps/old/src/Old.vue': 'a\n', 'apps/old/src/old.ts': code },
+    expect: { 'apps/new/src/App.vue': 'vue', 'apps/old/src/Old.vue': 'none', 'apps/old/src/old.ts': 'none' },
+  },
+  'a Nuxt 3 app and a Nuxt 4 app': {
+    base: { 'apps/new/package.json': NUXT_APP, 'apps/new/app/app.vue': 'a\n', 'apps/old/package.json': { name: 'old', dependencies: { nuxt: '^3.15.0' } }, 'apps/old/app/app.vue': 'a\n', 'apps/old/server/api/a.ts': code },
+    expect: { 'apps/new/app/app.vue': 'nuxt', 'apps/old/app/app.vue': 'none', 'apps/old/server/api/a.ts': 'none' },
+  },
+});
 for (const [name, { base, expect }] of Object.entries(CASES)) {
   test(`every changed file is read by a run or named: ${name}`, () => {
     const repo = repoWith(base);
-    const changed = Object.fromEntries(Object.entries(base).map(([file, text]) => [file, typeof text === 'string' ? bump(text) : { ...text, x: 1 }]));
+    const changed = Object.fromEntries(Object.entries(base).filter(([file]) => !file.includes('broken/package.json')).map(([file, text]) => [file, typeof text === 'string' ? bump(text) : { ...text, x: 1 }]));
     commit(repo.dir, changed);
     const who = readers(repo);
     for (const [file, wanted] of Object.entries(expect)) {
@@ -1119,6 +1145,57 @@ for (const [name, { base, expect }] of Object.entries(CASES)) {
     }
   });
 }
+
+const repoNotes = (plan) => plan.notes.filter((n) => /^Not covered/.test(n) && !/^Not covered: the (?:Vue|Nuxt) rules/.test(n));
+
+test('a package.json that cannot be read, a link and a submodule reach the verdict of a Vue run', () => {
+  const inner = repoWith({ 'a.txt': 'x\n' });
+  const repo = repoWith({ ...COMPOSER, 'package.json': APP, 'resources/js/App.vue': 'a\n', 'resources/js/lib.ts': code, 'packages/broken/package.json': '{ not json' });
+  git(repo.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.dir, 'sub']);
+  const base = commit(repo.dir, {});
+  symlinkSync('lib.ts', path.join(repo.dir, 'resources/js/linked.ts'));
+  commit(repo.dir, { 'resources/js/App.vue': 'b\n' });
+  const { plan } = planOf({ dir: repo.dir, base }, ['--framework', 'vue'], ['--worktree']);
+  assert.equal(plan.run, true);
+  const gaps = repoNotes(plan);
+  assert.ok(gaps.some((n) => n === 'Not covered: unreadable package.json, passed over: `packages/broken/package.json`'), gaps.join('\n'));
+  assert.ok(gaps.some((n) => /^Not covered: symbolic links, skipped: `resources\/js\/linked\.ts`$/.test(n)), gaps.join('\n'));
+  assert.ok(gaps.some((n) => /^Not covered: submodules, not looked into: `sub`$/.test(n)), gaps.join('\n'));
+});
+
+test('a Vue plan with no run hands the notes of every gap to the PHP run: old Vue, unread packages, links, submodules, a missing skill', () => {
+  // A root composer.json with a Vue 2 package.json at the root: nothing audits the front end, and the plan says so.
+  const old = repoWith({ ...COMPOSER, 'package.json': { name: 'assets', dependencies: { vue: '^2.7.0' } }, 'src/x.ts': code });
+  commit(old.dir, { 'src/x.ts': 'export const a = 2;\n' });
+  const a = vuePlan(old, 'vue');
+  assert.match(a.stdout, /^Vue run: none/m);
+  assert.match(a.stdout, /Argument for findings\.mjs in the PHP run:\n--note 'Not covered: no run reads these changed files: `\.` \(Vue 2, not audited, 1 file\)'/);
+  // the Nuxt plan of the same repo says nothing twice
+  assert.doesNotMatch(vuePlan(old, 'nuxt').stdout, /PHP run/);
+  // links and submodules, and a Vue app whose skill is not installed
+  const inner = repoWith({ 'a.txt': 'x\n' });
+  const repo = repoWith({ ...COMPOSER, 'package.json': APP, 'resources/js/lib.ts': code });
+  git(repo.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.dir, 'sub']);
+  const base = commit(repo.dir, {});
+  symlinkSync('lib.ts', path.join(repo.dir, 'resources/js/linked.ts'));
+  const handed = planOf({ dir: repo.dir, base }, ['--framework', 'vue'], ['--worktree']);
+  assert.equal(handed.plan.run, false);
+  const argument = handed.stdout.split('Argument for findings.mjs in the PHP run:\n')[1];
+  assert.match(argument, /--note 'Not covered: symbolic links, skipped: `resources\/js\/linked\.ts`'/);
+  assert.match(argument, /--note 'Not covered: submodules, not looked into: `sub`'/);
+  const noVue = installCopy(SKILLS.filter((n) => n !== 'vue-kanon'));
+  const changed = repoWith({ ...COMPOSER, 'package.json': APP, 'resources/js/App.vue': 'a\n' });
+  commit(changed.dir, { 'resources/js/App.vue': 'b\n' });
+  const missing = planFrom(noVue, changed, 'vue');
+  assert.match(missing.stdout, /^Vue run: none/m);
+  assert.match(missing.stdout, /Argument for findings\.mjs in the PHP run:\n--note 'Not covered: not audited: `\.` \(vue-kanon is not installed/);
+  // a repository with no Vue package gets nothing new at all
+  const plain = repoWith({ ...COMPOSER, 'package.json': { name: 'assets', devDependencies: { vite: '7' } }, 'resources/js/a.ts': code });
+  git(plain.dir, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner.dir, 'sub']);
+  const plainBase = commit(plain.dir, {});
+  symlinkSync('a.ts', path.join(plain.dir, 'resources/js/l.ts'));
+  assert.doesNotMatch(planOf({ dir: plain.dir, base: plainBase }, ['--framework', 'vue'], ['--worktree']).stdout, /PHP run/);
+});
 
 test('a Vue library: its .vue file is named as not covered by the Node run, so the verdict cannot be clean', () => {
   const repo = repoWith(CASES['a Vue library with a .vue file'].base);

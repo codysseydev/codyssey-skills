@@ -60,7 +60,8 @@ export function highestMajor(range) {
   if (text === '' || /^(?:\*|x|latest|next)$/i.test(text)) return Infinity;
   let best = null;
   for (const alternative of text.split('||')) {
-    const parts = alternative.trim();
+    // An operator and its version can be apart (`>= 2`, `^ 3`): join them before the range is split into tokens.
+    const parts = alternative.trim().replace(/(<=|>=|<|>|\^|~|=)\s+/g, '$1');
     const hyphen = /^v?(\d+)(?:\.[\dx*]+)*\s+-\s+v?(\d+)/.exec(parts);
     if (hyphen !== null) {
       best = Math.max(best ?? 0, Number(hyphen[2]));
@@ -70,8 +71,14 @@ export function highestMajor(range) {
     let unbounded = false;
     let readable = false;
     for (const token of parts.split(/\s+/).filter(Boolean)) {
+      if (/^(?:\*|x|latest)$/i.test(token)) {
+        unbounded = true;
+        readable = true;
+        continue;
+      }
       const found = /^(<=|<|>=|>|\^|~|=)?v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?/.exec(token);
-      if (found === null) continue;
+      // A token that cannot be read makes the whole range unreadable: the package then counts as current.
+      if (found === null) return null;
       readable = true;
       const [, operator = '', major, minor, patch] = found;
       const value = Number(major);
@@ -482,15 +489,23 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const sentence = vueFiles.length === 0 ? '' : ` The script and the template of ${vueFiles.length} changed .vue file${vueFiles.length === 1 ? ' was' : 's were'} read by core only: ${capNames(vueFiles, nameSpan)}.`;
     notes.push(`Not covered: the ${RUN_NAMES[fw]} rules of ${noRules.length} of ${pack.length} families, which hold no active rule yet.${sentence}`);
   }
-  const hasApp = [...packages.values()].some((p) => p.kind === fw);
-  if (fw !== 'node' && hasApp && (unread.size > 0 || outsideCode.length > 0)) {
+  // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
+  // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. A repository with neither keeps its plans as they were.
+  const hasKind = (...kinds) => [...packages.values()].some((p) => kinds.includes(p.kind));
+  const reporter = fw === 'vue' ? hasKind('vue', 'vue2') : fw === 'nuxt' && hasKind('nuxt', 'nuxt3') && !hasKind('vue', 'vue2');
+  if (reporter && (unread.size > 0 || outsideCode.length > 0)) {
     const parts = [...unread].map(([dir, v]) => `${nameSpan(dir)} (${UNREAD_WHY[v.kind] ?? v.kind}, ${v.files.length} file${v.files.length === 1 ? '' : 's'})`);
     if (outsideCode.length > 0) parts.push(`outside every package: ${capNames(outsideCode, nameSpan)}`);
     notes.push(`Not covered: no run reads these changed files: ${parts.join('; ')}`);
   }
   if (leftToPhp.length > 0) notes.push(`Not read by the ${RUN_NAMES[fw]} run, left to the PHP run: ${capNames(leftToPhp, nameSpan)}`);
-  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(proseText) };
+  // In a Vue or Nuxt plan a file that is skipped, a package that is not audited and a package.json that cannot be read are gaps
+  // like the others: they start with "Not covered", so they reach the verdict line, and a plan with no run can hand them on.
+  const gap = (note) => (fw !== 'node' && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
+  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(gap).map(proseText) };
 }
+
+const GAP_NOTE = /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules|File names that are not UTF-8)/;
 
 // ---- prompts -------------------------------------------------------------------------------
 
@@ -721,7 +736,7 @@ function run(argv) {
     // The line to copy comes first in a Vue or Nuxt run: a long listing below it cannot cut it off.
     lines.splice(1, 0, 'Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
   } else if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  else if (fw !== 'node' && plan.php_root) {
+  else if (fw !== 'node' && plan.php_root && plan.reporter) {
     const kept = plan.notes.filter((note) => /^Not covered/.test(note));
     if (kept.length > 0) lines.push('Argument for findings.mjs in the PHP run:', noteArgs(kept));
   } else if (plan.next) {
