@@ -266,10 +266,11 @@ rule, or the sheet's check idea for a rule, where one exists.
 - **DATA-028. Every store exports a typed actions object**, with event names from an enum in
   `types/*.enums.ts`. Components, hooks and services call the actions; only the store file
   sends events to the store (`store.send(...)` in XState Store). An event is named in the past
-  tense for what happened, not for the field it writes (DATA-029). **SHOULD.** An event that
+  tense for what happened, not for the field it writes (DATA-029). An event that
   sets one field takes the field name and a value of that field's type, never
-  `field: keyof State; value: string`. **MUST.**
-  - Why: the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker: with `{ isOpen: boolean }`, `setField({ field: 'isOpen', value: 'false' })` compiles, and the string `'false'` is truthy.
+  `field: keyof State; value: string`. **SHOULD** for the actions object and the event names;
+  **MUST** for the typed field and value.
+  - Why: the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker: with a state of two or more fields, such as `{ isOpen: boolean; count: number }`, `setField({ field: 'isOpen', value: 'false' })` compiles, and the string `'false'` is truthy.
   - From: D25
 
 - **DATA-029. A store event and its action are named in the past tense for what happened**
