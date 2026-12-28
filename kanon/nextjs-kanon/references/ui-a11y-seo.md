@@ -45,7 +45,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: an overlapping utility loses to stylesheet order, whatever its position in the `class` attribute.
   - Source: Tailwind CSS, Styling with utility classes https://tailwindcss.com/docs/styling-with-utility-classes
   - From: U40
-- `UI-007` **A call site does not restyle a primitive.** It does not prefix a utility with `!` (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class (`className="rounded-full px-8"`) to `Button`, `Input`, `Select` or another primitive in `src/features/global-ui/`. A wanted look becomes a variant or prop on the primitive; a state-dependent look uses a state variant such as `enabled:` or `disabled:`. **SHOULD**.
+- `UI-007` **A call site does not restyle a primitive.** It does not prefix a utility with `!` (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class (`className="rounded-full px-8"`) to `Button`, `Input`, `Select` or another primitive in `src/features/global-ui/`. A wanted look becomes a variant or prop on the primitive; a state-dependent look uses a state variant such as `enabled:` or `disabled:`. Files in `src/features/global-ui/` are exempt, because a primitive sets classes on its own parts there. **SHOULD**.
   - Why: a look set at one call site drifts from every other use of the primitive, and a later change to the primitive no longer reaches it.
   - From: U67
 - `UI-008` **Z-index goes through `src/constants/zIndex.ts`.** The file names each layer. **SHOULD**.
@@ -229,7 +229,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Page metadata
 
-- `UI-056` **Every page exports `metadata` or `generateMetadata`.** **SHOULD**.
+- `UI-056` **Every page exports `metadata` or `generateMetadata`.** A page whose only code is a `redirect()` or `permanentRedirect()` call is exempt, because it never renders its metadata. **SHOULD**.
   - Why: a page without its own metadata ships the layout's title and description, so search results show the same snippet for many pages.
   - From: U14
 - `UI-057` **Build metadata with the helpers in `src/lib/metadata.ts`.** `generateContentMetadata` builds a detail page whose content comes from the API, `generateStaticPageMetadata` a static page, and `generateFallbackMetadata` the `catch` of a detail page. A detail page whose content is not published yet follows UI-066. The helpers keep the `<title>` at or under 60 characters with the ` | <Site name>` suffix, and the description between 120 and 155 characters. **SHOULD**.

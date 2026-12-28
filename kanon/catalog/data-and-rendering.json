@@ -344,9 +344,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A feature exposes one combined hook",
-          "rule": "(`use<Feature>`) that joins query data, store state, store actions (including async ones) and handlers, so the entry component has one source. **SHOULD**.",
+          "rule": "(`use<Feature>`) that joins query data, store state, store actions (including async ones) and handlers, so the entry component has one source. A child component, such as a form, may own the hook of its own mutation, as long as the entry component still reads from the combined hook only. **SHOULD**.",
           "why": "the query never knows about page state and the store never knows about retries, and the hook is the one place they meet.",
           "from": "D20",
+          "examples": {
+            "bad": "// src/features/orders/Orders.tsx\nimport { useSelector } from '@xstate/store-react';\n\nimport { OrderList } from './components/OrderList';\nimport { useOrdersQuery } from './hooks/useOrdersQuery';\nimport { orderActions, orderStore } from './store/order.store';\n\nexport function Orders() {\n  const { data: orders } = useOrdersQuery();\n  const selectedId = useSelector(orderStore, (state) => state.context.selectedId);\n  return <OrderList orders={orders} selectedId={selectedId} onSelect={orderActions.selectOrder} />;\n}\n",
+            "good": "// src/features/orders/Orders.tsx\nimport { NoteForm } from './components/NoteForm';\nimport { OrderList } from './components/OrderList';\nimport { useOrders } from './hooks/useOrders';\n\nexport function Orders() {\n  const { orders, selectedId, selectOrder } = useOrders();\n  return (\n    <section>\n      <OrderList orders={orders} selectedId={selectedId} onSelect={selectOrder} />\n      <NoteForm orderId={selectedId} />\n    </section>\n  );\n}\n\n// src/features/orders/components/NoteForm.tsx\n//   export function NoteForm({ orderId }: NoteFormProps) {\n//     const addNote = useAddNoteMutation(orderId);\n"
+          },
           "status": "active"
         },
         {
@@ -1006,9 +1010,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "The first client render matches the server.",
-          "rule": "No `window`, `document`, `localStorage` or `matchMedia` read in a `useState` or `useMemo` initializer or in the render body; use `useSyncExternalStore` with a server snapshot, or an effect. One exception: `perViewerSeedUpdatedAt()` of DATA-012 reads the stored auth flag in render, because the value changes query timing and never markup. DATA-013 is one case of this rule, and STRUCT-016 covers server entries. **SHOULD**.",
+          "rule": "No `window`, `document`, `localStorage` or `matchMedia` read in a `useState` or `useMemo` initializer or in the render body; use `useSyncExternalStore` with a server snapshot, or an effect. One exception: `perViewerSeedUpdatedAt()` of DATA-012 reads the stored auth flag in render, because the value changes query timing and never markup. A component that the server never renders, such as one loaded with `dynamic(..., { ssr: false })`, is exempt. DATA-013 is one case of this rule, and STRUCT-016 covers server entries. **SHOULD**.",
           "why": "the server cannot read these values, so a first client render that reads them differs from the server HTML and fails hydration.",
           "from": "D56",
+          "examples": {
+            "bad": "// src/features/orders/components/OrderLayout.tsx\n'use client';\n\nimport { useState } from 'react';\n\nimport { OrderCards } from './OrderCards';\nimport { OrderTable } from './OrderTable';\n\nexport function OrderLayout() {\n  const [isWide] = useState(() => window.matchMedia('(min-width: 1024px)').matches);\n  return isWide ? <OrderTable /> : <OrderCards />;\n}\n",
+            "good": "// src/features/map/components/MapCanvas.tsx\n// Loaded with dynamic(() => ..., { ssr: false }), so the server never renders it.\n'use client';\n\nimport { useState } from 'react';\n\nexport function MapCanvas() {\n  const [scale] = useState(() => window.devicePixelRatio);\n  return <canvas width={600 * scale} height={400 * scale} />;\n}\n"
+          },
           "status": "active"
         },
         {
@@ -1090,7 +1098,7 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "No hand memoization for render speed in new code.",
-          "rule": "New code skips `useMemo`, `useCallback` and `memo` unless a dependency array or an effect needs a stable identity. Code MUST be correct without the compiler too: where dev or tests run uncompiled, a value that loses its hook is a new identity on every render and must not feed an effect dependency array. This rule wins over Vercel [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md). **SHOULD**.",
+          "rule": "New code skips `useMemo`, `useCallback` and `memo` unless a dependency array or an effect needs a stable identity. The compiler skips a component with the `'use no memo'` directive, so that component and the children it renders may be memoized by hand. Code MUST be correct without the compiler too: where dev or tests run uncompiled, a value that loses its hook is a new identity on every render and must not feed an effect dependency array. This rule wins over Vercel [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md). **SHOULD**.",
           "condition": "the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.",
           "why": "the compiler memoizes for render speed, so hand-written memoization in new code adds code without adding speed.",
           "from": "D62",
@@ -1098,6 +1106,10 @@
             "React Compiler https://react.dev/learn/react-compiler",
             "reactCompiler https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler"
           ],
+          "examples": {
+            "bad": "// src/features/orders/components/OrderTotal.tsx\nimport { useMemo } from 'react';\n\nimport { formatPrice } from '@/lib/formatPrice';\n\nimport type { Order } from '../types/order.types';\n\nexport function OrderTotal({ orders }: { orders: readonly Order[] }) {\n  const total = useMemo(() => orders.reduce((sum, order) => sum + order.cents, 0), [orders]);\n  return <p>{formatPrice(total)}</p>;\n}\n",
+            "good": "// src/features/orders/components/OrderGrid.tsx\nimport { memo } from 'react';\n\nimport { useGrid } from '../hooks/useGrid';\nimport type { Order } from '../types/order.types';\n\nconst OrderRow = memo(function OrderRow({ order }: { order: Order }) {\n  return <li>{order.number}</li>;\n});\n\nexport function OrderGrid({ orders }: { orders: readonly Order[] }) {\n  // The grid library changes its objects in place, so the compiler has to leave this component alone.\n  'use no memo';\n  const grid = useGrid(orders);\n  return (\n    <ul>\n      {grid.visibleOrders.map((order) => (\n        <OrderRow key={order.id} order={order} />\n      ))}\n    </ul>\n  );\n}\n"
+          },
           "status": "active"
         },
         {
@@ -1145,12 +1157,16 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A 429 shows a wait message and is never retried; resend buttons have a cooldown; polls and client fetch loops have a cap; a failed fetch is not rendered as empty.",
-          "rule": "A client loop that fetches until done has a page cap and stops on error. `shouldRetryQuery` (DATA-026) already stops on any 4xx, so the wait message is the half each screen adds. `toServiceError` maps a 429 to `RATE_LIMIT_MESSAGE`, and error toasts built with `showErrorToast` show the title \"Too many requests\" on a 429; any other failure keeps the toast's own text. Resend buttons share one `createCooldown`. **SHOULD**.",
+          "rule": "A client loop that fetches until done has a page cap and stops on error. A finding about an endless loop names the line that repeats the call after an error: an effect that loads the next page on scroll is not a loop when the list unmounts on an error. `shouldRetryQuery` (DATA-026) already stops on any 4xx, so the wait message is the half each screen adds. `toServiceError` maps a 429 to `RATE_LIMIT_MESSAGE`, and error toasts built with `showErrorToast` show the title \"Too many requests\" on a 429; any other failure keeps the toast's own text. Resend buttons share one `createCooldown`. **SHOULD**.",
           "why": "the API rate-limits per client, so a retry or an unbounded loop after a 429 extends the wait, and an empty render hides a failure the user should see.",
           "from": "D67",
           "sources": [
             "Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
+          "examples": {
+            "bad": "// src/features/orders/hooks/useAllOrders.ts\nimport { orderService } from '../services/order.service';\nimport type { Order } from '../types/order.types';\n\nexport async function fetchAllOrders(): Promise<Order[]> {\n  const orders: Order[] = [];\n  let page: number | null = 1;\n  while (page !== null) {\n    try {\n      const result = await orderService.fetchOrders(page);\n      orders.push(...result.orders);\n      page = result.nextPage;\n    } catch {\n      // The same page is asked for again, without an end.\n      continue;\n    }\n  }\n  return orders;\n}\n",
+            "good": "// src/features/orders/components/OrderFeed.tsx\n'use client';\n\nimport { ErrorState } from '@/features/global-ui/ErrorState/ErrorState';\nimport { LoadMoreOnScroll } from '@/features/global-ui/LoadMoreOnScroll/LoadMoreOnScroll';\n\nimport { useOrderFeed } from '../hooks/useOrderFeed';\nimport { OrderList } from './OrderList';\n\nexport function OrderFeed() {\n  const { orders, isError, hasNextPage, loadNextPage } = useOrderFeed();\n\n  // An error removes the list and the scroll effect with it, so nothing repeats the call.\n  if (isError) {\n    return <ErrorState title=\"The orders could not be loaded\" />;\n  }\n\n  return (\n    <>\n      <OrderList orders={orders} />\n      {hasNextPage && <LoadMoreOnScroll onVisible={loadNextPage} />}\n    </>\n  );\n}\n"
+          },
           "status": "active"
         }
       ]

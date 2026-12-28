@@ -280,9 +280,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A pure-logic test starts with `// @vitest-environment node` on line 1.",
-          "rule": "Pure logic means services, stores, utils and schemas that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. **SHOULD**.",
+          "rule": "Pure logic means services, stores, utils and schemas that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. A project whose Vitest config already sets `environment: 'node'` needs no pragma. **SHOULD**.",
           "why": "logic that takes plain values needs no DOM, so running its test under `node` proves it has no hidden browser dependency.",
           "from": "T10",
+          "examples": {
+            "bad": "// src/features/orders/tests/utils/orderTotal.test.ts\n// vite.config.ts sets test.environment to 'jsdom', and this test needs no DOM.\nimport { expect, test } from 'vite-plus/test';\n\nimport { orderTotal } from '../../utils/orderTotal';\n\ntest('adds the lines of an order', () => {\n  expect(orderTotal([{ cents: 1250 }, { cents: 750 }])).toBe(2000);\n});\n",
+            "good": "// src/features/orders/tests/utils/orderTotal.test.ts\n// vite.config.ts sets test.environment to 'node', so this file needs no pragma.\nimport { expect, test } from 'vite-plus/test';\n\nimport { orderTotal } from '../../utils/orderTotal';\n\ntest('adds the lines of an order', () => {\n  expect(orderTotal([{ cents: 1250 }, { cents: 750 }])).toBe(2000);\n});\n"
+          },
           "status": "active"
         },
         {

@@ -180,7 +180,7 @@ The template's file names. The template repository `codysseydev/nextjs-template`
 | `src/lib/safeExternalUrl.ts` | `safeExternalUrl`, the scheme check for URLs from the API |
 | `src/lib/useScrubbedSearchParams.ts` | the hook that reads a sensitive URL parameter once and removes it |
 | `src/providers/useRequireAuth.ts` | the client route guard hook |
-| `src/lib/routeAuth.ts` | `isAuthorizedPurge(request, secret)`, the caller check of a route handler that purges a cache or changes data |
+| `src/lib/routeAuth.ts` | `isAuthorizedPurge(request, secret)`, the caller check of a route handler that another server calls to purge a cache or change data |
 | `docs/architecture/third-party-origins.md` | the record of external script origins |
 | `skills-lock.json` | the pinned refs of the vendored skills |
 | `src/features/global-ui/RichText/richTextSanitize.ts` | the sanitizer module: `loadRichTextSanitizer()`, `sanitizeRichTextHtml()` and `EMPTY_SANITIZED_HTML` (untrusted-content add-on) |

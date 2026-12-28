@@ -208,7 +208,8 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **DATA-022. A feature exposes one combined hook** (`use<Feature>`) that joins query data,
   store state, store actions (including async ones) and handlers, so the entry component has
-  one source. **SHOULD.**
+  one source. A child component, such as a form, may own the hook of its own mutation, as long
+  as the entry component still reads from the combined hook only. **SHOULD.**
   - Why: the query never knows about page state and the store never knows about retries, and the hook is the one place they meet.
   - From: D20
 
@@ -607,11 +608,12 @@ implementation.
 ## Hydration, layout and caching
 
 - **DATA-062. The first client render matches the server.** No `window`, `document`,
-  `localStorage` or `matchMedia` read in a `useState` or `useMemo` initializer or in the
-  render body; use `useSyncExternalStore` with a server snapshot, or an effect. One exception:
+  `localStorage` or `matchMedia` read in a `useState` or `useMemo` initializer or in the render
+  body; use `useSyncExternalStore` with a server snapshot, or an effect. One exception:
   `perViewerSeedUpdatedAt()` of DATA-012 reads the stored auth flag in render, because the
-  value changes query timing and never markup. DATA-013 is one case of this rule, and
-  STRUCT-016 covers server entries. **SHOULD.**
+  value changes query timing and never markup. A component that the server never renders, such
+  as one loaded with `dynamic(..., { ssr: false })`, is exempt. DATA-013 is one case of this
+  rule, and STRUCT-016 covers server entries. **SHOULD.**
   - Why: the server cannot read these values, so a first client render that reads them differs from the server HTML and fails hydration.
   - From: D56
 
@@ -650,10 +652,11 @@ implementation.
 ## React and effects
 
 - **DATA-067. No hand memoization for render speed in new code.** New code skips `useMemo`,
-  `useCallback` and `memo` unless a dependency array or an effect needs a stable identity.
-  Code MUST be correct without the compiler too: where dev or tests run uncompiled, a value
-  that loses its hook is a new identity on every render and must not feed an effect
-  dependency array. This rule wins over Vercel
+  `useCallback` and `memo` unless a dependency array or an effect needs a stable identity. The
+  compiler skips a component with the `'use no memo'` directive, so that component and the
+  children it renders may be memoized by hand. Code MUST be correct without the compiler too:
+  where dev or tests run uncompiled, a value that loses its hook is a new identity on every
+  render and must not feed an effect dependency array. This rule wins over Vercel
   [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md).
   **SHOULD.**
   - Condition: the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.
@@ -685,13 +688,15 @@ implementation.
   - Source: Data Security https://nextjs.org/docs/app/guides/data-security
   - From: D65
 
-- **DATA-071. A 429 shows a wait message and is never retried; resend buttons have a
-  cooldown; polls and client fetch loops have a cap; a failed fetch is not rendered as
-  empty.** A client loop that fetches until done has a page cap and stops on error.
-  `shouldRetryQuery` (DATA-026) already stops on any 4xx, so the wait message is the half
-  each screen adds. `toServiceError` maps a 429 to `RATE_LIMIT_MESSAGE`, and error toasts
-  built with `showErrorToast` show the title "Too many requests" on a 429; any other failure
-  keeps the toast's own text. Resend buttons share one `createCooldown`. **SHOULD.**
+- **DATA-071. A 429 shows a wait message and is never retried; resend buttons have a cooldown;
+  polls and client fetch loops have a cap; a failed fetch is not rendered as empty.** A client
+  loop that fetches until done has a page cap and stops on error. A finding about an endless
+  loop names the line that repeats the call after an error: an effect that loads the next page
+  on scroll is not a loop when the list unmounts on an error. `shouldRetryQuery` (DATA-026)
+  already stops on any 4xx, so the wait message is the half each screen adds. `toServiceError`
+  maps a 429 to `RATE_LIMIT_MESSAGE`, and error toasts built with `showErrorToast` show the
+  title "Too many requests" on a 429; any other failure keeps the toast's own text. Resend
+  buttons share one `createCooldown`. **SHOULD.**
   - Why: the API rate-limits per client, so a retry or an unbounded loop after a 429 extends the wait, and an empty render hides a failure the user should see.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - From: D67

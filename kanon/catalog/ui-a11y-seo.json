@@ -109,9 +109,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A call site does not restyle a primitive.",
-          "rule": "It does not prefix a utility with `!` (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class (`className=\"rounded-full px-8\"`) to `Button`, `Input`, `Select` or another primitive in `src/features/global-ui/`. A wanted look becomes a variant or prop on the primitive; a state-dependent look uses a state variant such as `enabled:` or `disabled:`. **SHOULD**.",
+          "rule": "It does not prefix a utility with `!` (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class (`className=\"rounded-full px-8\"`) to `Button`, `Input`, `Select` or another primitive in `src/features/global-ui/`. A wanted look becomes a variant or prop on the primitive; a state-dependent look uses a state variant such as `enabled:` or `disabled:`. Files in `src/features/global-ui/` are exempt, because a primitive sets classes on its own parts there. **SHOULD**.",
           "why": "a look set at one call site drifts from every other use of the primitive, and a later change to the primitive no longer reaches it.",
           "from": "U67",
+          "examples": {
+            "bad": "// src/features/orders/components/OrderActions.tsx\nimport { Button } from '@/features/global-ui/Button/Button';\n\nexport function OrderActions() {\n  return (\n    <Button type=\"button\" className=\"rounded-full px-8 !bg-surface\">\n      Cancel the order\n    </Button>\n  );\n}\n",
+            "good": "// src/features/global-ui/Panel/Panel.tsx\nimport type { ReactNode } from 'react';\n\ntype PanelPartProps = {\n  className: string;\n  children: ReactNode;\n};\n\nfunction PanelPart({ className, children }: PanelPartProps) {\n  return <div className={className}>{children}</div>;\n}\n\ntype PanelProps = {\n  title: string;\n  children: ReactNode;\n};\n\nexport function Panel({ title, children }: PanelProps) {\n  return (\n    <section className=\"bg-surface rounded-surface\">\n      <PanelPart className=\"border-b px-6 py-4\">\n        <h2>{title}</h2>\n      </PanelPart>\n      <PanelPart className=\"p-6\">{children}</PanelPart>\n    </section>\n  );\n}\n"
+          },
           "status": "active"
         },
         {
@@ -304,7 +308,7 @@
           "scope": "language-agnostic",
           "keyword": "MUST",
           "title": "Every form control has a label, and the form works by keyboard alone.",
-          "rule": "In a combobox every action, including a trailing \"Show more\", is an option the arrow keys reach. **MUST**.",
+          "rule": "In a combobox every action, including a trailing \"Show more\", is an option the arrow keys reach. The rule covers form controls only. A `label` element used as plain text names no control and is not a finding here, although the lint check reports it; such text goes in another element, such as a `span`. **MUST**.",
           "why": "a control without a label has no name for a screen reader, and an action the keyboard cannot reach is lost to keyboard users.",
           "checks": [
             {
@@ -315,7 +319,7 @@
           ],
           "examples": {
             "bad": "export function SearchForm() {\n  return (\n    <form>\n      <label>Search</label>\n      <input type=\"search\" />\n    </form>\n  );\n}\n",
-            "good": "export function SearchForm() {\n  return (\n    <form>\n      <label htmlFor=\"q\">Search</label>\n      <input id=\"q\" type=\"search\" />\n    </form>\n  );\n}\n"
+            "good": "export function SearchForm() {\n  return (\n    <form>\n      <label htmlFor=\"q\">Search</label>\n      <input id=\"q\" type=\"search\" />\n      <span>Results come from the last 30 days.</span>\n    </form>\n  );\n}\n"
           },
           "from": "U7",
           "status": "active"
@@ -807,9 +811,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Every page exports `metadata` or `generateMetadata`.",
-          "rule": "**SHOULD**.",
+          "rule": "A page whose only code is a `redirect()` or `permanentRedirect()` call is exempt, because it never renders its metadata. **SHOULD**.",
           "why": "a page without its own metadata ships the layout's title and description, so search results show the same snippet for many pages.",
           "from": "U14",
+          "examples": {
+            "bad": "// app/orders/open/page.tsx\nimport { OpenOrders } from '@/features/orders/OpenOrders';\n\nexport default function OpenOrdersPage() {\n  return <OpenOrders />;\n}\n",
+            "good": "// app/orders/page.tsx\nimport { redirect } from 'next/navigation';\n\nimport { ROUTES } from '@/constants/routes';\n\nexport default function OrdersPage() {\n  redirect(ROUTES.openOrders);\n}\n"
+          },
           "status": "active"
         },
         {

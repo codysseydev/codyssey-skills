@@ -80,7 +80,9 @@ rule, or the sheet's check idea for a rule, where one exists.
   (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class
   (`className="rounded-full px-8"`) to `Button`, `Input`, `Select` or another primitive in
   `src/features/global-ui/`. A wanted look becomes a variant or prop on the primitive; a
-  state-dependent look uses a state variant such as `enabled:` or `disabled:`. **SHOULD.**
+  state-dependent look uses a state variant such as `enabled:` or `disabled:`. Files in
+  `src/features/global-ui/` are exempt, because a primitive sets classes on its own parts
+  there. **SHOULD.**
   - Why: a look set at one call site drifts from every other use of the primitive, and a later
     change to the primitive no longer reaches it.
   - From: U67
@@ -184,7 +186,9 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **UI-021. Every form control has a label, and the form works by keyboard alone.** In a
   combobox every action, including a trailing "Show more", is an option the arrow keys reach.
-  **MUST.**
+  The rule covers form controls only. A `label` element used as plain text names no control and
+  is not a finding here, although the lint check reports it; such text goes in another element,
+  such as a `span`. **MUST.**
   - Why: a control without a label has no name for a screen reader, and an action the keyboard
     cannot reach is lost to keyboard users.
   - Check: lint `jsx-a11y/label-has-associated-control`.
@@ -494,7 +498,7 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 ## Page metadata
 
-- **UI-056. Every page exports `metadata` or `generateMetadata`.** **SHOULD.**
+- **UI-056. Every page exports `metadata` or `generateMetadata`.** A page whose only code is a `redirect()` or `permanentRedirect()` call is exempt, because it never renders its metadata. **SHOULD.**
   - Why: a page without its own metadata ships the layout's title and description, so search
     results show the same snippet for many pages.
   - From: U14
