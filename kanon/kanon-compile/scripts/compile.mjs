@@ -27,6 +27,7 @@ import {
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
 import { checkOxlintSpec, compileOxlint, installOxlint, openOxlint, OXLINT_VERSION, oxlintExtras, proveOxlintEntry } from './oxlint.mjs';
 import { checkStanSpec, compileStan, phpstanBin, proveStanEntry, runPhpstan } from './phpstan.mjs';
+import { inScratchRun, scratchRun } from './scratch-run.mjs';
 
 export { OXLINT_VERSION, STACKS, becauseText, buildExample };
 
@@ -943,7 +944,7 @@ async function main(argv) {
         const problems = checkAll(loadSpecs(options.root), loadCatalog(options.root));
         return { lines: problems.length > 0 ? problems : [`${Object.values(SPEC_FILES).join(', ')} ok`], code: problems.length > 0 ? 1 : 0 };
       },
-      prove: () => proveInParallel(options.root, options),
+      prove: async () => (inScratchRun() ? proveInParallel(options.root, options) : { lines: [], code: await scratchRun([fileURLToPath(import.meta.url), ...argv]) }),
       phparkitect: () => phparkitectCommand(options.root, options),
       phpstan: () => phpstanCommand(options.root, options),
       deptrac: () => deptracCommand(options.root, options),
