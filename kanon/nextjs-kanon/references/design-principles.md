@@ -82,7 +82,7 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: Named Constructors Over new Plus Setters https://codyssey.dev/quick-tips/named-constructors-over-new-plus-setters
   - From: P6
 - `DESIGN-010` **Honest dependencies: pass in time, config and storage** Logic receives what it depends on as arguments. Only hooks, providers and one module per global touch the browser or the environment. **SHOULD**.
-  - Time: a function that needs "now" takes `now` as an argument (a number or a `Date`; a default of `Date.now()` is fine). No bare `Date.now()` or `new Date()` inside `utils/` or `src/lib/` logic.
+  - Time: a function that needs "now" takes `now` as an argument (a number or a `Date`; a default of `Date.now()` is fine, but a call in render that DATA-062 covers passes `now`). No bare `Date.now()` or `new Date()` inside `utils/` or `src/lib/` logic.
   - Randomness: `Math.random()` and `crypto.randomUUID()` inside `utils/` logic are hidden dependencies, like the clock and environment reads. The function takes the random value, or a function that makes one, as an argument.
   - Environment: `process.env` is read in one module, `src/lib/env.ts` (DATA-042).
   - Storage and location: `localStorage`, `sessionStorage` and `window.location` are read inside a small wrapper module, such as `src/lib/authSession.ts`, or inside a hook, never in a rule function.
