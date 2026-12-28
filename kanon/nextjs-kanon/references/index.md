@@ -133,6 +133,7 @@ The template's file names. The template repository `codysseydev/nextjs-template`
 | `src/lib/useFeatureMutation.ts` | `useFeatureMutation`, the mutation wrapper that owns the toast and the error report |
 | `src/lib/emailSchema.ts` | `emailField`, the shared email field schema |
 | `src/lib/passwordValidationSchema.ts` | `passwordField` and `passwordValidationSchema` |
+| `src/lib/errorStatus.ts` | `getErrorStatus`, the HTTP status of an error or of its `cause` chain. The retry policy and the error mappers use it, and so does a browser service that reacts to one status |
 | `src/lib/serviceError.ts` | `toServiceError`, the service error mapping |
 | `RATE_LIMIT_MESSAGE` | the wait message `toServiceError` returns for a 429 (file not named) |
 | `parseApiFormError`, `toUserMessage` | the form-error and user-message helpers (file not named) |

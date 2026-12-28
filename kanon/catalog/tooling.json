@@ -173,9 +173,9 @@
           "id": "TOOLING-011",
           "family": "tooling",
           "scope": "nextjs",
-          "keyword": "MUST",
+          "keyword": "SHOULD",
           "title": "Optional chaining on a value the type says is present fails lint.",
-          "rule": "`typescript/no-unnecessary-condition` (type-aware) makes `a?.b` on a non-nullable `a` an error, and it also shows types that call a field required when the API can omit it. The rule runs on every ts and tsx file under `app/`, `src/` (stories included) and `scripts/`, through one `overrides` entry in `vite.config.ts`. New code follows it without a folder to add. Lint reads the same `tsconfig.json` as the typecheck script, including `noUncheckedIndexedAccess` (TYPES-016), so a guard on `array[i]` is not reported and needs no disable. **MUST**.",
+          "rule": "`typescript/no-unnecessary-condition` (type-aware) makes `a?.b` on a non-nullable `a` an error, and it also shows types that call a field required when the API can omit it. The rule runs on every ts and tsx file under `app/`, `src/` (stories included) and `scripts/`, through one `overrides` entry in `vite.config.ts`. New code follows it without a folder to add. Lint reads the same `tsconfig.json` as the typecheck script, including `noUncheckedIndexedAccess` (TYPES-016), so a guard on `array[i]` is not reported and needs no disable. **SHOULD**.",
           "why": "a `?.` on a value that cannot be missing hides which values can; when the API can omit a field, the report points at the type that says it cannot.",
           "from": "C11",
           "checks": [

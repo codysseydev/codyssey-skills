@@ -11,6 +11,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Pure means no `Date.now()`, no `window` and no module state: everything arrives as an argument (TSDESIGN-007). A pure function is tested without rendering or starting a framework.
   - For instance, `isOverdue(invoice, now)` sits beside the invoice type and is covered by its own test file.
   - A condition with a negation inside a negation (`!isArchived && !(isDraft && !isOwner)`) becomes a named pure function or named constants, so a reader sees what it means without solving the logic.
+  - A finding that a rule is repeated names the second copy by file and line. A condition that exists once is not a repeated rule.
   - Why: when every caller reads a field and branches on it, each place has its own copy of the rule, and the copies drift after enough unrelated changes. One function next to the data keeps one version, and a test covers it without any setup.
   - Source: Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask
   - Source: Tell, Don't Ask https://codyssey.dev/quick-tips/tell-dont-ask
