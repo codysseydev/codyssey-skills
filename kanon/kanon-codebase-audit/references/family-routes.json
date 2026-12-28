@@ -65,5 +65,17 @@
     "symfony-frankenphp-worker": ["Caddyfile*", "**/Caddyfile*", "public/index.php", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env.example", ".env.dist", "config/**", "src/Kernel.php"],
     "laravel-frankenphp-classic": ["Caddyfile*", "**/Caddyfile*", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env.example", ".env.dist", "config/**", "app/Providers/**"],
     "symfony-frankenphp-classic": ["Caddyfile*", "**/Caddyfile*", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env.example", ".env.dist", "config/**", "src/Kernel.php"]
+  },
+  "groups": {
+    "symfony": {
+      "one_auditor_up_to_files": 5,
+      "auditors": [
+        ["symfony-isolation", "symfony-di"],
+        ["symfony-controllers", "symfony-http-api", "symfony-authorization"],
+        ["symfony-persistence", "symfony-performance", "symfony-domain"],
+        ["symfony-messenger", "symfony-console", "symfony-integrations"],
+        ["symfony-testing"]
+      ]
+    }
   }
 }

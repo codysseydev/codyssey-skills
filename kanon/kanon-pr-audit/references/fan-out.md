@@ -1,6 +1,6 @@
 # Fan-out
 
-One auditor per applicable family, all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent, once per audit run. Do not isolate them in worktrees: they only read.
+One auditor per applicable family (on Symfony the topic families share auditors, see [Symfony](#symfony)), all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent, once per audit run. Do not isolate them in worktrees: they only read.
 
 Give each auditor these parts. This is the prompt order:
 
@@ -8,7 +8,7 @@ Give each auditor these parts. This is the prompt order:
 2. the base and head shas, and the instruction to read `<diff> <base>...<head> -- '<file>'` (or `<diff> <base> -- '<file>'` when uncommitted changes are in scope) to see which lines changed, with `<diff>` written out as below. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope. Add this instruction in the same words, for every framework: Read every assigned file in full before you return a line: the whole file at the head version, or its whole diff when only the changed lines matter to your rules. The output of `grep`, `head` or `tail`, and output that was cut off, do not count as reading. When a command's output is cut off, read the rest in parts (`<command> | sed -n '1,400p'`, then `'401,800p'`, and so on) until you have seen the last line. Files that your list tells you not to read are the only exception.
 3. the contract in `auditor-contract.md`, verbatim;
 4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it;
-5. the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief.
+5. the full verbatim text of ONLY its own family's reference file, not the others; for an auditor with several families the block of "An auditor with several families" and then the file of each of them, and of no other family (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief.
 
 For `node` a script puts these parts together: see the Node section.
 
@@ -60,6 +60,21 @@ Reference files live in the `references/` folder of `core-kanon` (`core.md`, the
 | Testing | `symfony-testing.md` (in `symfony-kanon`) | tests and test factories, plus changed behavior that shipped with no test |
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
+
+The rows say which family a file belongs to. They do not say who reads it: the 12 `symfony-*` topic families share auditors, because each auditor pays for its start and for every file it reads. Route every changed file to its families by the table first, then count the changed files that got at least one topic family:
+
+- Up to 5 changed files: one auditor takes every topic family that a file was routed to.
+- More: one auditor per group below, with those families of the group that a file was routed to. Spawn none for a group without one.
+
+| Auditor | Families |
+|---|---|
+| Group 1 | `symfony-isolation`, `symfony-di` |
+| Group 2 | `symfony-controllers`, `symfony-http-api`, `symfony-authorization` |
+| Group 3 | `symfony-persistence`, `symfony-performance`, `symfony-domain` |
+| Group 4 | `symfony-messenger`, `symfony-console`, `symfony-integrations` |
+| Group 5 | `symfony-testing` |
+
+An auditor gets every file of all its families and checks each file against all of them, also against a family that the file was not routed to. It gets no rules of a family that no file was routed to, and that family is not in `--families`: it was not audited. Core, PHP core, Reliability and a runtime family keep an auditor each. The groups and the 5 are the `groups` entry of `kanon-codebase-audit/references/family-routes.json`, which the codebase audit reads; a test keeps the two equal.
 
 The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symfony code; the `symfony-*.md` files point at them where a Symfony form of a rule exists.
 
@@ -290,12 +305,31 @@ When there is a Node run, the last line the script prints holds `--families` and
 
 A Next.js app at the root is audited with or without `typescript-kanon` and `node-kanon`. When one of them is not installed there is no Node run, and the last line is one `--note` for the Next.js run. It names the packages whose TypeScript and Node rules were not checked. A `package.json` that cannot be read, a skipped symbolic link and a submodule go into a note of the Next.js run too.
 
+## An auditor with several families
+
+An auditor that takes two or more families gets this block after the contract (and after the framework-context block, when there is one), with the names filled in. The contract stays as it is. Then come the rule files, each verbatim behind a line `Rule file: <family>.md`. An auditor with one family gets neither the block nor that line.
+
+```
+You audit several families in this run: <family>, <family>. Their rule files follow,
+each behind a line that names it. Where the brief says "ONE family" or "your rule
+file", it means all of these families and files.
+- Check every assigned file against the rules of every family above, also when the
+  file seems to belong to one of them only.
+- Answer for each family: with the finding lines of its rules, or with its own line
+  {"clean": true, "family": "<family>"}. The clean line of one family may stand next to
+  the findings of another, never next to a finding of its own family.
+- A lane note that gives a case to another family above does not take it away from you:
+  report the case once, under the rule that the note names.
+```
+
+Findings need nothing else: a finding takes its family from its rule ID. In `plan.json` give each family of the auditor the whole file list of that auditor, and pass the same transcript once for each of its families. `--families` lists the families, not the auditors. When an auditor answered for only some of its families, re-prompt that one auditor for the missing ones: without that a family nobody checked would stand in the report as audited.
+
 ## Conditional families
 
 - Filament: skip unless the diff touches Filament code.
 - Reliability: skip unless the diff touches batch or bulk processing.
 - Skip any other family only when no changed file plausibly matches its row.
-- Pass the families you spawned to `scripts/findings.mjs` as `--families`; the report lists them.
+- Pass the families you spawned auditors for to `scripts/findings.mjs` as `--families`, each family by its own name also when several share an auditor; the report lists them.
 
 ## Checking what the auditors were shown
 
