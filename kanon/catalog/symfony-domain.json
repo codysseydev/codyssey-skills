@@ -1,0 +1,397 @@
+{
+  "family": "symfony-domain",
+  "title": "Symfony: Domain Model",
+  "intro": [
+    "Applies to: entities, value objects, read models, domain services, domain exceptions."
+  ],
+  "sections": [
+    {
+      "heading": "Domain model",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-064",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Business logic **MUST** live in entity methods (invariants and state transitions), finders **MUST NOT** live on the entity, entities **SHOULD NOT** expose public setters that skip the rules, and logic spanning several aggregates **MUST** live in a handler.",
+          "applies_to": [
+            "Doctrine entities"
+          ],
+          "detect": {
+            "signals": [
+              "#[ORM\\Entity]",
+              "public function set"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes with #[ORM\\Entity] must not depend on EntityManagerInterface. *Repository is left to SYM-067, which also flags the repositoryClass argument.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function setStatus(SubscriptionStatus $status): void\n    {\n        $this->status = $status;\n    }\n\n    /** @return list<self> */\n    public static function findActive(EntityManagerInterface $entityManager): array // a finder on the entity\n    {\n        return $entityManager->getRepository(self::class)->findBy(['status' => SubscriptionStatus::Active]);\n    }\n}",
+            "good": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled(sprintf('Subscription %s is already cancelled.', $this->id->toRfc4122()));\n        }\n\n        $this->status = SubscriptionStatus::Cancelled;\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
+          "lane_note": "Laravel counterpart: MD-006 (business logic in model methods).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-065",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A command handler **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener on `event.bus` that reacts to a domain event dispatched with `DispatchAfterCurrentBusStamp` (`symfony/messenger`).",
+          "applies_to": [
+            "command handlers"
+          ],
+          "detect": {
+            "signals": [
+              "DispatchAfterCurrentBusStamp"
+            ]
+          },
+          "examples": {
+            "bad": "public function __invoke(PlaceOrderCommand $command): void\n{\n    $order = Order::place($command->orderId, $command->customerId);\n    $customer = $this->customers->get($command->customerId);\n    $customer->recordOrder($order->id());\n    $this->orders->add($order);\n}",
+            "good": "public function __invoke(PlaceOrderCommand $command): void\n{\n    $this->orders->add(Order::place($command->orderId, $command->customerId));\n    $this->eventBus->dispatch(\n        new OrderPlaced($command->orderId, $command->customerId),\n        [new DispatchAfterCurrentBusStamp()],\n    );\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordOrderOnCustomerListener\n{\n    public function __invoke(OrderPlaced $event): void\n    {\n        $this->commandBus->dispatch(new RecordCustomerOrderCommand($event->customerId, $event->orderId));\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "are dispatched by a handler once that handler has fully finished.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "to make the message be handled after the current bus has executed.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/4.3/src/Symfony/Component/Messenger/Stamp/DispatchAfterCurrentBusStamp.php",
+              "quote": "Marker item to tell this message should be handled in after the current bus has finished.",
+              "package": "symfony/messenger"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-007 (one aggregate per transaction).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-066",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Collection associations **MUST** be typed `Collection` (`doctrine/collections`) with generics (`Collection<int, OrderLine>`).",
+          "applies_to": [
+            "Doctrine entities"
+          ],
+          "detect": {
+            "signals": [
+              "#[ORM\\OneToMany",
+              "Collection<"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Level max with phpstan-doctrine reports a Collection without generics.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "#[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\nprivate Collection $lines;",
+            "good": "/** @var Collection<int, OrderLine> */\n#[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\nprivate Collection $lines;"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/collections/blob/3.1.1/src/Collection.php",
+              "quote": "interface Collection extends ReadableCollection, ArrayAccess",
+              "package": "doctrine/collections"
+            },
+            {
+              "url": "https://github.com/doctrine/collections/blob/3.1.1/src/Collection.php",
+              "quote": "@phpstan-template TKey of array-key",
+              "package": "doctrine/collections"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/association-mapping.rst",
+              "quote": "@var Collection<int, Feature>",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/association-mapping.rst",
+              "quote": "private Collection $features;",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-004 (relationship return types).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-067",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Entities and custom Doctrine types (`doctrine/dbal`) **MUST NOT** run queries or depend on `EntityManagerInterface` (`doctrine/orm`) or a repository; derived values **MUST** be computed from data already loaded.",
+          "applies_to": [
+            "Doctrine entities",
+            "custom DBAL types"
+          ],
+          "detect": {
+            "signals": [
+              "EntityManagerInterface",
+              "#[ORM\\Entity]"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes with #[ORM\\Entity] must not depend on Doctrine\\ORM\\EntityManagerInterface or a *Repository.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[ORM\\Entity]\nclass Customer\n{\n    public function orderCount(EntityManagerInterface $entityManager): int\n    {\n        return $entityManager->getRepository(Order::class)->count(['customerId' => $this->id]);\n    }\n}",
+            "good": "#[ORM\\Entity]\nclass Customer\n{\n    /** @var Collection<int, Order> */\n    #[ORM\\OneToMany(targetEntity: Order::class, mappedBy: 'customer')]\n    private Collection $orders;\n\n    public function orderCount(): int\n    {\n        return $this->orders->count(); // the repository fetch-joined orders, so no query runs here\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/src/EntityManagerInterface.php",
+              "quote": "interface EntityManagerInterface extends ObjectManager",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/dbal/blob/4.6.0/docs/en/reference/types.rst",
+              "quote": "You can define your own Doctrine Mapping Types by extending Doctrine\\DBAL\\Types\\Type.",
+              "package": "doctrine/dbal"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-009 (accessors and casts run no queries).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-068",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A read model **MUST** be read-only: a `final readonly` (PHP 8.2+) DTO built by a query handler, or an `#[ORM\\Entity(readOnly: true)]` (`doctrine/orm`) over a table the module does not write; mutations belong to the write entity.",
+          "applies_to": [
+            "read models"
+          ],
+          "detect": {
+            "paths": [
+              "*/Read/*"
+            ],
+            "signals": [
+              "final readonly",
+              "readOnly: true"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Read-model classes must be `final readonly` DTOs or carry `#[ORM\\Entity(readOnly: true)]`; any other `#[ORM\\Entity]` among read models is flagged.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "class SubscriptionSummary\n{\n    public function __construct(public string $id, public string $status)\n    {\n    }\n\n    public function markCancelled(): void\n    {\n        $this->status = 'cancelled';\n    }\n}",
+            "good": "final readonly class SubscriptionSummaryResult // DTO built by a query handler\n{\n    public function __construct(public string $id, public SubscriptionStatus $status) {}\n}\n\n#[ORM\\Entity(readOnly: true)] // over a table this module does not write\n#[ORM\\Table(name: 'subscription_summary')]\n#[ORM\\Index(columns: ['status'])]\nclass SubscriptionSummaryRow\n{\n    #[ORM\\Id, ORM\\Column]\n    private string $id;\n    #[ORM\\Column(enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/language.oop5.basic.php",
+              "quote": "As of PHP 8.2.0, a class can be marked with the readonly modifier.",
+              "package": "php 8.2+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/attributes-reference.rst",
+              "quote": "Specifies that this entity is marked as read only and not considered for change-tracking.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/attributes-reference.rst",
+              "quote": "Entities of this type can be persisted and removed though.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/src/Mapping/Entity.php",
+              "quote": "public readonly bool $readOnly = false,",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-015 (read models read-only).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-069",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Handlers and entities **MUST NOT** throw `\\RuntimeException` or Symfony HTTP exceptions (`symfony/http-kernel`) for business rules; they **MUST** throw a named product exception.",
+          "applies_to": [
+            "handlers",
+            "entities"
+          ],
+          "detect": {
+            "signals": [
+              "RuntimeException",
+              "NotFoundHttpException"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: a handler or entity throws a generic or framework exception.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\CancelSubscription;\n\nfinal readonly class CancelSubscriptionHandler\n{\n    public function __construct(private SubscriptionRepository $subscriptions) {}\n\n    public function __invoke(CancelSubscriptionCommand $command): void\n    {\n        $subscription = $this->subscriptions->get($command->subscriptionId);\n\n        if ($subscription->isCancelled()) {\n            throw new \\RuntimeException('Already cancelled.');\n        }\n    }\n}",
+            "good": "namespace Billing\\Subscription;\n\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\n\n// BillingException is the module base\nabstract class BillingException extends \\DomainException {}\n\n#[WithHttpStatus(409)]\nfinal class SubscriptionAlreadyCancelled extends BillingException\n{\n}\n\nfinal class Subscription\n{\n    private SubscriptionStatus $status;\n\n    public function cancel(): void\n    {\n        if (SubscriptionStatus::Cancelled === $this->status) {\n            throw new SubscriptionAlreadyCancelled('Subscription is already cancelled.');\n        }\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/quick-tips/throw-a-domain-exception-not-a-framework-one",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask"
+          ],
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/class.runtimeexception.php",
+              "quote": "Exception thrown if an error which can only be found on runtime occurs.",
+              "package": "php"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "If you throw an exception that extends or is an instance of Symfony\\Component\\HttpKernel\\Exception\\HttpException, Symfony will use the appropriate HTTP status code.",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/components/http_kernel.html",
+              "quote": "If the original exception implements Symfony\\Component\\HttpKernel\\Exception\\HttpExceptionInterface",
+              "package": "symfony/http-kernel"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-032 (no framework or generic exceptions for business rules).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-070",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Domain and application classes **MUST NOT** import `HttpFoundation` (`symfony/http-foundation`), `HttpKernel` (`symfony/http-kernel` 6.3+) or `Doctrine\\` types, except ORM mapping attributes (`doctrine/orm`) and `Collection` (`doctrine/collections`) on entities, `#[WithHttpStatus]` on product exceptions and `Doctrine\\DBAL\\Connection` (`doctrine/dbal`) in read-model query classes (SYM-074, SYM-076); each vendor SDK or HTTP client **MUST** sit behind an interface with an adapter (the Doctrine repository is that adapter), while Symfony attributes, `Assert` constraints (`symfony/validator`), Messenger (`symfony/messenger` 4.1+), Uid (`symfony/uid` 5.1+) and PSR contracts **MAY** be imported.",
+          "applies_to": [
+            "entities",
+            "handlers",
+            "domain services"
+          ],
+          "detect": {
+            "signals": [
+              "Symfony\\Component\\HttpFoundation",
+              "Symfony\\Component\\HttpKernel",
+              "Doctrine\\"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Domain and application namespaces must not depend on `Symfony\\Component\\HttpFoundation`, `Symfony\\Component\\HttpKernel` or `Doctrine\\`, except ORM mapping attributes, `Collection`, `#[WithHttpStatus]` and `Doctrine\\DBAL\\Connection` in read-model query classes; vendor SDK namespaces are allowed only in the adapter.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "use Doctrine\\DBAL\\Connection;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Stripe\\StripeClient;\nuse Symfony\\Component\\HttpFoundation\\RequestStack;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ApplyDiscountCommandHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private RequestStack $requestStack,\n        private Connection $connection,\n        private StripeClient $stripe,\n    ) {\n    }\n}",
+            "good": "use Doctrine\\Common\\Collections\\Collection; // allowed on an entity\nuse Doctrine\\ORM\\Mapping as ORM; // allowed: mapping attributes\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus; // allowed on a product exception\n\n#[ORM\\Entity]\nclass Order\n{\n    /** @var Collection<int, OrderLine> */\n    #[ORM\\OneToMany(targetEntity: OrderLine::class, mappedBy: 'order')]\n    private Collection $lines;\n}\n\n#[WithHttpStatus(404)]\nfinal class OrderNotFoundException extends OrderException {} // OrderException is the module base\ninterface PaymentGateway { public function charge(Order $order): void; } // the handler depends on this\n// StripePaymentGateway holds the vendor SDK and implements it; OrderRepository is a Doctrine adapter"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/framework-coupling-vs-framework-decoupling",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/named-constructors",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/clean-architecture"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/components/http_kernel.html",
+              "quote": "If the original exception implements Symfony\\Component\\HttpKernel\\Exception\\HttpExceptionInterface",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/components/http_foundation.html",
+              "quote": "use Symfony\\Component\\HttpFoundation\\Request;",
+              "package": "symfony/http-foundation"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "to the #[WithHttpStatus] attribute on the exception class::",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add #[WithHttpStatus] for defining status codes for exceptions",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/doctrine.html",
+              "quote": "use Doctrine\\ORM\\Mapping as ORM;",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/collections/blob/3.1.1/src/Collection.php",
+              "quote": "namespace Doctrine\\Common\\Collections;",
+              "package": "doctrine/collections"
+            },
+            {
+              "url": "https://github.com/doctrine/dbal/blob/4.6.0/src/Connection.php",
+              "quote": "class Connection implements ServerVersionProvider",
+              "package": "doctrine/dbal"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/validation.html",
+              "quote": "use Symfony\\Component\\Validator\\Constraints as Assert;",
+              "package": "symfony/validator"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Messenger/CHANGELOG.md",
+              "quote": "Introduced the component as experimental",
+              "package": "symfony/messenger 4.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Uid/CHANGELOG.md",
+              "quote": "added the component",
+              "package": "symfony/uid 5.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/logging.html",
+              "quote": "use Psr\\Log\\LoggerInterface;",
+              "package": "psr/log"
+            }
+          ],
+          "status": "active",
+          "allowed_in": [
+            "read-model query classes (SYM-074, SYM-076)"
+          ]
+        }
+      ]
+    }
+  ]
+}

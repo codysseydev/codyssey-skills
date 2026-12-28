@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { loadCatalog } from './explain.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -201,12 +202,45 @@ test('an ID in two catalog files exits 2 and names both files', (t) => {
   const catalog = path.join(dir, 'catalog');
   cpSync(CATALOG, catalog, { recursive: true });
   cpSync(path.join(CATALOG, 'architecture.json'), path.join(catalog, 'copy.json'));
+  writeFileSync(path.join(catalog, 'families.json'), JSON.stringify([...readJson(path.join(CATALOG, 'families.json')), { family: 'copy' }]));
   const r = runFixture(t, { catalog });
   assert.equal(r.code, 2);
   assert.match(r.stderr, /ARCH-001/);
   assert.match(r.stderr, /architecture\.json/);
   assert.match(r.stderr, /copy\.json/);
   assert.equal(existsSync(r.outJson), false);
+});
+
+test('a file without a row in families.json is not read, so a family file left over from an older install is harmless', (t) => {
+  const catalog = path.join(scratch(t), 'catalog');
+  cpSync(CATALOG, catalog, { recursive: true });
+  cpSync(path.join(CATALOG, 'architecture.json'), path.join(catalog, 'symfony.json'));
+  writeFileSync(path.join(catalog, 'broken.json'), '{');
+  const r = runFixture(t, { catalog });
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(readJson(r.outJson), loaded(t).json);
+});
+
+test('the real catalog: every rule loads, also with the leftover symfony.json of an older install next to it', (t) => {
+  const real = path.join(repoRoot, 'kanon', 'catalog');
+  const catalog = path.join(scratch(t), 'catalog');
+  cpSync(real, catalog, { recursive: true });
+  const all = loadCatalog(real);
+  assert.equal(all.get('SYM-001').file, 'symfony-di.json');
+  writeFileSync(path.join(catalog, 'symfony.json'), JSON.stringify({ family: 'symfony', sections: [{ entries: [{ id: 'SYM-001', rule: 'old' }] }] }));
+  assert.deepEqual(loadCatalog(catalog), all);
+});
+
+test('a catalog folder without a readable families.json exits 2 and names it', (t) => {
+  for (const text of [null, '{', '{ "family": "architecture" }']) {
+    const catalog = path.join(scratch(t), 'catalog');
+    cpSync(CATALOG, catalog, { recursive: true });
+    if (text === null) rmSync(path.join(catalog, 'families.json'));
+    else writeFileSync(path.join(catalog, 'families.json'), text);
+    const r = runFixture(t, { catalog });
+    assert.equal(r.code, 2, String(text));
+    assert.match(r.stderr, /families\.json/);
+  }
 });
 
 test('a missing catalog folder exits 2', (t) => {

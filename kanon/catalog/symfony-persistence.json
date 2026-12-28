@@ -1,0 +1,603 @@
+{
+  "family": "symfony-persistence",
+  "title": "Symfony: Doctrine Persistence",
+  "intro": [
+    "Applies to: repositories, Doctrine mapping, queries, migrations, ids, `config/packages/doctrine.*`."
+  ],
+  "sections": [
+    {
+      "heading": "Doctrine persistence",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-072",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A lookup by id **MUST** go through a repository method that throws a product exception when the row is missing, mapped to 404 with `#[WithHttpStatus(404)]` (`symfony/http-kernel` 6.3+); callers **MUST NOT** `find()` (`doctrine/orm`) and null-check the result.",
+          "applies_to": [
+            "repositories",
+            "handlers"
+          ],
+          "detect": {
+            "signals": [
+              "->find("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule on the result of EntityManagerInterface::find() used with a null check (does not exist yet).",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "$subscription = $this->entityManager->find(Subscription::class, $command->subscriptionId);\n\nif (null === $subscription) {\n    throw new NotFoundHttpException();\n}",
+            "good": "$subscription = $this->subscriptions->get($command->subscriptionId);\n\n// In DoctrineSubscriptionRepository:\npublic function get(Uuid $id): Subscription\n{\n    return $this->entityManager->find(Subscription::class, $id)\n        ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n}\n\n#[WithHttpStatus(404)]\nfinal class SubscriptionNotFound extends BillingException {}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "You can map a status code and a set of headers to an exception thanks to the #[WithHttpStatus] attribute on the exception class::",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add #[WithHttpStatus] for defining status codes for exceptions",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/working-with-objects.rst",
+              "quote": "The return value is either the found entity instance or null if no instance could be found with the given identifier.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/src/EntityManagerInterface.php",
+              "quote": "public function find(string $className, mixed $id, LockMode|int|null $lockMode = LockMode::NONE, int|null $lockVersion = null): object|null;",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-006 (lookups throw on missing) and MD-030 (no custom not-found for a plain lookup).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-073",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A module **MUST NOT** add columns to another module's tables; it **MUST** create its own table keyed by the other module's id.",
+          "applies_to": [
+            "product modules",
+            "migrations"
+          ],
+          "detect": {
+            "paths": [
+              "*/Migrations/*.php"
+            ],
+            "signals": [
+              "ALTER TABLE"
+            ]
+          },
+          "examples": {
+            "bad": "// Reporting module migration\npublic function up(Schema $schema): void\n{\n    $this->addSql('ALTER TABLE billing_subscription ADD report_label VARCHAR(255) DEFAULT NULL');\n}",
+            "good": "// Reporting module migration\npublic function up(Schema $schema): void\n{\n    $this->addSql('CREATE TABLE reporting_subscription_label (subscription_id CHAR(36) NOT NULL, label VARCHAR(255) NOT NULL, PRIMARY KEY(subscription_id))');\n}"
+          },
+          "lane_note": "Laravel counterpart: ISO-006 (modules own their tables).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a SQL literal passed to `addSql()` in a module's migration that alters a table owned by another module. Does not see SQL built from variables.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-074",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Cross-module data access that is not materialized under SYM-104 **MUST** be read-only, through an injected `Doctrine\\DBAL\\Connection` (`doctrine/dbal`) inside a repository or read-model query with id-based queries; a module **MUST NOT** insert, update or delete rows in another module's tables.",
+          "applies_to": [
+            "product modules",
+            "repositories",
+            "read-model queries"
+          ],
+          "detect": {
+            "signals": [
+              "Doctrine\\DBAL\\Connection"
+            ]
+          },
+          "examples": {
+            "bad": "// Billing module\n$this->connection->executeStatement(\n    'UPDATE customers_customer SET email = :email WHERE id = :id',\n    ['email' => $email, 'id' => $customerId->toRfc4122()],\n);",
+            "good": "// Billing module: a read-only query for a nightly export, not a per-request lookup\nfinal readonly class CustomerEmailExportQuery\n{\n    public function __construct(private Connection $connection) {}\n\n    /** @return list<string> */\n    public function emailsFor(Uuid $customerId): array\n    {\n        return $this->connection->fetchFirstColumn(\n            'SELECT email FROM customers_customer WHERE id = :id',\n            ['id' => $customerId],\n            ['id' => UuidType::NAME],\n        );\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/dbal/blob/4.6.0/src/Connection.php",
+              "quote": "class Connection implements ServerVersionProvider",
+              "package": "doctrine/dbal"
+            },
+            {
+              "url": "https://github.com/doctrine/dbal/blob/4.6.0/docs/en/reference/data-retrieval-and-manipulation.rst",
+              "quote": "and Doctrine\\DBAL\\Connection::executeStatement(), NOT with the binding methods of",
+              "package": "doctrine/dbal"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/3.4.2/src/DependencyInjection/DoctrineExtension.php",
+              "quote": "->registerAliasForArgument($connectionId, Connection::class, sprintf('%s.connection', $name), $name);",
+              "package": "doctrine/doctrine-bundle"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ISO-007 (cross-module reads are read-only).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a SQL literal passed to a `Doctrine\\DBAL\\Connection` write method (`executeStatement()`, `insert()`, `update()`, `delete()`) that inserts, updates or deletes in a table owned by another module. Does not see SQL built from variables.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-075",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Once a second application exists, each application **MUST** own its read models (entities mapped `#[ORM\\Entity(readOnly: true)]` (`doctrine/orm`)), its write models and its enums (PHP 8.1+).",
+          "applies_to": [
+            "products with more than one application"
+          ],
+          "detect": {
+            "signals": [
+              "#[ORM\\Entity(readOnly: true)]"
+            ]
+          },
+          "examples": {
+            "bad": "// Admin application reuses the Customer application's write entity\nnamespace Admin\\ListCustomers;\n\nuse Customer\\Customer;\n\nfinal readonly class ListCustomersQueryHandler\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n\n    public function __invoke(ListCustomersQuery $query): array\n    {\n        return $this->entityManager->createQueryBuilder()->select('c')->from(Customer::class, 'c')->getQuery()->getResult();\n    }\n}",
+            "good": "// Admin application owns a read model over the same table\nnamespace Admin\\ListCustomers;\n\n#[ORM\\Entity(readOnly: true)]\n#[ORM\\Table(name: 'customers_customer')]\nclass CustomerRow\n{\n    #[ORM\\Id]\n    #[ORM\\Column(type: UuidType::NAME)]\n    private Uuid $id;\n\n    #[ORM\\Column]\n    private string $email;\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/attributes-reference.rst",
+              "quote": "Specifies that this entity is marked as read only and not considered for change-tracking.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/src/Mapping/Entity.php",
+              "quote": "public readonly bool $readOnly = false,",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration81.new-features.php",
+              "quote": "Support for Enumerations has been added.",
+              "package": "php 8.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ISO-010 (each application owns its read and write models).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Reports a class of one application that imports a class of another application, so one application cannot reuse another's read model, write model or enum. Does not check that an application maps its own `#[ORM\\Entity(readOnly: true)]` read models.",
+              "status": "verified"
+            }
+          ]
+        },
+        {
+          "id": "SYM-076",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Queries **MUST** go through a repository and fetch-join what they iterate; production classes outside repositories and read-model queries **MUST NOT** depend on DBAL `Connection` (`doctrine/dbal`).",
+          "applies_to": [
+            "repositories",
+            "query handlers"
+          ],
+          "detect": {
+            "signals": [
+              "createQueryBuilder(",
+              "leftJoin(",
+              "Connection"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Production classes outside repositories and outside the read_model_query_namespaces parameter must not depend on Doctrine\\DBAL\\Connection. Without that parameter the whole rule is skipped.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreatePackingListCommandHandler\n{\n    public function __construct(\n        private EntityManagerInterface $entityManager,\n        private Connection $connection,\n        private PackingListRepository $packingLists,\n    ) {}\n\n    public function __invoke(CreatePackingListCommand $command): void\n    {\n        // DBAL outside a repository\n        $address = (string) $this->connection->fetchOne(\n            'SELECT address FROM commerce_customer WHERE id = :id',\n            ['id' => $command->customerId->toRfc4122()],\n        );\n        $packingList = PackingList::create($command->packingListId, $address);\n\n        foreach ($this->entityManager->getRepository(Order::class)->findBy(['customerId' => $command->customerId]) as $order) {\n            foreach ($order->lines() as $line) { // one query per order\n                $packingList->pack($line->sku(), $line->quantity());\n            }\n        }\n\n        $this->packingLists->add($packingList);\n    }\n}",
+            "good": "final readonly class OrderRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    /** @return list<Order> */\n    public function findWithLines(Uuid $customerId): array\n    {\n        return $this->entityManager->createQueryBuilder()\n            ->select('o', 'l')\n            ->from(Order::class, 'o')\n            ->leftJoin('o.lines', 'l')\n            ->where('o.customerId = :customerId')\n            ->setParameter('customerId', $customerId, UuidType::NAME)\n            ->getQuery()\n            ->getResult();\n    }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CreatePackingListCommandHandler\n{\n    public function __construct(\n        private OrderRepository $orders,\n        private CustomerRepository $customers,\n        private PackingListRepository $packingLists,\n    ) {}\n\n    public function __invoke(CreatePackingListCommand $command): void\n    {\n        $address = $this->customers->get($command->customerId)->address();\n        $packingList = PackingList::create($command->packingListId, $address);\n\n        foreach ($this->orders->findWithLines($command->customerId) as $order) {\n            foreach ($order->lines() as $line) { // already loaded, no query here\n                $packingList->pack($line->sku(), $line->quantity());\n            }\n        }\n\n        $this->packingLists->add($packingList);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "solution to hydrate most or all of the entities that you need in a single SELECT query.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/dql-doctrine-query-language.rst",
+              "quote": "as soon as fields of the joined entity appear in the SELECT part of the DQL query outside of an aggregate function.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/dbal/blob/4.6.0/src/Connection.php",
+              "quote": "class Connection implements ServerVersionProvider",
+              "package": "doctrine/dbal"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-010 (queries via the model, eager-load what you iterate).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-077",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A query rule used by more than one handler **SHOULD** live in one Specification or one named repository method instead of being repeated.",
+          "applies_to": [
+            "repositories",
+            "handlers"
+          ],
+          "detect": {
+            "signals": [
+              "Specification",
+              "Criteria"
+            ]
+          },
+          "examples": {
+            "bad": "// In two different handlers\n$query->andWhere('s.status = :active')\n    ->andWhere('s.endsAt > :now');",
+            "good": "// In DoctrineSubscriptionRepository, used by both handlers\npublic function findActive(\\DateTimeImmutable $now): array\n{\n    return $this->entityManager->createQueryBuilder()\n        ->select('s')\n        ->from(Subscription::class, 's')\n        ->where('s.status = :active')\n        ->andWhere('s.endsAt > :now')\n        ->setParameter('active', SubscriptionStatus::Active)\n        ->setParameter('now', $now)\n        ->getQuery()\n        ->getResult();\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
+          ],
+          "lane_note": "Laravel counterpart: MD-011 (Specification or scope for shared query rules).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-078",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A Doctrine lifecycle callback or entity listener **MUST NOT** call `flush()` (`doctrine/orm`), or call `persist()` for the entity that triggered it; decide every field first and write once.",
+          "applies_to": [
+            "entities",
+            "entity listeners"
+          ],
+          "detect": {
+            "signals": [
+              "#[ORM\\PreUpdate]",
+              "#[ORM\\PostPersist]",
+              "#[AsEntityListener]",
+              "flush("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports `flush()` on an object manager inside a method with a Doctrine lifecycle attribute (`PrePersist`, `PostPersist`, `PreUpdate`, `PostUpdate`, `PreRemove`, `PostRemove`, `PostLoad` or `PreFlush`), also in a closure there, and anywhere in a class with `#[AsEntityListener]` (DoctrineBundle), including a method that Doctrine never calls. Not found: a flush through a called repository or service, a flush in a parent class that lacks the attribute, a flush on a nullable manager property, `persist()` for the entity that triggered the callback, a listener registered in config, and `#[AsDoctrineListener]`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsEntityListener(event: Events::postPersist, entity: Invoice::class)]\nfinal readonly class StampInvoiceListener\n{\n    public function __construct(private EntityManagerInterface $entityManager)\n    {\n    }\n\n    public function postPersist(Invoice $invoice): void\n    {\n        $invoice->stamp();\n        $this->entityManager->flush();\n    }\n}\n\n#[ORM\\Entity]\n#[ORM\\HasLifecycleCallbacks]\nclass Receipt\n{\n    #[ORM\\PostUpdate]\n    public function stamp(PostUpdateEventArgs $args): void\n    {\n        $args->getObjectManager()->flush();\n    }\n}",
+            "good": "#[ORM\\Entity]\n#[ORM\\HasLifecycleCallbacks]\nclass Invoice\n{\n    #[ORM\\PrePersist]\n    public function stamp(): void\n    {\n        $this->number = InvoiceNumber::fromDate($this->issuedAt);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/events.rst",
+              "quote": "Making changes to entities and calling EntityManager::flush() from within event handlers dispatched by EntityManager::flush() itself is strongly discouraged",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/events.rst",
+              "quote": "Any calls to EntityManager::persist() or EntityManager::remove(), even in combination with the UnitOfWork API are strongly discouraged",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/events.rst",
+              "quote": "Lifecycle Callbacks are defined on an entity class.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/events.rst",
+              "quote": "An entity listener is a lifecycle listener class used for an entity.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/UPGRADE.md",
+              "quote": "The following methods don't accept a single entity or an array of entities anymore:",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/src/EntityManager.php",
+              "quote": "public function flush(): void",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-008 (observers must not re-save the row).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-079",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Publicly exposed identifiers **MUST NOT** be enumerable auto-increment integers. Expose a non-enumerable id in URLs and API payloads: by default a ULID or UUIDv7 (`symfony/uid` 6.2+) created by the caller, or another value nobody can count through, such as a random code that a person types; the mechanism is the project's choice, the non-enumerability is not.",
+          "applies_to": [
+            "entities",
+            "migrations"
+          ],
+          "detect": {
+            "signals": [
+              "Uuid",
+              "Ulid",
+              "GeneratedValue"
+            ]
+          },
+          "examples": {
+            "bad": "#[ORM\\Id]\n#[ORM\\GeneratedValue]\n#[ORM\\Column]\nprivate ?int $id = null;\n\n// OrderResource: public int $id, filled from this id, so GET /api/orders/41 is followed by GET /api/orders/42",
+            "good": "#[ORM\\Id]\n#[ORM\\Column(type: UuidType::NAME)]\nprivate Uuid $id;\n\npublic function __construct(Uuid $id)\n{\n    $this->id = $id;\n}\n\n// In the controller: new CreateOrderCommand(Uuid::v7()->toRfc4122(), ...)\n\n// Also allowed: a short random code that a person types, next to the id\n#[ORM\\Column(length: 10, unique: true)]\nprivate string $trackingCode;\n\n// In the controller: (new \\Random\\Randomizer())->getBytesFromString('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 10)"
+          },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/components/uid.html",
+              "quote": "ULIDs are an alternative to UUIDs when using those is impractical.",
+              "package": "symfony/uid 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Uid/CHANGELOG.md",
+              "quote": "added support for ULID",
+              "package": "symfony/uid 6.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/components/uid.html",
+              "quote": "Generates time-ordered UUIDs based on a high-resolution Unix Epoch timestamp",
+              "package": "symfony/uid 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Uid/CHANGELOG.md",
+              "quote": "Add `UuidV7` and `UuidV8`",
+              "package": "symfony/uid 6.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/components/uid.html",
+              "quote": "are the only variants that solve the fragmentation issue (but the index size issue remains).",
+              "package": "symfony/uid 6.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: MD-014 (non-enumerable public ids). PERS-005, on the primary keys of new tables, has no Symfony counterpart.",
+          "status": "active"
+        },
+        {
+          "id": "SYM-080",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A Doctrine migration **MUST** implement a `down()` (`doctrine/migrations`) that reverses it, or call `throwIrreversibleMigrationException()` with a note.",
+          "applies_to": [
+            "migrations"
+          ],
+          "detect": {
+            "paths": [
+              "*/Migrations/*.php"
+            ],
+            "signals": [
+              "down(",
+              "IrreversibleMigration"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a migration whose own `down()` has an empty body, comments included. A body with only `return;` is not reported. A migration without a `down()` is not reported, because Doctrine's default `down()` aborts the migration.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Reporting\\Migrations;\n\nuse Doctrine\\DBAL\\Schema\\Schema;\nuse Doctrine\\Migrations\\AbstractMigration;\n\nfinal class Version20261201120000 extends AbstractMigration\n{\n    public function up(Schema $schema): void\n    {\n        $this->addSql('CREATE TABLE reporting_subscription_label (id INT NOT NULL, PRIMARY KEY(id))');\n    }\n\n    public function down(Schema $schema): void\n    {\n    }\n}",
+            "good": "namespace Reporting\\Migrations;\n\nuse Doctrine\\DBAL\\Schema\\Schema;\nuse Doctrine\\Migrations\\AbstractMigration;\n\nfinal class Version20261201120000 extends AbstractMigration\n{\n    public function up(Schema $schema): void\n    {\n        $this->addSql('CREATE TABLE reporting_subscription_label (id INT NOT NULL, PRIMARY KEY(id))');\n    }\n\n    public function down(Schema $schema): void\n    {\n        $this->addSql('DROP TABLE reporting_subscription_label');\n    }\n}\n\n// Or, for a migration that cannot be reversed:\nfinal class Version20261202090000 extends AbstractMigration\n{\n    public function up(Schema $schema): void\n    {\n        $this->addSql('UPDATE reporting_subscription_label SET name = lower(name)');\n    }\n\n    public function down(Schema $schema): void\n    {\n        $this->throwIrreversibleMigrationException('Merged rows cannot be split back.');\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/migrations/blob/v1.0.0/lib/Doctrine/DBAL/Migrations/AbstractMigration.php",
+              "quote": "abstract public function down(Schema $schema);",
+              "package": "doctrine/migrations"
+            },
+            {
+              "url": "https://github.com/doctrine/migrations/blob/3.11.x/src/AbstractMigration.php",
+              "quote": "$this->abortIf(true, sprintf('No down() migration implemented for \"%s\"', static::class));",
+              "package": "doctrine/migrations"
+            },
+            {
+              "url": "https://github.com/doctrine/migrations/blob/v1.0.0/lib/Doctrine/DBAL/Migrations/AbstractMigration.php",
+              "quote": "protected function throwIrreversibleMigrationException($message = null)",
+              "package": "doctrine/migrations"
+            },
+            {
+              "url": "https://github.com/doctrine/migrations/blob/3.11.x/docs/en/reference/migration-classes.rst",
+              "quote": "The ``throwIrreversibleMigrationException`` method accepts an optional message to output.",
+              "package": "doctrine/migrations"
+            }
+          ],
+          "lane_note": "Laravel counterpart: PERS-001 (migration down()).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-081",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, discriminator values); use plain string identifiers.",
+          "applies_to": [
+            "entities",
+            "migrations",
+            "seeds"
+          ],
+          "detect": {
+            "signals": [
+              "DiscriminatorMap",
+              "::class"
+            ]
+          },
+          "examples": {
+            "bad": "#[ORM\\Entity]\n#[ORM\\InheritanceType('SINGLE_TABLE')]\n#[ORM\\DiscriminatorColumn(name: 'type', type: 'string')]\n#[ORM\\DiscriminatorMap([Card::class => Card::class, BankTransfer::class => BankTransfer::class])]\nabstract class Payment\n{\n}",
+            "good": "#[ORM\\Entity]\n#[ORM\\InheritanceType('SINGLE_TABLE')]\n#[ORM\\DiscriminatorColumn(name: 'type', type: 'string')]\n#[ORM\\DiscriminatorMap(['card' => Card::class, 'bank_transfer' => BankTransfer::class])]\nabstract class Payment\n{\n}"
+          },
+          "lane_note": "Laravel counterpart: PERS-002 (no FQCN in columns).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `#[ORM\\DiscriminatorMap]` whose array has a `Foo::class` key. Does not check seeds, column defaults or migrations that store a class name.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-082",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Lifecycle state **MUST** be a string column mapped to a backed enum with an index, never a boolean flag.",
+          "applies_to": [
+            "entities"
+          ],
+          "detect": {
+            "signals": [
+              "enumType:",
+              "is_active"
+            ]
+          },
+          "examples": {
+            "bad": "#[ORM\\Column]\nprivate bool $isActive = true;",
+            "good": "#[ORM\\Entity]\n#[ORM\\Index(columns: ['status'])]\nclass Subscription\n{\n    #[ORM\\Column(length: 20, enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
+          "lane_note": "Laravel counterpart: PERS-003 (status string column cast to a backed enum).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-083",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "Doctrine-backed repositories **SHOULD** implement a domain interface by wrapping `EntityManagerInterface` (`doctrine/orm`), not extend `ServiceEntityRepository` (`doctrine/doctrine-bundle`), so `find*` is not public; `add()` **SHOULD** only `persist()`, because the `doctrine_transaction` middleware on `command.bus` flushes. `add()` **MAY** `flush()` when the entity has a unique index whose duplicate-key violation it translates under PHP-059: the `doctrine_transaction` middleware has already opened the transaction, so the flush sends the INSERT inside it, and the commit still happens in the middleware.",
+          "applies_to": [
+            "repositories"
+          ],
+          "detect": {
+            "signals": [
+              "ServiceEntityRepository",
+              "->flush("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes named *Repository must not extend ServiceEntityRepository.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "final class SubscriptionRepository extends ServiceEntityRepository\n{\n    public function __construct(ManagerRegistry $registry)\n    {\n        parent::__construct($registry, Subscription::class);\n    }\n\n    public function save(Subscription $subscription): void\n    {\n        $this->getEntityManager()->persist($subscription);\n        $this->getEntityManager()->flush();\n    }\n}",
+            "good": "namespace Billing\\Infrastructure;\n\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class DoctrineSubscriptionRepository implements SubscriptionRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $id): Subscription\n    {\n        return $this->entityManager->find(Subscription::class, $id)\n            ?? throw new SubscriptionNotFound(sprintf('Subscription %s not found.', $id->toRfc4122()));\n    }\n\n    public function add(Subscription $subscription): void\n    {\n        $this->entityManager->persist($subscription); // the doctrine_transaction middleware flushes\n    }\n}\n\nnamespace Accounts\\Infrastructure;\n\nuse Doctrine\\DBAL\\Exception\\UniqueConstraintViolationException;\nuse Doctrine\\ORM\\EntityManagerInterface;\n\nfinal readonly class DoctrineMemberRepository implements MemberRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function add(Member $member): void\n    {\n        $this->entityManager->persist($member);\n\n        try {\n            $this->entityManager->flush(); // unique index on email; the INSERT runs inside the middleware's transaction\n        } catch (UniqueConstraintViolationException $e) {\n            throw EmailTaken::for($member->email(), $e);\n        }\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/src/EntityManagerInterface.php",
+              "quote": "Finds, queries and persists entities, and flushes their changes to the database.",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.9.x/docs/en/reference/working-with-objects.rst",
+              "quote": "Invoking the ``persist`` method on an entity does NOT",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/4.0.x/src/Repository/ServiceEntityRepository.php",
+              "quote": "Optional EntityRepository base class with a simplified constructor (for autowiring).",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/4.0.x/src/Repository/ServiceEntityRepository.php",
+              "quote": "public function find(mixed $id, LockMode|int|null $lockMode = null, int|null $lockVersion = null): object|null",
+              "package": "doctrine/doctrine-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
+              "quote": "Wraps all handlers in a single doctrine transaction.",
+              "package": "symfony/doctrine-bridge"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bridge/Doctrine/Messenger/DoctrineTransactionMiddleware.php",
+              "quote": "$entityManager->flush();",
+              "package": "symfony/doctrine-bridge"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "handlers do not need to call flush() and an error",
+              "package": "symfony/doctrine-bridge"
+            },
+            {
+              "url": "https://github.com/doctrine/DoctrineBundle/blob/4.0.x/config/messenger.php",
+              "quote": "->set('messenger.middleware.doctrine_transaction', DoctrineTransactionMiddleware::class)",
+              "package": "doctrine/doctrine-bundle"
+            }
+          ],
+          "status": "active"
+        },
+        {
+          "id": "SYM-123",
+          "family": "symfony-persistence",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A repository **SHOULD** cover one aggregate (root plus children), not one table.",
+          "detect": {
+            "paths": [
+              "**/*Repository.php"
+            ],
+            "signals": [
+              "ServiceEntityRepository",
+              "extends EntityRepository",
+              "class Doctrine"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Reads each repository class and checks that it maps to an aggregate root, not to a single child table.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern"
+          ],
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,401 @@
+{
+  "family": "symfony-di",
+  "title": "Symfony: Dependency Injection",
+  "intro": [
+    "Applies to: Symfony services and their wiring, `config/services.*`, `config/packages/`, cache keys, the CI check of the container."
+  ],
+  "sections": [
+    {
+      "heading": "Dependency injection",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-001",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Services **MUST NOT** be fetched with `$container->get()` (`symfony/dependency-injection`); they **MUST** be autowired through the constructor. This is the Symfony form of the no-service-location rule in `php-core.md` (`php-kanon` skill).",
+          "detect": {
+            "signals": [
+              "$container->get()"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Flags $container->get() calls in production classes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Psr\\Container\\ContainerInterface;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $invoices = $this->container->get(InvoiceRepository::class);\n        $invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\nfinal readonly class IssueInvoiceHandler\n{\n    public function __construct(private InvoiceRepository $invoices) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->invoices->add(Invoice::issue($command->invoiceId, $command->totalInCents));\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/quick-tips/inject-symfony-services-dont-fetch-them",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/service_container.html",
+              "quote": "Fetching services like this is **strongly discouraged** in your own code",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/service_container.html",
+              "quote": "When a service is private, you cannot access it directly from the container using ``$container->get()``",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/service_container/autowiring.html",
+              "quote": "It reads the type-hints on your constructor (or other methods) and automatically passes the correct services to each method.",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/CHANGELOG.md",
+              "quote": "added support for service autowiring",
+              "package": "symfony/dependency-injection"
+            }
+          ],
+          "lane_note": "Symfony overlay of PHP-001 (`php-core.md`).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-003",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Product modules **MUST NOT** depend on a `ContainerInterface` (`psr/container`) (a closed locator under SYM-005 excepted), and production classes **MUST** inject contracts (`LoggerInterface` (`psr/log`), `ClockInterface` (`psr/clock`), `Security` (`symfony/security-bundle` 6.2+) in controllers only) instead of globals. Production classes **MUST** read the current time only through an injected `ClockInterface`: `new DatePoint()` with no argument, `Clock::get()` (`symfony/clock`), `date()` with no timestamp argument, `time()`, `new \\DateTimeImmutable()` and `new \\DateTimeImmutable('now')` are banned in them. A relative-time string (`'now'`, `'+1 day'`, `'tomorrow'` and the like) passed to `DatePoint` or `\\DateTimeImmutable` counts as reading the current time and is banned in production classes. Tests **MAY** set the static clock (`Clock::set()`, `ClockSensitiveTrait`). `Framework\\` is exempt.",
+          "applies_to": [
+            "Product module classes"
+          ],
+          "allowed_in": [
+            "Framework\\"
+          ],
+          "detect": {
+            "signals": [
+              "ContainerInterface",
+              "Psr\\Container\\ContainerInterface",
+              "new DatePoint(",
+              "Clock::get(",
+              "new DateTimeImmutable(",
+              "new \\DateTimeImmutable("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a class outside `Framework\\` that depends on `Psr\\Container\\ContainerInterface` or `Symfony\\Component\\DependencyInjection\\ContainerInterface`. It over-flags a closed locator under SYM-005, so allow-list those classes.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->container->get(LoggerInterface::class)->info('Issuing invoice');\n    }\n}\n\nfinal readonly class ReceiptNumber\n{\n    public function next(): string\n    {\n        return 'R-'.date('Ymd').'-'.bin2hex(random_bytes(3));\n    }\n}\n\nnamespace Billing\\Trial;\n\nfinal readonly class TrialExpiry\n{\n    public function isOver(Trial $trial): bool\n    {\n        return $trial->endsAt() < new DatePoint();\n    }\n}",
+            "good": "namespace Billing\\IssueInvoice;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        private LoggerInterface $logger,\n        private ClockInterface $clock,\n    ) {}\n\n    public function __invoke(IssueInvoiceCommand $command): void\n    {\n        $this->logger->info('Issuing invoice', ['at' => $this->clock->now()->format('c')]);\n    }\n}\n\nfinal readonly class ReceiptNumber\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function next(): string\n    {\n        return 'R-'.$this->clock->now()->format('Ymd').'-'.bin2hex(random_bytes(3));\n    }\n}\n\nnamespace Billing\\Trial;\n\nfinal readonly class TrialExpiry\n{\n    public function __construct(private ClockInterface $clock) {}\n\n    public function isOver(Trial $trial): bool\n    {\n        return $trial->endsAt() < $this->clock->now();\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/test-doubles-mocks-stubs-fakes-and-spies",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/php-fig/container/blob/1.0.0/src/ContainerInterface.php",
+              "quote": "Describes the interface of a container that exposes methods to read its entries.",
+              "package": "psr/container"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/ContainerInterface.php",
+              "quote": "interface ContainerInterface extends PsrContainerInterface",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://github.com/php-fig/log/blob/1.0.0/Psr/Log/LoggerInterface.php",
+              "quote": "Describes a logger instance",
+              "package": "psr/log"
+            },
+            {
+              "url": "https://github.com/php-fig/clock/blob/1.0.0/src/ClockInterface.php",
+              "quote": "Returns the current time as a DateTimeImmutable Object",
+              "package": "psr/clock"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Clock/ClockInterface.php",
+              "quote": "interface ClockInterface extends PsrClockInterface",
+              "package": "symfony/clock"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Clock/CHANGELOG.md",
+              "quote": "Add the component",
+              "package": "symfony/clock"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/SecurityBundle/CHANGELOG.md",
+              "quote": "Add the `Security` helper class",
+              "package": "symfony/security-bundle 6.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "use Symfony\\Bundle\\SecurityBundle\\Security;",
+              "package": "symfony/security-bundle 6.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-008, ORCH-010 (no facades or global helpers, where facades are allowed).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-004",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Credentials and config values **MUST** come from `%env(...)%` (`symfony/dependency-injection`) parameters or the secrets vault (`symfony/framework-bundle` 4.4+), and production classes **MUST NOT** call `getenv()` or read `$_ENV` or `$_SERVER` outside `Framework\\`.",
+          "applies_to": [
+            "Product module classes"
+          ],
+          "allowed_in": [
+            "Framework\\"
+          ],
+          "detect": {
+            "paths": [
+              "config/packages/**",
+              "config/services.*",
+              "**/*-services.php"
+            ],
+            "signals": [
+              "getenv(",
+              "$_ENV",
+              "$_SERVER"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Flags `getenv()` and reads of `$_ENV` and `$_SERVER` in any class outside `Framework\\` that is not a PHPUnit test case. Every class that extends or implements something from `Framework\\` is exempt too. A write to `$_ENV` and a test helper that is not a test case are reported. It also flags them in code outside a class, such as a bootstrap file or a plain function, so keep those files out of the analysed paths. Does not check that a value reaches the class through a `%env(...)%` parameter or the secrets vault.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function charge(int $amount): void\n    {\n        $client = new PaymentClient(getenv('STRIPE_API_KEY'));\n        $client->useRegion($_ENV['STRIPE_REGION']);\n        $client->charge($amount);\n    }\n}",
+            "good": "namespace Billing\\Gateway;\n\nfinal readonly class StripeGateway\n{\n    public function __construct(private PaymentClient $client) {}\n\n    public function charge(int $amount): void\n    {\n        $this->client->charge($amount);\n    }\n}\n\n// Billing/billing-services.php\n$services->set(PaymentClient::class)->arg('$apiKey', '%env(STRIPE_API_KEY)%');"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/configuration.html",
+              "quote": "Use the special syntax ``%env(ENV_VAR_NAME)%`` to reference environment variables.",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/configuration.html",
+              "quote": "However, in Symfony applications there's no need to use this, because the configuration system provides a better way of working with env vars.",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/configuration/secrets.html",
+              "quote": "you can safely store them by using Symfony's secrets management system",
+              "package": "symfony/framework-bundle 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/CHANGELOG.md",
+              "quote": "Added `secrets:*` commands to deal with secrets seamlessly.",
+              "package": "symfony/framework-bundle 4.4+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/function.getenv.php",
+              "quote": "Gets the value of a single or all environment variables.",
+              "package": "php"
+            },
+            {
+              "url": "https://www.php.net/manual/en/reserved.variables.server.php",
+              "quote": "$_SERVER is an array containing information such as headers, paths, and script locations.",
+              "package": "php"
+            }
+          ],
+          "lane_note": "Laravel counterpart: INT-011, PERS-007, ORCH-008 (env half).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-005",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "MAY",
+          "rule": "A service locator with a closed, declared service list (`#[AutowireLocator]` (`symfony/dependency-injection` 6.4+), `getSubscribedServices()` (`symfony/service-contracts` 1.0+)) **MAY** be used for runtime selection such as a keyed strategy map; `->get()` on such a closed locator is not the container fetch SYM-001 bans.",
+          "applies_to": [
+            "Strategy selectors"
+          ],
+          "detect": {
+            "signals": [
+              "#[AutowireLocator",
+              "getSubscribedServices("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Narrow the SYM-001 detector so `->get()` on a `ServiceLocator` built by `#[AutowireLocator]` is not flagged.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "final readonly class PaymentMethodSelector\n{\n    public function __construct(private ContainerInterface $container) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->container->get($method);\n    }\n}",
+            "good": "namespace Billing\\Payment;\n\nfinal readonly class PaymentMethodSelector\n{\n    public function __construct(\n        #[AutowireLocator(['card' => CardPayment::class, 'bank' => BankTransfer::class])]\n        private ServiceLocator $methods,\n    ) {}\n\n    public function for(string $method): PaymentMethod\n    {\n        return $this->methods->get($method);\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-strategy-pattern"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/service_container/subscribers_locators.html",
+              "quote": "define it with the ``#[AutowireLocator]`` attribute or the ``service_locator`` argument type",
+              "package": "symfony/dependency-injection 6.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/CHANGELOG.md",
+              "quote": "Add `#[AutowireLocator]` and `#[AutowireIterator]` attributes",
+              "package": "symfony/dependency-injection 6.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/service_container/subscribers_locators.html",
+              "quote": "list of needed services in the static ``getSubscribedServices()`` method",
+              "package": "symfony/service-contracts 1.0+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Contracts/Service/ServiceSubscriberInterface.php",
+              "quote": "The injected service locators SHOULD NOT allow access to any other services not specified by the method.",
+              "package": "symfony/service-contracts 1.0+"
+            },
+            {
+              "url": "https://github.com/symfony/contracts/blob/main/CHANGELOG.md",
+              "quote": "added `Service\\ServiceSubscriberInterface` to declare the dependencies of a class that consumes a service locator",
+              "package": "symfony/service-contracts 1.0+"
+            }
+          ],
+          "status": "active"
+        },
+        {
+          "id": "SYM-006",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "CI **SHOULD** run `bin/console lint:container` (`symfony/framework-bundle` 5.3+) so a service injected with an argument that does not match its type declaration fails in CI, not on first request.",
+          "applies_to": [
+            "CI pipeline"
+          ],
+          "detect": {
+            "paths": [
+              ".github/workflows/**",
+              "composer.json"
+            ],
+            "signals": [
+              "lint:container"
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        // billing.pdf_writer is a PdfWriter, not an InvoiceRenderer\n        #[Autowire(service: 'billing.pdf_writer')]\n        private InvoiceRenderer $renderer,\n    ) {}\n}\n// the TypeError appears on the first request that builds this handler",
+            "good": "final readonly class IssueInvoiceCommandHandler\n{\n    public function __construct(\n        #[Autowire(service: 'billing.invoice_renderer')]\n        private InvoiceRenderer $renderer,\n    ) {}\n}\n// CI runs bin/console lint:container: the bad wiring above fails the build"
+          },
+          "sources": [
+            "https://codyssey.dev/quick-tips/inject-symfony-services-dont-fetch-them"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/service_container.html",
+              "quote": "The ``lint:container`` command performs additional checks to ensure the container is properly configured.",
+              "package": "symfony/framework-bundle 5.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/service_container.html",
+              "quote": "It is useful to run this command before deploying your application to production (e.g. in your continuous integration server)",
+              "package": "symfony/framework-bundle 5.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/CHANGELOG.md",
+              "quote": "Added `lint:container` command to check that services wiring matches type declarations",
+              "package": "symfony/framework-bundle 5.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/Command/ContainerLintCommand.php",
+              "quote": "Ensure that arguments injected into services match type declarations",
+              "package": "symfony/framework-bundle 5.3+"
+            }
+          ],
+          "status": "active",
+          "checks": [
+            {
+              "tool": "template gate",
+              "coverage": "`bin/console lint:container` runs in the template's `composer gates` and in a CI workflow. Neither runs it today: `composer phpstan` only warms the cache. Does not find which service is mis-wired; the command does.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-007",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A query handler **MUST** stay pure (no cache reads or writes); caching **MUST** live in a middleware on `query.bus`, and logging around the handler **SHOULD** live there too.",
+          "applies_to": [
+            "Query handlers"
+          ],
+          "detect": {
+            "signals": [
+              "CacheInterface",
+              "#[AsMessageHandler(bus: 'query.bus')]",
+              "MiddlewareInterface"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Classes with `#[AsMessageHandler(bus: 'query.bus')]` must not depend on `Symfony\\Contracts\\Cache\\CacheInterface`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'query.bus')]\nfinal readonly class GetInvoiceSummaryQueryHandler\n{\n    public function __construct(private CacheInterface $cache, private InvoiceSummaries $summaries) {}\n\n    public function __invoke(GetInvoiceSummaryQuery $query): InvoiceSummaryResult\n    {\n        return $this->cache->get('invoice_summary_'.$query->invoiceId, fn () => $this->summaries->for($query->invoiceId));\n    }\n}",
+            "good": "final readonly class CacheQueryMiddleware implements MiddlewareInterface\n{\n    public function __construct(private CacheInterface $cache) {}\n    public function handle(Envelope $envelope, StackInterface $stack): Envelope\n    {\n        $query = $envelope->getMessage();\n        if (!$query instanceof CacheableQuery) { return $stack->next()->handle($envelope, $stack); }\n        $result = $this->cache->get(CacheKeys::forQuery($query), function (ItemInterface $item) use ($envelope, $stack) {\n            $item->expiresAfter(CacheTtl::Query->value);\n            return $stack->next()->handle($envelope, $stack)->last(HandledStamp::class)?->getResult();\n        });\n        return $envelope->with(new HandledStamp($result, self::class));\n    }\n}\n// messenger.yaml: query.bus middleware: [Framework\\Bus\\CacheQueryMiddleware]"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
+          ],
+          "lane_note": "Laravel counterpart: ORCH-033, ORCH-036 (pure query handlers, logging in a decorator).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-008",
+          "family": "symfony-di",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Cache keys, tags and TTLs **MUST** come from centralized enum or key classes, never raw strings or hardcoded integers.",
+          "applies_to": [
+            "Cache callers"
+          ],
+          "detect": {
+            "signals": [
+              "->get('",
+              "expiresAfter("
+            ]
+          },
+          "examples": {
+            "bad": "public function summary(Uuid $invoiceId): InvoiceSummaryResult\n{\n    return $this->cache->get('invoice_summary_'.$invoiceId, function (ItemInterface $item) use ($invoiceId) {\n        $item->expiresAfter(3600);\n\n        return $this->summaries->for($invoiceId);\n    });\n}",
+            "good": "enum InvoiceCache: string\n{\n    case Summary = 'invoice_summary_%s';\n\n    public function key(Uuid $id): string { return sprintf($this->value, $id); }\n    public function ttl(): int { return 300; }\n}\n\n$this->cache->get(InvoiceCache::Summary->key($id), function (ItemInterface $item) {\n    $item->expiresAfter(InvoiceCache::Summary->ttl());\n    // ...\n});"
+          },
+          "lane_note": "Laravel counterpart: ORCH-034 (centralized cache keys).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a string literal, a concatenation that holds one, or an integer literal passed as a cache key to `CacheInterface::get()`, as a tag to `ItemInterface::tag()` or as a TTL to `ItemInterface::expiresAfter()`. A class constant, an enum case or a method call passes. Does not check that the key class is the project's own.",
+              "status": "draft"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1066 @@
+{
+  "family": "symfony-http-api",
+  "title": "Symfony: HTTP API",
+  "intro": [
+    "Applies to: route files, request and response DTOs, statuses, response shape, API documentation, inbound webhooks, rate limits, the mapping of exceptions to responses."
+  ],
+  "sections": [
+    {
+      "heading": "HTTP API",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-037",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Each module **MUST** own its route file (`<module>-routes.php`), imported from `modules.php` with its `/api` prefix declared there.",
+          "detect": {
+            "paths": [
+              "**/*-routes.php",
+              "**/modules.php",
+              "config/routes/**",
+              "config/routes.*"
+            ],
+            "signals": [
+              "->import(",
+              "->prefix('/api')"
+            ]
+          },
+          "examples": {
+            "bad": "// config/routes/modules.php\nreturn static function (RoutingConfigurator $routes): void {\n    $routes->import(__DIR__.'/../../src/', 'attribute');\n};",
+            "good": "// config/routes/modules.php\nreturn static function (RoutingConfigurator $routes): void {\n    $routes->import(__DIR__.'/../../src/Billing/billing-routes.php')->prefix('/api');\n    $routes->import(__DIR__.'/../../src/Commerce/commerce-routes.php')->prefix('/api');\n};"
+          },
+          "lane_note": "Laravel counterpart: HTTP-001 (route file per module).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts that the module route files are imported as `<module>-routes.php` with the `/api` prefix set in the importing file. The test is not written yet and would fail on the template today: `/api` is written in each controller's `#[Route]`, not in the importing file.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-038",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** be rate limited: `login_throttling` (`symfony/security-bundle`) on the login firewall, `#[RateLimit]` (`symfony/http-kernel` 8.1+) on the controllers of the others, naming a limiter configured under `framework.rate_limiter`; both need `symfony/rate-limiter`.",
+          "applies_to": [
+            "login, signup, email resend and password reset endpoints"
+          ],
+          "detect": {
+            "signals": [
+              "#[RateLimit",
+              "login_throttling",
+              "framework.rate_limiter"
+            ]
+          },
+          "examples": {
+            "bad": "#[Route('/api/password-resets', name: 'identity.password_resets.create', methods: ['POST'])]\nfinal readonly class RequestPasswordResetController {}",
+            "good": "#[Route('/api/password-resets', name: 'identity.password_resets.create', methods: ['POST'])]\n#[RateLimit('password_reset')]\nfinal readonly class RequestPasswordResetController {}"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Then, enable this feature using the ``login_throttling`` setting:",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "component in your application yet, install it before using this feature:",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Login attempts are limited to ``max_attempts`` (default: 5)",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "$ composer require symfony/rate-limiter",
+              "package": "symfony/rate-limiter"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "The ``#[RateLimit]`` attribute was introduced in Symfony 8.1.",
+              "package": "symfony/http-kernel 8.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "references a limiter defined in the :ref:`framework.rate_limiter <rate-limiter-policies>`",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/rate_limiter.html",
+              "quote": "The ``#[RateLimit]`` attribute can also be placed on the controller class",
+              "package": "symfony/http-kernel 8.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/RateLimit.php",
+              "quote": "#[\\Attribute(\\Attribute::IS_REPEATABLE | \\Attribute::TARGET_CLASS | \\Attribute::TARGET_METHOD | \\Attribute::TARGET_FUNCTION)]",
+              "package": "symfony/http-kernel 8.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[RateLimit]` attribute to declaratively enforce rate limiting on controllers.",
+              "package": "symfony/http-kernel 8.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-007 (throttle on abuse-prone endpoints).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, asserts `login_throttling` on each firewall that has `json_login` or `form_login` (the template has no login firewall yet). Does not find the signup, email resend or password reset controllers that need `#[RateLimit]`. The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-039",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "HTTP input **MUST** be a `*Request` DTO bound with `#[MapRequestPayload]` (`symfony/http-kernel` 6.4+) or `#[MapQueryString]` and validated with `#[Assert\\...]` (`symfony/validator` 5.2+) constraints, never an inline `$validator->validate()` call; `#[MapQueryString]` **MUST** set `validationFailedStatusCode: 422` because it defaults to 404, and authorization **MUST NOT** live in the DTO. A non-nullable typed field whose denormalization format alone decides validity, such as a `\\DateTimeImmutable` bound with `DateTimeNormalizer::FORMAT_KEY` (`symfony/serializer`), needs no `#[Assert\\...]` constraint: a missing or malformed value already fails denormalization with the 422 before validation runs, and SYM-115 asks for its test instead. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
+          "detect": {
+            "signals": [
+              "#[MapRequestPayload]",
+              "#[MapQueryString]",
+              "$validator->validate("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Flags ValidatorInterface injected into a *Controller class; it does not check which constraints a *Request carries.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Commerce\\CreateOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Request;\nuse Symfony\\Component\\Validator\\Constraints as Assert;\nuse Symfony\\Component\\Validator\\Validator\\ValidatorInterface;\n\nfinal readonly class CreateOrderController\n{\n    public function __construct(private ValidatorInterface $validator) {}\n\n    public function __invoke(Request $request): JsonResponse\n    {\n        $violations = $this->validator->validate($request->toArray(), new Assert\\Collection([\n            'customerId' => new Assert\\NotBlank(),\n            'quantity' => new Assert\\Positive(),\n        ]));\n\n        return new JsonResponse(null, \\count($violations) > 0 ? 422 : 201);\n    }\n}\n\n// a typed, format-bound field: #[Assert\\NotNull] never runs, because a missing or malformed date fails denormalization first\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(\n        #[Assert\\NotNull]\n        public \\DateTimeImmutable $deliveryDate,\n    ) {}\n}\n// the controller binds it with #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]",
+            "good": "namespace Commerce\\CreateOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Validator\\Constraints as Assert;\n\nfinal readonly class CreateOrderRequest\n{\n    public function __construct(\n        #[Assert\\Uuid] public string $customerId,\n        #[Assert\\Positive] public int $quantity,\n    ) {}\n}\n\nfinal readonly class CreateOrderController\n{\n    public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): JsonResponse { /* ... */ }\n}\n\n// a GET controller reading the query string:\nnamespace Commerce\\ListOrders;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapQueryString;\n\nfinal readonly class ListOrdersController\n{\n    public function __invoke(#[MapQueryString(validationFailedStatusCode: 422)] ListOrdersRequest $request): JsonResponse { /* ... */ }\n}\n\n// a typed, format-bound field needs no #[Assert]: a missing or malformed date is already a 422\nnamespace Commerce\\ScheduleDelivery;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Serializer\\Normalizer\\DateTimeNormalizer;\n\nfinal readonly class ScheduleDeliveryRequest\n{\n    public function __construct(public \\DateTimeImmutable $deliveryDate) {}\n}\n\nfinal readonly class ScheduleDeliveryController\n{\n    public function __invoke(\n        #[MapRequestPayload(serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'])]\n        ScheduleDeliveryRequest $request,\n    ): Response {\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n// config/packages/security.php: json_login reads and checks the login body before any controller, so it has no *Request DTO\nnamespace Symfony\\Component\\DependencyInjection\\Loader\\Configurator;\n\nreturn static function (ContainerConfigurator $container): void {\n    $container->extension('security', [\n        'firewalls' => [\n            'login' => [\n                'pattern' => '^/api/login$',\n                'stateless' => true,\n                'json_login' => ['check_path' => 'identity.access_tokens.issue'],\n                'login_throttling' => null,\n            ],\n        ],\n    ]);\n};"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[MapRequestPayload]` to map and validate request payload from `Request::getContent()` or `Request::$request->all()` to typed objects",
+              "package": "symfony/http-kernel 6.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[MapQueryString]` to map and validate request query string from `Request::$query->all()` to typed objects",
+              "package": "symfony/http-kernel 6.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add argument `$validationFailedStatusCode` to `#[MapQueryString]` and `#[MapRequestPayload]`",
+              "package": "symfony/http-kernel 6.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "The default status code returned if the validation fails is 404.",
+              "package": "symfony/http-kernel 6.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/MapQueryString.php",
+              "quote": "public readonly int $validationFailedStatusCode = Response::HTTP_NOT_FOUND,",
+              "package": "symfony/http-kernel 6.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "$violations->addAll($this->validator->validate($payload, $constraints, $groups));",
+              "package": "symfony/http-kernel 6.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "use Symfony\\Component\\Validator\\Constraints as Assert;",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Validator/CHANGELOG.md",
+              "quote": "enabled the validator to load constraints from PHP attributes",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Validator/CHANGELOG.md",
+              "quote": "added `Validator\\ValidatorInterface`",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Validator/Validator/ValidatorInterface.php",
+              "quote": "Validates a value against a constraint or a list of constraints.",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration80.new-features.php",
+              "quote": "Support for Named Arguments has been added.",
+              "package": "php"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-025 (validation in request classes).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-040",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
+          "detect": {
+            "paths": [
+              "**/*Request.php"
+            ],
+            "signals": [
+              "#[MapRequestPayload]"
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class OrderRequest\n{\n    public function __construct(public ?string $customerId = null, public ?string $reason = null) {}\n}\n// used by both CreateOrderController and CancelOrderController",
+            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(public string $customerId) {}\n}\n\nfinal readonly class CancelOrderRequest\n{\n    public function __construct(public string $reason) {}\n}"
+          },
+          "lane_note": "Laravel counterpart: HTTP-009 (one request class per write action).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `*Request` class that is the `#[MapRequestPayload]` parameter type of more than one controller action. Does not tell a write action from a read action.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-041",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every field the handler reads **MUST** be a required constructor parameter of the `*Request`, or optional with a default written in the constructor signature; a handler-read field **MUST NOT** be optional by accident (an uninitialized property).",
+          "detect": {
+            "signals": [
+              "#[MapRequestPayload]",
+              "= null"
+            ]
+          },
+          "examples": {
+            "bad": "final class CreateOrderRequest\n{\n    public string $customerId;\n    public ?string $note;\n}",
+            "good": "final readonly class CreateOrderRequest\n{\n    public function __construct(\n        public string $customerId,\n        public ?string $note = null,\n    ) {}\n}"
+          },
+          "lane_note": "Laravel counterpart: HTTP-010 (fields required or explicit default).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `*Request` class that declares a property outside its constructor, so a field cannot be left uninitialized. Does not check a default value in the constructor signature.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-042",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "Fields an endpoint ignores **SHOULD** be rejected by setting `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` and `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true` (`symfony/serializer` 8.1+) in the `#[MapRequestPayload]` (`symfony/http-kernel`) `serializationContext`, so clients get a 422 instead of a silent success; `ALLOW_EXTRA_ATTRIBUTES => false` alone throws an `ExtraAttributesException` that the payload resolver does not turn into a 422. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
+          "detect": {
+            "signals": [
+              "ALLOW_EXTRA_ATTRIBUTES",
+              "#[MapRequestPayload"
+            ]
+          },
+          "examples": {
+            "bad": "public function __invoke(#[MapRequestPayload] CreateOrderRequest $request): Response\n{\n    // an unknown \"coupn\" field is ignored and the call succeeds\n}",
+            "good": "public function __invoke(\n    #[MapRequestPayload(serializationContext: [AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false])]\n    CreateOrderRequest $request,\n): Response {}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractNormalizer.php",
+              "quote": "either ignore those attributes (true) or throw an ExtraAttributesException (false).",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractNormalizer.php",
+              "quote": "self::ALLOW_EXTRA_ATTRIBUTES => true,",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "This attribute allows you to customize the serialization context as well",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "The default status code returned if the validation fails is 422.",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/MapRequestPayload.php",
+              "quote": "public readonly int $validationFailedStatusCode = Response::HTTP_UNPROCESSABLE_ENTITY,",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "'collect_denormalization_errors' => true,",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "} catch (SerializerInvalidArgumentException $e) {",
+              "package": "symfony/http-kernel"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Controller/ArgumentResolver/RequestPayloadValueResolver.php",
+              "quote": "private readonly ?ValidatorInterface $validator = null,",
+              "package": "symfony/validator"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/AbstractObjectNormalizer.php",
+              "quote": "if (!isset($context['extra_attributes_exceptions'])) {",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Exception/ExtraAttributesException.php",
+              "quote": "class ExtraAttributesException extends RuntimeException",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/serializer.html",
+              "quote": "The ``DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS`` context option",
+              "package": "symfony/serializer 8.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/CHANGELOG.md",
+              "quote": "Add `COLLECT_EXTRA_ATTRIBUTES_ERRORS` option to `Serializer` to collect extra-attributes errors during denormalization",
+              "package": "symfony/serializer 8.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-011 (ignored fields prohibited).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports `#[MapRequestPayload]` whose `serializationContext` lacks `AbstractNormalizer::ALLOW_EXTRA_ATTRIBUTES => false` or `DenormalizerInterface::COLLECT_EXTRA_ATTRIBUTES_ERRORS => true`. Does not read a context built in a variable, and skips a security authenticator's input.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-043",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Date inputs **MUST** use an explicit format, `#[Assert\\Date]` (`symfony/validator` 5.2+) on a `Y-m-d` string or `DateTimeNormalizer::FORMAT_KEY` (`symfony/serializer`) in the `serializationContext` of `#[MapRequestPayload]` or `#[MapQueryString]` (`symfony/http-kernel` 6.3+), never the loose default parser.",
+          "detect": {
+            "signals": [
+              "FORMAT_KEY",
+              "#[Assert\\Date]"
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class ListOrdersRequest\n{\n    public function __construct(public \\DateTimeImmutable $from) {}\n}\n\npublic function __invoke(#[MapQueryString] ListOrdersRequest $request): Response {}",
+            "good": "final readonly class ListOrdersRequest\n{\n    public function __construct(public \\DateTimeImmutable $from) {}\n}\n\npublic function __invoke(\n    #[MapQueryString(\n        serializationContext: [DateTimeNormalizer::FORMAT_KEY => '!Y-m-d'],\n        validationFailedStatusCode: 422,\n    )]\n    ListOrdersRequest $request,\n): Response {}"
+          },
+          "sources": [
+            "Build a Referral Commission Tracker https://codyssey.dev/projects/build-a-referral-commission-tracker"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/reference/constraints/Date.html",
+              "quote": "that follows a valid ``Y-m-d`` format",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/constraints/Date.html",
+              "quote": "#[Assert\\Date]",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Validator/CHANGELOG.md",
+              "quote": "enabled the validator to load constraints from PHP attributes",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/DateTimeNormalizer.php",
+              "quote": "public const FORMAT_KEY = 'datetime_format';",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v3.1.0/src/Symfony/Component/Serializer/Normalizer/DateTimeNormalizer.php",
+              "quote": "const FORMAT_KEY = 'datetime_format';",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/DateTimeNormalizer.php",
+              "quote": "$dateTimeObject = new $type($data, $timezone);",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/DateTimeNormalizer.php",
+              "quote": "using the loose constructor is deprecated and will throw",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/MapQueryString.php",
+              "quote": "The serialization context to use when deserializing the query string",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/Attribute/MapRequestPayload.php",
+              "quote": "public readonly array $serializationContext = [],",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "This attribute allows you to customize the serialization context as well",
+              "package": "symfony/http-kernel 6.3+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-012 (explicit date format).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a `#[MapQueryString]` or `#[MapRequestPayload]` parameter whose `*Request` class has a `DateTimeInterface` property and whose `serializationContext` has no `DateTimeNormalizer::FORMAT_KEY`. Does not check `#[Assert\\Date]` on a `Y-m-d` string.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-044",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Client-chosen sort and filter fields **MUST** arrive as backed-enum (PHP 8.1+) `*Request` properties mapped to columns you chose to expose; raw input **MUST NOT** reach `orderBy()` (`doctrine/orm`), `addOrderBy()` or `where()` as a field name.",
+          "detect": {
+            "signals": [
+              "#[MapQueryString]",
+              "addOrderBy(",
+              "orderBy("
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class ListOrdersRequest\n{\n    public function __construct(public string $sort = 'createdAt') {}\n}\n\n$qb->addOrderBy('o.'.$query->sort);",
+            "good": "enum OrderSort: string\n{\n    case CreatedAt = 'created_at';\n    case Total = 'total';\n\n    public function column(): string\n    {\n        return match ($this) {\n            self::CreatedAt => 'o.createdAt',\n            self::Total => 'o.totalCents',\n        };\n    }\n}\n\n$qb->addOrderBy($query->sort->column());"
+          },
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/migration81.new-features.php",
+              "quote": "Support for Enumerations has been added.",
+              "package": "php 8.1+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/language.enumerations.backed.php",
+              "quote": "An Enum that contains all Backed Cases is called a \"Backed Enum.\"",
+              "package": "php 8.1+"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/2.0.0/lib/Doctrine/ORM/QueryBuilder.php",
+              "quote": "public function orderBy($sort, $order = null)",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/2.0.0/lib/Doctrine/ORM/QueryBuilder.php",
+              "quote": "public function addOrderBy($sort, $order = null)",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/2.0.0/lib/Doctrine/ORM/QueryBuilder.php",
+              "quote": "public function where($predicates)",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/query-builder.rst",
+              "quote": "public function orderBy($sort, $order = null);",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/security.rst",
+              "quote": "The safe rule is to always use prepared statement",
+              "package": "doctrine/orm"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.8.0/docs/en/reference/security.rst",
+              "quote": "ORDER BY \" . $_GET['orderField'] . \" ASC\";",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-013 (sort and filter columns via enum).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-045",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A `#[Assert\\...]` (`symfony/validator` 5.2+) constraint **MUST** stay on the `*Request` property even when a value object also enforces it, so form users get a field-level 422 instead of a 500.",
+          "detect": {
+            "signals": [
+              "#[Assert\\"
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class RegisterRequest\n{\n    public function __construct(public string $email) {}\n}\n// new Email($request->email) throws a domain exception, the client sees a 500",
+            "good": "final readonly class RegisterRequest\n{\n    public function __construct(#[Assert\\Email] public string $email) {}\n}\n// the Email value object still enforces the invariant"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/data-transfer-objects",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Validator/CHANGELOG.md",
+              "quote": "enabled the validator to load constraints from PHP attributes",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/constraints/Email.html",
+              "quote": "Validates that a value is a valid email address.",
+              "package": "symfony/validator 5.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller.html",
+              "quote": "The default status code returned if the validation fails is 422.",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[MapRequestPayload]` to map and validate request payload",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller/error_pages.html",
+              "quote": "Otherwise, the ``status_code`` will default to ``500``.",
+              "package": "symfony/http-kernel"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-014 (field rule stays when a value object enforces it).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-046",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Create **MUST** return 201 (`Response::HTTP_CREATED`, `symfony/http-foundation`); a create that returns 200 is a violation.",
+          "detect": {
+            "signals": [
+              "HTTP_CREATED",
+              "201"
+            ]
+          },
+          "examples": {
+            "bad": "$this->commands->dispatch(new CreateOrderCommand($id, $request->customerId, $request->quantity));\n\nreturn new JsonResponse(new OrderCreatedResource($id));",
+            "good": "$id = Uuid::v7()->toRfc4122();\n$this->commands->dispatch(new CreateOrderCommand($id, $request->customerId, $request->quantity));\n\nreturn new JsonResponse(new OrderCreatedResource($id), Response::HTTP_CREATED);"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpFoundation/Response.php",
+              "quote": "public const HTTP_CREATED = 201;",
+              "package": "symfony/http-foundation"
+            },
+            {
+              "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+              "quote": "has resulted in one or more new resources being created",
+              "package": "symfony/http-foundation"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-016 (create returns 201).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-047",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "State changes and deletes **MUST** return 204 with no body; reads return 200.",
+          "detect": {
+            "signals": [
+              "HTTP_NO_CONTENT"
+            ]
+          },
+          "examples": {
+            "bad": "$this->commands->dispatch(new CancelOrderCommand($id));\n\nreturn new JsonResponse(['status' => 'cancelled']);",
+            "good": "$this->commands->dispatch(new CancelOrderCommand($id));\n\nreturn new Response(null, Response::HTTP_NO_CONTENT);"
+          },
+          "provenance": [
+            {
+              "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+              "quote": "there is no additional content to send in the response content",
+              "package": "symfony/http-foundation"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpFoundation/Response.php",
+              "quote": "public const HTTP_NO_CONTENT = 204;",
+              "package": "symfony/http-foundation"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-017 (state changes and deletes return 204).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-048",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Controllers **MUST** return a `*Resource` in a `JsonResponse` (`symfony/http-foundation` 2.1+) or `Response` with an explicit status, and **MUST NOT** hand-assemble arrays; dedicated `*Resource` classes build the body.",
+          "detect": {
+            "signals": [
+              "new JsonResponse([",
+              "Resource"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule flags an array literal passed to JsonResponse in a *Controller class and a __invoke return type other than Response.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "$result = $this->queries->ask(new GetOrderQuery($id));\n\nreturn new JsonResponse(['id' => $result->id, 'total' => $result->totalCents]);",
+            "good": "$result = $this->queries->ask(new GetOrderQuery($id));\n\nreturn new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpFoundation/CHANGELOG.md",
+              "quote": "added JsonResponse",
+              "package": "symfony/http-foundation 2.1+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/components/http_foundation.html",
+              "quote": "constructor takes up to three arguments: the response content, the status code, and an array of HTTP headers",
+              "package": "symfony/http-foundation 2.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-023, HTTP-018 (typed resource with explicit status).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-049",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "A `*Resource` **MUST NOT** map a nested collection inline; nested relations **MUST** get their own `*Resource` class.",
+          "detect": {
+            "signals": [
+              "array_map(",
+              "->map("
+            ]
+          },
+          "examples": {
+            "bad": "final readonly class OrderResource\n{\n    public static function fromResult(OrderResult $r): self\n    {\n        return new self($r->id, array_map(fn (ItemResult $i) => ['sku' => $i->sku], $r->items));\n    }\n}",
+            "good": "final readonly class OrderItemResource\n{\n    public function __construct(public string $sku) {}\n\n    /** @param list<ItemResult> $items @return list<self> */\n    public static function fromList(array $items): array\n    {\n        return array_map(fn (ItemResult $i) => new self($i->sku), $items);\n    }\n}\n\n// in OrderResource::fromResult(): OrderItemResource::fromList($r->items)"
+          },
+          "lane_note": "Laravel counterpart: HTTP-019 (no manual collection map in a resource).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports an `array_map()` or `foreach` in a `*Resource` whose callback or loop body builds an array literal for each element, which is an inline nested collection. A call that returns another `*Resource` passes.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-050",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A `*Resource` **MUST** be built from the typed Result DTO the handler returns through `QueryBus::ask()`, never from array keys. A secret returned once at creation and stored only hashed (an access token, an API key) **MAY** be put in the `*Resource` from the value the controller generated; every other field of that `*Resource` still comes from a Result DTO read back through `QueryBus::ask()`.",
+          "detect": {
+            "signals": [
+              "QueryBus::ask",
+              "$result['"
+            ]
+          },
+          "examples": {
+            "bad": "namespace Commerce\\ShowOrder;\n\nuse Framework\\Bus\\QueryBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n\n#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __construct(private QueryBus $queries) {}\n\n    public function __invoke(string $id): JsonResponse\n    {\n        $data = $this->queries->ask(new GetOrderQuery($id));\n\n        return new JsonResponse(new OrderResource($data['id'], $data['total']), Response::HTTP_OK);\n    }\n}\n\nnamespace Accounts\\IssueApiKey;\n\nuse Framework\\Bus\\CommandBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[Route('/api/api-keys', name: 'accounts.api_keys.issue', methods: ['POST'])]\nfinal readonly class IssueApiKeyController\n{\n    public function __construct(private CommandBus $commands) {}\n\n    public function __invoke(#[MapRequestPayload] IssueApiKeyRequest $request): JsonResponse\n    {\n        $id = Uuid::v7()->toRfc4122();\n        $plainKey = bin2hex(random_bytes(32));\n        $this->commands->dispatch(new IssueApiKeyCommand($id, $request->name, $plainKey));\n\n        // id and name come from the request, not from a Result read back through QueryBus::ask()\n        return new JsonResponse(new ApiKeyResource($id, $request->name, $plainKey), Response::HTTP_CREATED);\n    }\n}",
+            "good": "namespace Commerce\\ShowOrder;\n\nuse Framework\\Bus\\QueryBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\n\n#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController\n{\n    public function __construct(private QueryBus $queries) {}\n\n    public function __invoke(string $id): JsonResponse\n    {\n        /** @var OrderResult $result */\n        $result = $this->queries->ask(new GetOrderQuery($id));\n\n        return new JsonResponse(OrderResource::fromResult($result), Response::HTTP_OK);\n    }\n}\n\nnamespace Accounts\\IssueApiKey;\n\nuse Framework\\Bus\\CommandBus;\nuse Framework\\Bus\\QueryBus;\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\HttpKernel\\Attribute\\MapRequestPayload;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Routing\\Attribute\\Route;\nuse Symfony\\Component\\Uid\\Uuid;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class IssueApiKeyCommandHandler\n{\n    public function __construct(private ApiKeyRepository $apiKeys) {}\n\n    public function __invoke(IssueApiKeyCommand $command): void\n    {\n        $this->apiKeys->add(ApiKey::issue($command->id, $command->name, hash('sha256', $command->plainKey)));\n    }\n}\n\n#[Route('/api/api-keys', name: 'accounts.api_keys.issue', methods: ['POST'])]\nfinal readonly class IssueApiKeyController\n{\n    public function __construct(private CommandBus $commands, private QueryBus $queries) {}\n\n    public function __invoke(#[MapRequestPayload] IssueApiKeyRequest $request): JsonResponse\n    {\n        $id = Uuid::v7()->toRfc4122();\n        $plainKey = bin2hex(random_bytes(32));\n        $this->commands->dispatch(new IssueApiKeyCommand($id, $request->name, $plainKey)); // the handler stores only the hash\n\n        /** @var ApiKeyResult $result */\n        $result = $this->queries->ask(new GetApiKeyQuery($id)); // id and name, never the plain key\n\n        return new JsonResponse(ApiKeyResource::fromResult($result, $plainKey), Response::HTTP_CREATED);\n    }\n}\n\nfinal readonly class ApiKeyResource\n{\n    public function __construct(public string $id, public string $name, public string $key) {}\n\n    public static function fromResult(ApiKeyResult $result, string $plainKey): self\n    {\n        return new self($result->id, $result->name, $plainKey); // the key is shown once, here\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/query-bus"
+          ],
+          "lane_note": "Laravel counterpart: HTTP-020 (resource reads typed properties).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-051",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Response keys **MUST** be snake_case, a single object **MUST** be wrapped in `data`, collections **MUST** add `meta` and `links`, and errors **MUST** use the RFC 9457 (formerly 7807) problem details shape Symfony's `ProblemNormalizer` (`symfony/serializer` 4.4+) emits (`type`, `title`, `status`, `detail`).",
+          "detect": {
+            "signals": [
+              "data",
+              "meta",
+              "links",
+              "application/problem+json"
+            ]
+          },
+          "examples": {
+            "bad": "// camelCase keys, no data envelope\nreturn new JsonResponse(['orderId' => $id, 'createdAt' => $createdAt]);\n\n// custom error shape instead of RFC 7807\nreturn new JsonResponse(['error' => 'Order not found'], 404);",
+            "good": "// success: a *Resource builds the body, snake_case keys inside the data envelope\nreturn new JsonResponse(new OrderResource($orderResult), Response::HTTP_OK); // {\"data\": {\"order_id\": \"...\", \"created_at\": \"...\"}}\n\n// collection: the resource adds meta and links\nreturn new JsonResponse(new OrderCollectionResource($orderResults, $total, $nextPage), Response::HTTP_OK);\n\n// error: throw a product exception marked #[WithHttpStatus(404)] and let the\n// serializer's ProblemNormalizer render the RFC 7807 body (default context, production)\nthrow new OrderNotFoundException($id);\n// {\"type\": \"https://tools.ietf.org/html/rfc2616#section-10\", \"title\": \"An error occurred\", \"status\": 404, \"detail\": \"Not Found\"}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/CHANGELOG.md",
+              "quote": "added `ProblemNormalizer` to normalize errors according to the API Problem spec (RFC 7807)",
+              "package": "symfony/serializer 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/ProblemNormalizer.php",
+              "quote": "self::STATUS => $context[self::STATUS] ?? $object->getStatusCode(),",
+              "package": "symfony/serializer 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/ProblemNormalizer.php",
+              "quote": "self::TITLE => $error[self::TITLE] ?? $context[self::TITLE] ?? 'An error occurred',",
+              "package": "symfony/serializer 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/ProblemNormalizer.php",
+              "quote": "self::TYPE => $error[self::TYPE] ?? $context[self::TYPE] ?? 'https://tools.ietf.org/html/rfc2616#section-10',",
+              "package": "symfony/serializer 4.4+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/ProblemNormalizer.php",
+              "quote": "'detail' => $error['detail'] ?? ($debug ? $object->getMessage() : $object->getStatusText()),",
+              "package": "symfony/serializer 4.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/controller/error_pages.html",
+              "quote": "The Serializer component has a built-in ``FlattenException`` normalizer",
+              "package": "symfony/serializer 4.4+"
+            },
+            {
+              "url": "https://www.rfc-editor.org/rfc/rfc9457.html",
+              "quote": "This document obsoletes RFC 7807.",
+              "package": "symfony/serializer 4.4+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-021 (response envelope and keys).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-052",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Dates **MUST** serialize as ISO 8601 with `format(\\DATE_ATOM)` or the default `DateTimeNormalizer` (`symfony/serializer`).",
+          "detect": {
+            "signals": [
+              "DATE_ATOM",
+              "DateTimeNormalizer"
+            ]
+          },
+          "examples": {
+            "bad": "namespace Billing\\ShowInvoice;\n\nfinal readonly class InvoiceResource\n{\n    public function __construct(private \\DateTimeImmutable $createdAt) {}\n\n    /** @return array<string, mixed> */\n    public function toArray(): array\n    {\n        return ['data' => ['created_at' => $this->createdAt->format('d/m/Y H:i')]];\n    }\n}",
+            "good": "namespace Billing\\ShowInvoice;\n\nfinal readonly class InvoiceResource\n{\n    public function __construct(private \\DateTimeImmutable $createdAt) {}\n\n    /** @return array<string, mixed> */\n    public function toArray(): array\n    {\n        return ['data' => ['created_at' => $this->createdAt->format(\\DATE_ATOM)]];\n    }\n}"
+          },
+          "sources": [
+            "Build a Delivery Log for a One-Van Courier https://codyssey.dev/projects/build-a-delivery-log-for-a-one-van-courier"
+          ],
+          "provenance": [
+            {
+              "url": "https://www.php.net/manual/en/datetime.constants.php",
+              "quote": "Atom (example: 2005-08-15T15:52:01+00:00); compatible with ISO-8601, RFC 3339, and XML Schema",
+              "package": "php"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Serializer/Normalizer/DateTimeNormalizer.php",
+              "quote": "self::FORMAT_KEY => \\DateTimeInterface::RFC3339,",
+              "package": "symfony/serializer"
+            },
+            {
+              "url": "https://www.rfc-editor.org/rfc/rfc3339.html",
+              "quote": "is a profile of the ISO 8601 standard for representation of dates and times",
+              "package": "symfony/serializer"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-022 (ISO 8601 dates).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports `DateTimeInterface::format()` in a `*Resource` class unless the format is `\\DATE_ATOM`, `'c'` or `'Y-m-d'`. An unknown string variable and a local wrong format are reported. `'Y-m-d'` used on a real timestamp is not found, and neither is `date_format()`. Does not see the default `DateTimeNormalizer`, and does not cover dates built outside a `*Resource`.",
+              "status": "verified"
+            }
+          ]
+        },
+        {
+          "id": "SYM-053",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every API controller **MUST** carry attribute-driven OpenAPI documentation (`#[OA\\Response]` (`zircote/swagger-php` 4.0+) and the like), with a matching `#[OA\\Parameter]` for every route parameter.",
+          "applies_to": [
+            "API controllers"
+          ],
+          "detect": {
+            "signals": [
+              "#[OA\\",
+              "nelmio/api-doc-bundle"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule fails a #[Route] controller with no #[OA\\...] attribute and a route parameter with no #[OA\\Parameter].",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\nfinal readonly class ShowOrderController {}",
+            "good": "#[Route('/api/orders/{id}', name: 'commerce.orders.show', methods: ['GET'])]\n#[OA\\Parameter(name: 'id', in: 'path', required: true, schema: new OA\\Schema(type: 'string'))]\n#[OA\\Response(response: 200, description: 'The order', content: new OA\\JsonContent(ref: new Model(type: OrderResource::class)))]\nfinal readonly class ShowOrderController {}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/zircote/swagger-php/blob/4.0.0/docs/Migrating-to-v4.md",
+              "quote": "As of PHP 8.1 annotations may be used as",
+              "package": "zircote/swagger-php 4.0+"
+            },
+            {
+              "url": "https://github.com/zircote/swagger-php/blob/6.0.0/src/Attributes/Response.php",
+              "quote": "class Response extends OA\\Response",
+              "package": "zircote/swagger-php 4.0+"
+            },
+            {
+              "url": "https://github.com/zircote/swagger-php/blob/6.0.0/src/Attributes/Parameter.php",
+              "quote": "class Parameter extends OA\\Parameter",
+              "package": "zircote/swagger-php 4.0+"
+            },
+            {
+              "url": "https://github.com/nelmio/NelmioApiDocBundle/blob/5.x/docs/index.rst",
+              "quote": "Attributes are supported from version 4.7 and PHP 8.1 onward.",
+              "package": "nelmio/api-doc-bundle 4.7+"
+            },
+            {
+              "url": "https://github.com/nelmio/NelmioApiDocBundle/blob/5.x/docs/index.rst",
+              "quote": "use OpenApi\\Attributes as OA;",
+              "package": "nelmio/api-doc-bundle 4.7+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-024, HTTP-026 (documented endpoints, route parameters).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-054",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "The documented response example **MUST** match the `*Resource` output shape, with realistic data.",
+          "detect": {
+            "signals": [
+              "#[OA\\Response"
+            ]
+          },
+          "examples": {
+            "bad": "// OrderResource emits data.order_id and data.total_cents\n#[OA\\Response(response: 200, content: new OA\\JsonContent(example: ['id' => 'string', 'total' => 0]))]",
+            "good": "// OrderResource emits data.order_id and data.total_cents\n#[OA\\Response(response: 200, content: new OA\\JsonContent(example: [\n    'data' => ['order_id' => '0192f3a0-7b1e-7c3a-9d52-1c2f4a6b8e10', 'total_cents' => 1250],\n]))]"
+          },
+          "lane_note": "Laravel counterpart: HTTP-025 (documented example matches the resource).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-055",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Webhook routes **MUST** live in their own route file (or be mounted by the Webhook component, `symfony/webhook` 6.3+), behind signature verification, on an entry open to the provider (`PUBLIC_ACCESS`, `symfony/security-core`), and **MUST NOT** sit behind user authentication. A signature that covers the request body **MUST** be checked against the raw body (`$request->getContent()`, `symfony/http-foundation`), never against a parsed and re-encoded copy: the copy can differ from the signed bytes, and then a genuine message is refused. A signature the code computes itself **MUST** be compared in constant time with `hash_equals()`. When the provider signs the time of sending with each delivery (a timestamp header, for example), the check **SHOULD** refuse a message older than a tolerance the project sets (the default of the provider's SDK counts), so a captured message cannot be sent again later. A date that says when the event happened, such as `created_at` in the body, is not such a timestamp, because a later retry carries the same value. Not a violation: a provider's bridge for the Webhook component or its SDK that does these checks itself (the code still has to hand it the raw body when the signature covers the body), a public-key signature checked with a verify function instead of `hash_equals()`, a provider that signs something other than the raw body (selected fields, sorted form parameters, a timestamp and a token), for the raw-body part only (the check then signs what the provider's documentation names), and a provider that signs no time of sending, for the tolerance part only.",
+          "why": "the copy can differ from the signed bytes, and then a genuine message is refused",
+          "applies_to": [
+            "webhook routes"
+          ],
+          "detect": {
+            "paths": [
+              "**/webhook-routes.php"
+            ],
+            "signals": [
+              "RequestParserInterface",
+              "PUBLIC_ACCESS",
+              "hash_hmac("
+            ]
+          },
+          "examples": {
+            "bad": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\n#[IsGranted('IS_AUTHENTICATED_FULLY')]\nfinal readonly class ReceivePaymentWebhookController {}\n\nfinal readonly class PaymentSignature\n{\n    public function __construct(private string $secret) {}\n\n    public function isValid(Request $request): bool\n    {\n        // Re-encodes the body, compares with ===, and ignores the signed timestamp.\n        $body = json_encode($request->toArray());\n\n        return hash_hmac('sha256', $request->headers->get('X-Timestamp').'.'.$body, $this->secret) === $request->headers->get('X-Signature');\n    }\n}",
+            "good": "#[Route('/webhooks/payments', name: 'payments.webhook.receive', methods: ['POST'])]\nfinal readonly class ReceivePaymentWebhookController\n{\n    public function __construct(\n        private PaymentSignature $signature,\n        private CommandBus $commands,\n    ) {}\n\n    public function __invoke(Request $request): Response\n    {\n        if (!$this->signature->isValid($request)) {\n            return new Response(null, Response::HTTP_UNAUTHORIZED);\n        }\n\n        $this->commands->dispatch(new ProcessPaymentWebhookCommand($request->getContent()));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\nfinal readonly class PaymentSignature\n{\n    public function __construct(\n        private string $secret,\n        private int $toleranceInSeconds,\n        private ClockInterface $clock,\n    ) {}\n\n    public function isValid(Request $request): bool\n    {\n        $timestamp = (string) $request->headers->get('X-Timestamp');\n        $computed = hash_hmac('sha256', $timestamp.'.'.$request->getContent(), $this->secret);\n\n        return hash_equals($computed, (string) $request->headers->get('X-Signature'))\n            && abs($this->clock->now()->getTimestamp() - (int) $timestamp) <= $this->toleranceInSeconds;\n    }\n}"
+          },
+          "sources": [
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Stripe: Receive Stripe events in your webhook endpoint https://docs.stripe.com/webhooks"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Webhook/CHANGELOG.md",
+              "quote": "Add the component (experimental)",
+              "package": "symfony/webhook 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/webhook.html",
+              "quote": "By default, any URL prefixed with ``/webhook`` routes to this controller.",
+              "package": "symfony/webhook 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/webhook.html",
+              "quote": "Parsing involves verifying the request's authenticity (typically via signature validation)",
+              "package": "symfony/webhook 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Webhook/Client/RequestParserInterface.php",
+              "quote": "Parses an HTTP Request and converts it into a RemoteEvent.",
+              "package": "symfony/webhook 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "security attribute to allow unauthenticated access to some routes",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/Voter/AuthenticatedVoter.php",
+              "quote": "public const PUBLIC_ACCESS = 'PUBLIC_ACCESS';",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpFoundation/Request.php",
+              "quote": "Returns the request body content.",
+              "package": "symfony/http-foundation"
+            },
+            {
+              "url": "https://www.php.net/manual/en/function.hash-equals.php",
+              "quote": "Timing attack safe string comparison",
+              "package": "php 5.6+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-027 (webhook routes and signature checks).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-056",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Webhook processing **MUST** be dispatched to an async transport and **MUST** be idempotent: check an idempotency key against a tracking record first, no-op on repeats, and record the outcome so the tracking record always settles.",
+          "applies_to": [
+            "webhook handlers"
+          ],
+          "detect": {
+            "signals": [
+              "markProcessed()",
+              "markFailed(",
+              "#[AsMessage("
+            ]
+          },
+          "examples": {
+            "bad": "#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ProcessPaymentWebhookCommandHandler\n{\n    public function __invoke(ProcessPaymentWebhookCommand $command): void\n    {\n        $this->payments->applyEvent($command->payload);\n    }\n}",
+            "good": "// ProcessPaymentWebhookCommand carries #[AsMessage('async')]\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ProcessPaymentWebhookCommandHandler\n{\n    public function __invoke(ProcessPaymentWebhookCommand $command): void\n    {\n        $event = $this->webhookEvents->getByKey($command->eventId);\n        if ($event->isProcessed()) {\n            return;\n        }\n        $this->payments->applyEvent($command->payload);\n        $event->markProcessed();\n    }\n}"
+          },
+          "sources": [
+            "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
+            "Build a Coaching Platform https://codyssey.dev/projects/build-a-coaching-platform",
+            "Build a Course Shop for a Small Studio https://codyssey.dev/projects/build-a-course-shop-for-a-small-studio",
+            "Build a Multi-Warehouse Retail Platform https://codyssey.dev/projects/build-a-multi-warehouse-retail-platform",
+            "Build a Restaurant Group Back-Office https://codyssey.dev/projects/build-a-restaurant-group-back-office",
+            "Build a Ticket Shop for a Small Music Venue https://codyssey.dev/projects/build-a-ticket-shop-for-a-small-music-venue",
+            "Build a Till and Stockroom for a Tapas Bar https://codyssey.dev/projects/build-a-till-and-stockroom-for-a-tapas-bar",
+            "Build a Two-Location Online Shop https://codyssey.dev/projects/build-a-two-location-online-shop",
+            "Build a Video Course Platform https://codyssey.dev/projects/build-a-video-course-platform",
+            "Build an Event Ticketing Platform https://codyssey.dev/projects/build-an-event-ticketing-platform",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build a Food Delivery Platform https://codyssey.dev/projects/build-a-food-delivery-platform",
+            "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
+            "Build a Field-Service Operations Platform https://codyssey.dev/projects/build-a-field-service-operations-platform",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
+            "Build a Creator Community Platform https://codyssey.dev/projects/build-a-creator-community-platform",
+            "Build a Paid Membership Site https://codyssey.dev/projects/build-a-paid-membership-site",
+            "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Translation Marketplace https://codyssey.dev/projects/build-a-translation-marketplace",
+            "Build a Translator Escrow Desk https://codyssey.dev/projects/build-a-translator-escrow-desk",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "lane_note": "Laravel counterpart: HTTP-028 (webhook processing queued and idempotent).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-057",
+          "family": "symfony-http-api",
+          "scope": "symfony",
+          "keyword": "MUST NOT",
+          "rule": "Controllers **MUST NOT** try/catch domain exceptions; each module **MUST** have a base `*Exception`, and its concrete domain exceptions extend it and carry `#[WithHttpStatus]` (`symfony/http-kernel` 6.3+) so they render themselves.",
+          "detect": {
+            "signals": [
+              "#[WithHttpStatus",
+              "HttpExceptionInterface",
+              "catch ("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a product *Exception class that is not a RuntimeException and carries neither #[WithHttpStatus] nor HttpExceptionInterface.",
+              "status": "verified"
+            },
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule flags a try/catch block inside a *Controller class.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// no module base exception and no #[WithHttpStatus], so every controller has to catch it\nfinal class OrderNotFoundException extends \\DomainException {}\n\nfinal readonly class CancelOrderController\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(string $id): Response\n    {\n        try {\n            $this->commandBus->dispatch(new CancelOrderCommand($id));\n        } catch (OrderNotFoundException) {\n            return new JsonResponse(['message' => 'Not found'], Response::HTTP_NOT_FOUND);\n        }\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}",
+            "good": "#[WithHttpStatus(Response::HTTP_UNPROCESSABLE_ENTITY)]\nabstract class CommerceException extends \\DomainException {}\n\n#[WithHttpStatus(Response::HTTP_NOT_FOUND)]\nfinal class OrderNotFoundException extends CommerceException {}\n\n// the controller dispatches the command and does not catch"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/domain-exceptions-vs-framework-exceptions",
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[WithHttpStatus]` for defining status codes for exceptions",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "You can map a status code and a set of headers to an exception thanks to the ``#[WithHttpStatus]`` attribute on the exception class",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/EventListener/ErrorListener.php",
+              "quote": "if (!$throwable instanceof HttpExceptionInterface && $withHttpStatus = $this->getInheritedAttribute($throwable::class, WithHttpStatus::class)) {",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/EventListener/ErrorListener.php",
+              "quote": "} while ($class = $class->getParentClass());",
+              "package": "symfony/http-kernel 6.3+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-024, MD-029, AUTH-004 (controllers do not catch, module base exception).",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

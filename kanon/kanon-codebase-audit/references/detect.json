@@ -4373,7 +4373,7 @@
     },
     {
       "id": "SYM-001",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "MUST NOT",
       "signals": [
         "$container->get()"
@@ -4381,7 +4381,7 @@
     },
     {
       "id": "SYM-002",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "paths": [
         "config/packages/messenger.*"
@@ -4395,7 +4395,7 @@
     },
     {
       "id": "SYM-003",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "MUST NOT",
       "signals": [
         "ContainerInterface",
@@ -4408,7 +4408,7 @@
     },
     {
       "id": "SYM-004",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "MUST",
       "paths": [
         "config/packages/**",
@@ -4423,7 +4423,7 @@
     },
     {
       "id": "SYM-005",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "MAY",
       "signals": [
         "#[AutowireLocator",
@@ -4432,7 +4432,7 @@
     },
     {
       "id": "SYM-006",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "SHOULD",
       "paths": [
         ".github/workflows/**",
@@ -4444,7 +4444,7 @@
     },
     {
       "id": "SYM-007",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "MUST",
       "signals": [
         "CacheInterface",
@@ -4454,7 +4454,7 @@
     },
     {
       "id": "SYM-008",
-      "family": "symfony",
+      "family": "symfony-di",
       "keyword": "MUST",
       "signals": [
         "->get('",
@@ -4463,7 +4463,7 @@
     },
     {
       "id": "SYM-009",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST NOT",
       "paths": [
         "**/Reporting/**/*Command.php",
@@ -4475,7 +4475,7 @@
     },
     {
       "id": "SYM-010",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "paths": [
         "**/*Command.php",
@@ -4488,7 +4488,7 @@
     },
     {
       "id": "SYM-011",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "paths": [
         "**/Controller/**",
@@ -4504,7 +4504,7 @@
     },
     {
       "id": "SYM-012",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "#[AsMessageHandler",
@@ -4514,7 +4514,7 @@
     },
     {
       "id": "SYM-013",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST NOT",
       "signals": [
         "->dispatch(new"
@@ -4522,7 +4522,7 @@
     },
     {
       "id": "SYM-014",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "paths": [
         "**/*Handler.php",
@@ -4540,7 +4540,7 @@
     },
     {
       "id": "SYM-015",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "final readonly class"
@@ -4548,7 +4548,7 @@
     },
     {
       "id": "SYM-016",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "#[AsMessageHandler",
@@ -4557,7 +4557,7 @@
     },
     {
       "id": "SYM-017",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "paths": [
         "**/*Handler.php"
@@ -4568,7 +4568,7 @@
     },
     {
       "id": "SYM-018",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "EventDispatcherInterface",
@@ -4578,7 +4578,7 @@
     },
     {
       "id": "SYM-019",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST NOT",
       "paths": [
         "**/*Audit*.php",
@@ -4592,7 +4592,7 @@
     },
     {
       "id": "SYM-020",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "MailerInterface",
@@ -4601,7 +4601,7 @@
     },
     {
       "id": "SYM-021",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST NOT",
       "signals": [
         "#[ORM\\Entity]"
@@ -4609,7 +4609,7 @@
     },
     {
       "id": "SYM-022",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "DispatchAfterCurrentBusStamp"
@@ -4617,7 +4617,7 @@
     },
     {
       "id": "SYM-023",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "paths": [
         "**/Event/**",
@@ -4642,7 +4642,7 @@
     },
     {
       "id": "SYM-024",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "command.bus",
@@ -4652,7 +4652,7 @@
     },
     {
       "id": "SYM-025",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "allow_no_handlers",
@@ -4661,7 +4661,7 @@
     },
     {
       "id": "SYM-026",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "SHOULD",
       "signals": [
         "validation",
@@ -4670,7 +4670,7 @@
     },
     {
       "id": "SYM-027",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
         "wrapInTransaction(",
@@ -4680,7 +4680,7 @@
     },
     {
       "id": "SYM-028",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST NOT",
       "signals": [
         "HandlerFailedException",
@@ -4689,7 +4689,7 @@
     },
     {
       "id": "SYM-029",
-      "family": "symfony",
+      "family": "symfony-messenger",
       "keyword": "MUST NOT",
       "signals": [
         "OBJECT_TO_POPULATE",
@@ -4699,7 +4699,7 @@
     },
     {
       "id": "SYM-030",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST NOT",
       "paths": [
         "**/*Controller.php"
@@ -4710,7 +4710,7 @@
     },
     {
       "id": "SYM-031",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST",
       "paths": [
         "**/*Controller.php"
@@ -4722,7 +4722,7 @@
     },
     {
       "id": "SYM-032",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST NOT",
       "paths": [
         "**/*Controller.php"
@@ -4733,7 +4733,7 @@
     },
     {
       "id": "SYM-033",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST",
       "signals": [
         "#[Route",
@@ -4742,7 +4742,7 @@
     },
     {
       "id": "SYM-034",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST",
       "signals": [
         "#[Route("
@@ -4750,7 +4750,7 @@
     },
     {
       "id": "SYM-035",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST",
       "signals": [
         "#[MapEntity]",
@@ -4759,7 +4759,7 @@
     },
     {
       "id": "SYM-036",
-      "family": "symfony",
+      "family": "symfony-controllers",
       "keyword": "MUST NOT",
       "paths": [
         "**/*Controller.php"
@@ -4771,7 +4771,7 @@
     },
     {
       "id": "SYM-037",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "paths": [
         "**/*-routes.php",
@@ -4786,7 +4786,7 @@
     },
     {
       "id": "SYM-038",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[RateLimit",
@@ -4796,7 +4796,7 @@
     },
     {
       "id": "SYM-039",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[MapRequestPayload]",
@@ -4806,7 +4806,7 @@
     },
     {
       "id": "SYM-040",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "paths": [
         "**/*Request.php"
@@ -4817,7 +4817,7 @@
     },
     {
       "id": "SYM-041",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[MapRequestPayload]",
@@ -4826,7 +4826,7 @@
     },
     {
       "id": "SYM-042",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "SHOULD",
       "signals": [
         "ALLOW_EXTRA_ATTRIBUTES",
@@ -4835,7 +4835,7 @@
     },
     {
       "id": "SYM-043",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "FORMAT_KEY",
@@ -4844,7 +4844,7 @@
     },
     {
       "id": "SYM-044",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[MapQueryString]",
@@ -4854,7 +4854,7 @@
     },
     {
       "id": "SYM-045",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[Assert\\"
@@ -4862,7 +4862,7 @@
     },
     {
       "id": "SYM-046",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "HTTP_CREATED",
@@ -4871,7 +4871,7 @@
     },
     {
       "id": "SYM-047",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "HTTP_NO_CONTENT"
@@ -4879,7 +4879,7 @@
     },
     {
       "id": "SYM-048",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "new JsonResponse([",
@@ -4888,7 +4888,7 @@
     },
     {
       "id": "SYM-049",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST NOT",
       "signals": [
         "array_map(",
@@ -4897,7 +4897,7 @@
     },
     {
       "id": "SYM-050",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "QueryBus::ask",
@@ -4906,7 +4906,7 @@
     },
     {
       "id": "SYM-051",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "data",
@@ -4917,7 +4917,7 @@
     },
     {
       "id": "SYM-052",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "DATE_ATOM",
@@ -4926,7 +4926,7 @@
     },
     {
       "id": "SYM-053",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[OA\\",
@@ -4935,7 +4935,7 @@
     },
     {
       "id": "SYM-054",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "#[OA\\Response"
@@ -4943,7 +4943,7 @@
     },
     {
       "id": "SYM-055",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "paths": [
         "**/webhook-routes.php"
@@ -4956,7 +4956,7 @@
     },
     {
       "id": "SYM-056",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST",
       "signals": [
         "markProcessed()",
@@ -4966,7 +4966,7 @@
     },
     {
       "id": "SYM-057",
-      "family": "symfony",
+      "family": "symfony-http-api",
       "keyword": "MUST NOT",
       "signals": [
         "#[WithHttpStatus",
@@ -4976,7 +4976,7 @@
     },
     {
       "id": "SYM-058",
-      "family": "symfony",
+      "family": "symfony-authorization",
       "keyword": "MUST",
       "signals": [
         "Security",
@@ -4986,7 +4986,7 @@
     },
     {
       "id": "SYM-059",
-      "family": "symfony",
+      "family": "symfony-authorization",
       "keyword": "MUST",
       "signals": [
         "Voter",
@@ -4997,7 +4997,7 @@
     },
     {
       "id": "SYM-060",
-      "family": "symfony",
+      "family": "symfony-authorization",
       "keyword": "MUST",
       "signals": [
         "Response::HTTP_FORBIDDEN",
@@ -5007,7 +5007,7 @@
     },
     {
       "id": "SYM-061",
-      "family": "symfony",
+      "family": "symfony-authorization",
       "keyword": "MUST",
       "signals": [
         "#[IsGranted("
@@ -5015,7 +5015,7 @@
     },
     {
       "id": "SYM-062",
-      "family": "symfony",
+      "family": "symfony-authorization",
       "keyword": "MUST",
       "paths": [
         "config/packages/security.*"
@@ -5028,7 +5028,7 @@
     },
     {
       "id": "SYM-063",
-      "family": "symfony",
+      "family": "symfony-authorization",
       "keyword": "MUST",
       "paths": [
         "config/packages/security.*"
@@ -5041,7 +5041,7 @@
     },
     {
       "id": "SYM-064",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "MUST",
       "signals": [
         "#[ORM\\Entity]",
@@ -5050,7 +5050,7 @@
     },
     {
       "id": "SYM-065",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "SHOULD",
       "signals": [
         "DispatchAfterCurrentBusStamp"
@@ -5058,7 +5058,7 @@
     },
     {
       "id": "SYM-066",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "MUST",
       "signals": [
         "#[ORM\\OneToMany",
@@ -5067,7 +5067,7 @@
     },
     {
       "id": "SYM-067",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "MUST NOT",
       "signals": [
         "EntityManagerInterface",
@@ -5076,7 +5076,7 @@
     },
     {
       "id": "SYM-068",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "MUST",
       "paths": [
         "*/Read/*"
@@ -5088,7 +5088,7 @@
     },
     {
       "id": "SYM-069",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "MUST NOT",
       "signals": [
         "RuntimeException",
@@ -5097,7 +5097,7 @@
     },
     {
       "id": "SYM-070",
-      "family": "symfony",
+      "family": "symfony-domain",
       "keyword": "MUST NOT",
       "signals": [
         "Symfony\\Component\\HttpFoundation",
@@ -5107,7 +5107,7 @@
     },
     {
       "id": "SYM-072",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST",
       "signals": [
         "->find("
@@ -5115,7 +5115,7 @@
     },
     {
       "id": "SYM-073",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST NOT",
       "paths": [
         "*/Migrations/*.php"
@@ -5126,7 +5126,7 @@
     },
     {
       "id": "SYM-074",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST",
       "signals": [
         "Doctrine\\DBAL\\Connection"
@@ -5134,7 +5134,7 @@
     },
     {
       "id": "SYM-075",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST",
       "signals": [
         "#[ORM\\Entity(readOnly: true)]"
@@ -5142,7 +5142,7 @@
     },
     {
       "id": "SYM-076",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST",
       "signals": [
         "createQueryBuilder(",
@@ -5152,7 +5152,7 @@
     },
     {
       "id": "SYM-077",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "SHOULD",
       "signals": [
         "Specification",
@@ -5161,7 +5161,7 @@
     },
     {
       "id": "SYM-078",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST NOT",
       "signals": [
         "#[ORM\\PreUpdate]",
@@ -5172,7 +5172,7 @@
     },
     {
       "id": "SYM-079",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST NOT",
       "signals": [
         "Uuid",
@@ -5182,7 +5182,7 @@
     },
     {
       "id": "SYM-080",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST",
       "paths": [
         "*/Migrations/*.php"
@@ -5194,7 +5194,7 @@
     },
     {
       "id": "SYM-081",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST NOT",
       "signals": [
         "DiscriminatorMap",
@@ -5203,7 +5203,7 @@
     },
     {
       "id": "SYM-082",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "MUST",
       "signals": [
         "enumType:",
@@ -5212,7 +5212,7 @@
     },
     {
       "id": "SYM-083",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "SHOULD",
       "signals": [
         "ServiceEntityRepository",
@@ -5221,7 +5221,7 @@
     },
     {
       "id": "SYM-085",
-      "family": "symfony",
+      "family": "symfony-integrations",
       "keyword": "MUST",
       "signals": [
         "HttpClientInterface"
@@ -5229,7 +5229,7 @@
     },
     {
       "id": "SYM-086",
-      "family": "symfony",
+      "family": "symfony-integrations",
       "keyword": "MUST",
       "signals": [
         "json_decode(",
@@ -5238,7 +5238,7 @@
     },
     {
       "id": "SYM-087",
-      "family": "symfony",
+      "family": "symfony-integrations",
       "keyword": "MUST",
       "signals": [
         "scoped_clients",
@@ -5247,7 +5247,7 @@
     },
     {
       "id": "SYM-088",
-      "family": "symfony",
+      "family": "symfony-integrations",
       "keyword": "SHOULD",
       "paths": [
         "*-services.php"
@@ -5255,7 +5255,7 @@
     },
     {
       "id": "SYM-089",
-      "family": "symfony",
+      "family": "symfony-integrations",
       "keyword": "SHOULD",
       "signals": [
         "ParameterBagInterface",
@@ -5264,7 +5264,7 @@
     },
     {
       "id": "SYM-090",
-      "family": "symfony",
+      "family": "symfony-integrations",
       "keyword": "MUST",
       "signals": [
         "Gateway->",
@@ -5277,7 +5277,7 @@
     },
     {
       "id": "SYM-091",
-      "family": "symfony",
+      "family": "symfony-console",
       "keyword": "MUST",
       "signals": [
         "HttpClientInterface",
@@ -5286,7 +5286,7 @@
     },
     {
       "id": "SYM-092",
-      "family": "symfony",
+      "family": "symfony-console",
       "keyword": "MUST",
       "paths": [
         "config/packages/messenger.php"
@@ -5298,7 +5298,7 @@
     },
     {
       "id": "SYM-093",
-      "family": "symfony",
+      "family": "symfony-console",
       "keyword": "MUST",
       "paths": [
         "config/packages/messenger.php"
@@ -5310,7 +5310,7 @@
     },
     {
       "id": "SYM-094",
-      "family": "symfony",
+      "family": "symfony-console",
       "keyword": "SHOULD",
       "signals": [
         "UnrecoverableMessageHandlingException",
@@ -5319,7 +5319,7 @@
     },
     {
       "id": "SYM-095",
-      "family": "symfony",
+      "family": "symfony-console",
       "keyword": "SHOULD",
       "signals": [
         "DoctrineClearEntityManagerWorkerSubscriber",
@@ -5328,7 +5328,7 @@
     },
     {
       "id": "SYM-096",
-      "family": "symfony",
+      "family": "symfony-performance",
       "keyword": "MUST NOT",
       "signals": [
         "findAll()",
@@ -5337,7 +5337,7 @@
     },
     {
       "id": "SYM-097",
-      "family": "symfony",
+      "family": "symfony-performance",
       "keyword": "SHOULD",
       "signals": [
         "->filter(",
@@ -5346,7 +5346,7 @@
     },
     {
       "id": "SYM-098",
-      "family": "symfony",
+      "family": "symfony-performance",
       "keyword": "MUST NOT",
       "signals": [
         "fetch: 'EAGER'",
@@ -5355,7 +5355,7 @@
     },
     {
       "id": "SYM-099",
-      "family": "symfony",
+      "family": "symfony-performance",
       "keyword": "SHOULD",
       "signals": [
         "SELECT NEW",
@@ -5364,7 +5364,7 @@
     },
     {
       "id": "SYM-100",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST",
       "paths": [
         "modules.php"
@@ -5393,7 +5393,7 @@
     },
     {
       "id": "SYM-101",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST NOT",
       "signals": [
         "use Orders\\",
@@ -5402,7 +5402,7 @@
     },
     {
       "id": "SYM-102",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST",
       "signals": [
         "implements",
@@ -5411,7 +5411,7 @@
     },
     {
       "id": "SYM-103",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST",
       "signals": [
         "#[ORM\\ManyToOne",
@@ -5423,7 +5423,7 @@
     },
     {
       "id": "SYM-104",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST",
       "signals": [
         "#[AsMessageHandler(bus: 'event.bus')]"
@@ -5431,7 +5431,7 @@
     },
     {
       "id": "SYM-105",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST NOT",
       "signals": [
         "use Admin\\",
@@ -5440,7 +5440,7 @@
     },
     {
       "id": "SYM-106",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST NOT",
       "signals": [
         "#[AsMessageHandler(bus: 'event.bus')]",
@@ -5449,7 +5449,7 @@
     },
     {
       "id": "SYM-107",
-      "family": "symfony",
+      "family": "symfony-isolation",
       "keyword": "MUST",
       "signals": [
         "use Web\\",
@@ -5458,7 +5458,7 @@
     },
     {
       "id": "SYM-108",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "paths": [
         "**/tests/**",
@@ -5474,7 +5474,7 @@
     },
     {
       "id": "SYM-109",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "SHOULD",
       "signals": [
         "PHPUnit\\Framework\\TestCase"
@@ -5482,7 +5482,7 @@
     },
     {
       "id": "SYM-110",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "#[ResetDatabase]",
@@ -5492,7 +5492,7 @@
     },
     {
       "id": "SYM-111",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "->persist(",
@@ -5501,7 +5501,7 @@
     },
     {
       "id": "SYM-112",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "paths": [
         "*/Tests/Factory/*"
@@ -5512,7 +5512,7 @@
     },
     {
       "id": "SYM-113",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MAY",
       "signals": [
         "getContainer()"
@@ -5520,7 +5520,7 @@
     },
     {
       "id": "SYM-114",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "assertResponseIsSuccessful",
@@ -5529,7 +5529,7 @@
     },
     {
       "id": "SYM-115",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "#[Assert\\",
@@ -5538,7 +5538,7 @@
     },
     {
       "id": "SYM-116",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "assertSame",
@@ -5547,7 +5547,7 @@
     },
     {
       "id": "SYM-117",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "InteractsWithMessenger",
@@ -5557,7 +5557,7 @@
     },
     {
       "id": "SYM-118",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "assertEmailCount",
@@ -5567,7 +5567,7 @@
     },
     {
       "id": "SYM-119",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "#[WithHttpStatus",
@@ -5576,7 +5576,7 @@
     },
     {
       "id": "SYM-120",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "loginUser(",
@@ -5586,7 +5586,7 @@
     },
     {
       "id": "SYM-121",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "SHOULD",
       "paths": [
         "**/*ControllerTest.php"
@@ -5599,7 +5599,7 @@
     },
     {
       "id": "SYM-122",
-      "family": "symfony",
+      "family": "symfony-testing",
       "keyword": "MUST",
       "signals": [
         "MockHttpClient",
@@ -5611,7 +5611,7 @@
     },
     {
       "id": "SYM-123",
-      "family": "symfony",
+      "family": "symfony-persistence",
       "keyword": "SHOULD",
       "paths": [
         "**/*Repository.php"

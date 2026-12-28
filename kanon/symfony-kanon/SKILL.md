@@ -42,24 +42,24 @@ Rules use RFC-2119 keywords, and they mean it:
 2. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
 3. When you finish, list by ID (for example `SYM-001`) any canon rules you could not satisfy and why.
 
-Each rule in the reference files starts with its ID, a stable code such as `SYM-001`.
+Each rule in the reference files starts with its ID, a stable code such as `SYM-001`. A rule can name the ID of a rule in another file; search `references/` for the ID to read it.
 
 | You are writing | Read |
 |---|---|
 | Any Symfony change | `php-core.md` (from the `php-kanon` skill's `references/`) |
 | Batch imports, bulk jobs | `reliability.md` (from the `php-kanon` skill's `references/`) |
-| Services and their wiring | this skill's `references/symfony.md`, section Dependency injection |
-| Commands, queries, handlers, events | this skill's `references/symfony.md`, sections Writes and Messenger slices |
-| Controllers | this skill's `references/symfony.md`, section Controllers |
-| Request and response DTOs, API endpoints | this skill's `references/symfony.md`, section HTTP API |
-| Voters and access checks | this skill's `references/symfony.md`, section Authorization |
-| Entities, value objects, domain exceptions | this skill's `references/symfony.md`, section Domain model |
-| Repositories, mappings, migrations | this skill's `references/symfony.md`, section Doctrine persistence |
-| HTTP clients, mail, webhooks, outside services | this skill's `references/symfony.md`, section Integrations |
-| Console commands, schedules, workers | this skill's `references/symfony.md`, section Console and scheduling |
-| Large reads and batch queries | this skill's `references/symfony.md`, section Performance |
-| Module boundaries | this skill's `references/symfony.md`, section Module isolation |
-| Tests | this skill's `references/symfony.md`, section Testing |
+| Services and their wiring | this skill's `references/symfony-di.md` |
+| Commands, queries, handlers, events | this skill's `references/symfony-messenger.md` |
+| Controllers | this skill's `references/symfony-controllers.md` |
+| Request and response DTOs, API endpoints | this skill's `references/symfony-http-api.md` |
+| Voters and access checks | this skill's `references/symfony-authorization.md` |
+| Entities, value objects, domain exceptions | this skill's `references/symfony-domain.md` |
+| Repositories, mappings, migrations | this skill's `references/symfony-persistence.md` |
+| HTTP clients, mail, webhooks, outside services | this skill's `references/symfony-integrations.md` |
+| Console commands, schedules, workers | this skill's `references/symfony-console.md` |
+| Large reads and batch queries | this skill's `references/symfony-performance.md` |
+| Module boundaries | this skill's `references/symfony-isolation.md` |
+| Tests | this skill's `references/symfony-testing.md` |
 | Code where the Symfony Best Practices say otherwise (controller base class, entity value resolvers, firewalls, directory structure) | this skill's `references/departures.md` |
 
 The Laravel-specific reference files in `laravel-kanon` (Eloquent, Filament, Form

@@ -65,7 +65,7 @@ const baseFiles = (v) => [
   ['kanon/catalog/families.json', `families ${v}\n`],
   ['kanon/php-kanon/references/php-core.md', `php-core ${v}\n`],
   ['kanon/core-kanon/references/core.md', `core ${v}\n`],
-  ['kanon/symfony-kanon/references/symfony.md', `symfony ${v}\n`],
+  ['kanon/symfony-kanon/references/symfony-di.md', `symfony ${v}\n`],
   ...['core-kanon', 'kanon-codebase-audit', 'kanon-drift', 'kanon-pr-audit', 'laravel-kanon', 'laravel-kanon-audit', 'nextjs-kanon', 'nextjs-kanon-audit', 'php-kanon', 'symfony-kanon'].map((name) => [`kanon/${name}/SKILL.md`, `${name} ${v}\n`]),
   ['kanon/nextjs-kanon/references/nextjs.md', `nextjs ${v}\n`],
   ['kanon/nextjs-kanon/references/add-ons/axios.md', `axios ${v}\n`],
@@ -171,7 +171,7 @@ test('installs playbooks, the factory skills, the Kanon skills and standards-dis
   assert.equal(read(f.skillsDir, 'standards-discovery/scripts/check-policy.py'), 'check-policy v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/catalog/families.json'), 'families v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'), 'php-core v1\n');
-  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'), 'symfony v1\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony-di.md'), 'symfony v1\n');
   assert.equal(read(f.skillsDir, 'standards-discovery/kanon/core-kanon/references/core.md'), 'core v1\n');
   assert.equal(read(f.skillsDir, 'event-model/scripts/check.py'), 'check v1\n');
   assert.equal(read(f.agentsDir, 'playbooks/.installed-sha'), `${f.sha1}\n`);
@@ -200,8 +200,8 @@ test('a Kanon skill reference file installs to its skill folder and to the stand
   );
   assert.deepEqual(
     [
-      readOrNull(f.skillsDir, 'symfony-kanon/references/symfony.md'),
-      readOrNull(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony.md'),
+      readOrNull(f.skillsDir, 'symfony-kanon/references/symfony-di.md'),
+      readOrNull(f.skillsDir, 'standards-discovery/kanon/symfony-kanon/references/symfony-di.md'),
     ],
     ['symfony v1\n', 'symfony v1\n'],
   );
@@ -878,12 +878,24 @@ test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {
 });
 
 const MOVED = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
+const SPLIT = ['standards-discovery/kanon/catalog/symfony.json', 'standards-discovery/kanon/symfony-kanon/references/symfony.md', 'symfony-kanon/references/symfony.md'];
 const seedLaravelRefs = (f) => {
   for (const name of ['php-core.md', 'reliability.md', 'testing.md']) put(f.skillsDir, `laravel-kanon/references/${name}`, `old ${name}\n`);
 };
 
-test('MOVED_FILES names exactly the two files that moved to php-kanon', () => {
-  assert.deepEqual([...MOVED_FILES].sort(), MOVED);
+test('MOVED_FILES names exactly the two files that moved to php-kanon and the three copies of the split Symfony family', () => {
+  assert.deepEqual([...MOVED_FILES].sort(), [...MOVED, ...SPLIT].sort());
+});
+
+test('the install deletes the installed copies of the Symfony family that was split, and keeps departures.md', () => {
+  const f = fixture();
+  for (const p of [...SPLIT, 'symfony-kanon/references/departures.md']) put(f.skillsDir, p, 'old\n');
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual([...out.removed].sort(), SPLIT.map((p) => join(f.skillsDir, p)));
+  for (const p of SPLIT) assert.ok(!existsSync(join(f.skillsDir, p)), `${p} removed`);
+  assert.equal(read(f.skillsDir, 'symfony-kanon/references/departures.md'), 'old\n');
+  assert.equal(read(f.skillsDir, 'symfony-kanon/references/symfony-di.md'), 'symfony v1\n');
 });
 
 test('the install deletes the two moved files from laravel-kanon, keeps the rest, and a second run removes nothing', () => {

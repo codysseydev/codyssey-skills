@@ -134,7 +134,7 @@ const wrongPaths = [
   { form: '../ out of the repo', at: 0, token: '../../../php-core.md', text: 'Read `../../../php-core.md`.' },
   { form: 'folder', at: 0, token: 'references/missing/', text: 'Read every file in `references/missing/`.' },
   { form: 'folder of a sibling', at: 0, token: '../missing-kanon/references/', text: 'Read `../missing-kanon/references/`.' },
-  { form: 'file named as a folder', at: 0, token: 'references/symfony.md/', text: 'Read `references/symfony.md/`.' },
+  { form: 'file named as a folder', at: 0, token: 'references/symfony-di.md/', text: 'Read `references/symfony-di.md/`.' },
   { form: 'bare name', at: 0, token: 'missing.md', text: 'Read `missing.md`.' },
   { form: 'bare name one letter off', at: 0, token: 'departurs.md', text: 'Read `departurs.md`.' },
   { form: '<skill>/', at: 0, token: '<skill>/scripts/missing.json', text: 'Read `<skill>/scripts/missing.json`.' },
@@ -157,7 +157,7 @@ const wrongPaths = [
   { form: 'wrong case in the folder', at: 0, token: 'References/symfony.md', text: 'Read `References/symfony.md`.' },
   { form: 'typo in the first segment', at: 0, token: 'refrences/symfony.md', text: 'Read `refrences/symfony.md`.' },
   { form: 'typo in a folder', at: 0, token: 'refrences/', text: 'Read `refrences/`.' },
-  { form: 'leading slash', at: 0, token: '/references/symfony.md', text: 'Read `/references/symfony.md`.' },
+  { form: 'leading slash', at: 0, token: '/references/symfony-di.md', text: 'Read `/references/symfony-di.md`.' },
   { form: 'file only in a sibling nobody names', at: 0, token: 'references/php-core.md', text: 'Read `references/php-core.md`.' },
   { form: 'sibling named in the next list item only', at: 0, token: 'php-core.md', text: '- `php-core.md`\n- the `php-kanon` skill' },
   { form: 'sibling whose name is only part of a longer name', at: 0, token: 'references/php-core.md', text: 'The php-kanon-audit skill: `references/php-core.md`.' },
@@ -190,7 +190,7 @@ test('a wrong path in the front matter is reported', (t) => {
 
 test('right paths in the same forms pass', (t) => {
   const text = [
-    'Read [the rules](./references/symfony.md#writes), **references/departures.md**<br>and _references/symfony.md_.',
+    'Read [the rules](./references/symfony-di.md#writes), **references/departures.md**<br>and _references/symfony-di.md_.',
     '',
     '- The `php-kanon` skill: `php-core.md`, `references/reliability.md:12`, and `<skills>/php-kanon/references/<family>.md`.',
     '- `kanon/catalog/*.json`, `standards-discovery/kanon/catalog/families.json`, `../php-kanon/`, `<skill\ndir>/references/`.',

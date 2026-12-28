@@ -1,0 +1,384 @@
+{
+  "family": "symfony-authorization",
+  "title": "Symfony: Authorization",
+  "intro": [
+    "Applies to: voters, access checks in handlers and controllers, the current user, `config/packages/security.*`."
+  ],
+  "sections": [
+    {
+      "heading": "Authorization",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-058",
+          "family": "symfony-authorization",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A message handler **MUST** receive the acting user as a field of its command and **MUST NOT** read `Security` (`symfony/security-bundle` 6.2+) or `TokenStorageInterface` (`symfony/security-core`); the controller takes the actor from the authenticated principal, never from the request body.",
+          "detect": {
+            "signals": [
+              "Security",
+              "TokenStorageInterface",
+              "#[CurrentUser]"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Fails a class named *Handler that depends on Symfony\\Bundle\\SecurityBundle\\Security or TokenStorageInterface.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "final readonly class CancelOrderCommandHandler\n{\n    public function __construct(private Security $security, private OrderRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $actorId = $this->security->getUser()?->getUserIdentifier();\n    }\n}",
+            "good": "final readonly class CancelOrderController\n{\n    public function __construct(private CommandBus $commandBus) {}\n\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        $this->commandBus->dispatch(new CancelOrderCommand($id, $user->id));\n\n        return new Response(null, Response::HTTP_NO_CONTENT);\n    }\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel($command->actorId); // the actor is a field of the command\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/SecurityBundle/CHANGELOG.md",
+              "quote": "Add the `Security` helper class",
+              "package": "symfony/security-bundle 6.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": ":class:`Symfony\\\\Bundle\\\\SecurityBundle\\\\Security` helper::",
+              "package": "symfony/security-bundle 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authentication/Token/Storage/TokenStorageInterface.php",
+              "quote": "Returns the current security token.",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "``#[CurrentUser]`` attribute to a controller argument typed with a class",
+              "package": "symfony/security-http"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Http/Attribute/CurrentUser.php",
+              "quote": "Indicates that a controller argument should receive the current logged user.",
+              "package": "symfony/security-http"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "A message handler is a PHP callable",
+              "package": "symfony/messenger"
+            }
+          ],
+          "lane_note": "Laravel counterpart: ORCH-021 (actor passed on the command).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-059",
+          "family": "symfony-authorization",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every endpoint touching owned data **MUST** authorize the actor against the loaded entity with a Voter (`symfony/security-core`), checked in the handler through `AuthorizationCheckerInterface`; the controller **MUST** build the command's actor from the same authenticated token the Voter reads, so the handler runs on the synchronous bus, where the token is still in `TokenStorage`, and a handler **MUST NOT** use `find()` (`doctrine/orm`) plus a hand-written ownership check.",
+          "applies_to": [
+            "endpoints and handlers that touch owned data"
+          ],
+          "detect": {
+            "signals": [
+              "Voter",
+              "isGranted(",
+              "AuthorizationCheckerInterface",
+              "->find("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule flags EntityRepository::find() called inside a *Handler class. It over-flags handlers that read ownerless data.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Orders\\CancelOrder;\n\nuse Doctrine\\Bundle\\DoctrineBundle\\Repository\\ServiceEntityRepository;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private ServiceEntityRepository $orders) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        $order = $this->orders->find($command->orderId);\n        if ($order->ownerId !== $command->actorId) {\n            throw new OrderAccessDeniedException();\n        }\n        $order->cancel();\n    }\n}",
+            "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\Security\\Core\\Authorization\\AuthorizationCheckerInterface;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(private OrderRepository $orders, private AuthorizationCheckerInterface $authorization) {}\n\n    public function __invoke(CancelOrderCommand $command): void\n    {\n        // the controller built $command->actorId from the same token the Voter reads\n        $order = $this->orders->get($command->orderId);\n        if (!$this->authorization->isGranted(OrderVoter::CANCEL, $order)) {\n            throw new OrderAccessDeniedException(); // a product exception with #[WithHttpStatus(403)]\n        }\n        $order->cancel();\n    }\n}"
+          },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build a Same-Day Courier Service https://codyssey.dev/projects/build-a-same-day-courier-service",
+            "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm"
+          ],
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/Voter/Voter.php",
+              "quote": "Voter is an abstract default implementation of a voter.",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/AuthorizationCheckerInterface.php",
+              "quote": "Checks if the attribute is granted against the current authentication token and optionally supplied subject.",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/AuthorizationChecker.php",
+              "quote": "$token = end($this->tokenStack) ?: $this->tokenStorage->getToken();",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authentication/Token/Storage/TokenStorage.php",
+              "quote": "private ?TokenInterface $token = null;",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/messenger.html",
+              "quote": "Any messages not matched under ``routing`` will still be handled immediately, i.e. synchronously.",
+              "package": "symfony/messenger"
+            },
+            {
+              "url": "https://github.com/doctrine/orm/blob/3.0.0/src/EntityRepository.php",
+              "quote": "Finds an entity by its primary key / identifier.",
+              "package": "doctrine/orm"
+            }
+          ],
+          "lane_note": "Laravel counterpart: AUTH-002, AUTH-003 (actor-scoped lookup, ownership gate).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-060",
+          "family": "symfony-authorization",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "The authorization gate **MUST** throw a product `*Exception` carrying `#[WithHttpStatus(403)]` (`symfony/http-kernel` 6.3+) (or an `AccessDeniedException` (`symfony/security-core`) thrown on a Voter denial), and controllers **MUST NOT** build 403 responses inline.",
+          "detect": {
+            "signals": [
+              "Response::HTTP_FORBIDDEN",
+              "403",
+              "AccessDeniedException"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule flags the 403 status passed to a Response or JsonResponse inside a *Controller class.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\JsonResponse;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;\n\n#[Route('/api/orders/{id}/cancel', name: 'commerce.orders.cancel', methods: ['POST'])]\nfinal readonly class CancelOrderController\n{\n    public function __construct(private OrderQueries $orders) {}\n\n    public function __invoke(string $id, #[CurrentUser] User $user): Response\n    {\n        if (!$this->orders->isOwnedBy($id, $user->id)) {\n            return new JsonResponse(['message' => 'Forbidden'], Response::HTTP_FORBIDDEN);\n        }\n    }\n}",
+            "good": "namespace Orders\\CancelOrder;\n\nuse Symfony\\Component\\HttpFoundation\\Response;\n\n#[WithHttpStatus(Response::HTTP_FORBIDDEN)]\nfinal class OrderAccessDeniedException extends CommerceException {}\n\n// the handler throws it, or a Voter denial raises AccessDeniedException;\n// the controller never builds a 403"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpKernel/CHANGELOG.md",
+              "quote": "Add `#[WithHttpStatus]` for defining status codes for exceptions",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "You can map a status code and a set of headers to an exception thanks to the ``#[WithHttpStatus]`` attribute on the exception class",
+              "package": "symfony/http-kernel 6.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Exception/AccessDeniedException.php",
+              "quote": "AccessDeniedException is thrown when the account has not the required role.",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Exception/AccessDeniedException.php",
+              "quote": "#[WithHttpStatus(403)]",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "is thrown and no more code in your controller is called.",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "If the user isn't logged in yet, they will be asked to log in",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/AuthorizationCheckerInterface.php",
+              "quote": "public function isGranted(mixed $attribute, mixed $subject = null, ?AccessDecision $accessDecision = null): bool;",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Http/EventListener/IsGrantedAttributeListener.php",
+              "quote": "$e = new AccessDeniedException($message, code: $attribute->exceptionCode ?? 403);",
+              "package": "symfony/security-http 6.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: AUTH-004 (gate throws, renders as 403).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-061",
+          "family": "symfony-authorization",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Capability-gated endpoints **MUST** use `#[IsGranted]` (`symfony/security-http` 6.2+) with a class constant or a backed-enum (PHP 8.2+) `->value`, never a string literal.",
+          "detect": {
+            "signals": [
+              "#[IsGranted("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "A custom rule flags #[IsGranted] whose first argument is a string literal.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "#[Route('/api/posts/{id}/publish', name: 'content.posts.publish', methods: ['POST'])]\n#[IsGranted('post.publish')]\nfinal readonly class PublishPostController {}",
+            "good": "enum PostAbility: string\n{\n    case Publish = 'post.publish';\n}\n\n#[Route('/api/posts/{id}/publish', name: 'content.posts.publish', methods: ['POST'])]\n#[IsGranted(PostAbility::Publish->value)]\nfinal readonly class PublishPostController {}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Http/CHANGELOG.md",
+              "quote": "Add `#[IsGranted()]`",
+              "package": "symfony/security-http 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Http/Attribute/IsGranted.php",
+              "quote": "public string|Expression|\\Closure $attribute,",
+              "package": "symfony/security-http 6.2+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Another way to secure one or more controller actions is to use the ``#[IsGranted]`` attribute.",
+              "package": "symfony/security-http 6.2+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration82.new-features.php",
+              "quote": "It is now possible to fetch properties of Enumerations in constant expressions.",
+              "package": "php 8.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: AUTH-006, HTTP-008 (typed capability constant).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-062",
+          "family": "symfony-authorization",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "State-changing and owned-data routes **MUST** require authentication through `access_control` (`symfony/security-bundle`) or `#[IsGranted('IS_AUTHENTICATED_FULLY')]` (`symfony/security-http` 6.2+); only genuinely public reads **MAY** use `PUBLIC_ACCESS` (`symfony/security-core`).",
+          "allowed_in": [
+            "genuinely public reads (`PUBLIC_ACCESS`)"
+          ],
+          "detect": {
+            "paths": [
+              "config/packages/security.*"
+            ],
+            "signals": [
+              "access_control",
+              "IS_AUTHENTICATED_FULLY",
+              "PUBLIC_ACCESS"
+            ]
+          },
+          "examples": {
+            "bad": "// no access_control entry covers /api/orders\n#[Route('/api/orders', name: 'commerce.orders.create', methods: ['POST'])]\nfinal readonly class CreateOrderController {}",
+            "good": "#[Route('/api/orders', name: 'commerce.orders.create', methods: ['POST'])]\n#[IsGranted('IS_AUTHENTICATED_FULLY')]\nfinal readonly class CreateOrderController {}"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "allows you to protect URL patterns (e.g. /admin/*). Simpler, but less flexible;",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Another way to secure one or more controller actions is to use the #[IsGranted] attribute.",
+              "package": "symfony/security-http 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Http/CHANGELOG.md",
+              "quote": "Add #[IsGranted()]",
+              "package": "symfony/security-http 6.2+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/Voter/AuthenticatedVoter.php",
+              "quote": "public const IS_AUTHENTICATED_FULLY = 'IS_AUTHENTICATED_FULLY';",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "In the access_control configuration, you can use the PUBLIC_ACCESS security attribute to allow unauthenticated access to some routes",
+              "package": "symfony/security-core"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Security/Core/Authorization/Voter/AuthenticatedVoter.php",
+              "quote": "public const PUBLIC_ACCESS = 'PUBLIC_ACCESS';",
+              "package": "symfony/security-core"
+            }
+          ],
+          "lane_note": "Laravel counterpart: HTTP-006 (auth group for state-changing and owned-data routes).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPUnit",
+              "coverage": "A test in the template's `tests/Architecture` suite, which `composer test` runs and `composer gates` includes, requests every POST, PUT, PATCH and DELETE route without a login and asserts 401 or 403, except routes on an explicit public allowlist (the template has no `access_control` yet, so every route is public). The test is not written yet.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-063",
+          "family": "symfony-authorization",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Once a product has a second application, each application surface **MUST** authenticate through its own firewall (`symfony/security-bundle`) and user provider, and firewalls and role enums (PHP 8.1+) are never shared.",
+          "applies_to": [
+            "products with a second application surface"
+          ],
+          "detect": {
+            "paths": [
+              "config/packages/security.*"
+            ],
+            "signals": [
+              "firewalls",
+              "context:",
+              "access_control"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "Deptrac",
+              "coverage": "A layer rule bars the admin layer from depending on the customer role enums. It does not see the firewall wiring.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "#[Route('/admin/users', name: 'admin.users.list', methods: ['GET'])]\n#[IsGranted(CustomerRole::Admin->value)]\nfinal readonly class ListUsersController {}",
+            "good": "#[Route('/admin/users', name: 'admin.users.list', methods: ['GET'])]\n#[IsGranted(AdminRole::ManageUsers->value)]\nfinal readonly class ListUsersController {}\n// the admin firewall has its own user provider and no shared context"
+          },
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "each firewall is like a separate security system: being authenticated in one firewall doesn't make you authenticated in another one.",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/security.html",
+              "quote": "Since each firewall has exactly *one* user provider, you can use this to chain multiple providers together.",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/security.html",
+              "quote": "each firewall has an optional context key (which defaults to the name of the firewall)",
+              "package": "symfony/security-bundle"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration81.new-features.php",
+              "quote": "Support for Enumerations has been added.",
+              "package": "php 8.1+"
+            },
+            {
+              "url": "https://www.php.net/manual/en/migration82.new-features.php",
+              "quote": "It is now possible to fetch properties of Enumerations in constant expressions.",
+              "package": "php 8.2+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: AUTH-007, ISO-014 (separate guard per application).",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,292 @@
+{
+  "family": "symfony-integrations",
+  "title": "Symfony: Integrations",
+  "intro": [
+    "Applies to: gateways, HTTP clients, notifications, outside services and their configuration."
+  ],
+  "sections": [
+    {
+      "heading": "Integrations",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "SYM-085",
+          "family": "symfony-integrations",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Every external system **MUST** sit behind a dedicated gateway class owned by the integrating module, one per vendor, with domain-language methods and typed DTOs; handlers, listeners and controllers **MUST NOT** call a vendor SDK or `HttpClientInterface` (`symfony/http-client-contracts` 1.1+) directly.",
+          "applies_to": [
+            "handlers",
+            "listeners",
+            "controllers"
+          ],
+          "detect": {
+            "signals": [
+              "HttpClientInterface"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "*Handler, *Listener and *Controller classes must not depend on HttpClientInterface or a vendor SDK namespace.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "use AcmePay\\AcmePayClient;\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private HttpClientInterface $httpClient, private AcmePayClient $acmePay)\n    {\n    }\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $customer = $this->acmePay->customers->retrieve($command->customerId); // the vendor SDK\n        $this->httpClient->request('POST', 'https://api.acme-pay.com/charges', ['json' => ['customer' => $customer->id, 'amount' => $command->amountInCents]]);\n    }\n}",
+            "good": "interface PaymentGateway\n{\n    public function charge(ChargeRequest $request): ChargeResult;\n}\n\nfinal readonly class AcmePayGateway implements PaymentGateway\n{\n    public function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n    {\n    }\n\n    public function charge(ChargeRequest $request): ChargeResult\n    {\n        $data = $this->client->request('POST', '/charges', ['json' => ['customer' => $request->customerId, 'amount' => $request->amountInCents]])->toArray();\n\n        return new ChargeResult($data['id']);\n    }\n}\n\n#[AsMessage('async')] // the HTTP call runs in a worker, not in the request\nfinal readonly class ChargeCustomerCommand\n{\n    public function __construct(public string $customerId, public int $amountInCents) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ChargeCustomerCommandHandler\n{\n    public function __construct(private PaymentGateway $payments)\n    {\n    }\n\n    public function __invoke(ChargeCustomerCommand $command): void\n    {\n        $this->payments->charge(new ChargeRequest($command->customerId, $command->amountInCents));\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/solid"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/http_client.html",
+              "quote": "automatically when type-hinting for :class:`Symfony\\\\Contracts\\\\HttpClient\\\\HttpClientInterface`:",
+              "package": "symfony/http-client-contracts 1.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Contracts/HttpClient/HttpClientInterface.php",
+              "quote": "Provides flexible methods for requesting HTTP resources synchronously or asynchronously.",
+              "package": "symfony/http-client-contracts 1.1+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Contracts/CHANGELOG.md",
+              "quote": "added `HttpClient` namespace with contracts for implementing flexible HTTP clients",
+              "package": "symfony/http-client-contracts 1.1+"
+            }
+          ],
+          "lane_note": "Laravel counterpart: INT-001 (gateway per vendor).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-086",
+          "family": "symfony-integrations",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "A decoded external payload **MUST** become a typed DTO once, at the edge, before any other code reads it.",
+          "applies_to": [
+            "controllers",
+            "gateways",
+            "message handlers"
+          ],
+          "detect": {
+            "signals": [
+              "json_decode(",
+              "#[MapRequestPayload"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Custom rule: json_decode( on a request body outside Framework\\.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "public function __invoke(Request $request): Response\n{\n    $payload = json_decode($request->getContent(), true);\n    $eventId = $payload['data']['id'];\n}",
+            "good": "final readonly class AcmePayWebhookPayload\n{\n    public function __construct(#[Assert\\NotBlank] public string $eventId, #[Assert\\NotBlank] public string $type) {}\n}\n\n// a kernel.request listener rejects a bad X-Signature with 401 before the payload is mapped\npublic function __invoke(#[MapRequestPayload] AcmePayWebhookPayload $payload): Response\n{\n    return new Response(null, Response::HTTP_ACCEPTED);\n}"
+          },
+          "lane_note": "Laravel counterpart: INT-004 (typed DTO at the edge).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-087",
+          "family": "symfony-integrations",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "HTTP integrations **MUST** use one scoped `HttpClient` (`symfony/http-client` 4.3+) per vendor, with base URL, timeouts and retry set in config and injected with `#[Target]` (`symfony/dependency-injection` 5.3+).",
+          "applies_to": [
+            "gateways"
+          ],
+          "detect": {
+            "signals": [
+              "scoped_clients",
+              "#[Target("
+            ]
+          },
+          "examples": {
+            "bad": "public function __construct(private HttpClientInterface $httpClient)\n{\n}\n\npublic function charge(): void\n{\n    $this->httpClient->request('POST', 'https://api.acme-pay.com/charges');\n}",
+            "good": "// config/packages/acme_pay.php\n$container->extension('framework', [\n    'http_client' => [\n        'scoped_clients' => [\n            'acme_pay.client' => [\n                'base_uri' => '%env(ACME_PAY_BASE_URI)%',\n                'timeout' => 5,\n                'max_duration' => 15,\n                'retry_failed' => ['max_retries' => 2],\n            ],\n        ],\n    ],\n]);\n\n// In the gateway:\npublic function __construct(#[Target('acme_pay.client')] private HttpClientInterface $client)\n{\n}"
+          },
+          "sources": [
+            "Build a Parcel Delivery Network https://codyssey.dev/projects/build-a-parcel-delivery-network",
+            "Build an Affiliate Platform https://codyssey.dev/projects/build-an-affiliate-platform",
+            "Build a Creator Referral Program https://codyssey.dev/projects/build-a-creator-referral-program",
+            "Build a Remittance Wallet Platform https://codyssey.dev/projects/build-a-remittance-wallet-platform",
+            "Build a Study-Abroad Tuition Wallet https://codyssey.dev/projects/build-a-study-abroad-tuition-wallet"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/http_client.html",
+              "quote": "Each scoped client also defines a corresponding named autowiring alias.",
+              "package": "symfony/http-client 4.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpClient/CHANGELOG.md",
+              "quote": "added the component",
+              "package": "symfony/http-client 4.3+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "URI that is merged into relative URIs, following the rules explained in the",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "Time, in seconds, to wait for network activity.",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "The maximum execution time, in seconds, that the request and the response are",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/reference/configuration/framework.html",
+              "quote": "This option configures the behavior of the HTTP client when some request fails,",
+              "package": "symfony/framework-bundle"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/HttpClient/CHANGELOG.md",
+              "quote": "added `RetryableHttpClient` to automatically retry failed HTTP requests.",
+              "package": "symfony/http-client 4.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/CHANGELOG.md",
+              "quote": "Add `#[Target]` to tell how a dependency is used and hint named autowiring aliases",
+              "package": "symfony/dependency-injection 5.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/Attribute/Target.php",
+              "quote": "An attribute to tell how a dependency is used and hint named autowiring aliases.",
+              "package": "symfony/dependency-injection 5.3+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Bundle/FrameworkBundle/DependencyInjection/FrameworkExtension.php",
+              "quote": "$container->registerAliasForArgument($name, HttpClientInterface::class);",
+              "package": "symfony/framework-bundle"
+            }
+          ],
+          "lane_note": "Laravel counterpart: INT-005 (one connector per vendor) and INT-007 (explicit timeouts and retry).",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "Reports a constructor parameter typed `HttpClientInterface` that carries no `#[Target]`, so a gateway cannot take the unscoped default client. Does not check `scoped_clients` in config for a base URL, timeout and retry.",
+              "status": "draft"
+            }
+          ]
+        },
+        {
+          "id": "SYM-088",
+          "family": "symfony-integrations",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A parameter default for a vendor host **SHOULD** point at the real production host, not a placeholder.",
+          "applies_to": [
+            "module service config"
+          ],
+          "detect": {
+            "paths": [
+              "*-services.php"
+            ]
+          },
+          "examples": {
+            "bad": "$container->parameters()->set('acme_pay.base_uri', 'https://example.com');",
+            "good": "$container->parameters()->set('acme_pay.base_uri', 'https://api.acme-pay.com');"
+          },
+          "lane_note": "Laravel counterpart: INT-012 (config default points at the real host).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-089",
+          "family": "symfony-integrations",
+          "scope": "symfony",
+          "keyword": "SHOULD",
+          "rule": "A class that needs config values **SHOULD** receive them as typed constructor parameters with `#[Autowire(param: ...)]` (`symfony/dependency-injection`), not through `ParameterBagInterface`.",
+          "applies_to": [
+            "product classes"
+          ],
+          "detect": {
+            "signals": [
+              "ParameterBagInterface",
+              "#[Autowire(param:"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPArkitect",
+              "coverage": "Product classes must not depend on ParameterBagInterface.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "final readonly class AcmePayGateway\n{\n    public function __construct(private ParameterBagInterface $parameters)\n    {\n    }\n\n    public function baseUri(): string\n    {\n        return $this->parameters->get('acme_pay.base_uri');\n    }\n}",
+            "good": "final readonly class AcmePayGateway\n{\n    public function __construct(\n        #[Autowire(param: 'acme_pay.base_uri')]\n        private string $baseUri,\n    ) {\n    }\n}"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/service_container/autowiring.html",
+              "quote": "#[Autowire(param: 'kernel.debug')]",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/v6.3.0/src/Symfony/Component/DependencyInjection/Attribute/Autowire.php",
+              "quote": "Parameter name (ie 'some.parameter.name')",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/CHANGELOG.md",
+              "quote": "Add an `Autowire` attribute to tell a parameter how to be autowired",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/DependencyInjection/ParameterBag/ParameterBagInterface.php",
+              "quote": "ParameterBagInterface is the interface implemented by objects that manage service container parameters.",
+              "package": "symfony/dependency-injection"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/configuration.html",
+              "quote": "injecting each of them individually, you can inject all the application",
+              "package": "symfony/dependency-injection"
+            }
+          ],
+          "lane_note": "Laravel counterpart: INT-013 (typed constructor config).",
+          "status": "active"
+        },
+        {
+          "id": "SYM-090",
+          "family": "symfony-integrations",
+          "scope": "symfony",
+          "keyword": "MUST",
+          "rule": "Outbound effects triggered by domain changes **MUST** hang off domain events handled by listeners on `event.bus`, so the integration can be replayed, retried or removed without touching domain code.",
+          "applies_to": [
+            "handlers",
+            "listeners"
+          ],
+          "detect": {
+            "signals": [
+              "Gateway->",
+              "HttpClientInterface $",
+              "ChatterInterface $",
+              "TexterInterface $",
+              "NotifierInterface $",
+              "gateway->"
+            ]
+          },
+          "examples": {
+            "bad": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $subscription = $this->subscriptions->get($command->subscriptionId);\n    $subscription->cancel();\n    $this->billingGateway->cancel($command->subscriptionId);\n}",
+            "good": "public function __invoke(CancelSubscriptionCommand $command): void\n{\n    $this->subscriptions->get($command->subscriptionId)->cancel();\n    $this->eventBus->dispatch(\n        new SubscriptionCancelled($command->subscriptionId),\n        [new DispatchAfterCurrentBusStamp()],\n    );\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class CancelRemoteSubscriptionListener\n{\n    public function __invoke(SubscriptionCancelled $event): void\n    {\n        $this->billingGateway->cancel($event->subscriptionId);\n    }\n}"
+          },
+          "lane_note": "Laravel counterpart: INT-015 (outbound effects hang off domain events).",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}

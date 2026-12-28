@@ -1,1 +1,5 @@
-{ "decoy": "families.json is skipped" }
+[
+  { "family": "architecture" },
+  { "family": "php-core" },
+  { "family": "core", "view": "language-agnostic" }
+]

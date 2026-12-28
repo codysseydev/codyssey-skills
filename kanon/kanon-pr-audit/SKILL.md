@@ -72,8 +72,8 @@ Read the root `composer.json` and the root `package.json`, at `<head-sha>` (`git
 - No root `composer.json`, `next` present: run the Node plan below too, because a monorepo can hold a Next.js app at the root and other packages below it. The framework is `nextjs`, with the family `core` and the 18 families of `nextjs-kanon` (seven core rule files, ten add-ons and the Cloudflare overlay; the add-ons and the overlay apply only when detected, see `references/fan-out.md`).
 - A root `composer.json` and `next` present: stop and ask the user which framework to audit (the PHP one or `nextjs`), whatever the `composer.json` requires. Do not audit both.
 - A root `composer.json`, no `next`: read its `require`:
-  - `laravel/framework`: the Laravel families (every family except `symfony`), with `core`.
-  - `symfony/framework-bundle`: the Symfony families (`symfony`, `php-core`, `reliability`), with `core`.
+  - `laravel/framework`: the Laravel families (every family except the `symfony-*` ones), with `core`.
+  - `symfony/framework-bundle`: the Symfony families (the 12 topic families `symfony-di`, `symfony-messenger`, `symfony-controllers`, `symfony-http-api`, `symfony-authorization`, `symfony-domain`, `symfony-persistence`, `symfony-integrations`, `symfony-console`, `symfony-performance`, `symfony-isolation` and `symfony-testing`, then `php-core` and `reliability`), with `core`.
   - Neither: the framework is `php`, with the families `core`, `php-core` and `reliability`.
   - Both `laravel/framework` and `symfony/framework-bundle`: stop and ask the user which one to audit.
 

@@ -1,0 +1,11 @@
+# Symfony: Console and Scheduling
+
+Applies to: console commands, schedules, workers, message routing, retries and the failure transport.
+
+## Console and scheduling
+
+- Time-consuming or external work (HTTP calls, mail, heavy processing) **MUST** run in an asynchronous Messenger handler (`symfony/messenger` 4.1+) on a routed transport, never synchronously in a handler or controller; a mail call, including mail a console command sends as its own output, is SYM-020's, do not re-report it under this rule.
+- Every asynchronous message **MUST** be routed to a named transport explicitly (`#[AsMessage('async')]` (`symfony/messenger` 7.2+) or `framework.messenger.routing` (`symfony/framework-bundle`)), never left to a default or a fallback.
+- A transport carrying messages that call external systems (webhooks included) **MUST** declare an explicit `retry_strategy` (`symfony/framework-bundle`) and a `failure_transport`.
+- Handlers **SHOULD** throw `UnrecoverableMessageHandlingException` (`symfony/messenger`) for failures a retry cannot fix and `RecoverableMessageHandlingException` to force a retry.
+- Handlers in a long-running Messenger worker (`symfony/messenger` 4.1+) **SHOULD** load their entities by id on every call and keep none in properties, because the worker clears the entity manager after each message (`DoctrineClearEntityManagerWorkerSubscriber` from the Doctrine bridge, `symfony/doctrine-bridge` 4.4+).

@@ -36,7 +36,12 @@ export const FRAMEWORK_FAMILIES = {
     'core', 'architecture', 'authorization', 'filament', 'http-api', 'integrations', 'isolation',
     'models-domain', 'orchestration-di', 'performance', 'persistence', 'php-core', 'reliability', 'testing',
   ],
-  symfony: ['core', 'symfony', 'php-core', 'reliability'],
+  symfony: [
+    'core',
+    'symfony-di', 'symfony-messenger', 'symfony-controllers', 'symfony-http-api', 'symfony-authorization', 'symfony-domain',
+    'symfony-persistence', 'symfony-integrations', 'symfony-console', 'symfony-performance', 'symfony-isolation', 'symfony-testing',
+    'php-core', 'reliability',
+  ],
   php: ['core', 'php-core', 'reliability'],
   nextjs: [
     'core', 'structure', 'data-and-rendering', 'types-and-tests', 'ui-a11y-seo', 'design-principles', 'access-and-security', 'tooling',

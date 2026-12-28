@@ -30,7 +30,12 @@ FAMILIES = os.path.join("kanon", "catalog", "families.json")
 EFFECTS = ("adopt", "change", "off", "project-only")
 SOURCES = ("written down", "configured", "pattern in code")
 FRAMEWORKS = ("laravel", "symfony", "php", "nextjs")
-SYMFONY_FAMILIES = ("symfony", "php-core", "reliability")
+# Mirrors FRAMEWORK_FAMILIES.symfony in kanon/kanon-pr-audit/scripts/findings.mjs, minus 'core'.
+SYMFONY_FAMILIES = (
+    "symfony-di", "symfony-messenger", "symfony-controllers", "symfony-http-api", "symfony-authorization", "symfony-domain",
+    "symfony-persistence", "symfony-integrations", "symfony-console", "symfony-performance", "symfony-isolation", "symfony-testing",
+    "php-core", "reliability",
+)
 # Mirrors FRAMEWORK_FAMILIES.php in kanon/kanon-pr-audit/scripts/findings.mjs, minus 'core' (a view row). The php-kanon
 # families domain-correctness and php-security are left out: no entry of theirs is active, and Laravel and Symfony skip them too.
 PHP_FAMILIES = ("php-core", "reliability")

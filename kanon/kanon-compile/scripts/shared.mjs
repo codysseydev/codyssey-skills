@@ -25,7 +25,11 @@ export const STACKS = {
     scopes: ['laravel', 'filament', 'php-core', 'language-agnostic'],
   },
   symfony: {
-    families: ['symfony', 'php-core', 'reliability'],
+    families: [
+      'symfony-di', 'symfony-messenger', 'symfony-controllers', 'symfony-http-api', 'symfony-authorization', 'symfony-domain',
+      'symfony-persistence', 'symfony-integrations', 'symfony-console', 'symfony-performance', 'symfony-isolation', 'symfony-testing',
+      'php-core', 'reliability',
+    ],
     scopes: ['symfony', 'php-core', 'language-agnostic'],
   },
   php: {

@@ -34,7 +34,7 @@ node <skill>/scripts/explain.mjs \
 ## What the output holds
 
 - One record per distinct rule ID in `findings[]`, for both `kind: "finding"` and `kind: "suggestion"` entries. `dropped` entries are ignored.
-- The catalog is searched by rule ID only, across every `*.json` file in the folder except `schema.json` and `families.json`. The record's `family` is the finding's family, so a language-agnostic rule shows `core`. The record's `keyword` is the catalog entry's keyword.
+- The catalog is searched by rule ID only, across the file of every family that has a row in the folder's `families.json`. Another file in the folder, such as one left over from an older install, is not read. The record's `family` is the finding's family, so a language-agnostic rule shows `core`. The record's `keyword` is the catalog entry's keyword.
 - `items` and `table` are copied from the catalog entry (`null` when absent). They hold the rest of a rule whose text ends in a colon, such as `An orchestrator **MUST NOT**:`, or a markdown table.
 - `why`, `examples` and `sources` are copied from the catalog entry. A catalog entry without one of them gives `why: null`, `examples: null` or `sources: []`. `examples` keeps only the keys the catalog has, so it can hold `bad` only or `good` only.
 - Each location holds `file`, `line`, `kind` and the finding's own `why`. The kind is written next to every location, so a suggestion is never shown as a violation.
@@ -57,7 +57,7 @@ When the server is not connected, skip this step. The links stand alone and the 
 ## Exit codes
 
 - 0: both files are written.
-- 2: bad input. Nothing was written, and an old output at the two output paths is removed. The message names the problem: a bad or missing argument, an output path equal to an input or to the other output, a findings file that is unreadable or fails the schema, a catalog folder that cannot be read, a rule ID found in two catalog files, or a rule ID that is not in the catalog. For the last one the catalog copy may be stale: refresh it and run again. Never hand-edit a findings file.
+- 2: bad input. Nothing was written, and an old output at the two output paths is removed. The message names the problem: a bad or missing argument, an output path equal to an input or to the other output, a findings file that is unreadable or fails the schema, a catalog folder or its `families.json` that cannot be read, a rule ID found in two catalog files, or a rule ID that is not in the catalog. For the last one the catalog copy may be stale: refresh it and run again. Never hand-edit a findings file.
 - 1: an unexpected error, or the script's own `explanations.json` failed its schema (the file is removed). Stop and report the message.
 
 ## Notes
