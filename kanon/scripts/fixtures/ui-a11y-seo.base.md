@@ -559,7 +559,8 @@ rule, or the sheet's check idea for a rule, where one exists.
   at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest
   `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and
   `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: {
-  index: false }` (UI-059) and a page with a dynamic segment (UI-062) need no card. **SHOULD.**
+  index: false }` (UI-059), a page with a dynamic segment (UI-062) and a page that only
+  redirects (UI-056) need no card. **SHOULD.**
   - Why: a page without its own card shares the fallback image, and a card missing from
     `public/` breaks the preview.
   - From: U21

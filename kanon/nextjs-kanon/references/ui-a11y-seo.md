@@ -254,7 +254,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `UI-063` **Declare `1200x630` only on cards known to be that size:** the generated card, the static fallback card, the teaser card and the static page cards. Do not declare it on an image from the API. **SHOULD**.
   - Why: a wrong declared size makes a link preview crop or stretch the image.
   - From: U20
-- `UI-064` **Every static page card is wired and present.** Each static page has a 1200x630 card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: { index: false }` (UI-059) and a page with a dynamic segment (UI-062) need no card. **SHOULD**.
+- `UI-064` **Every static page card is wired and present.** Each static page has a 1200x630 card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: { index: false }` (UI-059), a page with a dynamic segment (UI-062) and a page that only redirects (UI-056) need no card. **SHOULD**.
   - Why: a page without its own card shares the fallback image, and a card missing from `public/` breaks the preview.
   - From: U21
 - `UI-065` **A static card carries the page's own `h1` word for word** (the page title for pages without a server-rendered `h1`). Change the `h1` and regenerate the card in the same commit. Never edit a card image by hand. **SHOULD**.
