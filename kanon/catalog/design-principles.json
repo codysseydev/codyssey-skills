@@ -77,7 +77,7 @@
             "Pure means no `Date.now()`, no `window` and no module state: everything arrives as an argument (DESIGN-010). A pure function is tested without rendering, with `// @vitest-environment node` (TYPES-019).",
             "Example: `isOverdue(invoice, now)` in `src/features/<name>/utils/invoiceStatus.ts`, used by the invoice row component and covered by `src/features/<name>/tests/utils/invoiceStatus.test.ts`.",
             "A condition with a negation inside a negation (`!isArchived && !(isDraft && !isOwner)`) becomes a named pure function or named constants, so a reader sees what it means without solving the logic.",
-            "A finding that a rule is repeated names the second copy by file and line. A named condition that exists once is not a finding."
+            "A finding that a rule is repeated names the second copy by file and line. A condition that exists once is not a repeated rule."
           ],
           "why": "when every caller reads a field and branches on it, each place has its own copy of the rule, and the copies drift after enough unrelated changes. One function next to the data keeps one version, and a test covers it without a component.",
           "sources": [
@@ -89,7 +89,7 @@
           "from": "P3 (core part)",
           "examples": {
             "bad": "import type { Invoice } from '../types/invoice.types';\n\n// src/features/invoices/components/InvoiceRow.tsx\nexport function InvoiceRow({ invoice, now }: { invoice: Invoice; now: Date }) {\n  const isLate = invoice.paidAt === null && new Date(invoice.dueAt) < now;\n  return <li>{isLate ? <strong>Overdue</strong> : invoice.number}</li>;\n}\n\n// src/features/invoices/components/InvoiceBanner.tsx\nexport function InvoiceBanner({ invoice, now }: { invoice: Invoice; now: Date }) {\n  // The second copy already disagrees with the first on the day the invoice is due.\n  const isLate = invoice.paidAt === null && new Date(invoice.dueAt) <= now;\n  return isLate ? <p>This invoice is overdue.</p> : null;\n}\n",
-            "good": "// src/features/invoices/utils/invoiceStatus.ts\nimport type { Invoice } from '../types/invoice.types';\n\nexport function isOverdue(invoice: Invoice, now: Date): boolean {\n  return invoice.paidAt === null && new Date(invoice.dueAt) < now;\n}\n\n// src/features/invoices/components/InvoiceRow.tsx\nexport function InvoiceRow({ invoice, now }: { invoice: Invoice; now: Date }) {\n  // One place reads this condition, so a name is enough.\n  const hasDiscount = invoice.discountCents > 0;\n  return (\n    <li>\n      {invoice.number}\n      {hasDiscount && <span>Discount</span>}\n      {isOverdue(invoice, now) && <strong>Overdue</strong>}\n    </li>\n  );\n}\n"
+            "good": "// src/features/invoices/utils/invoiceStatus.ts\nimport type { Invoice } from '../types/invoice.types';\n\nexport function isOverdue(invoice: Invoice, now: Date): boolean {\n  return invoice.paidAt === null && new Date(invoice.dueAt) < now;\n}\n\n// src/features/invoices/components/InvoiceRow.tsx\nexport function InvoiceRow({ invoice, now }: { invoice: Invoice; now: Date }) {\n  return (\n    <li>\n      {invoice.number}\n      {isOverdue(invoice, now) && <strong>Overdue</strong>}\n    </li>\n  );\n}\n\n// src/features/invoices/components/InvoiceBanner.tsx\nexport function InvoiceBanner({ invoice, now }: { invoice: Invoice; now: Date }) {\n  return isOverdue(invoice, now) ? <p>This invoice is overdue.</p> : null;\n}\n"
           },
           "status": "active"
         },

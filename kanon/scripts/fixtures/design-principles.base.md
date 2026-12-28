@@ -53,7 +53,7 @@ The course is PHP, so each rule says what its term means in TypeScript.
   - Pure means no `Date.now()`, no `window` and no module state: everything arrives as an argument (DESIGN-010). A pure function is tested without rendering, with `// @vitest-environment node` (TYPES-019).
   - Example: `isOverdue(invoice, now)` in `src/features/<name>/utils/invoiceStatus.ts`, used by the invoice row component and covered by `src/features/<name>/tests/utils/invoiceStatus.test.ts`.
   - A condition with a negation inside a negation (`!isArchived && !(isDraft && !isOwner)`) becomes a named pure function or named constants, so a reader sees what it means without solving the logic.
-  - A finding that a rule is repeated names the second copy by file and line. A named condition that exists once is not a finding.
+  - A finding that a rule is repeated names the second copy by file and line. A condition that exists once is not a repeated rule.
   - Why: when every caller reads a field and branches on it, each place has its own copy of the rule, and the copies drift after enough unrelated changes. One function next to the data keeps one version, and a test covers it without a component.
   - Source: Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask
   - Source: Tell, Don't Ask https://codyssey.dev/quick-tips/tell-dont-ask
