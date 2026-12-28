@@ -350,7 +350,7 @@ function compileFallbacks(routes, framework, noDetect, families, appFolder = nul
 // `{ "one_auditor_up_to_files": 5, "auditors": [["family", ...], ...] }`. A framework without an entry has one auditor per
 // family, and its plan and report say nothing about auditors. Returns null for such a framework.
 function auditorGroups(routes, framework) {
-  const entry = routes.groups?.[framework];
+  const entry = routes?.groups?.[framework];
   if (entry === undefined) return null;
   const { one_auditor_up_to_files: limit, auditors, ...rest } = entry ?? {};
   const isGroup = (group) => Array.isArray(group) && group.length > 0 && group.every((family) => typeof family === 'string');

@@ -157,7 +157,7 @@ Exit codes:
 - 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line mixed with a finding of the same family is also exit 2. Never hand-edit findings.
 - 1: stop and report the message (a schema failure or an unexpected error).
 
-Auditors are spawned once per run. Re-prompting a single auditor whose output the script refused is allowed; spawning the others again is not.
+Auditors are spawned once per run. Re-prompting a single auditor is allowed when the script refused its output or named a family it did not answer for; spawning the others again is not.
 
 If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch>/report.md` (requires the GitHub CLI, authenticated).
 

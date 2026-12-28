@@ -1575,6 +1575,14 @@ test('auditor groups: a malformed groups entry exits 2 and names the framework',
   }
 });
 
+test('auditor groups: a routes file that holds null is bad input, exit 2', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('app();') }, '2025-01-01T12:00:00Z');
+  const result = cli(['plan', '--repo', dir, '--framework', 'laravel', '--detect', detectFile, '--routes', writeJson('routes.json', null), '--out', path.join(fresh('out'), 'c.json')]);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /has no "laravel" table/);
+});
+
 test('auditor groups: only Symfony has groups, and the plan and the report of another framework say nothing about auditors', () => {
   assert.deepEqual(Object.keys(GROUPS), ['symfony']);
   for (const framework of ['laravel', 'php']) {
