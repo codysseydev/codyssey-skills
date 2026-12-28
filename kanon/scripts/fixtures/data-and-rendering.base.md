@@ -357,14 +357,16 @@ implementation.
   - Source: Value Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects
   - From: NX-05
 
-- **DATA-037. Submit flow.** `onSubmit` calls a service function, never `apiClient` directly.
-  On failure it maps the error with `parseApiFormError`, shows it with `showToast(...,
-  'error')` and puts the message and the field errors into the form library's status and error
-  state; success shows a toast and resets or navigates. A submit that ends in a hard
-  navigation, such as a sign-in (DATA-058), shows no success toast, because the page load
-  empties the toast queue in memory. A request that two forms send (a sign-up box in the header
-  and one in the footer) is one service function both forms call. Service location follows
-  DATA-039. **SHOULD.**
+- **DATA-037. Submit flow.** `onSubmit` calls a service function, directly or through the
+  form's mutation hook, never `apiClient`. On failure it maps the error with
+  `parseApiFormError`, shows it with `showToast(..., 'error')` and puts the message and the
+  field errors into the form library's status and error state; success shows a toast and resets
+  or navigates. With `useFeatureMutation` the wrapper shows the toast (DATA-032), and the form
+  still sets its errors and resets or navigates. A submit that ends in a hard navigation, such
+  as a sign-in (DATA-058), shows no success toast, because the page load empties the toast
+  queue in memory. A request that two forms send (a sign-up box in the header and one in the
+  footer) is one service function both forms call. Service location follows DATA-039.
+  **SHOULD.**
   - Why: the service owns the request and the form owns what the user sees, so one failure reads the same way on every form.
   - From: D45
 
