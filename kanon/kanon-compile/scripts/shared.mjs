@@ -204,9 +204,29 @@ function lint(code) {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-lint-'));
   try {
     writeFileSync(path.join(dir, 'Example.php'), code);
-    const run = spawnSync('php', ['-l', path.join(dir, 'Example.php')], { encoding: 'utf8' });
+    const run = spawnSync('php', ['-l', path.join(dir, 'Example.php')], { encoding: 'utf8', timeout: TOOL_TIMEOUT_MS });
     return run.error !== undefined || run.status === 0;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Lints many file texts with one start of `php -l`, which costs far more than reading a file. Returns the texts php
+// accepted. A text it did not accept is left out and gets a run of its own in `phpParses`, so only that single run can
+// say that a text is broken.
+export function lintAll(codes) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-lint-'));
+  try {
+    const files = new Map([...new Set(codes)].map((code, i) => [path.join(dir, `Example${i}.php`), code]));
+    for (const [file, code] of files) writeFileSync(file, code);
+    const run = spawnSync('php', ['-l', ...files.keys()], { encoding: 'utf8', timeout: TOOL_TIMEOUT_MS });
+    const accepted = (run.stdout ?? '').split('\n').map((line) => /^No syntax errors detected in (.+)$/.exec(line)?.[1]);
+    return accepted.filter((file) => files.has(file)).map((file) => files.get(file));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export function rememberLinted(codes) {
+  for (const code of codes) lintCache.set(code, true);
 }

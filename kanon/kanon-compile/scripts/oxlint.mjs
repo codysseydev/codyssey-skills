@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { becauseText, checkToolEntries, inStack, isPlainObject, isStringList } from './shared.mjs';
+import { TOOL_TIMEOUT_MS, becauseText, checkToolEntries, inStack, isPlainObject, isStringList } from './shared.mjs';
 
 // Oxlint 1.94 is the release the Next.js catalog entries name in their `coverage` lines ("a rule Oxlint 1.94 lists
 // under that name").
@@ -210,7 +210,6 @@ export function oxlintExtras(oxlintSpec, ids) {
 export function installOxlint(extras = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-oxlint-'));
   const run = spawnSync('npm', ['install', '--prefix', dir, `oxlint@${OXLINT_VERSION}`, ...extras, '--no-audit', '--no-fund', '--ignore-scripts'], { encoding: 'utf8' });
-  const bin = path.join(dir, 'node_modules', '.bin', 'oxlint');
   const dispose = () => rmSync(dir, { recursive: true, force: true });
   if (run.error || run.status !== 0) {
     const why = run.error?.code === 'ENOENT'
@@ -219,14 +218,20 @@ export function installOxlint(extras = []) {
     dispose();
     return { error: `${['oxlint', ...extras].join(', ')} could not be installed with "npm install --prefix" (prove needs Node, npm and the network): ${why}`, dispose: () => {} };
   }
-  return { run: (job) => runOxlint(bin, job), dir, dispose };
+  return { ...openOxlint(dir), dispose };
+}
+
+// The oxlint an installOxlint call put into `dir`.
+export function openOxlint(dir) {
+  const bin = path.join(dir, 'node_modules', '.bin', 'oxlint');
+  return { run: (job) => runOxlint(bin, job), dir };
 }
 
 // job: `{ config, files, cwd }`, files relative to cwd. Returns what spawnSync does, as strings. The folder of `bin`
 // is first on PATH, where Oxlint looks for tsgolint (`node` must be on PATH too).
 export function runOxlint(bin, { config, files, cwd }) {
   const env = { ...process.env, PATH: `${path.dirname(bin)}${path.delimiter}${process.env.PATH ?? ''}` };
-  const run = spawnSync(bin, ['-c', config, '--format', 'json', ...files], { encoding: 'utf8', cwd, env });
+  const run = spawnSync(bin, ['-c', config, '--format', 'json', ...files], { encoding: 'utf8', cwd, env, timeout: TOOL_TIMEOUT_MS });
   return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? String(run.error) : ''}`, status: run.status };
 }
 

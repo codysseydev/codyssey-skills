@@ -15,16 +15,17 @@
 // pinned oxlint, and the extra packages the entries being proved need, into a scratch folder with `npm install --prefix`.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import {
-  NOT_GENERATED, PER_TOKENS, STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, readJson, stacksOf, substitute,
-  timedOutText, tokensIn, toolOutput,
+  NOT_GENERATED, PER_TOKENS, STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, lintAll, readJson, stacksOf,
+  substitute, timedOutText, tokensIn, toolOutput,
 } from './shared.mjs';
 
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
-import { checkOxlintSpec, compileOxlint, installOxlint, OXLINT_VERSION, oxlintExtras, proveOxlintEntry } from './oxlint.mjs';
+import { checkOxlintSpec, compileOxlint, installOxlint, openOxlint, OXLINT_VERSION, oxlintExtras, proveOxlintEntry } from './oxlint.mjs';
 import { checkStanSpec, compileStan, phpstanBin, proveStanEntry, runPhpstan } from './phpstan.mjs';
 
 export { OXLINT_VERSION, STACKS, becauseText, buildExample };
@@ -537,6 +538,7 @@ function lazyOxlint() {
   let state;
   return {
     get: (extras) => (state ??= installOxlint(extras)),
+    dir: () => state?.dir,
     dispose: () => state?.dispose?.(),
   };
 }
@@ -595,29 +597,125 @@ function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
 export function prove(root, options, run = runPhparkitect, runners = {}) {
   const oxlint = lazyOxlint();
   try {
-    return proveWith(root, options, run, runners, oxlint);
+    const job = prepareProof(root, options, run, runners, oxlint);
+    if (job.stop) return job.stop;
+    const results = new Map(job.tasks.map((task) => [task.key, proveTask(job, task)]));
+    return concludeProof(root, options, job, results);
   } finally {
     oxlint.dispose();
   }
 }
 
-function proveWith(root, { write, only }, run, runners, oxlint) {
+// How many checks are proved at the same time. A check starts its tools one after another and mostly waits for them.
+const PROOF_WORKERS = Math.max(1, Math.min(8, availableParallelism()));
+
+// How long one check may take in a worker. Every tool run has its own shorter limit, which reports what went wrong; this
+// one is for a worker that never answers.
+const ANSWER_WITHIN_MS = 6 * TOOL_TIMEOUT_MS;
+
+// The same proof as `prove` with the real tools, with the checks shared out over worker threads. Each check runs the
+// same tools on the same files as in `prove`; only the order in time differs, and the lines come out in catalog order.
+export async function proveInParallel(root, options, {
+  workers = PROOF_WORKERS, workerFile = new URL('./prove-worker.mjs', import.meta.url), answerWithin = ANSWER_WITHIN_MS,
+} = {}) {
+  const oxlint = lazyOxlint();
+  try {
+    const job = prepareProof(root, options, runPhparkitect, {}, oxlint);
+    if (job.stop) return job.stop;
+    const results = await shareOut(root, job, oxlint.dir(), { count: Math.min(workers, job.tasks.length), workerFile, answerWithin });
+    return concludeProof(root, options, job, results);
+  } finally {
+    oxlint.dispose();
+  }
+}
+
+// Hands the tasks to `count` workers, one at a time each. Rejects when a worker fails or does not answer in time, so a
+// check without a result cannot be read as anything else.
+async function shareOut(root, job, oxlintDir, { count, workerFile, answerWithin }) {
+  const results = new Map();
+  if (count === 0) return results;
+  // PHPStan checks take longest, so they go first and no worker is left alone with one at the end.
+  const queue = [...job.tasks].sort((a, b) => (b.plan.tool === 'PHPStan') - (a.plan.tool === 'PHPStan'));
+  const lint = lintAll(job.catalog.all
+    .filter((o) => typeof o.entry.examples?.good === 'string')
+    .map((o) => buildExample(o.entry.examples.good, importsOf(job.specs, o.id))));
+  const workers = Array.from({ length: count }, () => new Worker(workerFile, { workerData: { root, oxlintDir, lint } }));
+  // After a failure no new check starts, and the running ones finish, so each removes its own scratch folder.
+  const ends = await Promise.allSettled(workers.map((worker) => new Promise((resolve, reject) => {
+    let timer;
+    const fail = (error) => {
+      clearTimeout(timer);
+      queue.length = 0;
+      reject(error);
+    };
+    const next = () => {
+      const task = queue.shift();
+      if (task === undefined) return resolve();
+      timer = setTimeout(() => fail(new Error(`${task.key}: the proof worker gave no answer in ${answerWithin / 1000} s`)), answerWithin);
+      worker.postMessage({ key: task.key, tool: task.plan.tool, id: task.item.id });
+    };
+    worker.on('message', ({ key, result }) => {
+      clearTimeout(timer);
+      results.set(key, result);
+      next();
+    });
+    worker.on('error', fail);
+    worker.on('exit', (code) => fail(new Error(`a proof worker ended early (exit ${code})`)));
+    next();
+  })));
+  await Promise.all(workers.map((worker) => worker.terminate()));
+  const failed = ends.find((end) => end.status === 'rejected');
+  if (failed) throw failed.reason;
+  return results;
+}
+
+// What a worker proves with: the catalog and specs of `root` and the oxlint the main thread installed.
+export function proofWorker(root, oxlintDir) {
+  const job = loadProof(root, {}, runPhparkitect, {}, { get: () => openOxlint(oxlintDir) });
+  return ({ tool, id }) => {
+    const plan = job.plans.find((p) => p.tool === tool);
+    return proveTask(job, { plan, item: job.catalog.byTool[tool].get(id) });
+  };
+}
+
+function loadProof(root, { only }, run, runners, oxlint) {
   const catalog = loadCatalog(root);
   const specs = loadSpecs(root);
-  const problems = checkAll(specs, catalog);
-  if (problems.length > 0) return { lines: problems, code: 1 };
-  if (only && write) return { lines: ['--only cannot be combined with --write'], code: 2 };
   const plans = toolPlans(specs, run, runners, { oxlint, catalog, only }).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
-  const missing = plans.filter((plan) => plan.binMissing()).map((plan) => (plan.tool === 'Oxlint' ? plan.installError() : MISSING_BIN[plan.tool]()));
-  if (missing.length > 0) return { lines: missing, code: 1 };
+  return { catalog, specs, plans };
+}
+
+const itemsOf = (plan, catalog, only) => [...catalog.byTool[plan.tool].values()].filter((item) => !only || only.has(item.id));
+const taskKey = (plan, item) => `${plan.tool} ${item.id}`;
+
+// The checks to prove as `tasks`, or `stop` with the answer when there is nothing to run.
+function prepareProof(root, options, run, runners, oxlint) {
+  const { write, only } = options;
+  const job = loadProof(root, options, run, runners, oxlint);
+  const problems = checkAll(job.specs, job.catalog);
+  if (problems.length > 0) return { stop: { lines: problems, code: 1 } };
+  if (only && write) return { stop: { lines: ['--only cannot be combined with --write'], code: 2 } };
+  const missing = job.plans.filter((plan) => plan.binMissing()).map((plan) => (plan.tool === 'Oxlint' ? plan.installError() : MISSING_BIN[plan.tool]()));
+  if (missing.length > 0) return { stop: { lines: missing, code: 1 } };
+  const tasks = job.plans.flatMap((plan) => itemsOf(plan, job.catalog, only)
+    .filter((item) => plan.provable(plan.spec.entries[item.id]))
+    .map((item) => ({ key: taskKey(plan, item), plan, item })));
+  return { ...job, tasks };
+}
+
+function proveTask({ catalog, specs }, { plan, item }) {
+  const others = (plan.others ?? ((i) => othersOf(i, catalog, specs)))(item);
+  return plan.prove(item, plan.spec.entries[item.id], others);
+}
+
+function concludeProof(root, { write, only }, { catalog, plans, tasks }, results) {
+  const unproved = tasks.filter(({ key }) => results.get(key) === undefined).map(({ key }) => key);
+  if (unproved.length > 0) throw new Error(`no proof result for ${unproved.join(', ')}`);
   const rows = plans.map((plan) => ({
     plan,
-    rows: [...catalog.byTool[plan.tool].values()].filter((item) => !only || only.has(item.id)).map((item) => {
-      const entrySpec = plan.spec.entries[item.id];
-      const others = plan.provable(entrySpec) ? (plan.others ?? ((i) => othersOf(i, catalog, specs)))(item) : [];
-      const result = plan.provable(entrySpec) ? plan.prove(item, entrySpec, others) : undefined;
-      return { id: item.id, status: item.check.status, spec: entrySpec, result };
-    }),
+    rows: itemsOf(plan, catalog, only).map((item) => ({
+      id: item.id, status: item.check.status, spec: plan.spec.entries[item.id], result: results.get(taskKey(plan, item)),
+    })),
   }));
   const crashed = rows.flatMap(({ plan, rows: list }) => list.filter((r) => r.result?.crashed).map((r) => ({ ...r, tool: plan.tool })));
   if (crashed.length > 0) {
@@ -833,19 +931,19 @@ function parseArgs(argv) {
   return { command, options };
 }
 
-function main(argv) {
+async function main(argv) {
   const { command, options } = parseArgs(argv);
   if (!command) {
     console.error(USAGE);
     return 2;
   }
   try {
-    const result = {
+    const result = await {
       check: () => {
         const problems = checkAll(loadSpecs(options.root), loadCatalog(options.root));
         return { lines: problems.length > 0 ? problems : [`${Object.values(SPEC_FILES).join(', ')} ok`], code: problems.length > 0 ? 1 : 0 };
       },
-      prove: () => prove(options.root, options),
+      prove: () => proveInParallel(options.root, options),
       phparkitect: () => phparkitectCommand(options.root, options),
       phpstan: () => phpstanCommand(options.root, options),
       deptrac: () => deptracCommand(options.root, options),
@@ -864,5 +962,5 @@ if (import.meta.main === undefined) {
   console.error('compile.mjs needs a Node where import.meta.main exists (Node >= 22.18 or >= 24.2).');
   process.exitCode = 2;
 } else if (import.meta.main) {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 }

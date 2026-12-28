@@ -101,7 +101,7 @@ class ForbiddingRecordWritesNothing(Placement):
         git(self.repo, "config", "uploadpack.allowFilter", "false")
         info = {**self.info, "read_at": git(clone, "rev-parse", "HEAD")}
         before = snapshot(clone)
-        work = fs.make_work(info, os.path.join(self.tmp(), "work"), ALLOWING, clone)
+        work = fs.make_work(info, os.path.join(self.tmp(), "work"), ALLOWING, clone, fresh=True)
         self.assertEqual(json.loads(read(work, "inventory.json"))["siblings"]["Handler"],
                          ["app/Orders/BHandler.php", "app/Orders/AHandler.php", "app/Orders/CreateOrderHandler.php"])
         code, out = run_json("check-overlay.py", "--work", work, "--repo", clone, "--kanon-root", REPO_ROOT)
