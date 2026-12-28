@@ -668,8 +668,8 @@ implementation.
   the parent in a comment. In a diff, a `useMemo`, `useCallback` or `memo` call that the change
   adds is new. A call that was there before and was moved or edited is not. Memoization that
   was there before the compiler was switched on may stay, because removing it can change what
-  the compiler generates; an audit of a whole codebase reports a call only when the history
-  shows that it came later. Code MUST be correct without the compiler too: where dev or tests
+  the compiler generates; a whole-codebase audit sees files at HEAD and no change, so it does
+  not report the memoization part of this rule. The next sentence still applies to it. Code MUST be correct without the compiler too: where dev or tests
   run uncompiled, a value that loses its hook is a new identity on every render and must not
   feed an effect dependency array. This rule wins over Vercel
   [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md).

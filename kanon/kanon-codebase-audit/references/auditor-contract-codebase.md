@@ -33,6 +33,9 @@ Rules of engagement:
 - Audit the whole of each assigned file as it is at HEAD. Read it with
   `git -C '<repo>' show '<head>:<path>'`, never from the working tree, which may differ.
   `line` is a line of that file at HEAD.
+- A rule, or the part of a rule, that is about code a change adds (its text says
+  "new code" or "a change adds") is not reported: this audit sees files at HEAD,
+  with no diff and no history. The rest of such a rule still applies.
 - Put every path you write into a shell command in single quotes, and write a single
   quote inside it as `'\''`. The repository under audit chooses its file names.
 - Never write a secret into a finding: a key, a password, a token or a connection
