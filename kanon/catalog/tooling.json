@@ -113,13 +113,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Scripts are TypeScript.",
-          "rule": "Files under `scripts/` are `.ts`, so the Oxlint and `tsc` setup covers them. They run with Node's built-in type stripping (`node scripts/x.ts`), with no `tsx` dependency, so they use no enums and no namespaces. `tsconfig.json` covers `scripts/**/*.ts`, so type-aware lint reads them, and so does `tsconfig.scripts.json`, which the typecheck script runs with `erasableSyntaxOnly` and `verbatimModuleSyntax`: a script that needs more than type erasure fails the type check. `verbatimModuleSyntax` is on for `scripts/` only, and `tsconfig.json` keeps it off (TYPES-016). Relative imports carry the `.ts` extension. **SHOULD**.",
+          "rule": "Every file under `scripts/` that runs is `.ts`, so the Oxlint and `tsc` setup covers it. A `.json` data file that a script reads, such as `scripts/size-budget.baseline.json` (CF-008), is allowed. Scripts run with Node's built-in type stripping (`node scripts/x.ts`), with no `tsx` dependency, so they use no enums and no namespaces. `tsconfig.json` covers `scripts/**/*.ts`, so type-aware lint reads them, and so does `tsconfig.scripts.json`, which the typecheck script runs with `erasableSyntaxOnly` and `verbatimModuleSyntax`: a script that needs more than type erasure fails the type check. `verbatimModuleSyntax` is on for `scripts/` only, and `tsconfig.json` keeps it off (TYPES-016). Relative imports carry the `.ts` extension. **SHOULD**.",
           "why": "Node's type stripping only erases types, so an enum in a script passes in the editor and fails when Node runs it; `erasableSyntaxOnly` makes that a type error first.",
           "from": "C7 (core part)",
           "checks": [
             {
               "tool": "repo guard test",
-              "coverage": "the scripts-are-TypeScript guard (see \"Checks the template may ship\" in `index.md`): every file under `scripts/` is a `.ts` file.",
+              "coverage": "the scripts-are-TypeScript guard (see \"Checks the template may ship\" in `index.md`): every file under `scripts/` is a `.ts` file or a `.json` data file.",
               "status": "draft"
             }
           ],

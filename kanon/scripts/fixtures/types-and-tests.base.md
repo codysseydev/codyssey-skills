@@ -42,7 +42,7 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: one form for every object shape ends the choice in review, and two `interface` declarations with one name merge silently where two `type` declarations fail to compile.
   - Check: Oxlint `typescript/consistent-type-definitions` set to `'type'`, a rule Oxlint 1.94 lists under that name.
   - From: T5
-- **TYPES-006. Use an enum when the value set is meaningful and reused** (event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD.**
+- **TYPES-006. Use an enum when the value set is meaningful and reused** (event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. The kind of a toast is one exported string union and stays one, although many files use it: callers write `showToast(..., 'error')` (DATA-037), and a plain string does not compile against a string enum. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD.**
   - Why: a set declared twice drifts when one copy gains a member, and the code that switches on the other copy never sees it.
   - From: T6 (core part)
 - **TYPES-007. Co-locate types with the feature** in its `types/` folder (STRUCT-024, STRUCT-025). **SHOULD.**

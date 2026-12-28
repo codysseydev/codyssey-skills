@@ -130,7 +130,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `DATA-024` **A hook that wraps a query is named `use<Thing>Query`** (`useThingsQuery` for a list) and lives in `hooks/`. The combined hook (DATA-022) is `use<Thing>`. **SHOULD**.
   - Why: the name tells a reader whether a hook returns one query or the joined feature state.
   - From: D22
-- `DATA-025` **Render "no data yet" from `isPending`, failure from `isError`, and check `isError` first.** Use `isLoading` only when the code needs "pending and fetching" (a spinner for an enabled query). When an endpoint answers "none" with a 404 (an optional record the member has not created yet), the service turns it into `null`, so the query never errors for an expected state. A list endpoint that answers 200 with an empty array needs no `null`. **SHOULD**.
+- `DATA-025` **Render "no data yet" from `isPending`, failure from `isError`, and check `isError` first.** Use `isLoading` only when the code needs "pending and fetching" (a spinner for an enabled query). When an endpoint answers "none" with a 404 (an optional record the member has not created yet), the service turns it into `null`, so the query never errors for an expected state. An unknown id is not such a state: its 404 stays an error with a name (DESIGN-012). A list endpoint that answers 200 with an empty array needs no `null`. **SHOULD**.
   - Why: an errored query with no data flips back to pending on the next fetch, so a UI that tests `isPending` first shows its loading state again after a failure and can refetch in a loop.
   - Source: Migrating to TanStack Query v5 https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5
   - From: D23
@@ -181,7 +181,7 @@ Every form uses React Hook Form with a Standard Schema validator. Zod is the nam
   - Source: Input Validation vs Domain Validation: Where Each Belongs https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/input-validation-vs-domain-validation
   - Source: Value Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects
   - From: NX-05
-- `DATA-037` **Submit flow.** `onSubmit` calls a function from the feature's `services/`, never `apiClient` directly. On failure it maps the error with `parseApiFormError`, shows it with `showToast(..., 'error')` and puts the message and the field errors into the form library's status and error state; success shows a toast and resets or navigates. A request that two forms send (a sign-up box in the header and one in the footer) is one service function both forms call. Service location follows DATA-039. **SHOULD**.
+- `DATA-037` **Submit flow.** `onSubmit` calls a service function, never `apiClient` directly. On failure it maps the error with `parseApiFormError`, shows it with `showToast(..., 'error')` and puts the message and the field errors into the form library's status and error state; success shows a toast and resets or navigates. A submit that ends in a hard navigation, such as a sign-in (DATA-058), shows no success toast, because the page load empties the toast queue in memory. A request that two forms send (a sign-up box in the header and one in the footer) is one service function both forms call. Service location follows DATA-039. **SHOULD**.
   - Why: the service owns the request and the form owns what the user sees, so one failure reads the same way on every form.
   - From: D45
 - `DATA-038` **The form library owns field values, errors and submitting state.** A store holds only UI that outlives the form (a show-password toggle, for example), never a copy of the values. **SHOULD**.
@@ -210,7 +210,7 @@ Every form uses React Hook Form with a Standard Schema validator. Zod is the nam
 
 ## API calls and configuration
 
-- `DATA-039` **Browser API calls use the configured `apiClient` from `src/lib/apiClient.ts`**, never a raw HTTP client instance or `fetch`. Calls live in `services/`; hooks call services; components never import `apiClient`. **SHOULD**. A service is an exported object of functions (`export const thingService = { fetchThing }`), not a class and not a `new XService()` singleton. **SHOULD**.
+- `DATA-039` **Browser API calls use the configured `apiClient` from `src/lib/apiClient.ts`**, never a raw HTTP client instance or `fetch`. Calls live in the feature's `services/`, or in `src/lib/` when several features use the service (STRUCT-020); hooks call services; components never import `apiClient`. **SHOULD**. A service is an exported object of functions (`export const thingService = { fetchThing }`), not a class and not a `new XService()` singleton. **SHOULD**.
   - Why: the configured client carries the base URL, the credentials and the error handling, and the service layer is the one place a test stubs the API.
   - Check: guard-test row DATA-039: `apiClient` is imported only from `*.service.ts` and `*.service.tsx` files.
   - From: D27 (core part)
@@ -221,9 +221,9 @@ Every form uses React Hook Form with a Standard Schema validator. Zod is the nam
 - `DATA-041` **Response types come from the service call** (`apiClient.get<T>`); see TYPES-003. Where the UI needs a different shape, map it once at the boundary (DESIGN-006). **SHOULD**.
   - Why: the type is declared where the response arrives, so every caller reads the same shape and no component reshapes it again.
   - From: D29
-- `DATA-042` **Environment variables are read in one module.** `src/lib/env.ts` exports typed, named values (`API_BASE_URL`, `SITE_URL`) and fails fast when a required one is missing. No `process.env.*` elsewhere in `src/` or `app/`, except `NODE_ENV` and the variables Next.js reads itself. Read each `NEXT_PUBLIC_*` variable with its literal name (`process.env.NEXT_PUBLIC_API_BASE_URL`); Next inlines only literal reads, so no dynamic lookup. `NEXT_PUBLIC_*` and `NODE_ENV` are inlined at build time. `APP_ENVIRONMENT` lives in the module. `next.config` reads the variables the build needs before the app runs and stays outside the module. **MUST**.
+- `DATA-042` **Environment variables are read in one module.** `src/lib/env.ts` exports typed, named values (`API_BASE_URL`, `SITE_URL`) and fails fast when a required one is missing. No `process.env.*` elsewhere in `src/` or `app/`, except `NODE_ENV` and the variables Next.js reads itself. Files in a `tests/` folder and `*.test.ts` and `*.test.tsx` files are exempt: a test may set a variable, and TYPES-030 says that it restores it. Read each `NEXT_PUBLIC_*` variable with its literal name (`process.env.NEXT_PUBLIC_API_BASE_URL`); Next inlines only literal reads, so no dynamic lookup. `NEXT_PUBLIC_*` and `NODE_ENV` are inlined at build time. `APP_ENVIRONMENT` lives in the module. `next.config` reads the variables the build needs before the app runs and stays outside the module. **MUST**.
   - Why: a missing variable fails at startup with its name, instead of later as an undefined URL deep in a request.
-  - Check: guard-test row DATA-042: environment variables are read only through `src/lib/env.ts`.
+  - Check: guard-test row DATA-042: environment variables are read only through `src/lib/env.ts`. Files in a `tests/` folder and `*.test.ts` and `*.test.tsx` files are exempt.
   - From: D30 (core part)
 - `DATA-043` **A `NEXT_PUBLIC_` variable holds only a value meant to be public, and every variable the code reads is in `.env.example`.** Never a secret, token or private key. One name per value: the API address is `NEXT_PUBLIC_API_BASE_URL` everywhere. **SHOULD**.
   - Why: Next inlines every `NEXT_PUBLIC_` variable into the browser bundle, so anyone who loads the page can read it.

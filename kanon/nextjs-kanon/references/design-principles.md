@@ -94,6 +94,7 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - From: P7
 - `DESIGN-012` **Fail loudly, with a named error** An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed, with the one exception of PHP-056: a `catch` around one operation whose comment says why the failure is safe to ignore. "Ignore errors", "should not happen" and "not important" are not reasons. **SHOULD**.
   - An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`.
+  - A 404 for an id that does not exist is such a failure. A 404 that means "none yet", for an optional record the member has not created, is an expected state: the service returns `null` for it (DATA-025).
   - Why: a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a service throws `NotFoundError` from `src/lib/apiErrors.ts` for a 404, and the page calls `notFound()` for that case and rethrows every other error.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - Source: Exception Handling as Design https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design
@@ -135,7 +136,7 @@ The terms come from the course "Building Maintainable PHP Applications: Patterns
   - Source: Primitive Obsession https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/primitive-obsession
   - Source: The Builder Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern
   - From: P15
-- `DESIGN-020` **A function declared inside a component that returns JSX becomes a component, or its branches move to the `return`** `renderBody()` and `renderContent()` with several return shapes inside the component body are the pattern. A small named component in the same file, or the branches written in the `return`, replaces them. **SHOULD**.
+- `DESIGN-020` **A function declared inside a component that returns JSX becomes a component, or its branches move to the `return`** `renderBody()` and `renderContent()` with several return shapes inside the component body are the pattern. A small named component in the same file, or the branches written in the `return`, replaces them. A branch in the returned JSX is not a nested statement, so DESIGN-011 does not forbid it. **SHOULD**.
   - Why: a render helper reads whatever the component body has in scope, so its inputs are hidden and its branches sit away from the markup they produce. A named component takes its inputs as props, and branches in the `return` read top to bottom.
   - From: P16
 

@@ -147,6 +147,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "// scripts/size-budget.ts\nimport { existsSync, readFileSync } from 'node:fs';\n\nimport { largestClientChunk } from './lib/clientChunks.ts';\nimport { parseBaseline } from './lib/sizeBudget.ts';\n\nconst BASELINE = 'scripts/size-budget.baseline.json';\n\nif (existsSync(BASELINE)) {\n  const baseline = parseBaseline(readFileSync(BASELINE, 'utf8'));\n  const size = largestClientChunk('.next/static/chunks');\n  console.warn(`The largest client chunk has ${size} bytes, and the baseline is ${baseline.clientChunkBytes}.`);\n}\n",
+            "good": "// scripts/size-budget.ts\nimport { readFileSync } from 'node:fs';\n\nimport { largestClientChunk } from './lib/clientChunks.ts';\nimport { parseBaseline } from './lib/sizeBudget.ts';\n\n// The baseline is data, so it is a JSON file beside the script. A missing file throws here and fails the check.\nconst baseline = parseBaseline(readFileSync('scripts/size-budget.baseline.json', 'utf8'));\nconst limit = Math.floor(baseline.clientChunkBytes * 1.05);\nconst size = largestClientChunk('.next/static/chunks');\n\nif (size > limit) {\n  console.error(`The largest client chunk has ${size} bytes. The budget allows ${limit}.`);\n  process.exit(1);\n}\n"
+          },
           "status": "active"
         },
         {

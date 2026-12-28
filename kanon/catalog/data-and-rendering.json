@@ -380,12 +380,16 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Render \"no data yet\" from `isPending`, failure from `isError`, and check `isError` first.",
-          "rule": "Use `isLoading` only when the code needs \"pending and fetching\" (a spinner for an enabled query). When an endpoint answers \"none\" with a 404 (an optional record the member has not created yet), the service turns it into `null`, so the query never errors for an expected state. A list endpoint that answers 200 with an empty array needs no `null`. **SHOULD**.",
+          "rule": "Use `isLoading` only when the code needs \"pending and fetching\" (a spinner for an enabled query). When an endpoint answers \"none\" with a 404 (an optional record the member has not created yet), the service turns it into `null`, so the query never errors for an expected state. An unknown id is not such a state: its 404 stays an error with a name (DESIGN-012). A list endpoint that answers 200 with an empty array needs no `null`. **SHOULD**.",
           "why": "an errored query with no data flips back to pending on the next fetch, so a UI that tests `isPending` first shows its loading state again after a failure and can refetch in a loop.",
           "from": "D23",
           "sources": [
             "Migrating to TanStack Query v5 https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5"
           ],
+          "examples": {
+            "bad": "// src/features/profile/components/ProfilePanel.tsx\nimport { useProfileQuery } from '../hooks/useProfileQuery';\n\nexport function ProfilePanel() {\n  const { data, isError, isPending } = useProfileQuery();\n  if (isPending) {\n    return <p>Loading the profile</p>;\n  }\n  if (isError) {\n    return <p>The profile could not be loaded</p>;\n  }\n  return <p>{data.name}</p>;\n}\n",
+            "good": "// src/features/profile/services/profile.service.ts\nimport { API_ROUTES } from '@/constants/apiRoutes';\nimport { apiClient } from '@/lib/apiClient';\nimport { isNotFoundError } from '@/lib/apiErrors';\n\nimport type { Profile, ProfileResponse } from '../types/profile.types';\n\n// A 404 says that the member has not created a profile yet, which the page expects.\nasync function fetchOwnProfile(): Promise<Profile | null> {\n  try {\n    const response = await apiClient.get<ProfileResponse>(API_ROUTES.profile.own);\n    return response.data;\n  } catch (error) {\n    if (isNotFoundError(error)) {\n      return null;\n    }\n    throw error;\n  }\n}\n\n// A 404 says that the id does not exist. It stays a NotFoundError, and the caller decides what to show.\nasync function fetchProfile(id: string): Promise<Profile> {\n  const response = await apiClient.get<ProfileResponse>(API_ROUTES.profile.byId(id));\n  return response.data;\n}\n\nexport const profileService = { fetchOwnProfile, fetchProfile };\n"
+          },
           "status": "active"
         },
         {
@@ -558,9 +562,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Submit flow.",
-          "rule": "`onSubmit` calls a function from the feature's `services/`, never `apiClient` directly. On failure it maps the error with `parseApiFormError`, shows it with `showToast(..., 'error')` and puts the message and the field errors into the form library's status and error state; success shows a toast and resets or navigates. A request that two forms send (a sign-up box in the header and one in the footer) is one service function both forms call. Service location follows DATA-039. **SHOULD**.",
+          "rule": "`onSubmit` calls a service function, never `apiClient` directly. On failure it maps the error with `parseApiFormError`, shows it with `showToast(..., 'error')` and puts the message and the field errors into the form library's status and error state; success shows a toast and resets or navigates. A submit that ends in a hard navigation, such as a sign-in (DATA-058), shows no success toast, because the page load empties the toast queue in memory. A request that two forms send (a sign-up box in the header and one in the footer) is one service function both forms call. Service location follows DATA-039. **SHOULD**.",
           "why": "the service owns the request and the form owns what the user sees, so one failure reads the same way on every form.",
           "from": "D45",
+          "examples": {
+            "bad": "// src/features/sign-in/components/SignInForm.tsx\n'use client';\n\nimport { useForm } from 'react-hook-form';\n\nimport { ROUTES } from '@/constants/routes';\nimport { API_ROUTES } from '@/constants/apiRoutes';\nimport { Button } from '@/features/global-ui/Button/Button';\nimport { apiClient } from '@/lib/apiClient';\nimport { beginHardNavigation } from '@/lib/navigation';\nimport { showToast } from '@/lib/showToast';\n\nimport type { SignInValues } from '../types/signIn.types';\n\nexport function SignInForm() {\n  const { handleSubmit } = useForm<SignInValues>();\n\n  async function onSubmit(values: SignInValues): Promise<void> {\n    await apiClient.post(API_ROUTES.auth.signIn, values);\n    showToast('Welcome back.', 'success');\n    beginHardNavigation(ROUTES.dashboard);\n  }\n\n  return (\n    <form onSubmit={handleSubmit(onSubmit)}>\n      <Button type=\"submit\">Sign in</Button>\n    </form>\n  );\n}\n",
+            "good": "// src/features/sign-in/components/SignInForm.tsx\n'use client';\n\nimport { useForm } from 'react-hook-form';\n\nimport { ROUTES } from '@/constants/routes';\nimport { Button } from '@/features/global-ui/Button/Button';\nimport { Input } from '@/features/global-ui/Input/Input';\nimport { beginHardNavigation } from '@/lib/navigation';\nimport { parseApiFormError } from '@/lib/parseApiFormError';\nimport { showToast } from '@/lib/showToast';\n\nimport { signInService } from '../services/signIn.service';\nimport type { SignInValues } from '../types/signIn.types';\n\nexport function SignInForm() {\n  const { formState, handleSubmit, register, setError } = useForm<SignInValues>();\n\n  async function onSubmit(values: SignInValues): Promise<void> {\n    try {\n      await signInService.signIn(values);\n    } catch (error) {\n      const { message, fieldErrors } = parseApiFormError(error, { email: 'email', password: 'password' });\n      showToast(message, 'error');\n      setError('root', { message });\n      fieldErrors.forEach((fieldError) => setError(fieldError.field, { message: fieldError.message }));\n      return;\n    }\n    // No success toast: the page load below would empty the queue before anyone reads it.\n    beginHardNavigation(ROUTES.dashboard);\n  }\n\n  return (\n    <form onSubmit={handleSubmit(onSubmit)}>\n      <Input label=\"Email\" type=\"email\" autoComplete=\"email\" error={formState.errors.email?.message} {...register('email')} />\n      <Input label=\"Password\" type=\"password\" autoComplete=\"current-password\" error={formState.errors.password?.message} {...register('password')} />\n      <Button type=\"submit\">Sign in</Button>\n    </form>\n  );\n}\n"
+          },
           "status": "active"
         },
         {
@@ -646,7 +654,7 @@
           "family": "data-and-rendering",
           "scope": "nextjs",
           "keyword": "SHOULD",
-          "rule": "**Browser API calls use the configured `apiClient` from `src/lib/apiClient.ts`**, never a raw HTTP client instance or `fetch`. Calls live in `services/`; hooks call services; components never import `apiClient`. **SHOULD**. A service is an exported object of functions (`export const thingService = { fetchThing }`), not a class and not a `new XService()` singleton. **SHOULD**.",
+          "rule": "**Browser API calls use the configured `apiClient` from `src/lib/apiClient.ts`**, never a raw HTTP client instance or `fetch`. Calls live in the feature's `services/`, or in `src/lib/` when several features use the service (STRUCT-020); hooks call services; components never import `apiClient`. **SHOULD**. A service is an exported object of functions (`export const thingService = { fetchThing }`), not a class and not a `new XService()` singleton. **SHOULD**.",
           "why": "the configured client carries the base URL, the credentials and the error handling, and the service layer is the one place a test stubs the API.",
           "from": "D27 (core part)",
           "checks": [
@@ -656,6 +664,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "// src/features/footer/components/NewsletterButton.tsx\nimport { API_ROUTES } from '@/constants/apiRoutes';\nimport { apiClient } from '@/lib/apiClient';\n\nexport function NewsletterButton({ email }: { email: string }) {\n  return (\n    <button type=\"button\" onClick={() => apiClient.post(API_ROUTES.newsletter.subscriptions, { email })}>\n      Subscribe\n    </button>\n  );\n}\n",
+            "good": "// src/lib/newsletter.service.ts\nimport { API_ROUTES } from '@/constants/apiRoutes';\n\nimport { apiClient } from './apiClient';\nimport { toServiceError } from './serviceError';\n\n// The checkout feature and the footer feature both send this request, so the service is in src/lib.\nasync function subscribe(email: string): Promise<void> {\n  try {\n    await apiClient.post(API_ROUTES.newsletter.subscriptions, { email });\n  } catch (error) {\n    throw toServiceError(error);\n  }\n}\n\nexport const newsletterService = { subscribe };\n"
+          },
           "status": "active"
         },
         {
@@ -689,16 +701,20 @@
           "scope": "nextjs",
           "keyword": "MUST",
           "title": "Environment variables are read in one module.",
-          "rule": "`src/lib/env.ts` exports typed, named values (`API_BASE_URL`, `SITE_URL`) and fails fast when a required one is missing. No `process.env.*` elsewhere in `src/` or `app/`, except `NODE_ENV` and the variables Next.js reads itself. Read each `NEXT_PUBLIC_*` variable with its literal name (`process.env.NEXT_PUBLIC_API_BASE_URL`); Next inlines only literal reads, so no dynamic lookup. `NEXT_PUBLIC_*` and `NODE_ENV` are inlined at build time. `APP_ENVIRONMENT` lives in the module. `next.config` reads the variables the build needs before the app runs and stays outside the module. **MUST**.",
+          "rule": "`src/lib/env.ts` exports typed, named values (`API_BASE_URL`, `SITE_URL`) and fails fast when a required one is missing. No `process.env.*` elsewhere in `src/` or `app/`, except `NODE_ENV` and the variables Next.js reads itself. Files in a `tests/` folder and `*.test.ts` and `*.test.tsx` files are exempt: a test may set a variable, and TYPES-030 says that it restores it. Read each `NEXT_PUBLIC_*` variable with its literal name (`process.env.NEXT_PUBLIC_API_BASE_URL`); Next inlines only literal reads, so no dynamic lookup. `NEXT_PUBLIC_*` and `NODE_ENV` are inlined at build time. `APP_ENVIRONMENT` lives in the module. `next.config` reads the variables the build needs before the app runs and stays outside the module. **MUST**.",
           "why": "a missing variable fails at startup with its name, instead of later as an undefined URL deep in a request.",
           "from": "D30 (core part)",
           "checks": [
             {
               "tool": "repo guard test",
-              "coverage": "guard-test row DATA-042: environment variables are read only through `src/lib/env.ts`.",
+              "coverage": "guard-test row DATA-042: environment variables are read only through `src/lib/env.ts`. Files in a `tests/` folder and `*.test.ts` and `*.test.tsx` files are exempt.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "// src/features/orders/components/ExportLink.tsx\nexport function ExportLink() {\n  return <a href={`${process.env.NEXT_PUBLIC_API_BASE_URL}/orders.csv`}>Export the orders</a>;\n}\n",
+            "good": "// @vitest-environment node\n// src/lib/tests/formatDate.test.ts\nimport { afterEach, beforeEach, expect, test } from 'vite-plus/test';\n\nimport { formatPublishDate } from '../formatDate';\n\nconst originalTimeZone = process.env.TZ;\n\nbeforeEach(() => {\n  process.env.TZ = 'Pacific/Auckland';\n});\n\nafterEach(() => {\n  if (originalTimeZone === undefined) {\n    delete process.env.TZ;\n    return;\n  }\n  process.env.TZ = originalTimeZone;\n});\n\ntest('prints the UTC day in every time zone', () => {\n  expect(formatPublishDate(new Date('2026-01-10T23:30:00Z'))).toBe('10 January 2026');\n});\n"
+          },
           "status": "active"
         },
         {

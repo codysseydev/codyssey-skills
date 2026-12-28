@@ -109,9 +109,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Use an enum when the value set is meaningful and reused",
-          "rule": "(event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD**.",
+          "rule": "(event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. The kind of a toast is one exported string union and stays one, although many files use it: callers write `showToast(..., 'error')` (DATA-037), and a plain string does not compile against a string enum. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD**.",
           "why": "a set declared twice drifts when one copy gains a member, and the code that switches on the other copy never sees it.",
           "from": "T6 (core part)",
+          "examples": {
+            "bad": "// src/types/toast.enums.ts\nexport enum ToastKind {\n  Success = 'success',\n  Error = 'error',\n}\n\n// src/lib/showToast.ts\nexport function showToast(text: string, kind: ToastKind): string {\n  return `${kind}: ${text}`;\n}\n\n// src/features/files/components/UploadField.tsx\nexport function reportOversizedFile(): void {\n  // Does not compile: the string 'error' is not a ToastKind.\n  showToast('The file is larger than 5 MB.', 'error');\n}\n",
+            "good": "// src/types/toast.types.ts\nexport type ToastKind = 'success' | 'error' | 'info' | 'warning';\n\ntype ToastMessage = {\n  text: string;\n  kind: ToastKind;\n};\n\n// src/lib/showToast.ts\nconst queue: ToastMessage[] = [];\n\nexport function showToast(text: string, kind: ToastKind): void {\n  queue.push({ text, kind });\n}\n\n// src/features/files/components/UploadField.tsx\nexport function reportOversizedFile(): void {\n  showToast('The file is larger than 5 MB.', 'error');\n}\n"
+          },
           "status": "active"
         },
         {
