@@ -1451,6 +1451,15 @@ const SYMFONY_BROKEN = [
   [['SYM-078'], 'src/EventListener/StampOrder.php', "namespace App\\EventListener;\n\nuse Doctrine\\Persistence\\Event\\LifecycleEventArgs;\n\n#[AsDoctrineListener(event: 'postPersist')]\nfinal class StampOrder { public function postPersist(LifecycleEventArgs $args): void { $args->getObjectManager()->persist($args->getObject()); } }"],
   [['SYM-085'], 'src/Billing/Publisher.php', 'namespace App\\Billing;\n\nuse PhpAmqpLib\\Connection\\AMQPStreamConnection;\n\nfinal class Publisher { public function __construct(private AMQPStreamConnection $c) {} }'],
   [['SYM-085'], 'src/Billing/Factory.php', `namespace App\\Billing;\n\n${STRIPE}final class Factory { public function make(string $key): object { return new StripeClient($key); } }`],
+  // A vendor class whose name does not end in Client, in a controller: imported, written in full, or behind an interface.
+  ...[
+    ['Charge', 'use Stripe\\Charge;', 'Charge::create([]);'],
+    ['Key', '', "new \\Stripe\\StripeClient('k');"],
+    ['Mailgun', 'use Mailgun\\Mailgun;', "Mailgun::create('k');"],
+    ['Sms', 'use Twilio\\Rest\\Client as Twilio;', "new Twilio('k');"],
+    ['Bucket', 'use Aws\\S3\\S3MultiRegionClient as Bucket;', 'new Bucket([]);'],
+    ['Search', 'use Elastic\\Elasticsearch\\ClientInterface;', '(fn (ClientInterface $search) => $search)($this->search);'],
+  ].map(([name, use, line]) => [['SYM-085', 'SYM-091'], `src/Controller/${name}Controller.php`, `namespace App\\Controller;\n\n${use}\n\n#[Route('/x')]\nfinal class ${name}Controller { public function __invoke() { ${line} } }`]),
   [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
   [['SYM-095'], 'src/Billing/Worker.php', 'namespace App\\Billing;\n\nfinal class Worker implements BatchHandlerInterface { private array $seen = []; }'],
   // One line each in a controller, which always reached the old family.
@@ -1485,6 +1494,13 @@ test('symfony topic families (#257): a functional test with createClient() is no
   commit(dir, { 'tests/Controller/OrderTest.php': php("namespace App\\Tests\\Controller;\n\nfinal class OrderTest extends WebTestCase { public function testShow(): void { $client = static::createClient(); $client->request('GET', '/orders/1'); } }") }, '2025-01-01T12:00:00Z');
   const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
   assert.ok(!entry(coverage, 'tests/Controller/OrderTest.php').families.some((f) => f.family === 'symfony-integrations' && f.reasons.includes('family signal')));
+});
+
+test('symfony topic families (#257): a project class under a folder with a vendor name is no vendor class', () => {
+  const dir = initRepo();
+  commit(dir, { 'src/Billing/Totals.php': php('namespace App\\Billing;\n\nuse App\\Billing\\Stripe\\Fees;\n\nfinal class Totals { public function sum(Fees $fees): int { return 1; } }') }, '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.deepEqual(entry(coverage, 'src/Billing/Totals.php').families.map((f) => f.family), ['core', 'symfony-isolation']);
 });
 
 // ---- auditors that take several families -------------------------------------------------
