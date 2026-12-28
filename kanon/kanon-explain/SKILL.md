@@ -57,7 +57,7 @@ When the server is not connected, skip this step. The links stand alone and the 
 ## Exit codes
 
 - 0: both files are written.
-- 2: bad input. Nothing was written, and an old output at the two output paths is removed. The message names the problem: a bad or missing argument, an output path equal to an input or to the other output, a findings file that is unreadable or fails the schema, a catalog folder or its `families.json` that cannot be read, a rule ID found in two catalog files, or a rule ID that is not in the catalog. For the last one the catalog copy may be stale: refresh it and run again. Never hand-edit a findings file.
+- 2: bad input. Nothing was written, and an old output at the two output paths is removed. The message names the problem: a bad or missing argument, an output path equal to an input or to the other output, a findings file that is unreadable or fails the schema, a catalog folder or its `families.json` that cannot be read, a rule ID found in two catalog files, or a rule ID that is not in the catalog. For the last one the catalog copy may be stale: refresh it and run again. When the message names a file that holds the rule, that file has no row in `families.json`: refresh the copy, or add the row where the catalog is edited. Never hand-edit a findings file.
 - 1: an unexpected error, or the script's own `explanations.json` failed its schema (the file is removed). Stop and report the message.
 
 ## Notes

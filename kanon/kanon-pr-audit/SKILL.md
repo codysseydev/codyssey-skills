@@ -127,7 +127,7 @@ node <skill>/scripts/shown-lines.mjs --repo "$PWD" --base <base-sha> --head <hea
 
 For `node` the plan is `<scratch>/node/plan.json`. With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. In Claude Code the transcript of a subagent is `agent-<agent id>.jsonl` in the `subagents` folder of this session, under `~/.claude/projects/`; the result of the Agent call names the id. Pass only the transcripts of the auditors of this run, and do not open them: the script prints counts and file names. An auditor with several families has one transcript: pass it once for each of its families. Leave out an auditor whose transcript you cannot find. When the script stops because of a transcript, leave out the transcript that the message names and run it again, until it names none: the report lists those auditors as not counted. When you find no transcript, or the script fails for another reason, leave `--shown-lines` out below: the report then says that nothing was counted. Do not send an auditor back to read more; the numbers are for the reader of the report.
 
-Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (a clean auditor sends its one clean line, an auditor with several families one for each family without a finding; the file is empty only when no auditor was spawned, `--families none`), then run:
+Write all auditors' JSON lines to `<scratch>/auditor.jsonl`, those of each auditor below one line of your own that names its families, `{"auditor": ["<family>", ...]}` (`references/fan-out.md`, "Collecting the output"; a clean auditor sends its one clean line, an auditor with several families one for each family without a finding; the file is empty only when no auditor was spawned, `--families none`), then run:
 
 ```bash
 node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
@@ -153,8 +153,8 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
 
 Exit codes:
 
-- 0: present the report and keep `findings.json`. When stderr names families without a finding and without a clean line, first re-prompt the auditor of each for its lines, once, and run the script again; what is still missing you name when you present the report.
-- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line mixed with a finding of the same family is also exit 2. Never hand-edit findings.
+- 0: present the report and keep `findings.json`. When stderr names families that got no answer, first re-prompt the auditor of each for its lines, once, and run the script again; for what is still missing the report has a note and says so in its verdict.
+- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line and a finding of the same family from one auditor are also exit 2; without `{"auditor": ...}` lines the script takes all lines as one auditor's. When the message is about an `{"auditor": ...}` line, correct your own line or drop the one an auditor sent; do not re-prompt. Never hand-edit findings.
 - 1: stop and report the message (a schema failure or an unexpected error).
 
 Auditors are spawned once per run. Re-prompting a single auditor is allowed when the script refused its output or named a family it did not answer for; spawning the others again is not.

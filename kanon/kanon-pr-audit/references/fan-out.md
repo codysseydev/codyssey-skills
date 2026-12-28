@@ -320,12 +320,14 @@ file", it means all of these families and files.
   {"clean": true, "family": "<family>"}. The clean line of one family may stand next to
   the findings of another, never next to a finding of its own family.
 - Where the brief names the testing auditor, that is you when symfony-testing is in the
-  list above: a missing test is then yours to report. When it is not, leave it out.
+  list above: code without a test is then yours to report. When it is not, leave it out.
+  A test or a check that a rule of one of your families itself demands is not meant
+  here: its breach stays yours, whoever has symfony-testing.
 - A lane note that gives a case to another family above does not take it away from you:
   report the case once, under the rule that the note names.
 ```
 
-Findings need nothing else: a finding takes its family from its rule ID. In `plan.json` give each family of the auditor the whole file list of that auditor, and pass the same transcript once for each of its families. `--families` lists the families, not the auditors. When an auditor answered for only some of its families, `findings.mjs` names the missing ones on stderr: re-prompt that one auditor for them, add its lines and run the script again. Without that a family nobody checked would stand in the report as audited.
+Findings need nothing else: a finding takes its family from its rule ID. In `plan.json` give each family of the auditor the whole file list of that auditor, and pass the same transcript once for each of its families. `--families` lists the families, not the auditors. When an auditor answered for only some of its families, `findings.mjs` names the missing ones on stderr, in a note and in the verdict line: re-prompt that one auditor for them, add its lines and run the script again.
 
 A missing test is reported by the auditor that has `symfony-testing`. When none has it, nobody has that task in this audit, and `symfony-testing` is not in `--families`.
 
@@ -342,4 +344,8 @@ A report without a finding for a file reads as "this file is clean", so the audi
 
 ## Collecting the output
 
-Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line. Pass it to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder, without `index.md`. For Node pass it twice more: `typescript-kanon/references` and `node-kanon/references`.
+Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line.
+
+Before the lines of each auditor write one line with the families it has, `{"auditor": ["<family>", ...]}`. Write it also for an auditor that sent nothing: when the file has one such line, each family of `--families` must stand in one, or the script stops and names the missing families. Put a line that you forgot above the answer of its auditor, never at the end of the file: what that auditor sent would then still count for the auditor above it. An auditor can cite a rule of another family; with this line the script does not take that finding as the answer of the auditor that has the family. The finding itself stands. No family stands in two such lines, and what a re-prompted auditor adds goes below its own line. Only you write such a line: drop one that an auditor sent. A file without any is read as before, and then a finding counts as an answer whoever sent it.
+
+Pass the file to `scripts/findings.mjs` with `--references` for the `core-kanon` folder always (the script requires the family `core`), once for the `php-kanon` folder on a PHP framework and, for Laravel or Symfony, once more for the `laravel-kanon` or `symfony-kanon` folder. For Next.js pass `--references` three more times: `nextjs-kanon/references`, `nextjs-kanon/references/add-ons` and `nextjs-kanon/references/overlays`; the script reads only the top-level `.md` files of each folder, without `index.md`. For Node pass it twice more: `typescript-kanon/references` and `node-kanon/references`.

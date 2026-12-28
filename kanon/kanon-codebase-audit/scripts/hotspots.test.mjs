@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { alwaysAudited } from '../../kanon-pr-audit/scripts/changes.mjs';
 import { PLANTED, REFERENCE } from '../../kanon-pr-audit/scripts/fixtures/symfony-reference/planted.mjs';
-import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
+import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore, readBlobs } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
@@ -54,6 +54,36 @@ const initRepo = () => {
 };
 
 const php = (body) => `<?php\n${body}\n`;
+
+test('the files are read in parts, so their sizes together have no limit, and one that is too large is named', () => {
+  const dir = initRepo();
+  const texts = { 'a.php': 'a'.repeat(900), 'b.php': '', 'c.php': '\u20ac'.repeat(300), 'd.php': 'd'.repeat(50) };
+  commit(dir, texts, '2025-01-01T12:00:00Z');
+  const files = Object.keys(texts).map((file) => ({ path: file, sha: git(dir, ['rev-parse', `HEAD:${file}`]).trim() }));
+  for (const part of [1, 900, 1000, 1 << 20]) {
+    const blobs = readBlobs(dir, [...files, files[0]], { part });
+    assert.deepEqual(files.map(({ sha }) => blobs.get(sha).toString('utf8')), Object.values(texts), `parts of ${part} bytes`);
+  }
+  assert.deepEqual([...readBlobs(dir, [])], []);
+  // How often git is asked for contents: once for all, or once per file.
+  const bin = fresh('bin');
+  const log = path.join(bin, 'log');
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$@" >> '${log}'\nexec '${real}' "$@"\n`);
+  chmodSync(path.join(bin, 'git'), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  try {
+    for (const [part, reads] of [[1 << 20, 1], [900, 3], [1, 4]]) {
+      writeFileSync(log, '');
+      readBlobs(dir, files, { part });
+      assert.equal(readFileSync(log, 'utf8').match(/cat-file --batch$/gm).length, reads, `parts of ${part} bytes`);
+    }
+  } finally {
+    process.env.PATH = before;
+  }
+  assert.throws(() => readBlobs(dir, files, { limit: 899 }), { message: 'cannot read `a.php` at HEAD: it holds 900 bytes, more than the 899 that one file can have here' });
+});
 
 // Window default for HEAD at 2025-06-30 is 2024-06-30.
 function mainFixture() {
@@ -1464,6 +1494,15 @@ const SYMFONY_BROKEN = [
     ['Store', '', 'new \\Aws\\S3\\S3Client([]);'],
     ['Call', '', 'new \\Twilio\\Rest\\Client();'],
     ['Search', 'use Elastic\\Elasticsearch\\ClientInterface;', '(fn (ClientInterface $search) => $search)($this->search);'],
+    // A nullable type puts another character before the backslash.
+    ['MaybeCharge', '', '$run = fn (?\\Stripe\\Charge $x) => $x;'],
+    ['MaybeMail', '', '$run = fn (?\\Mailgun\\Mailgun $x) => $x;'],
+    ['MaybeSms', '', '$run = fn (?\\Twilio\\Page $x) => $x;'],
+    ['MaybeBucket', '', '$run = fn (?\\Aws\\Result $x) => $x;'],
+    ['NullCharge', '', '$run = fn (null|\\Stripe\\Charge $x) => $x;'],
+    ['NullMail', '', '$run = fn (null|\\Mailgun\\Mailgun $x) => $x;'],
+    ['NullSms', '', '$run = fn (null|\\Twilio\\Page $x) => $x;'],
+    ['NullBucket', '', '$run = fn (null|\\Aws\\Result $x) => $x;'],
   ].map(([name, use, line]) => [['SYM-085', 'SYM-091'], `src/Controller/${name}Controller.php`, `namespace App\\Controller;\n\n${use}\n\n#[Route('/x')]\nfinal class ${name}Controller { public function __invoke() { ${line} } }`]),
   [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
   [['SYM-095'], 'src/Billing/Worker.php', 'namespace App\\Billing;\n\nfinal class Worker implements BatchHandlerInterface { private array $seen = []; }'],
@@ -1634,7 +1673,8 @@ test('auditor groups: the block for several families replaces what the contract 
   const block = flat(/```\n(You audit several families in this run[\s\S]*?)\n```/.exec(fanOutMd)[1]);
   assert.ok(block.includes('Check every assigned file against the rules of every family above'));
   assert.ok(block.includes('This replaces the last point of the brief'));
-  assert.ok(block.includes('Where the brief names the testing auditor, that is you when symfony-testing is in the list above'));
+  assert.ok(block.includes('Where the brief names the testing auditor, that is you when symfony-testing is in the list above: code without a test is then yours to report. When it is not, leave it out.'));
+  assert.ok(block.includes('A test or a check that a rule of one of your families itself demands is not meant here: its breach stays yours, whoever has symfony-testing.'));
   // The two places of the contracts that the block speaks about.
   for (const contract of ['kanon-pr-audit/references/auditor-contract.md', 'kanon-codebase-audit/references/auditor-contract-codebase.md']) {
     const text = readFileSync(path.join(repoRoot, 'kanon', contract), 'utf8').split('\n```\n')[1];

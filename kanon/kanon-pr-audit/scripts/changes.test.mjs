@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { alwaysAudited, isGenerated } from './changes.mjs';
+import { alwaysAudited, isGenerated, readerOf, textAt } from './changes.mjs';
 import { PLANTED, REFERENCE } from './fixtures/symfony-reference/planted.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -280,6 +280,20 @@ test('every script runs through a symbolic link on a Node without import.meta.ma
       const imported = spawnSync('node', ['--input-type=module', '-e', `await import(${JSON.stringify(path.join(copy, skill, 'scripts', `${stem}.mjs`))})`, 'no-such-file'], { encoding: 'utf8' });
       assert.deepEqual([imported.status, imported.stdout, imported.stderr], [0, '', ''], stem);
     }
+  }
+});
+
+// ---- the read limit -------------------------------------------------------------------------
+
+test('a file over the read limit stops the script with its name, in a commit and in the working tree', () => {
+  const repo = repoWith({ 'src/Big.php': 'x'.repeat(501), 'src/Fits.php': 'x'.repeat(500) });
+  const tooLarge = /^cannot read "src\/Big\.php"( at [0-9a-f]{40})?: it is larger than 500 bytes$/;
+  assert.throws(() => textAt(repo.dir, repo.base, 'src/Big.php', 500), { message: tooLarge });
+  for (const head of [repo.base, null]) {
+    const read = readerOf(repo.dir, head, 500);
+    assert.throws(() => read('src/Big.php'), { message: tooLarge });
+    assert.equal(read('src/Fits.php').length, 500);
+    assert.equal(read('src/None.php'), '');
   }
 });
 

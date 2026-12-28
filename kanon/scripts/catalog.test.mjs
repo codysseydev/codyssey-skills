@@ -1002,6 +1002,19 @@ test('a source family file that still renders a moved entry fails check', (t) =>
   assert.ok(r.lines.some((l) => l.startsWith(`${file}: line `)), r.out);
 });
 
+test('a family with a row in families.json and no catalog file fails check without --base, and generate writes nothing', (t) => {
+  const root = makeRoot(t);
+  const file = 'kanon/catalog/symfony-console.json';
+  rmSync(path.join(root, file));
+  const before = read(root, DETECT);
+  for (const command of ['generate', 'check']) {
+    const r = run(root, command);
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.lines.includes(`${file}: missing; "symfony-console" has a row in kanon/catalog/families.json`), r.out);
+  }
+  assert.equal(read(root, DETECT), before);
+});
+
 test('families.json view rows: a row has a prefix or a view, never both; the view is a schema scope; one row per view', (t) => {
   const cases = [
     [{ family: 'core2', prefix: 'CORE', reference: 'kanon/c2.md', view: 'language-agnostic' }, 'a row has either a prefix or a view, never both'],

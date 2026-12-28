@@ -21,7 +21,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { git } from './app-router.mjs';
+import { TEXT_LIMIT, blobText, git } from './app-router.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.json');
@@ -407,10 +407,14 @@ export function severityOf(keyword, justification) {
 
 const normalizeFile = (file) => file.replace(/^(?:\.\/)+/, '');
 
-// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number. A clean line {"clean":true,"family":...} is no finding. Returns { lines, cleanFamilies }: the finding lines and the families that sent a clean line.
+// Reads the auditors' JSON lines. A malformed line throws an error naming the input file and line number. A clean line {"clean":true,"family":...} is no finding. Returns { lines, cleanFamilies, auditors }: the finding lines and the families that sent a clean line.
+// A line {"auditor":["<family>",...]}, which the orchestrator writes, names the families of the auditor that sent the
+// lines after it. `auditors` holds one { families, at, lines, cleanFamilies } per such line, and is empty without one.
 export function readAuditorLines(text, file) {
   const lines = [];
   const cleanFamilies = [];
+  const auditors = [];
+  let first = null; // the first line that an auditor sent
   for (const [i, raw] of text.split('\n').entries()) {
     if (raw.trim() === '') continue;
     const where = `${file} line ${i + 1}`;
@@ -421,12 +425,22 @@ export function readAuditorLines(text, file) {
       throw new Error(`${where}: not valid JSON: ${error.message}`);
     }
     if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where}: expected a JSON object`);
+    if ('auditor' in value && !('id' in value) && !('clean' in value)) {
+      if (!Array.isArray(value.auditor) || value.auditor.length === 0 || value.auditor.some((family) => typeof family !== 'string' || family === '')) throw new Error(`${where}: "auditor" must be a list of families`);
+      const extra = Object.keys(value).filter((k) => k !== 'auditor');
+      if (extra.length > 0) throw new Error(`${where}: an auditor line holds only "auditor", not ${extra.map((k) => `"${k}"`).join(', ')}`);
+      if (auditors.length === 0 && first !== null) throw new Error(`${file} line ${first}: no auditor line stands before it, and line ${i + 1} is one: write one before the lines of each auditor, or none`);
+      auditors.push({ families: value.auditor, at: i + 1, lines: [], cleanFamilies: [] });
+      continue;
+    }
+    first ??= i + 1;
     if ('clean' in value) {
       if (value.clean !== true) throw new Error(`${where}: "clean" must be true`);
       if (typeof value.family !== 'string' || value.family === '') throw new Error(`${where}: a clean line needs "family" as a non-empty string`);
       const extra = Object.keys(value).filter((k) => k !== 'clean' && k !== 'family');
       if (extra.length > 0) throw new Error(`${where}: a clean line holds only "clean" and "family", not ${extra.map((k) => `"${k}"`).join(', ')}`);
       cleanFamilies.push(value.family);
+      auditors.at(-1)?.cleanFamilies.push(value.family);
       continue;
     }
     for (const key of ['id', 'file', 'why', 'fix']) {
@@ -438,8 +452,29 @@ export function readAuditorLines(text, file) {
     if ('justification' in value && typeof value.justification !== 'string') throw new Error(`${where}: "justification" must be a string`);
     if ('keyword' in value && typeof value.keyword !== 'string') throw new Error(`${where}: "keyword" must be a string`);
     lines.push(value);
+    auditors.at(-1)?.lines.push(value);
   }
-  return { lines, cleanFamilies };
+  return { lines, cleanFamilies, auditors };
+}
+
+// Throws unless each audited family stands in exactly one auditor line; a file without any is fine. An auditor that sends
+// such a line ends here, because the orchestrator wrote one for that family. So does a line that the orchestrator forgot:
+// the answer below it would count as the answer of the auditor above.
+function checkAuditors(auditors, audited, file) {
+  const seen = new Map();
+  for (const { families, at } of auditors) {
+    for (const family of families) {
+      const where = `${file} line ${at}: the auditor line names "${family}"`;
+      if (!audited.includes(family)) throw new Error(`${where}, which is not in --families (${audited.join(', ') || 'none'})`);
+      if (seen.get(family) === at) throw new Error(`${where} twice`);
+      if (seen.has(family)) throw new Error(`${where}, and so does line ${seen.get(family)}: a family has one auditor, and only the orchestrator writes these lines`);
+      seen.set(family, at);
+    }
+  }
+  const missing = audited.filter((family) => !seen.has(family));
+  if (auditors.length > 0 && missing.length > 0) {
+    throw new Error(`${file}: no auditor line names ${missing.join(', ')}: write one above the lines of each auditor, also for one that sent nothing. Put it above the answer that is in the file already, not at the end`);
+  }
 }
 
 // Families present in the loaded references.
@@ -475,7 +510,8 @@ export function checkRepo({ repo, head, worktree }) {
 const escapes = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 
 // Returns file => { lines } or { reason }, reading each file once. Call checkRepo first.
-export function makeLineReader({ repo, head, worktree }) {
+export function makeLineReader({ repo, head, worktree, limit = TEXT_LIMIT }) {
+  const tooLarge = { reason: `cited file is larger than ${limit} bytes, too large to check the line` };
   const cache = new Map();
   const root = path.resolve(repo);
   const read = (file) => {
@@ -487,13 +523,20 @@ export function makeLineReader({ repo, head, worktree }) {
         const real = realpathSync(abs);
         const realRel = path.relative(realpathSync(root), real);
         if (escapes(realRel)) return { reason: 'cited file is outside --repo' };
+        if (statSync(real).size > limit) return tooLarge;
         return { lines: splitLines(readFileSync(real, 'utf8')) };
       } catch {
         return { reason: 'cited file is not in the working tree' };
       }
     }
-    const text = gitText(root, ['cat-file', 'blob', `${head}:${rel.split(path.sep).join('/')}`]);
-    return text === null ? { reason: `cited file is not at ${head}` } : { lines: splitLines(text) };
+    let found = {};
+    try {
+      found = blobText(root, `${head}:${rel.split(path.sep).join('/')}`, { limit, lazyFetch: true });
+    } catch {
+      // an auditor cited a path with a NUL byte
+    }
+    if (found.tooLarge) return tooLarge;
+    return found.text === undefined ? { reason: `cited file is not at ${head}` } : { lines: splitLines(found.text) };
   };
   return (file) => {
     if (!cache.has(file)) cache.set(file, read(file));
@@ -668,8 +711,15 @@ function unseenText(families, shown) {
   return `, but ${plural(blind.length, 'auditor')} ${were} shown none of ${their} counted added lines${names}, so this does not fully cover ${their} rules`;
 }
 
-// `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out.
-export function renderReport(result, overlay = null, shown = undefined) {
+// What the verdict line says about families whose auditor sent neither a finding nor a clean line, '' when there are none.
+function silentText(silent) {
+  if (silent.length === 0) return '';
+  return `, but ${silent.length} ${silent.length === 1 ? 'family' : 'families'} got no answer (${silent.join(', ')}), so this does not cover ${silent.length === 1 ? 'its' : 'their'} rules`;
+}
+
+// `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out. `silent`
+// holds the audited families that nobody answered for.
+export function renderReport(result, overlay = null, shown = undefined, silent = []) {
   const { run } = result;
   const entries = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const real = result.findings.filter((f) => f.kind === 'finding');
@@ -685,6 +735,7 @@ export function renderReport(result, overlay = null, shown = undefined) {
   const nothing = run.families_audited.length === 0;
   out.push(`Families audited: ${nothing ? 'none' : run.families_audited.join(', ')}.`);
   if (nothing) out.push('Nothing was in scope for the Kanon: no audit ran.');
+  else out.push('Severity comes from the keyword of the rule (MUST is high, SHOULD is med, MAY is low, and so is a SHOULD with a justification) and does not rank the effect on users.');
   for (const note of run.notes) out.push(`Note: ${proseText(note)}`);
   out.push('');
   const locations = (g) => g.map((f) => locationSpan(f.file, f.line)).join(', ');
@@ -725,13 +776,15 @@ export function renderReport(result, overlay = null, shown = undefined) {
   }
   if (shown !== undefined && !nothing) out.push(...shownLinesSection(run.families_audited, shown));
   const total = real.length;
+  const noResult = total === 0 && !nothing && silent.length === run.families_audited.length;
   let verdict;
   if (total > 0) verdict = `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
   else if (nothing) verdict = 'nothing in scope';
+  else if (noResult) verdict = 'no result: no family got an answer';
   else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
   if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
   if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
-  out.push(`**Verdict:** ${verdict}${unseenText(run.families_audited, shown)}`, '');
+  out.push(`**Verdict:** ${verdict}${noResult ? '' : silentText(silent)}${unseenText(run.families_audited, shown)}`, '');
   return out.join('\n');
 }
 
@@ -821,6 +874,7 @@ function run(argv, options) {
   let args;
   let result;
   let silent = [];
+  let noAnswer; // what stderr says about them
   let overlay = null;
   let shown;
   try {
@@ -869,7 +923,8 @@ function run(argv, options) {
         throw new Error(`--families: "${name}" is a runtime family: it is audited only when .ai/kanon.yml sets its runtime (${overlay?.runtime ?? 'no runtime key was read'})`);
       }
     }
-    const { lines, cleanFamilies } = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
+    const { lines, cleanFamilies, auditors } = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
+    checkAuditors(auditors, args.familyList, args.input);
     if (args.familyList.length === 0 && lines.length > 0) {
       throw new Error(`${args.input} has ${lines.length} finding line(s) while --families is none: no family was audited`);
     }
@@ -878,15 +933,31 @@ function run(argv, options) {
         throw new Error(`${args.input} has a clean line for family "${family}", which is not in --families (${args.familyList.join(', ') || 'none'}): no such family was audited`);
       }
     }
-    for (const line of lines) {
-      const family = rules.get(line.id)?.family;
-      if (family !== undefined && cleanFamilies.includes(family)) {
-        throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
+    // An auditor answers for each of its families. One that takes several can forget one, so the report and stderr name a
+    // family without an answer. Without auditor lines nobody knows who sent a finding, and it counts for its family.
+    const answered = new Set();
+    for (const sent of auditors.length > 0 ? auditors : [{ families: args.familyList, lines, cleanFamilies }]) {
+      const foreign = sent.cleanFamilies.find((family) => !sent.families.includes(family));
+      if (foreign !== undefined) throw new Error(`${args.input} has a clean line for family "${foreign}" from the auditor of ${sent.families.join(', ')}`);
+      for (const line of sent.lines) {
+        const family = rules.get(line.id)?.family;
+        if (family !== undefined && sent.cleanFamilies.includes(family)) {
+          throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
+        }
+        if (sent.families.includes(family)) answered.add(family);
       }
+      for (const family of sent.cleanFamilies) answered.add(family);
     }
-    // An auditor answers for each of its families. One that takes several can forget one, which would then stand in the report as audited.
-    const answered = new Set([...cleanFamilies, ...lines.map((line) => rules.get(line.id)?.family)]);
     silent = args.familyList.filter((family) => !answered.has(family));
+    if (silent.length > 0) {
+      const [their, auditor] = silent.length === 1 ? ['its', 'auditor'] : ['their', 'auditors'];
+      const unknown = `so nobody knows whether ${their} rules are kept.`;
+      const cited = silent.filter((family) => lines.some((line) => rules.get(line.id)?.family === family)); // only with auditor lines
+      noAnswer = auditors.length > 0 ? `no answer for ${silent.join(', ')} from ${their} own ${auditor}` : `no finding and no clean line for ${silent.join(', ')}`;
+      notes.push(auditors.length > 0
+        ? `No answer for ${silent.join(', ')} came from ${their} own ${auditor}, ${unknown}${cited.length > 0 ? ` What this report lists for ${cited.join(', ')} came from another auditor.` : ''}`
+        : `No finding and no clean line came back for ${silent.join(', ')}, ${unknown}`);
+    }
     checkRepo({ repo: args.repo, head: args.head, worktree: args.worktree });
     result = buildFindings({
       readFileLines: makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree }),
@@ -918,12 +989,12 @@ function run(argv, options) {
     return 1;
   }
   try {
-    writeFileSync(args['out-report'], renderReport(result, overlay, shown));
+    writeFileSync(args['out-report'], renderReport(result, overlay, shown, silent));
   } catch (error) {
     console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
     return 2;
   }
-  if (silent.length > 0) console.error(`findings.mjs: no finding and no clean line for ${silent.join(', ')}: ask the auditor of each for its lines, the report names them as audited`);
+  if (silent.length > 0) console.error(`findings.mjs: ${noAnswer}: ask the auditor of each for its lines and run this again; the report says that they got no answer`);
   return 0;
 }
 

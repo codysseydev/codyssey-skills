@@ -10,6 +10,7 @@
 // Prints the App Router line, then one line per rule file: its `paths:` globs, translated, as git pathspecs ready
 // to paste after `--`. The folder comes from the whole tree at <sha> (or the working tree), never from the changed files.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
+import { constants } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -44,13 +45,28 @@ export class InputError extends Error {}
 // user's own configuration includes that file.
 export const GIT_ENV = { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
 export const GIT_OPTIONS = ['--no-pager', '--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.splitIndex=false'];
-export function git(repo, args, { lazyFetch = false } = {}) {
+export function git(repo, args, { lazyFetch = false, maxBuffer = 1 << 30 } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   Object.assign(env, GIT_ENV);
   if (lazyFetch) delete env.GIT_NO_LAZY_FETCH;
-  const result = spawnSync('git', [...GIT_OPTIONS, '-C', repo, ...args], { maxBuffer: 1 << 30, env });
+  const result = spawnSync('git', [...GIT_OPTIONS, '-C', repo, ...args], { maxBuffer, env });
   if (result.error) throw result.error;
   return result;
+}
+
+// The most bytes of one file that Node can hold as text.
+export const TEXT_LIMIT = constants.MAX_STRING_LENGTH;
+
+// The text of a blob, named as git names it (`<commit>:<path>`). Returns { text }, { tooLarge: true } when it has more
+// than `limit` bytes, or {} when git cannot give it. git is stopped at the limit, so a huge file is never held whole.
+export function blobText(repo, name, { limit = TEXT_LIMIT, lazyFetch = false } = {}) {
+  try {
+    const found = git(repo, ['cat-file', 'blob', name], { lazyFetch, maxBuffer: limit });
+    return found.status === 0 ? { text: found.stdout.toString('utf8') } : {};
+  } catch (error) {
+    if (error.code === 'ENOBUFS') return { tooLarge: true };
+    throw error;
+  }
 }
 
 export const names = (buffer) => buffer.toString('utf8').split('\0').filter((name) => name !== '');

@@ -7,6 +7,7 @@
 //   node hotspots.mjs contract --framework laravel|symfony|php|nextjs --out <contract.txt>
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
+import { constants } from 'node:buffer';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -127,7 +128,7 @@ function git(repo, args, input, badInput = false) {
   return result.stdout;
 }
 
-const gitText = (repo, args, badInput = false) => git(repo, args, undefined, badInput).toString('utf8').trim();
+const gitText = (repo, args, badInput = false, input = undefined) => git(repo, args, input, badInput).toString('utf8').trim();
 
 function checkRepo(repo) {
   const top = gitText(repo, ['rev-parse', '--show-toplevel'], true);
@@ -147,17 +148,36 @@ function listTree(repo) {
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-function readBlobs(repo, shas) {
-  const out = git(repo, ['cat-file', '--batch'], shas.join('\n') + '\n');
+// The contents of `files` ({ path, sha }) as Map sha -> Buffer. git() holds what one command prints, so the files are
+// read in parts of about `part` bytes. `limit` is the most bytes that Node can hold as one text.
+export function readBlobs(repo, files, { part = 1 << 28, limit = constants.MAX_STRING_LENGTH } = {}) {
+  const pathOf = new Map(files.map((f) => [f.sha, f.path]));
+  const shas = [...pathOf.keys()];
   const blobs = new Map();
-  let pos = 0;
-  for (const sha of shas) {
-    const eol = out.indexOf(0x0a, pos);
-    const [, type, size] = out.toString('utf8', pos, eol).split(' ');
+  if (shas.length === 0) return blobs;
+  const parts = [];
+  let room = 0;
+  for (const line of gitText(repo, ['cat-file', '--batch-check'], false, shas.join('\n') + '\n').split('\n')) {
+    const [sha, type, size] = line.split(' ');
     if (type !== 'blob') throw new Error(`git cat-file returned ${type} for ${sha}`);
-    const start = eol + 1;
-    blobs.set(sha, out.subarray(start, start + Number(size)));
-    pos = start + Number(size) + 1;
+    if (Number(size) > limit) throw new InputError(`cannot read ${nameSpan(pathOf.get(sha))} at HEAD: it holds ${size} bytes, more than the ${limit} that one file can have here`);
+    if (parts.length === 0 || Number(size) > room) {
+      parts.push([]);
+      room = part;
+    }
+    parts.at(-1).push(sha);
+    room -= Number(size);
+  }
+  for (const some of parts) {
+    const out = git(repo, ['cat-file', '--batch'], some.join('\n') + '\n');
+    let pos = 0;
+    for (const sha of some) {
+      const eol = out.indexOf(0x0a, pos);
+      const start = eol + 1;
+      const end = start + Number(out.toString('utf8', pos, eol).split(' ')[2]);
+      blobs.set(sha, out.subarray(start, end));
+      pos = end + 1;
+    }
   }
   return blobs;
 }
@@ -572,7 +592,7 @@ export function plan(args) {
   if (nextjs) appRouter = APP_ROUTER.appRouterFolder(all.map((f) => f.path));
   const matchers = nextjs ? nextjsPathMatchers(routes) : [];
   const candidates = all.filter((f) => inScope(f.path, args.framework, matchers, runtime));
-  const blobs = readBlobs(repo, [...new Set([...candidates, ...(nextjs ? nextjsInputs(all) : [])].map((f) => f.sha))]);
+  const blobs = readBlobs(repo, [...candidates, ...(nextjs ? nextjsInputs(all) : [])]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
   const { rules, unmatchable, noDetect, dead, fallbacks, always } = compiled;

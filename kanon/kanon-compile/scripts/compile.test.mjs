@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1183,6 +1183,67 @@ parentPort.on('message', ({ key }) => {
   await assert.rejects(proveInParallel(root, {}, { workers: 2, workerFile: file, answerWithin: 5000 }), {
     message: 'PHPArkitect X-003: the proof worker gave no answer in 5 s',
   });
+});
+
+// A tool that runs until it is stopped and keeps making a folder in its temporary folder, as PHPStan does with its cache.
+const ENDLESS = '#!/bin/sh\n[ "$1" = "-l" ] && exit 0\necho $$ >> "$PIDS"\nwhile :; do mkdir -p "$TMPDIR/late/folder"; sleep 0.05; done\n';
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const until = async (what, holds) => {
+  for (const end = Date.now() + 20_000; !holds();) {
+    assert.ok(Date.now() < end, what);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+
+test('prove command: a signal ends it at once, with its tools, and leaves nothing in the temporary folder', { skip: ARKITECT_MISSING }, async (t) => {
+  const lint = entry('X-001', 'Oxlint', { scope: 'nextjs', examples: { bad: 'export const a = 1;', good: 'export const a = 1;' } });
+  const roots = {
+    php: parallelRoot(t), // the workers wait for PHPArkitect
+    npm: makeRoot(t, [lint], { entries: {} }, { oxlint: { packages: {}, entries: { 'X-001': { rules: { 'no-var': 'error' } } } } }), // the main thread waits for the install
+  };
+  for (const [tool, to, signal] of [['php', 'process', 'SIGTERM'], ['php', 'group', 'SIGTERM'], ['npm', 'process', 'SIGTERM'], ['npm', 'group', 'SIGINT'], ['npm', 'process', 'SIGHUP'], ['php', 'process', 'SIGKILL']]) {
+    const what = `${signal} to the ${to} while ${tool} runs`;
+    const bin = path.join(roots[tool], 'bin');
+    const temp = mkdtempSync(path.join(roots[tool], 'tmp-'));
+    const pids = path.join(temp, '..', `${path.basename(temp)}.pids`);
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(path.join(bin, tool), ENDLESS);
+    chmodSync(path.join(bin, tool), 0o755);
+    const run = spawn(process.execPath, [script, 'prove', '--root', roots[tool]], {
+      detached: true, stdio: 'ignore', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TMPDIR: temp, PIDS: pids },
+    });
+    const ended = new Promise((resolve) => run.on('exit', (code, by) => resolve(by ?? code)));
+    try {
+      await until(`${what}: the tool starts`, () => existsSync(pids));
+      const started = Date.now();
+      process.kill(to === 'group' ? -run.pid : run.pid, signal);
+      assert.equal(await ended, signal, what);
+      assert.ok(Date.now() - started < 5000, `${what}: took ${Date.now() - started} ms`);
+      const tools = readFileSync(pids, 'utf8').trim().split('\n').map(Number);
+      await until(`${what}: the tools end`, () => !tools.some(alive));
+      if (signal !== 'SIGKILL') assert.deepEqual(readdirSync(temp), [], what); // nothing can clean up after SIGKILL
+    } finally {
+      for (const pid of [run.pid, ...(existsSync(pids) ? readFileSync(pids, 'utf8').trim().split('\n').map(Number) : [])]) if (alive(pid)) process.kill(pid, 'SIGKILL');
+    }
+  }
+});
+
+test('prove command: a proof that something else kills fails, and leaves nothing in the temporary folder', (t) => {
+  const root = makeRoot(t, [entry('X-001', 'Oxlint', { scope: 'nextjs', examples: { bad: 'export const a = 1;', good: 'export const a = 1;' } })], { entries: {} }, { oxlint: { packages: {}, entries: { 'X-001': { rules: { 'no-var': 'error' } } } } });
+  const bin = path.join(root, 'bin');
+  const temp = mkdtempSync(path.join(root, 'tmp-'));
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nkill -9 $PPID\n'); // its parent is the process that proves
+  chmodSync(path.join(bin, 'npm'), 0o755);
+  const run = spawnSync(process.execPath, [script, 'prove', '--root', root], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, TMPDIR: temp } });
+  assert.deepEqual([run.status, run.signal, run.stdout, readdirSync(temp)], [137, null, '', []], run.stderr);
 });
 
 test('prove: a check that comes back without a result is an error, not a draft', { skip: ARKITECT_MISSING }, async (t) => {
