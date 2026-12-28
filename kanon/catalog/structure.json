@@ -298,6 +298,7 @@
             "| Kind           | Name                              | Lives in                            |",
             "| -------------- | --------------------------------- | ----------------------------------- |",
             "| Component      | `PascalCase.tsx`                  | `components/` or feature root       |",
+            "| Component set  | `PascalCase.tsx`                  | `components/` or feature root       |",
             "| Hook           | `useCamelCase.ts`                 | `hooks/`                            |",
             "| Store          | `camelCase.store.ts`              | `store/`                            |",
             "| Types          | `camelCase.types.ts`              | `types/`                            |",
@@ -313,10 +314,15 @@
             "A server-only fetcher is named `<subject>.server.ts` (`shipments.server.ts` next to the client `shipments.service.ts`) and starts with `import 'server-only'` (STRUCT-013).",
             "The folder is `services/`, never `service/`.",
             "A shared type file in `src/types/` is named after the subject it types (`shipmentTracking.types.ts`, `inventoryFilters.enums.ts`).",
-            "A module of render functions that is not one component is camelCase in `components/` (`shipments/components/shipmentSections.tsx` exports `renderShipmentSections`)."
+            "A module of render functions that is not one component is camelCase in `components/` (`shipments/components/shipmentSections.tsx` exports `renderShipmentSections`).",
+            "A component set is a `.tsx` file that exports a main component and the parts that are used only with it (`Tabs.tsx` exports `Tabs`, `TabList` and `TabPanel`). The file is named after the main component. A small component that only its own file uses, such as the one DESIGN-020 asks for, is not exported and makes no set."
           ],
           "why": "a reader finds a file by what it is, and a guard or lint rule can select files by suffix, as STRUCT-027 does for `*.enums.ts` and `*.types.ts`.",
           "from": "S17",
+          "examples": {
+            "bad": "// src/features/orders/components/orderComponents.tsx\nexport function OrderBadge({ label }: { label: string }) {\n  return <span>{label}</span>;\n}\n\nexport function InvoiceTotal({ total }: { total: string }) {\n  return <p>{total}</p>;\n}\n",
+            "good": "// src/features/global-ui/Tabs/Tabs.tsx\nimport type { ReactNode } from 'react';\n\ntype TabsPartProps = {\n  children: ReactNode;\n};\n\n// Only this file uses it, so it is not exported.\nfunction TabsDivider() {\n  return <hr />;\n}\n\nexport function Tabs({ children }: TabsPartProps) {\n  return <div>{children}</div>;\n}\n\nexport function TabList({ children }: TabsPartProps) {\n  return (\n    <>\n      <div role=\"tablist\">{children}</div>\n      <TabsDivider />\n    </>\n  );\n}\n\nexport function TabPanel({ children }: TabsPartProps) {\n  return <div role=\"tabpanel\">{children}</div>;\n}\n"
+          },
           "status": "active"
         },
         {

@@ -99,6 +99,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   | Kind           | Name                              | Lives in                            |
   | -------------- | --------------------------------- | ----------------------------------- |
   | Component      | `PascalCase.tsx`                  | `components/` or feature root       |
+  | Component set  | `PascalCase.tsx`                  | `components/` or feature root       |
   | Hook           | `useCamelCase.ts`                 | `hooks/`                            |
   | Store          | `camelCase.store.ts`              | `store/`                            |
   | Types          | `camelCase.types.ts`              | `types/`                            |
@@ -114,6 +115,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - The folder is `services/`, never `service/`.
   - A shared type file in `src/types/` is named after the subject it types (`shipmentTracking.types.ts`, `inventoryFilters.enums.ts`).
   - A module of render functions that is not one component is camelCase in `components/` (`shipments/components/shipmentSections.tsx` exports `renderShipmentSections`).
+  - A component set is a `.tsx` file that exports a main component and the parts that are used only with it (`Tabs.tsx` exports `Tabs`, `TabList` and `TabPanel`). The file is named after the main component. A small component that only its own file uses, such as the one DESIGN-020 asks for, is not exported and makes no set.
   - Why: a reader finds a file by what it is, and a guard or lint rule can select files by suffix, as STRUCT-027 does for `*.enums.ts` and `*.types.ts`.
   - From: S17
 - `STRUCT-021` **Files in `constants/` and `utils/` have plain camelCase names**, with no `.constants.ts` or `.utils.ts` suffix (the two rows of the STRUCT-020 table). Examples: `constants/shipmentCarriers.ts`, `utils/styles.ts`. A file is never called `constants.ts`. **SHOULD**.
