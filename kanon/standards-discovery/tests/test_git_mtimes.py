@@ -50,7 +50,7 @@ class GitFolderKeepsItsTimestamps(TempDirs):
         # runs, so a write in those runs must show up too.
         time.sleep(0.05)
         before = git_mtimes(clone)
-        work = self.work_for(clone, info, ALLOWING)
+        work = self.work_for(clone, info, ALLOWING, fresh=True)
         steps = []
 
         def step(name, *args):
@@ -94,7 +94,7 @@ class GitFolderKeepsItsTimestamps(TempDirs):
         time.sleep(0.05)
         before = git_mtimes(clone)
         with mock.patch.object(fs, "run_script", writing):
-            self.work_for(clone, info, ALLOWING)
+            self.work_for(clone, info, ALLOWING, fresh=True)
         self.assertEqual(state["runs"], 1)
         self.assertEqual(changed_paths(before, git_mtimes(clone)), ["HEAD"])
 

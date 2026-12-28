@@ -609,23 +609,29 @@ export function prove(root, options, run = runPhparkitect, runners = {}) {
 // How many checks are proved at the same time. A check starts its tools one after another and mostly waits for them.
 const PROOF_WORKERS = Math.max(1, Math.min(8, availableParallelism()));
 
+// How long one check may take in a worker. Every tool run has its own shorter limit, which reports what went wrong; this
+// one is for a worker that never answers.
+const ANSWER_WITHIN_MS = 6 * TOOL_TIMEOUT_MS;
+
 // The same proof as `prove` with the real tools, with the checks shared out over worker threads. Each check runs the
 // same tools on the same files as in `prove`; only the order in time differs, and the lines come out in catalog order.
-export async function proveInParallel(root, options, { workers = PROOF_WORKERS, workerFile = new URL('./prove-worker.mjs', import.meta.url) } = {}) {
+export async function proveInParallel(root, options, {
+  workers = PROOF_WORKERS, workerFile = new URL('./prove-worker.mjs', import.meta.url), answerWithin = ANSWER_WITHIN_MS,
+} = {}) {
   const oxlint = lazyOxlint();
   try {
     const job = prepareProof(root, options, runPhparkitect, {}, oxlint);
     if (job.stop) return job.stop;
-    const results = await shareOut(root, job, oxlint.dir(), Math.min(workers, job.tasks.length), workerFile);
+    const results = await shareOut(root, job, oxlint.dir(), { count: Math.min(workers, job.tasks.length), workerFile, answerWithin });
     return concludeProof(root, options, job, results);
   } finally {
     oxlint.dispose();
   }
 }
 
-// Hands the tasks to `count` workers, one at a time each. Rejects when a worker fails, so a check without a result
-// cannot be read as anything else.
-async function shareOut(root, job, oxlintDir, count, workerFile) {
+// Hands the tasks to `count` workers, one at a time each. Rejects when a worker fails or does not answer in time, so a
+// check without a result cannot be read as anything else.
+async function shareOut(root, job, oxlintDir, { count, workerFile, answerWithin }) {
   const results = new Map();
   if (count === 0) return results;
   // PHPStan checks take longest, so they go first and no worker is left alone with one at the end.
@@ -636,16 +642,20 @@ async function shareOut(root, job, oxlintDir, count, workerFile) {
   const workers = Array.from({ length: count }, () => new Worker(workerFile, { workerData: { root, oxlintDir, lint } }));
   // After a failure no new check starts, and the running ones finish, so each removes its own scratch folder.
   const ends = await Promise.allSettled(workers.map((worker) => new Promise((resolve, reject) => {
+    let timer;
     const fail = (error) => {
+      clearTimeout(timer);
       queue.length = 0;
       reject(error);
     };
     const next = () => {
       const task = queue.shift();
-      if (task === undefined) resolve();
-      else worker.postMessage({ key: task.key, tool: task.plan.tool, id: task.item.id });
+      if (task === undefined) return resolve();
+      timer = setTimeout(() => fail(new Error(`${task.key}: the proof worker gave no answer in ${answerWithin / 1000} s`)), answerWithin);
+      worker.postMessage({ key: task.key, tool: task.plan.tool, id: task.item.id });
     };
     worker.on('message', ({ key, result }) => {
+      clearTimeout(timer);
       results.set(key, result);
       next();
     });

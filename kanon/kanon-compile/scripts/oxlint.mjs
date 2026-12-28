@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { becauseText, checkToolEntries, inStack, isPlainObject, isStringList } from './shared.mjs';
+import { TOOL_TIMEOUT_MS, becauseText, checkToolEntries, inStack, isPlainObject, isStringList } from './shared.mjs';
 
 // Oxlint 1.94 is the release the Next.js catalog entries name in their `coverage` lines ("a rule Oxlint 1.94 lists
 // under that name").
@@ -231,7 +231,7 @@ export function openOxlint(dir) {
 // is first on PATH, where Oxlint looks for tsgolint (`node` must be on PATH too).
 export function runOxlint(bin, { config, files, cwd }) {
   const env = { ...process.env, PATH: `${path.dirname(bin)}${path.delimiter}${process.env.PATH ?? ''}` };
-  const run = spawnSync(bin, ['-c', config, '--format', 'json', ...files], { encoding: 'utf8', cwd, env });
+  const run = spawnSync(bin, ['-c', config, '--format', 'json', ...files], { encoding: 'utf8', cwd, env, timeout: TOOL_TIMEOUT_MS });
   return { stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error ? String(run.error) : ''}`, status: run.status };
 }
 

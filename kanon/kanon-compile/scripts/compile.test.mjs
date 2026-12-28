@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems } from '../../scripts/catalog.mjs';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
-import { STACKS, TOOL_TIMEOUT_MS, stacksOf } from './shared.mjs';
+import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
 import {
   EXPRESSIONS,
@@ -1124,7 +1124,8 @@ function arkitectFlagged(id, classes) {
   }
 }
 
-// Two sound checks, one whose catalog status is stale and one whose good example trips its own rule.
+// Two sound checks, one whose catalog status is stale, one whose good example trips its own rule, and one that is sound
+// alone but trips on that good example, because both are in the Symfony stack.
 const parallelRoot = (t) => {
   const final = { bad: 'namespace App;\n\nclass BadOne {}', good: 'namespace App;\n\nfinal class GoodOne {}' };
   const verified = { checks: [{ tool: 'PHPArkitect', coverage: 'c', status: 'verified' }] };
@@ -1133,16 +1134,18 @@ const parallelRoot = (t) => {
     entry('X-002', 'PHPArkitect', { examples: final }),
     entry('X-003', 'PHPArkitect', { ...verified, scope: 'symfony', examples: { ...final, good: final.bad } }),
     entry('X-004', 'PHPArkitect', { ...verified, examples: final }),
-  ], { entries: Object.fromEntries(['X-001', 'X-002', 'X-003', 'X-004'].map((id) => [id, { rules: [ANY_FINAL] }])) });
+    entry('X-005', 'PHPArkitect', { ...verified, scope: 'symfony', examples: final }),
+  ], { entries: Object.fromEntries(['X-001', 'X-002', 'X-003', 'X-004', 'X-005'].map((id) => [id, { rules: [ANY_FINAL] }])) });
 };
 
-test('prove command, real PHPArkitect: the workers report a stale status and a good example that trips, in catalog order, as prove does', { skip: ARKITECT_MISSING }, async (t) => {
+test('prove command, real PHPArkitect: the workers report a stale status, a good example that trips and a conflict with another entry, in catalog order, as prove does', { skip: ARKITECT_MISSING }, async (t) => {
   const root = parallelRoot(t);
   const run = cli('prove', '--root', root);
   assert.equal(run.code, 1, run.out + run.err);
   assert.deepEqual(run.out.trimEnd().split('\n'), [
     'X-002: catalog status is "draft" but the proof says "verified"',
     'X-003: catalog status is "verified" but the proof says "draft" (The good example trips the rules (1 violation(s)).)',
+    'X-005: catalog status is "verified" but the proof says "draft" (The rules trip on the good example of X-003.)',
   ]);
   const inOneThread = prove(root, {});
   for (const workers of [1, 3]) assert.deepEqual(await proveInParallel(root, {}, { workers }), inOneThread);
@@ -1164,6 +1167,20 @@ parentPort.on('message', ({ key }) => {
     assert.equal(readFileSync(done, 'utf8'), 'PHPArkitect X-002');
     rmSync(done);
   }
+});
+
+test('prove: a worker that never answers fails the proof with the name of its check', { skip: ARKITECT_MISSING }, async (t) => {
+  const root = parallelRoot(t);
+  const file = path.join(root, 'worker.mjs');
+  writeFileSync(file, `import { parentPort } from 'node:worker_threads';
+parentPort.on('message', ({ key }) => {
+  if (key === 'PHPArkitect X-003') for (;;);
+  parentPort.postMessage({ key, result: { proven: true } });
+});
+`);
+  await assert.rejects(proveInParallel(root, {}, { workers: 2, workerFile: file, answerWithin: 5000 }), {
+    message: 'PHPArkitect X-003: the proof worker gave no answer in 5 s',
+  });
 });
 
 test('prove: a check that comes back without a result is an error, not a draft', { skip: ARKITECT_MISSING }, async (t) => {
@@ -1549,6 +1566,22 @@ test('probes: one per name in the first context and one per later context, none 
 // ---- #323: one tool timeout, probe check, real spaze, ported cases --------------------------------
 
 const PHP_MISSING = spawnSync('php', ['-v']).error ? 'php is not installed' : false;
+
+test('lintAll returns the texts php accepts, each once, and leaves out a broken one between them', { skip: PHP_MISSING }, () => {
+  const good = '<?php\nclass LintedOne {}\n';
+  const other = '<?php\nfinal class LintedTwo {}\n';
+  assert.deepEqual(lintAll([good, '<?php\nclass {\n', other, good]), [good, other]);
+  assert.deepEqual(lintAll([]), []);
+});
+
+test('rememberLinted: a remembered text is not linted again, and every other text still is', { skip: PHP_MISSING }, () => {
+  // Not valid PHP, so only the memory can say that it parses.
+  const remembered = '<?php\nclass Remembered {\n';
+  rememberLinted([remembered]);
+  assert.equal(phpParses(remembered), true);
+  assert.equal(phpParses('<?php\nclass NotRemembered {\n'), false);
+});
+
 const PHPSTAN_MISSING = existsSync(phpstanBin()) ? false : 'PHPStan is not installed (run composer install --working-dir=kanon/kanon-compile), so the real-run proofs are skipped';
 
 // What spawnSync returns for a tool killed at its timeout, and for one whose binary is missing.
