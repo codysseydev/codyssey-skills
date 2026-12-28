@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Kanon PR audit synthesis: turns the auditors' JSON lines into findings.json and the markdown report.
 //
-//   node findings.mjs --framework laravel|symfony|php|nextjs|node --references <dir> [--references <dir>...]
+//   node findings.mjs --framework laravel|symfony|php|nextjs|node|vue|nuxt --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
 //     [--shown-lines <file>] --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
 //
@@ -54,6 +54,11 @@ export const FRAMEWORK_FAMILIES = {
     'core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling',
     'node-architecture', 'node-isolation', 'node-http', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
   ],
+  // vue and nuxt list a family once it holds an active rule. None of the vue-* and nuxt-* families does yet (their entries
+  // are candidates), so both audit the shared layers only; node-packages.mjs reports the files of the families without
+  // rules as not covered. A rule stage that activates its first rule adds its family to both lists (nuxt: to nuxt only).
+  vue: ['core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling'],
+  nuxt: ['core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling'],
 };
 
 // The runtime axis. A runtime is declared by the `runtime` key of .ai/kanon.yml and never guessed: a repo with no key
@@ -77,6 +82,8 @@ const REFERENCE_HINT = {
   php: 'core-kanon and php-kanon',
   nextjs: 'core-kanon, plus nextjs-kanon/references, nextjs-kanon/references/add-ons and nextjs-kanon/references/overlays',
   node: 'core-kanon, typescript-kanon and node-kanon',
+  vue: 'core-kanon, typescript-kanon and vue-kanon',
+  nuxt: 'core-kanon, typescript-kanon, vue-kanon and nuxt-kanon',
 };
 
 // ---- schema validator: a copy of the subset in kanon/scripts/catalog.mjs ------------------
@@ -712,6 +719,12 @@ function unseenText(families, shown) {
 }
 
 // What the verdict line says about families whose auditor sent neither a finding nor a clean line, '' when there are none.
+// A note that starts with "Not covered" names rules that were not checked or changed files that no rule reads (node-packages.mjs writes them for Vue and Nuxt).
+const NOT_COVERED = /^Not covered\b/;
+function notCoveredText(run) {
+  return run.notes.some((note) => NOT_COVERED.test(note)) ? ' for the rules that were checked; see the Not covered notes for what was not' : '';
+}
+
 function silentText(silent) {
   if (silent.length === 0) return '';
   return `, but ${silent.length} ${silent.length === 1 ? 'family' : 'families'} got no answer (${silent.join(', ')}), so this does not cover ${silent.length === 1 ? 'its' : 'their'} rules`;
@@ -784,7 +797,7 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
   else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
   if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
   if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
-  out.push(`**Verdict:** ${verdict}${noResult ? '' : silentText(silent)}${unseenText(run.families_audited, shown)}`, '');
+  out.push(`**Verdict:** ${verdict}${noResult ? '' : silentText(silent)}${notCoveredText(run)}${unseenText(run.families_audited, shown)}`, '');
   return out.join('\n');
 }
 
@@ -820,7 +833,7 @@ function parseArgs(argv) {
   if (args['kanon-yml-from'] !== undefined && args['kanon-yml'] === undefined) throw new Error('--kanon-yml-from needs --kanon-yml');
   args.repo = args.repo ?? '.';
   if (args.references.length === 0) throw new Error('missing --references');
-  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php, nextjs or node');
+  if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new Error('--framework must be laravel, symfony, php, nextjs, node, vue or nuxt');
   const known = FRAMEWORK_FAMILIES[args.framework];
   args.familyList = [];
   if (args.families !== 'none') {

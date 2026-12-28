@@ -262,6 +262,7 @@ function parseArgs(argv) {
   }
   if (args.framework !== undefined) {
     if (args.framework === 'node') throw new InputError('--framework node is not supported: the codebase audit has no routes for Node yet. kanon-pr-audit audits a branch or PR of a Node project');
+    if (args.framework === 'vue' || args.framework === 'nuxt') throw new InputError(`--framework ${args.framework} is not supported: the codebase audit has no routes for Vue or Nuxt yet. kanon-pr-audit audits a branch or PR of a Vue or Nuxt project`);
     if (!Object.hasOwn(FRAMEWORK_FAMILIES, args.framework)) throw new InputError('--framework must be laravel, symfony, php or nextjs');
   }
   if (command === 'plan') {

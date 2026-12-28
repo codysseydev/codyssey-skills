@@ -57,12 +57,12 @@ When the server is not connected, skip this step. The links stand alone and the 
 ## Exit codes
 
 - 0: both files are written.
-- 2: bad input. Nothing was written, and an old output at the two output paths is removed. The message names the problem: a bad or missing argument, an output path equal to an input or to the other output, a findings file that is unreadable or fails the schema, a catalog folder or its `families.json` that cannot be read, a rule ID found in two catalog files, or a rule ID that is not in the catalog. For the last one the catalog copy may be stale: refresh it and run again. When the message names a file that holds the rule, that file has no row in `families.json`: refresh the copy, or add the row where the catalog is edited. Never hand-edit a findings file.
+- 2: bad input. Nothing was written, and an old output at the two output paths is removed. The message names the problem: a bad or missing argument, an output path equal to an input or to the other output, a findings file that is unreadable or fails the schema, a catalog folder or its `families.json` that cannot be read, a rule ID found in two catalog files, or a rule ID that is not in the catalog. For the last one the catalog copy may be stale: refresh it and run again; for a `node`, `vue` or `nuxt` findings file the rule is probably one of `typescript-kanon` or `node-kanon`, which are not catalog entries yet. When the message names a file that holds the rule, that file has no row in `families.json`: refresh the copy, or add the row where the catalog is edited. Never hand-edit a findings file.
 - 1: an unexpected error, or the script's own `explanations.json` failed its schema (the file is removed). Stop and report the message.
 
 ## Notes
 
 - Read-only: it never edits the findings file, the catalog or the code.
 - It finds no new problem. It does not re-judge, drop or re-rank a finding, and it does not change a finding's severity.
-- The lookup is by rule ID for every framework the findings schema accepts. The rules of `typescript-kanon` and `node-kanon` are not in the catalog yet, so a `node` findings file with one of them stops with exit 2.
+- The lookup is by rule ID for every framework the findings schema accepts. The rules of `typescript-kanon` and `node-kanon` are not in the catalog yet, so a `node`, `vue` or `nuxt` findings file with one of them stops with exit 2.
 - The schema comes from `kanon-pr-audit`, so a schema change there applies here too.

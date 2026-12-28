@@ -21,7 +21,7 @@ Five folders, five different jobs:
   `reliability.md` from `php-kanon`. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP, Next.js and Node.js diffs. It
+- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP, Next.js, Node.js, Vue and Nuxt diffs. It
   checks a branch or diff against the reference files, one subagent per rule family,
   and takes each finding's severity from the rule's keyword. Every finding cites the
   rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch (or `--kanon-yml <file>` for an overlay kept outside the repo, in both audits): canon-first
@@ -89,13 +89,16 @@ Five folders, five different jobs:
   `vue-tooling.md`, `vue-ui.md`, `vue-access.md`) are generated from the catalog and hold scope and headings
   only. #384, #388, #389, #390, #391, #392, #393 and #394 add the entries to the catalog, and #386
   added the `vue-access` entries as `candidate`; a rule shows in its file once its entry is
-  `active`. `kanon-pr-audit` does not know Vue yet (#399).
+  `active`. `kanon-pr-audit` audits a Vue app with the core and TypeScript rules and lists the files of
+  the Vue families as not covered, until a family holds an active rule (#399).
 - `nuxt-kanon`: the Nuxt 4 overlay, layer 4 above `vue-kanon`, whose rules it reads. Install it next to
   `vue-kanon`, `typescript-kanon` and `core-kanon`. Its four rule files (`nuxt-structure.md`,
   `nuxt-data.md`, `nuxt-server.md`, `nuxt-tooling.md`) are generated from the catalog and hold scope
   and headings only until #395 to #398 add the entries. `references/index.md` also lists the
-  statements in upstream skills and docs that a rule could contradict. `kanon-pr-audit` does not know
-  Nuxt yet (#399).
+  statements in upstream skills and docs that a rule could contradict. `kanon-pr-audit` audits a Nuxt
+  app the way it audits a Vue app (#399).
+- `vue-kanon-audit`: a pointer to `kanon-pr-audit`, for people who type `/vue-kanon-audit`. It covers
+  Vue and Nuxt.
 - `nextjs-kanon-audit`: now a pointer to `kanon-pr-audit`, which audits a Next.js app
   against `nextjs-kanon`: it routes each changed file by the rule files' `paths:` globs, runs
   one subagent per rule file, takes each finding's severity from the rule's keyword, and
@@ -310,7 +313,7 @@ For the playbook, the factory skills (`bootstrap`, `brief-to-backlog`, `brief-wr
 `event-model`, `factory-onboard`, `factory-run`), `standards-discovery` (with a snapshot
 of the Kanon catalog and reference files), the Kanon skills (`core-kanon`, `laravel-kanon`,
 `laravel-kanon-audit`, `php-kanon`, `symfony-kanon`, `nextjs-kanon`, `nextjs-kanon-audit`,
-`node-kanon`, `node-kanon-audit`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `nuxt-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
+`node-kanon`, `node-kanon-audit`, `nestjs-kanon`, `typescript-kanon`, `vue-kanon`, `vue-kanon-audit`, `nuxt-kanon`, `go-kanon`, `kanon-pr-audit`, `kanon-codebase-audit`, `kanon-drift`, `kanon-explain`) and the scheduled task prompts,
 run the install script from a checkout of this repo:
 
 ```

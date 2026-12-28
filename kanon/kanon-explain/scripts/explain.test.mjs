@@ -372,3 +372,27 @@ test('a normal run has no Unusual file names section', (t) => {
   const { md } = loaded(t);
   assert.doesNotMatch(md, /Unusual file names/);
 });
+
+test('a findings file with framework vue or nuxt is explained, and the framework reaches the output', (t) => {
+  for (const framework of ['vue', 'nuxt']) {
+    const findings = withFindings(t, (value) => { value.run.framework = framework; });
+    const r = runFixture(t, { findings });
+    assert.equal(r.code, 0, r.stderr);
+    const json = readJson(r.outJson);
+    assert.equal(json.run.framework, framework);
+    assert.deepEqual(validate(SCHEMA, json), []);
+  }
+});
+
+test('a vue or nuxt findings file with a TypeScript rule says that the rule is not a catalog entry, not that the copy is stale', (t) => {
+  for (const framework of ['vue', 'nuxt']) {
+    const findings = withFindings(t, (value) => {
+      value.run.framework = framework;
+      value.findings[0].id = 'TS-005';
+      value.findings[0].family = 'ts-types';
+    });
+    const r = runFixture(t, { findings });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /rule TS-005 is not in the catalog: the rules of typescript-kanon are not catalog entries yet, so they cannot be explained/);
+  }
+});

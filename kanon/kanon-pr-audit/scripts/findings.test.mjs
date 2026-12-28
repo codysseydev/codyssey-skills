@@ -457,7 +457,9 @@ test('framework family sets cover the catalog families exactly', () => {
   assert.deepEqual(FRAMEWORK_FAMILIES.php, ['core', 'php-core', 'reliability']);
   assert.equal(FRAMEWORK_FAMILIES.nextjs.length, 19);
   // node is left out: typescript-kanon and node-kanon are prose, not catalog families. The next test covers it.
-  const fromCatalog = Object.entries(FRAMEWORK_FAMILIES).filter(([framework]) => framework !== 'node').map(([, list]) => list);
+  // vue and nuxt list core and the ts-* families (prose too) and, once it holds an active rule, each vue-* or nuxt-* family:
+  // the test after the next one covers them.
+  const fromCatalog = Object.entries(FRAMEWORK_FAMILIES).filter(([framework]) => !['node', 'vue', 'nuxt'].includes(framework)).map(([, list]) => list);
   const all = fromCatalog.flat();
   assert.deepEqual([...new Set(all)].sort(), [...families].sort());
   // The core layer is required by every framework: a view row of families.json, with no prefix.
@@ -975,7 +977,7 @@ test('L2 and L3: flag values and repeated flags are checked, an inherited framew
   args[args.indexOf('--framework') + 1] = 'constructor';
   const inherited = quietly(() => cli(args));
   assert.equal(inherited.value, 2);
-  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php, nextjs or node')));
+  assert.ok(inherited.messages.some((m) => m.includes('--framework must be laravel, symfony, php, nextjs, node, vue or nuxt')));
   assert.equal(cli(base(dir, ['--note', 'a', '--note', 'b', '--references', symfonyRefs])), 0);
 });
 
@@ -2322,4 +2324,74 @@ test('both auditor contracts forbid writing a secret into a finding, and exempt 
     assert.match(text, /The `justification` quote above is exempt, unless the quoted text holds a secret\./, file);
     assert.doesNotMatch(text, /Never write a value from a file/, file);
   }
+});
+
+// ---- Vue and Nuxt (#399) --------------------------------------------------------------------
+
+test('vue and nuxt list core, the ts-* families and each vue-* or nuxt-* family that holds an active rule', () => {
+  const activeOf = (family) => {
+    const file = path.join(repoRoot, 'kanon/catalog', `${family}.json`);
+    return existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).sections.some((s) => s.entries.some((e) => e.status === 'active'));
+  };
+  const rows = JSON.parse(readFileSync(path.join(repoRoot, 'kanon/catalog/families.json'), 'utf8')).map((f) => f.family);
+  const shared = FRAMEWORK_FAMILIES.node.filter((f) => f === 'core' || f.startsWith('ts-'));
+  const vue = rows.filter((f) => f.startsWith('vue-') && activeOf(f));
+  const nuxt = rows.filter((f) => f.startsWith('nuxt-') && activeOf(f));
+  assert.deepEqual(FRAMEWORK_FAMILIES.vue, [...shared, ...vue]);
+  assert.deepEqual(FRAMEWORK_FAMILIES.nuxt, [...FRAMEWORK_FAMILIES.vue, ...nuxt]);
+  // What the reference files hold is what the lists say: a family with a rule line is listed, one without is not.
+  const rendered = parseRules(['vue-kanon', 'nuxt-kanon'].map((name) => path.join(repoRoot, 'kanon', name, 'references')));
+  for (const rule of rendered.values()) assert.ok(FRAMEWORK_FAMILIES.nuxt.includes(rule.family), rule.family);
+  for (const family of [...vue, ...nuxt]) assert.ok([...rendered.values()].some((r) => r.family === family), `${family} is listed and renders no rule`);
+});
+
+test('a findings file with framework vue or nuxt passes the audit schema, and an unknown value does not', () => {
+  const schema = JSON.parse(readFileSync(SCHEMA_PATH, 'utf8'));
+  for (const framework of ['vue', 'nuxt']) {
+    const result = buildFindings({ framework, rules: parseRules([coreRefs]), overlay: null, lines: [], base: 'b', head: 'h', modeSource: 's', families: ['core'] });
+    assert.equal(result.run.framework, framework);
+    assert.deepEqual(validate(schema, result), []);
+    assert.notDeepEqual(validate(schema, { ...result, run: { ...result.run, framework: 'svelte' } }), []);
+  }
+});
+
+test('a note that starts with "Not covered" goes into the verdict line, anywhere in the notes, also with no finding', () => {
+  const run = { mode: 'canon-first', mode_source: 's', framework: 'vue', families_audited: ['core'], base: 'b', head: 'h', notes: [] };
+  const verdictOf = (notes, families = ['core']) => renderReport({ run: { ...run, families_audited: families, notes }, findings: [], dropped: [] }, null, undefined, []).split('\n').find((l) => l.startsWith('**Verdict:**'));
+  assert.equal(verdictOf([]), '**Verdict:** canon-compliant');
+  assert.equal(verdictOf(['Scope: committed changes', 'Not audited: none']), '**Verdict:** canon-compliant');
+  const gap = 'Not covered: the Vue rules of 9 of 9 families, which hold no active rule yet.';
+  const clause = ' for the rules that were checked; see the Not covered notes for what was not';
+  assert.equal(verdictOf([gap]), `**Verdict:** canon-compliant${clause}`);
+  assert.equal(verdictOf(['Scope: committed changes', gap]), `**Verdict:** canon-compliant${clause}`);
+  assert.equal(verdictOf(['Scope: committed changes', gap], []), `**Verdict:** nothing in scope${clause}`);
+});
+
+test('framework vue and nuxt need the families of their lists, and the stop names the packs to pass', () => {
+  for (const [framework, hint] of [['vue', 'core-kanon, typescript-kanon and vue-kanon'], ['nuxt', 'core-kanon, typescript-kanon, vue-kanon and nuxt-kanon']]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'kanon-vue-refs-'));
+    const messages = [];
+    const quiet = console.error;
+    console.error = (m) => messages.push(m);
+    try {
+      const code = main(['--framework', framework, '--references', coreRefs, '--families', 'none', '--base', 'b', '--head', 'h', '--repo', fixtureRepo, '--input', path.join(dir, 'in.jsonl'), '--out-json', path.join(dir, 'o.json'), '--out-report', path.join(dir, 'r.md')]);
+      assert.equal(code, 2);
+    } finally {
+      console.error = quiet;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    assert.ok(messages.some((m) => m.includes(`hold no rules for ts-types, ts-tests, ts-design, ts-tooling: pass every folder a ${framework} audit needs (${hint})`)), messages.join('\n'));
+  }
+});
+
+const vueSteps = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
+test('step 2 names the Vue and Nuxt runs, the Inertia split and what stays unchanged', () => {
+  assert.match(vueSteps, /--framework vue/);
+  assert.match(vueSteps, /--framework nuxt/);
+  assert.match(vueSteps, /Vue run: yes/);
+  assert.match(vueSteps, /PHP run keeps every file it audits/);
+  assert.match(vueSteps, /Argument for findings.mjs in another run/);
+  assert.match(vueSteps, /Vue and Nuxt plans, because a monorepo can hold a Next.js app/);
+  assert.match(vueSteps, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
+  assert.match(skillMd, /Not covered/);
 });
