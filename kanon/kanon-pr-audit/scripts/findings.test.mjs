@@ -305,7 +305,7 @@ test('the verdict is "no result" in both modes when no family got an answer', ()
 test('the report says at its top that severity comes from the keyword and does not rank the effect on users (#530)', () => {
   const run = { base: 'a', head: 'b', mode: 'canon-first', mode_source: 'default', framework: 'nextjs', families_audited: ['typescript'], notes: ['n'] };
   const top = (over) => renderReport({ run: { ...run, ...over }, findings: [], dropped: [] }).split('\nNote: n')[0];
-  const sentence = 'Severity comes from the keyword of the rule (MUST is high, SHOULD is med) and does not rank the effect on users.';
+  const sentence = 'Severity comes from the keyword of the rule (MUST is high, SHOULD is med, MAY is low, and so is a SHOULD with a justification) and does not rank the effect on users.';
   for (const mode of ['canon-first', 'project-first']) assert.ok(top({ mode }).split('\n').includes(sentence), mode);
   assert.ok(!top({ families_audited: [] }).includes(sentence), 'nothing was audited');
 });
