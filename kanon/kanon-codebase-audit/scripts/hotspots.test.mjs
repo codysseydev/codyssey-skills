@@ -1458,6 +1458,11 @@ const SYMFONY_BROKEN = [
     ['Mailgun', 'use Mailgun\\Mailgun;', "Mailgun::create('k');"],
     ['Sms', 'use Twilio\\Rest\\Client as Twilio;', "new Twilio('k');"],
     ['Bucket', 'use Aws\\S3\\S3MultiRegionClient as Bucket;', 'new Bucket([]);'],
+    ['Setup', '', "\\Stripe\\Stripe::setApiKey('k');"],
+    ['Fee', '', 'return \\Stripe\\Charge::create([]);'],
+    ['Post', '', '(fn (\\Mailgun\\Mailgun $m) => $m)($this->mail);'],
+    ['Store', '', 'new \\Aws\\S3\\S3Client([]);'],
+    ['Call', '', 'new \\Twilio\\Rest\\Client();'],
     ['Search', 'use Elastic\\Elasticsearch\\ClientInterface;', '(fn (ClientInterface $search) => $search)($this->search);'],
   ].map(([name, use, line]) => [['SYM-085', 'SYM-091'], `src/Controller/${name}Controller.php`, `namespace App\\Controller;\n\n${use}\n\n#[Route('/x')]\nfinal class ${name}Controller { public function __invoke() { ${line} } }`]),
   [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
@@ -1609,6 +1614,43 @@ test('auditor groups: fan-out.md names the groups and the limit of family-routes
   const rows = [...section.matchAll(/^\| Group \d+ \| (.+?) \|$/gm)].map(([, cell]) => [...cell.matchAll(/`(symfony-[a-z-]+)`/g)].map(([, family]) => family));
   assert.deepEqual(rows, GROUPS.symfony.auditors);
   assert.ok(section.includes(`Up to ${GROUPS.symfony.one_auditor_up_to_files} changed files`), 'the limit');
+});
+
+const flat = (text) => text.replace(/\s+/g, ' ');
+
+test('auditor groups: the text tells the orchestrator who reads what, for both audits', () => {
+  const section = flat(fanOutMd.split('\n## Symfony\n')[1].split('\n## ')[0]);
+  assert.ok(section.includes('- Up to 5 changed files: one auditor takes every topic family that a file was routed to.'));
+  assert.ok(section.includes('- More: one auditor per group below, with those families of the group that a file was routed to.'));
+  assert.ok(section.includes('An auditor gets every file of all its families and checks each file against all of them'));
+  assert.match(section, /count the changed files that got at least one topic family, also `composer\.json`, configuration and CI workflow files/);
+  const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
+  const spawn = /^Spawn one auditor per family.*$/m.exec(skill)[0];
+  assert.ok(spawn.includes('when `coverage.json` has `auditors`, one per entry of that list'));
+  assert.ok(spawn.includes('the files of its entry in `auditors`'));
+});
+
+test('auditor groups: the block for several families replaces what the contract says for one', () => {
+  const block = flat(/```\n(You audit several families in this run[\s\S]*?)\n```/.exec(fanOutMd)[1]);
+  assert.ok(block.includes('Check every assigned file against the rules of every family above'));
+  assert.ok(block.includes('This replaces the last point of the brief'));
+  assert.ok(block.includes('Where the brief names the testing auditor, that is you when symfony-testing is in the list above'));
+  // The two places of the contracts that the block speaks about.
+  for (const contract of ['kanon-pr-audit/references/auditor-contract.md', 'kanon-codebase-audit/references/auditor-contract-codebase.md']) {
+    const text = readFileSync(path.join(repoRoot, 'kanon', contract), 'utf8').split('\n```\n')[1];
+    assert.match(flat(text.slice(text.lastIndexOf('\n- '))), /^ - If your assigned files are clean, return exactly one line, .* Never send that line together with finding lines\.$/, contract);
+    assert.match(flat(text), /the testing auditor's lane/, contract);
+  }
+});
+
+test('auditor groups: a runtime family that got no file is named as not audited', () => {
+  const dir = initRepo();
+  commit(dir, { 'src/A.php': php('namespace App;\n\nfinal class A {}') }, '2025-01-01T12:00:00Z');
+  const yml = path.join(fresh('yml'), 'kanon.yml');
+  writeFileSync(yml, 'mode: canon-first\nruntime: symfony-frankenphp-worker\n');
+  const { coverage, out } = plan(dir, ['--kanon-yml', yml], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.ok(coverage.grouping.not_audited.includes('symfony-frankenphp-worker'));
+  assert.match(reportOf(out), /^Not audited, no deep-read file was routed to them: .*symfony-frankenphp-worker.*\.$/m);
 });
 
 // The files of a small feature, one more than the limit of the real data takes.

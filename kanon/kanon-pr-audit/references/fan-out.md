@@ -61,7 +61,7 @@ Reference files live in the `references/` folder of `core-kanon` (`core.md`, the
 | PHP core | `php-core.md` (in `php-kanon`) | every changed PHP file, production code and tests |
 | Reliability | `reliability.md` (in `php-kanon`) | batch imports, bulk handlers, console commands that process many rows; only when the diff touches batch or bulk processing |
 
-The rows say which family a file belongs to. They do not say who reads it: the 12 `symfony-*` topic families share auditors, because each auditor pays for its start and for every file it reads. Route every changed file to its families by the table first, then count the changed files that got at least one topic family:
+The rows say which family a file belongs to. They do not say who reads it: the 12 `symfony-*` topic families share auditors, because each auditor pays for its start and for every file it reads. Route every changed file to its families by the table first, then count the changed files that got at least one topic family, also `composer.json`, configuration and CI workflow files:
 
 - Up to 5 changed files: one auditor takes every topic family that a file was routed to.
 - More: one auditor per group below, with those families of the group that a file was routed to. Spawn none for a group without one.
@@ -315,14 +315,19 @@ each behind a line that names it. Where the brief says "ONE family" or "your rul
 file", it means all of these families and files.
 - Check every assigned file against the rules of every family above, also when the
   file seems to belong to one of them only.
-- Answer for each family: with the finding lines of its rules, or with its own line
+- This replaces the last point of the brief, the one clean line that stands alone:
+  answer for each family, with the finding lines of its rules or with its own line
   {"clean": true, "family": "<family>"}. The clean line of one family may stand next to
   the findings of another, never next to a finding of its own family.
+- Where the brief names the testing auditor, that is you when symfony-testing is in the
+  list above: a missing test is then yours to report. When it is not, leave it out.
 - A lane note that gives a case to another family above does not take it away from you:
   report the case once, under the rule that the note names.
 ```
 
 Findings need nothing else: a finding takes its family from its rule ID. In `plan.json` give each family of the auditor the whole file list of that auditor, and pass the same transcript once for each of its families. `--families` lists the families, not the auditors. When an auditor answered for only some of its families, `findings.mjs` names the missing ones on stderr: re-prompt that one auditor for them, add its lines and run the script again. Without that a family nobody checked would stand in the report as audited.
+
+A missing test is reported by the auditor that has `symfony-testing`. When none has it, nobody has that task in this audit, and `symfony-testing` is not in `--families`.
 
 ## Conditional families
 
