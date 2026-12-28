@@ -24,7 +24,7 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: one folder per product area holds everything that area needs, so a change to `shipments` touches one folder instead of a file in each of five type-named folders.
   - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: S1
-- **STRUCT-002. Pages are thin.** A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. **SHOULD.**
+- **STRUCT-002. Pages are thin.** A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. A page that always redirects and renders nothing (UI-056) has no entry component. **SHOULD.**
   - Why: a page's job is to turn a route into a feature render, so the logic stays in the feature, where a test reaches it without the router.
   - From: S2
 - **STRUCT-003. Logic is separate from UI.** Parsing, formatting, filtering and decision logic live in `utils/`, `hooks/` or `services/`, so it can be tested without rendering. See DESIGN-002. **SHOULD.**

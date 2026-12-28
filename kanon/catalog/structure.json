@@ -39,7 +39,7 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Pages are thin.",
-          "rule": "A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. **SHOULD**.",
+          "rule": "A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. A page that always redirects and renders nothing (UI-056) has no entry component. **SHOULD**.",
           "why": "a page's job is to turn a route into a feature render, so the logic stays in the feature, where a test reaches it without the router.",
           "from": "S2",
           "status": "active"
