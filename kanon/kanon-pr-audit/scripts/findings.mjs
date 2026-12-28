@@ -722,7 +722,7 @@ function unseenText(families, shown) {
 // A note that starts with "Not covered" names rules that were not checked or changed files that no rule reads (node-packages.mjs writes them for Vue and Nuxt).
 const NOT_COVERED = /^Not covered\b/;
 function notCoveredText(run) {
-  return run.notes.some((note) => NOT_COVERED.test(note)) ? ', but not every rule was checked and some changed files were read by no rule (see the Not covered notes)' : '';
+  return run.notes.some((note) => NOT_COVERED.test(note)) ? ' for the rules that were checked; see the Not covered notes for what was not' : '';
 }
 
 function silentText(silent) {

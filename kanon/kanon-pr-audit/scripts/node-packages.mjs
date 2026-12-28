@@ -283,8 +283,8 @@ const OUTPUT_FOLDERS = /^(?:dist|build|coverage)\//;
 const NOT_AUDITED = {
   nextjs: 'Next.js: only an app at the repository root is audited',
   'next-and-nest': 'lists both `next` and `@nestjs/core`: ask the user which pack applies',
-  vue: 'a Vue app: the Vue run audits it (--framework vue)',
-  nuxt: 'a Nuxt app: the Nuxt run audits it (--framework nuxt)',
+  vue: 'a Vue app: see the Vue plan (--framework vue)',
+  nuxt: 'a Nuxt app: see the Nuxt plan (--framework nuxt)',
   vue2: 'Vue 2: not audited, the rules are for Vue 3',
   nuxt3: 'Nuxt 3 or older: not audited, the rules are for Nuxt 4',
   nestjs: 'NestJS: the audit does not read the rules of nestjs-kanon yet',
@@ -293,7 +293,7 @@ const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJ
 const UNREAD_WHY = {
   nestjs: 'NestJS, not audited yet', other: 'a package with no TypeScript file', vue2: 'Vue 2, not audited', nuxt3: 'Nuxt 3 or older, not audited',
   'next-and-nest': 'lists next and @nestjs/core', nextjs: 'a Next.js app that is not at the repository root, or beside a composer.json',
-  node: 'a Node run does not run beside a composer.json', typescript: 'a Node run does not run beside a composer.json',
+  node: 'not audited: in a PHP repository only the PHP and Vue parts are audited', typescript: 'not audited: in a PHP repository only the PHP and Vue parts are audited',
 };
 const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other: 'not audited', vue: 'Vue app', nuxt: 'Nuxt app' };
 const OLD_KIND = { vue: 'vue2', nuxt: 'nuxt3' };
@@ -390,19 +390,19 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const dir = ownerOf(file, dirs);
     if (dir === null) {
       if (fw === 'node') outside.push(file);
-      else if (SHARED_RELEVANT.some((re) => re.test(file))) outsideCode.push(file);
+      else outsideCode.push(file);
       continue;
     }
     const found = packages.get(dir);
     if (!relevant(found)) {
-      if (fw !== 'node' && !readElsewhere(found) && SHARED_RELEVANT.some((re) => re.test(within(dir, file)))) {
+      if (fw !== 'node' && !readElsewhere(found)) {
         if (!unread.has(dir)) unread.set(dir, { kind: found.kind, files: [] });
         unread.get(dir).files.push(file);
       }
       continue;
     }
     const inPackage = within(dir, file);
-    if (fw !== 'node' && phpRoot && dir === '.' && /\.php$/.test(file)) {
+    if (fw !== 'node' && phpRoot && /\.php$/.test(file)) {
       leftToPhp.push(file);
       continue;
     }
@@ -437,7 +437,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
       }
       if (globToRegExp(VUE_FILES).test(file)) vueFiles.push(file);
     }
-    if (!reached) (fw !== 'node' && phpRoot && dir === '.' ? leftToPhp : unreviewed).push(file);
+    if (!reached) (fw !== 'node' && phpRoot ? leftToPhp : unreviewed).push(file);
   }
 
   const covered = [...touched.keys()].sort().map((dir) => packages.get(dir));
@@ -483,10 +483,16 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const notCovered = Object.fromEntries([...uncovered].filter(([, hit]) => hit.length > 0));
   const notRead = Object.fromEntries([...unread].map(([dir, v]) => [dir, v]));
   if (fw === 'node' && vueInLibraries.length > 0) {
-    notes.push(`Not covered: ${vueInLibraries.length} .vue file${vueInLibraries.length === 1 ? '' : 's'} in a package that is a library or a module, which no Vue rule and no TypeScript rule reads: ${capNames(vueInLibraries, nameSpan)}`);
+    notes.push(`Not covered: ${vueInLibraries.length} .vue file${vueInLibraries.length === 1 ? '' : 's'} in a package that the Node run audits as TypeScript or Node, which no Vue rule and no TypeScript rule reads: ${capNames(vueInLibraries, nameSpan)}`);
   }
   if (fw !== 'node' && audited.length > 0 && noRules.length > 0) {
-    const sentence = vueFiles.length === 0 ? '' : ` The script and the template of ${vueFiles.length} changed .vue file${vueFiles.length === 1 ? ' was' : 's were'} read by core only: ${capNames(vueFiles, nameSpan)}.`;
+    // "Read by core only" holds for a .vue file that no active family routes. Once a family is active and reaches it, only the TypeScript rules are left out.
+    const activeReads = (file) => pack.some((f) => f.hasRules && f.globs.some((glob) => globToRegExp(glob).test(within(ownerOf(file, dirs), file))));
+    const coreOnly = vueFiles.filter((file) => !activeReads(file));
+    const plural = (n, one, many) => (n === 1 ? one : many);
+    let sentence = '';
+    if (coreOnly.length > 0) sentence = ` The script and the template of ${coreOnly.length} changed .vue ${plural(coreOnly.length, 'file was', 'files were')} read by core only: ${capNames(coreOnly, nameSpan)}.`;
+    else if (vueFiles.length > 0) sentence = ` The TypeScript rules do not read the script of ${vueFiles.length} changed .vue ${plural(vueFiles.length, 'file', 'files')}: ${capNames(vueFiles, nameSpan)}.`;
     notes.push(`Not covered: the ${RUN_NAMES[fw]} rules of ${noRules.length} of ${pack.length} families, which hold no active rule yet.${sentence}`);
   }
   // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
@@ -501,8 +507,12 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   if (leftToPhp.length > 0) notes.push(`Not read by the ${RUN_NAMES[fw]} run, left to the PHP run: ${capNames(leftToPhp, nameSpan)}`);
   // In a Vue or Nuxt plan a file that is skipped, a package that is not audited and a package.json that cannot be read are gaps
   // like the others: they start with "Not covered", so they reach the verdict line, and a plan with no run can hand them on.
-  const gap = (note) => (fw !== 'node' && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
-  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(gap).map(proseText) };
+  // The Node plan does the same in a repository that has a Vue or Nuxt package: its packages that are not audited are named there too.
+  const gapOn = fw !== 'node' || hasKind('vue', 'vue2', 'nuxt', 'nuxt3');
+  const gap = (note) => (gapOn && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
+  // "Not audited: none" next to a list of files that no run reads would say the opposite.
+  const named = notes.some((note) => note.startsWith('Not covered: no run reads'));
+  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(named && note === 'Not audited: none')).map(gap).map(proseText) };
 }
 
 const GAP_NOTE = /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules|File names that are not UTF-8)/;
@@ -565,7 +575,7 @@ function vueContextBlock(family, packages, framework) {
   if (SHARED_FAMILIES.includes(family)) {
     lines.push(
       '',
-      'These rows change rules of your layer in a Vue or Nuxt app. Where a row says that a rule is settled by a Vue or Nuxt rule that is not written yet, the row is still how the app is built: do not report the rule for it.',
+      'These rows change rules of your layer in a Vue or Nuxt app. A row says what the app does instead of the rule: do not report that rule for what the row describes, and nothing else.',
       '',
       packClashes('vue-kanon', 'SKILL.md', '## Clashes with the layer below')
     );
@@ -736,11 +746,12 @@ function run(argv) {
     // The line to copy comes first in a Vue or Nuxt run: a long listing below it cannot cut it off.
     lines.splice(1, 0, 'Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
   } else if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  else if (fw !== 'node' && plan.php_root && plan.reporter) {
+  else if (fw !== 'node' || !plan.next) {
+    // A plan with no run hands its gaps to another run that exists (Node, Next.js, Vue, Nuxt or PHP), whether or not it names them first.
     const kept = plan.notes.filter((note) => /^Not covered/.test(note));
-    if (kept.length > 0) lines.push('Argument for findings.mjs in the PHP run:', noteArgs(kept));
-  } else if (plan.next) {
-    const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
+    if (kept.length > 0) lines.push('Argument for findings.mjs in another run:', noteArgs(kept));
+  } else {
+    const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Not covered|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
     if (kept.length > 0) lines.push('Argument for findings.mjs in the Next.js run:', noteArgs(kept));
   }
   console.log(lines.join('\n'));

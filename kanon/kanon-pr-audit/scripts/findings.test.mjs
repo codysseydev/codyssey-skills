@@ -2361,7 +2361,7 @@ test('a note that starts with "Not covered" goes into the verdict line, anywhere
   assert.equal(verdictOf([]), '**Verdict:** canon-compliant');
   assert.equal(verdictOf(['Scope: committed changes', 'Not audited: none']), '**Verdict:** canon-compliant');
   const gap = 'Not covered: the Vue rules of 9 of 9 families, which hold no active rule yet.';
-  const clause = ', but not every rule was checked and some changed files were read by no rule (see the Not covered notes)';
+  const clause = ' for the rules that were checked; see the Not covered notes for what was not';
   assert.equal(verdictOf([gap]), `**Verdict:** canon-compliant${clause}`);
   assert.equal(verdictOf(['Scope: committed changes', gap]), `**Verdict:** canon-compliant${clause}`);
   assert.equal(verdictOf(['Scope: committed changes', gap], []), `**Verdict:** nothing in scope${clause}`);
@@ -2390,7 +2390,7 @@ test('step 2 names the Vue and Nuxt runs, the Inertia split and what stays uncha
   assert.match(vueSteps, /--framework nuxt/);
   assert.match(vueSteps, /Vue run: yes/);
   assert.match(vueSteps, /PHP run keeps every file it audits/);
-  assert.match(vueSteps, /Argument for findings.mjs in the PHP run/);
+  assert.match(vueSteps, /Argument for findings.mjs in another run/);
   assert.match(vueSteps, /Vue and Nuxt plans, because a monorepo can hold a Next.js app/);
   assert.match(vueSteps, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
   assert.match(skillMd, /Not covered/);
