@@ -66,7 +66,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
     ```
   - Check: Oxlint `typescript/consistent-type-imports`.
   - From: TOOLING-010
-- `TSTOOL-012` **Optional chaining on a value the type says is present fails lint.** `typescript/no-unnecessary-condition` (type-aware) makes `a?.b` on a non-nullable `a` an error, and it also shows types that call a field required when the API can omit it. The rule runs on every ts file, scripts included, so new code follows it without a folder to add. Lint reads the same `tsconfig.json` as the typecheck, including `noUncheckedIndexedAccess` (TS-013), so a guard on `array[i]` is not reported and needs no disable. **MUST**.
+- `TSTOOL-012` **Optional chaining on a value the type says is present fails lint.** `typescript/no-unnecessary-condition` (type-aware) makes `a?.b` on a non-nullable `a` an error, and it also shows types that call a field required when the API can omit it. The rule runs on every ts file, scripts included, so new code follows it without a folder to add. Lint reads the same `tsconfig.json` as the typecheck, including `noUncheckedIndexedAccess` (TS-013), so a guard on `array[i]` is not reported and needs no disable. **SHOULD**.
   - Why: a `?.` on a value that cannot be missing hides which values can; when the API can omit a field, the report points at the type that says it cannot.
   - Example: the first block breaks the rule, the second follows it.
 
