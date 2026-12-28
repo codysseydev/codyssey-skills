@@ -668,8 +668,15 @@ function unseenText(families, shown) {
   return `, but ${plural(blind.length, 'auditor')} ${were} shown none of ${their} counted added lines${names}, so this does not fully cover ${their} rules`;
 }
 
-// `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out.
-export function renderReport(result, overlay = null, shown = undefined) {
+// What the verdict line says about families whose auditor sent neither a finding nor a clean line, '' when there are none.
+function silentText(silent) {
+  if (silent.length === 0) return '';
+  return `, but ${silent.length} ${silent.length === 1 ? 'family' : 'families'} got no answer (${silent.join(', ')}), so this does not cover ${silent.length === 1 ? 'its' : 'their'} rules`;
+}
+
+// `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out. `silent`
+// holds the audited families that nobody answered for.
+export function renderReport(result, overlay = null, shown = undefined, silent = []) {
   const { run } = result;
   const entries = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const real = result.findings.filter((f) => f.kind === 'finding');
@@ -731,7 +738,7 @@ export function renderReport(result, overlay = null, shown = undefined) {
   else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
   if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
   if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
-  out.push(`**Verdict:** ${verdict}${unseenText(run.families_audited, shown)}`, '');
+  out.push(`**Verdict:** ${verdict}${silentText(silent)}${unseenText(run.families_audited, shown)}`, '');
   return out.join('\n');
 }
 
@@ -884,9 +891,10 @@ function run(argv, options) {
         throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
       }
     }
-    // An auditor answers for each of its families. One that takes several can forget one, which would then stand in the report as audited.
+    // An auditor answers for each of its families. One that takes several can forget one, so the report and stderr name a family without an answer.
     const answered = new Set([...cleanFamilies, ...lines.map((line) => rules.get(line.id)?.family)]);
     silent = args.familyList.filter((family) => !answered.has(family));
+    if (silent.length > 0) notes.push(`No finding and no clean line came back for ${silent.join(', ')}, so nobody knows whether ${silent.length === 1 ? 'its' : 'their'} rules are kept.`);
     checkRepo({ repo: args.repo, head: args.head, worktree: args.worktree });
     result = buildFindings({
       readFileLines: makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree }),
@@ -918,12 +926,12 @@ function run(argv, options) {
     return 1;
   }
   try {
-    writeFileSync(args['out-report'], renderReport(result, overlay, shown));
+    writeFileSync(args['out-report'], renderReport(result, overlay, shown, silent));
   } catch (error) {
     console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
     return 2;
   }
-  if (silent.length > 0) console.error(`findings.mjs: no finding and no clean line for ${silent.join(', ')}: ask the auditor of each for its lines, the report names them as audited`);
+  if (silent.length > 0) console.error(`findings.mjs: no finding and no clean line for ${silent.join(', ')}: ask the auditor of each for its lines and run this again; the report says that they got no answer`);
   return 0;
 }
 

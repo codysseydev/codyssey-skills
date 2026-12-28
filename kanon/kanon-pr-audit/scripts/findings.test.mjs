@@ -265,7 +265,7 @@ test('a clean line for one family beside a finding of another audited family is 
   assert.equal(findings.length, 1);
 });
 
-test('a family without a finding and without a clean line is named on stderr, and the report and the exit code stay as they are', (t) => {
+test('a family without a finding and without a clean line is named on stderr, in the findings file, in the report and in its verdict', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const audit = (input) => {
@@ -273,13 +273,22 @@ test('a family without a finding and without a clean line is named on stderr, an
     const result = spawnSync('node', [path.join(here, 'findings.mjs'), '--families', 'reliability,orchestration-di,testing', '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs,
       '--base', 'b', '--head', 'h', '--worktree', '--repo', fixtureRepo, '--input', path.join(dir, 'auditor.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md')], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    return { stderr: result.stderr, report: readFileSync(path.join(dir, 'r.md'), 'utf8') };
+    return { stderr: result.stderr, report: readFileSync(path.join(dir, 'r.md'), 'utf8'), notes: JSON.parse(readFileSync(path.join(dir, 'f.json'), 'utf8')).run.notes };
   };
+  const verdict = ({ report }) => /^\*\*Verdict:\*\* (.*)$/m.exec(report)[1];
   const partly = audit(`${finding('ORCH-008')}\n`);
   assert.match(partly.stderr, /no finding and no clean line for reliability, testing: /);
+  const note = 'No finding and no clean line came back for reliability, testing, so nobody knows whether their rules are kept.';
+  assert.deepEqual(partly.notes, [note]);
+  assert.ok(partly.report.split('\n').includes(`Note: ${note}`));
+  assert.equal(verdict(partly), '1 finding (1 high / 0 med / 0 low), but 2 families got no answer (reliability, testing), so this does not cover their rules');
+  const one = audit(`${finding('ORCH-008')}\n{"clean": true, "family": "reliability"}\n`);
+  assert.equal(verdict(one), '1 finding (1 high / 0 med / 0 low), but 1 family got no answer (testing), so this does not cover its rules');
   const full = audit(`${finding('ORCH-008')}\n{"clean": true, "family": "reliability"}\n{"clean": true, "family": "testing"}\n`);
   assert.equal(full.stderr, '');
-  assert.equal(partly.report, full.report);
+  assert.deepEqual(full.notes, []);
+  assert.equal(verdict(full), '1 finding (1 high / 0 med / 0 low)');
+  assert.doesNotMatch(full.report, /no clean line|no answer/);
 });
 
 test('prose from an auditor still exits 2', (t) => {
@@ -2045,7 +2054,7 @@ const withShown = (t, shown, over = {}) => {
   const md = path.join(dir, 'report.md');
   const { families = 'testing,php-core', base = 'abc123', head = 'def456', out = path.join(dir, 'findings.json') } = over;
   const input = path.join(dir, 'auditor.jsonl');
-  writeFileSync(input, '');
+  writeFileSync(input, families === 'none' ? '' : families.split(',').map((family) => `${JSON.stringify({ clean: true, family })}\n`).join(''));
   const result = spawnSync(process.execPath, [
     path.join(here, 'findings.mjs'), '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs, '--base', base, '--head', head, '--repo', fixtureRepo,
     '--input', input, '--out-json', out === 'same' ? file : out, '--out-report', md, '--families', families, ...(shown === undefined ? [] : ['--shown-lines', file]), ...(over.worktree ? ['--worktree'] : []),
@@ -2120,6 +2129,8 @@ test('the verdict line names the auditors that were shown none of their lines, w
   assert.equal(withFinding([entry('testing', 9, 9)]), `${counted}, ${one}`);
   assert.equal(withFinding([entry('testing', 9, 9)], [{ id: 'X-1', file: 'a', line: 1, reason: 'r' }]), `${counted}, 1 dropped (see Dropped), ${one}`);
   assert.equal(withFinding(undefined), counted, 'the codebase audit has no counts');
+  // A family that nobody answered for stands before the count of shown lines.
+  assert.equal(line(renderReport({ run, findings: [finding], dropped: [] }, null, [entry('testing', 9, 9)], ['php-core'])), `${counted}, but 1 family got no answer (php-core), so this does not cover its rules, ${one}`);
 });
 
 test('no such section when no auditor ran, or when the audit has no change to look at', (t) => {

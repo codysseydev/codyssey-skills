@@ -327,7 +327,7 @@ file", it means all of these families and files.
   report the case once, under the rule that the note names.
 ```
 
-Findings need nothing else: a finding takes its family from its rule ID. In `plan.json` give each family of the auditor the whole file list of that auditor, and pass the same transcript once for each of its families. `--families` lists the families, not the auditors. When an auditor answered for only some of its families, `findings.mjs` names the missing ones on stderr: re-prompt that one auditor for them, add its lines and run the script again. Without that a family nobody checked would stand in the report as audited.
+Findings need nothing else: a finding takes its family from its rule ID. In `plan.json` give each family of the auditor the whole file list of that auditor, and pass the same transcript once for each of its families. `--families` lists the families, not the auditors. When an auditor answered for only some of its families, `findings.mjs` names the missing ones on stderr, in a note and in the verdict line: re-prompt that one auditor for them, add its lines and run the script again.
 
 A missing test is reported by the auditor that has `symfony-testing`. When none has it, nobody has that task in this audit, and `symfony-testing` is not in `--families`.
 
