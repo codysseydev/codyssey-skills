@@ -726,6 +726,7 @@ test('bad input exits 2 with a message naming it', () => {
   for (const flag of ['--repo', '--framework', '--detect', '--routes', '--out']) bad(without(flag), new RegExp(`missing ${flag}`));
   bad(withValue('--framework', 'rails'), /--framework must be laravel, symfony, php or nextjs/);
   bad(withValue('--framework', 'node'), /--framework node is not supported: .*kanon-pr-audit/);
+  for (const framework of ['vue', 'nuxt']) bad(withValue('--framework', framework), new RegExp(`--framework ${framework} is not supported: .*routes for Vue or Nuxt.*kanon-pr-audit`));
   bad(withValue('--detect', path.join(scratch, 'missing.json')), /cannot read detect file .*missing\.json/);
   bad(withValue('--detect', routesFile.replace('routes.json', 'x')), /cannot read detect file/);
   bad(withValue('--repo', scratch), /git .* failed/);
@@ -1790,8 +1791,8 @@ test('the generated detect.json and family-routes.json fit the matcher (skips wh
     }
   }
   const routes = JSON.parse(readFileSync(realRoutes, 'utf8'));
-  // Node is audited by kanon-pr-audit only, so it has no routes table.
-  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES).filter(([name]) => name !== 'node')) {
+  // Node, Vue and Nuxt are audited by kanon-pr-audit only, so they have no routes table.
+  for (const [framework, families] of Object.entries(FRAMEWORK_FAMILIES).filter(([name]) => !['node', 'vue', 'nuxt'].includes(name))) {
     assert.deepEqual(Object.keys(routes[framework]).sort(), [...families].sort(), framework);
     for (const entry of Object.values(routes[framework])) for (const glob of Array.isArray(entry) ? entry : entry.paths ?? []) globToRegExp(glob);
   }

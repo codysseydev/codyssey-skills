@@ -71,7 +71,9 @@ const kindOf = (pkg, files = ['src/a.ts']) => classify(pkg, files).kind;
 test('classify: a framework key decides first, in the order next, nuxt, vue, @nestjs/core', () => {
   assert.equal(kindOf({ dependencies: { next: '16', fastify: '5' } }), 'nextjs');
   assert.equal(kindOf({ dependencies: { next: '16', vue: '3' } }), 'nextjs');
-  assert.equal(kindOf({ dependencies: { nuxt: '4' } }), 'vue');
+  assert.equal(kindOf({ dependencies: { nuxt: '4' } }), 'nuxt');
+  assert.equal(kindOf({ dependencies: { nuxt: '4', vue: '3' } }), 'nuxt');
+  assert.equal(kindOf({ dependencies: { vue: '3' } }), 'vue');
   assert.equal(kindOf({ devDependencies: { vue: '3' }, dependencies: { '@nestjs/core': '12' } }), 'vue');
   assert.equal(kindOf({ dependencies: { '@nestjs/core': '12', express: '5' }, scripts: { start: 'node dist/main.js' } }), 'nestjs');
   assert.equal(kindOf({ optionalDependencies: { '@nestjs/core': '12' } }), 'nestjs');
@@ -917,4 +919,128 @@ test('a second run into the same folder leaves no prompt of the first', () => {
   assert.ok(existsSync(path.join(out, 'prompts', 'node-http.md')));
   assert.equal(run(['--repo', repo.dir, '--base', head, '--head', head, '--out', out]).status, 0);
   assert.ok(!existsSync(path.join(out, 'prompts', 'node-http.md')));
+});
+
+// ---- Vue and Nuxt (#399) --------------------------------------------------------------------
+
+const vuePlan = (repo, framework, extra = []) => planOf(repo, ['--framework', framework, ...extra]);
+const APP = { name: 'web', scripts: { build: 'vite build' }, dependencies: { vue: '^3.5.0' } };
+const NUXT_APP = { name: 'web', dependencies: { nuxt: '^4.0.0', vue: '^3.5.0' } };
+
+test('classify: Vue and Nuxt apps, and what is not an app', () => {
+  assert.equal(kindOf(APP), 'vue');
+  assert.equal(kindOf(NUXT_APP), 'nuxt');
+  assert.equal(kindOf({ dependencies: { vue: 'catalog:' } }), 'vue');
+  assert.equal(kindOf({ dependencies: { nuxt: 'catalog:' } }), 'nuxt');
+  assert.equal(kindOf({ dependencies: { vue: '^2.7.16' } }), 'vue2');
+  assert.equal(kindOf({ dependencies: { nuxt: '^3.15.0', vue: '^3.5.0' } }), 'nuxt3');
+  assert.equal(kindOf({ dependencies: { next: '16', vue: '3' } }), 'nextjs');
+  // A Nuxt module and a Vue library name the framework in peerDependencies, and may repeat it in devDependencies.
+  assert.equal(kindOf({ peerDependencies: { vue: '^3.5.0' } }), 'typescript');
+  assert.equal(kindOf({ peerDependencies: { nuxt: '^4.0.0' }, devDependencies: { nuxt: '^4.0.0', vue: '^3.5.0' } }), 'typescript');
+  assert.equal(kindOf({ peerDependencies: { vue: '^3.5.0' }, devDependencies: { vue: '^3.5.0' } }), 'typescript');
+  assert.equal(classify({ dependencies: { vue: '^2.7.16' } }, []).why, 'it lists `vue` at major version 2, below Vue 3');
+});
+
+test('vue run: a .vue file is read by core only, and the vue families with no rule list it as not covered', () => {
+  const repo = repoWith({ 'package.json': APP, 'src/App.vue': '<template><p>a</p></template>\n', 'src/main.ts': code });
+  commit(repo.dir, { 'src/App.vue': '<template><p>b</p></template>\n', 'src/main.ts': 'export const a = 2;\n' });
+  const { plan, stdout, prompt, out } = vuePlan(repo, 'vue');
+  assert.equal(plan.framework, 'vue');
+  assert.ok(!existsSync(path.join(out, 'prompts', 'vue-components.md')));
+  assert.match(stdout, /^Vue run: yes$/m);
+  assert.deepEqual(familiesOf(plan, 'src/App.vue'), ['core']);
+  assert.deepEqual(familiesOf(plan, 'src/main.ts'), SHARED_FAMILIES);
+  assert.deepEqual(Object.keys(plan.families), SHARED_FAMILIES);
+  // Each family reads the files its `paths:` name: vue-components only .vue files, vue-ui and vue-access .ts files too.
+  const gap = plan.notes.find((n) => n.startsWith('Not covered, no rules yet'));
+  assert.match(gap, /`vue-components` \(`src\/App\.vue`\)/);
+  assert.match(gap, /`vue-ui` \(`src\/App\.vue`, `src\/main\.ts`\)/);
+  assert.ok(plan.notes.some((n) => /^Not covered, TypeScript rules: .*`src\/App\.vue`/.test(n)));
+  assert.match(plan.notes.find((n) => n.startsWith('Families with no rules yet')), /`vue-components`.*`vue-reactivity`/);
+  assert.ok(!plan.notes.some((n) => /nuxt-/.test(n)));
+  assert.match(prompt('core'), /Framework context \(Vue\)/);
+  assert.match(prompt('ts-types'), /the script of a `.vue` file is not covered/);
+});
+
+test('vue run: a change to .vue files only is still a run, and its notes make it not look clean', () => {
+  const repo = repoWith({ 'package.json': APP, 'src/App.vue': '<template><p>a</p></template>\n' });
+  commit(repo.dir, { 'src/App.vue': '<template><p>b</p></template>\n' });
+  const { plan, stdout } = vuePlan(repo, 'vue');
+  assert.equal(plan.run, true);
+  assert.deepEqual(Object.keys(plan.families), ['core']);
+  assert.ok(plan.notes.some((n) => n.startsWith('Not covered, no rules yet')));
+  assert.match(stdout, /--families core /);
+});
+
+test('vue run: no Vue file changed, a Node package, a Nuxt app and a Vue 2 app', () => {
+  const repo = repoWith({
+    'apps/web/package.json': APP, 'apps/web/src/App.vue': 'a\n',
+    'apps/site/package.json': NUXT_APP, 'apps/site/app/app.vue': 'a\n',
+    'apps/old/package.json': { name: 'old', dependencies: { vue: '^2.7.0' } }, 'apps/old/src/Old.vue': 'a\n',
+    'apps/api/package.json': BACKEND, 'apps/api/src/main.ts': code,
+  });
+  commit(repo.dir, { 'apps/api/src/main.ts': 'export const a = 2;\n' });
+  assert.equal(vuePlan(repo, 'vue').plan.run, false);
+  assert.match(vuePlan(repo, 'vue').stdout, /^Vue run: none, no Vue app with a changed file to audit$/m);
+  commit(repo.dir, { 'apps/web/src/App.vue': 'b\n', 'apps/site/app/app.vue': 'b\n', 'apps/old/src/Old.vue': 'b\n' });
+  const vue = vuePlan(repo, 'vue').plan;
+  assert.deepEqual(kinds(vue), { 'apps/old': 'vue2', 'apps/web': 'vue' });
+  assert.deepEqual(vue.not_audited.map((n) => [n.dir, n.kind]), [['apps/old', 'vue2']]);
+  assert.match(vue.notes.find((n) => n.startsWith('Not audited')), /Vue 2: not audited, the rules are for Vue 3/);
+  assert.deepEqual(familiesOf(vue, 'apps/web/src/App.vue'), ['core']);
+  assert.deepEqual(familiesOf(vue, 'apps/site/app/app.vue'), []);
+  const nuxt = vuePlan(repo, 'nuxt').plan;
+  assert.deepEqual(kinds(nuxt), { 'apps/site': 'nuxt' });
+  assert.deepEqual(familiesOf(nuxt, 'apps/site/app/app.vue'), ['core']);
+  // app/** is a glob of nuxt-structure, which holds no rule yet; vue-components reads the .vue file too.
+  assert.match(nuxt.notes.find((n) => n.startsWith('Not covered, no rules yet')), /`nuxt-structure` \(`apps\/site\/app\/app\.vue`\)/);
+  assert.match(nuxt.notes.find((n) => n.startsWith('Not covered, no rules yet')), /`vue-components` \(`apps\/site\/app\/app\.vue`\)/);
+  // The Node run names the Vue and Nuxt apps and leaves their files to their own runs.
+  const node = planOf(repo).plan;
+  assert.match(node.notes.find((n) => n.startsWith('Not audited')), /a Vue app: the Vue run audits it/);
+  assert.match(node.notes.find((n) => n.startsWith('Not audited')), /a Nuxt app: the Nuxt run audits it/);
+});
+
+test('inertia: a root with composer.json gives the Vue run its front end and leaves the rest to the PHP run', () => {
+  const repo = repoWith({
+    'composer.json': { require: { 'laravel/framework': '^13.0' } }, 'package.json': APP, 'app/Foo.php': '<?php\n',
+    'resources/js/App.vue': 'a\n', 'resources/js/app.ts': code, '.github/workflows/ci.yml': 'a: 1\n', 'vite.config.ts': code,
+  });
+  commit(repo.dir, { 'app/Foo.php': '<?php\n// b\n', 'resources/js/App.vue': 'b\n', 'resources/js/app.ts': 'export const a = 2;\n', '.github/workflows/ci.yml': 'a: 2\n', 'vite.config.ts': 'export const a = 3;\n', 'package.json': { ...APP, version: '1' } });
+  const { plan } = vuePlan(repo, 'vue');
+  assert.deepEqual(familiesOf(plan, 'resources/js/App.vue'), ['core']);
+  assert.ok(familiesOf(plan, 'vite.config.ts').includes('ts-types'));
+  assert.ok(familiesOf(plan, 'package.json').includes('core'));
+  for (const file of ['app/Foo.php', '.github/workflows/ci.yml']) assert.deepEqual(familiesOf(plan, file), [], file);
+  assert.ok(plan.notes.includes('Left to the PHP run (outside the front end of this repository): 2 changed files'), plan.notes.join('\n'));
+  assert.deepEqual(plan.unreviewed, []);
+  // The plan reads and changes nothing for the PHP run, and a PHP-only change is no Vue run.
+  const only = repoWith({ 'composer.json': { require: { 'laravel/framework': '^13.0' } }, 'package.json': APP, 'app/Foo.php': '<?php\n' });
+  commit(only.dir, { 'app/Foo.php': '<?php\n// b\n' });
+  assert.match(vuePlan(only, 'vue').stdout, /^Vue run: none/m);
+  // A root with composer.json and no Vue package.json is not a Vue run either.
+  const plain = repoWith({ 'composer.json': { require: { php: '^8.5' } }, 'package.json': { name: 'assets', devDependencies: { vite: '7' } }, 'resources/js/a.ts': code });
+  commit(plain.dir, { 'resources/js/a.ts': 'export const a = 2;\n' });
+  assert.match(vuePlan(plain, 'vue').stdout, /^Vue run: none/m);
+});
+
+test('the Node plan of a repo with no Vue package stays as it was', () => {
+  const repo = repoWith({}, monorepo);
+  commit(repo.dir, touchAll);
+  const plan = planOf(repo).plan;
+  assert.ok(!('framework' in plan));
+  assert.ok(!plan.notes.some((n) => /^Not covered|^Families with no rules|^Left to the PHP/.test(n)));
+});
+
+test('--framework takes node, vue or nuxt, and --node needs the Node run', () => {
+  const repo = repoWith({ 'package.json': APP, 'src/main.ts': code });
+  const out = path.join(scratch, `out-${counter++}`);
+  const args = (extra) => ['--repo', repo.dir, '--base', repo.base, '--head', 'HEAD', '--out', out, ...extra];
+  const bad = run(args(['--framework', 'svelte']));
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--framework must be node, vue or nuxt/);
+  const forced = run(args(['--framework', 'vue', '--node', '.']));
+  assert.equal(forced.status, 2);
+  assert.match(forced.stderr, /--node names a Node backend/);
 });

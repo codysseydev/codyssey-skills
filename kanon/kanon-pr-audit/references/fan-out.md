@@ -249,7 +249,9 @@ Each changed file belongs to the nearest folder above it that has a `package.jso
 | The package | Is taken as | Gets |
 |---|---|---|
 | lists `next` | Next.js | nothing here; the Next.js audit reads the app at the repo root |
-| lists `nuxt` or `vue` | Vue | nothing: this audit does not know Vue yet |
+| lists `nuxt` (and is not a module, see below) | Nuxt | nothing in the Node run; the Nuxt run audits it |
+| lists `vue` (and is not a library, see below) | Vue | nothing in the Node run; the Vue run audits it |
+| lists `nuxt` below version 4, or `vue` below version 3 | Nuxt 3 or older, Vue 2 | nothing: not audited |
 | lists `@nestjs/core` | NestJS | nothing: the audit does not read the rules of `nestjs-kanon` yet (#289) |
 | shows a sign of a Node backend | Node backend | `core`, the four `ts-*` families, the eight `node-*` families |
 | holds a TypeScript file | TypeScript only | `core` and the four `ts-*` families |
@@ -304,6 +306,27 @@ The framework context names the packages the files are in and what their paths s
 When there is a Node run, the last line the script prints holds `--families` and one `--note` per header fact, quoted for the shell. Paste it into the `findings.mjs` call as it is.
 
 A Next.js app at the root is audited with or without `typescript-kanon` and `node-kanon`. When one of them is not installed there is no Node run, and the last line is one `--note` for the Next.js run. It names the packages whose TypeScript and Node rules were not checked. A `package.json` that cannot be read, a skipped symbolic link and a submodule go into a note of the Next.js run too.
+
+## Vue and Nuxt
+
+`scripts/node-packages.mjs --framework vue` (or `nuxt`) plans the run of the Vue (or Nuxt) apps. It reads the packages as the Node section says. A `package.json` that lists `nuxt` is a Nuxt app, one that lists `vue` is a Vue app (a range it can read decides: `vue` below 3 and `nuxt` below 4 are not audited; `catalog:` and other values it cannot read count as current). A package that names `nuxt` or `vue` in `peerDependencies` is a Nuxt module or layer, or a Vue library, even when `devDependencies` repeats it for its tests. It is not an app, so no app rule applies; the Node run takes it as TypeScript only.
+
+| Auditor | Reference | Mostly covers |
+|---|---|---|
+| Core | `core.md` (in `core-kanon`) | every code file, `.vue` files, `package.json`, CI workflows |
+| Types, Tests, Design, Tooling | the four `ts-*.md` files (in `typescript-kanon`) | as in Node, `.ts` and `.tsx` files only |
+| each family of `vue-kanon` that holds a rule | `vue-*.md` | the `paths:` of its file |
+| each family of `nuxt-kanon` that holds a rule (Nuxt run) | `nuxt-*.md` | the `paths:` of its file |
+
+No family of `vue-kanon` or `nuxt-kanon` holds a rule yet (their entries are candidates, which the reference files do not show), so the last two rows are empty and `FRAMEWORK_FAMILIES.vue` and `.nuxt` list `core` and the four `ts-*` families only. A family joins the lists, and gets its auditor, in the pull request that makes its first rule active.
+
+A reference file without a rule is never audited. The plan routes the changed files by its `paths:` and writes them into a `Not covered, no rules yet: <family> (<files>)` note. The scripts of `.vue` files are not read by the `ts-*` families, whose rules name `.ts` and `.tsx` files, and a `Not covered, TypeScript rules` note names them. `findings.mjs` adds a clause to the verdict when a note starts with `Not covered`.
+
+In a repo with a root `composer.json` the Vue run reads only `resources/js/**`, `*.vue`, `package.json`, `tsconfig*.json` and `vite.config.*`. The PHP run is planned as before and loses no file.
+
+Left out, counted and reported as in Node: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. Nuxt output folders (`.nuxt`, `.output`) are not listed apart: they are not committed in a Nuxt app and a file in them is a `core` file like any other.
+
+The prompts and the last line the script prints are the Node ones with the framework context of `Vue` or `Nuxt`; spawn the auditors as in "Spawn" above with `<scratch>/vue/prompts` or `<scratch>/nuxt/prompts`.
 
 ## An auditor with several families
 
