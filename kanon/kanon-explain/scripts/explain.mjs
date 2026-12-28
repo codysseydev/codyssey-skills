@@ -65,12 +65,25 @@ export function loadCatalog(dir) {
   return index;
 }
 
+// The family of a file in the folder that holds the rule but has no row in families.json, or undefined. Such a file is
+// not read (see loadCatalog), so without its name the reader looks for a rule that is there.
+function unlistedFamily(dir, id) {
+  return readdirSync(dir).filter((name) => name.endsWith('.json')).sort(byteOrder).find((name) => {
+    try {
+      const { sections } = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
+      return sections.some(({ entries }) => entries.some((entry) => entry.id === id));
+    } catch {
+      return false;
+    }
+  })?.slice(0, -'.json'.length);
+}
+
 const highest = (locations) => Math.min(...locations.map((l) => SEVERITY_RANK[l.severity]));
 const severityName = (rank) => Object.keys(SEVERITY_RANK).find((k) => SEVERITY_RANK[k] === rank);
 
 // Returns { explanations, severities } where explanations is the JSON object and severities maps rule ID to its
-// highest severity. Throws when an ID is missing from the catalog.
-export function buildExplanations(findingsFile, catalog) {
+// highest severity. Throws when an ID is missing from the catalog; `dir` is its folder, for the message.
+export function buildExplanations(findingsFile, catalog, dir) {
   const groups = new Map();
   for (const f of findingsFile.findings) {
     if (!groups.has(f.id)) groups.set(f.id, []);
@@ -78,9 +91,10 @@ export function buildExplanations(findingsFile, catalog) {
   }
   for (const id of [...groups.keys()].sort(byteOrder)) {
     if (!catalog.has(id)) {
-      const why = findingsFile.run.framework === 'node'
-        ? 'the rules of typescript-kanon and node-kanon are not catalog entries yet, so they cannot be explained'
-        : 'the catalog copy may be stale, refresh it and run again';
+      const unlisted = dir === undefined ? undefined : unlistedFamily(dir, id);
+      let why = 'the catalog copy may be stale, refresh it and run again';
+      if (unlisted !== undefined) why = `${unlisted}.json holds it, but families.json has no row for "${unlisted}". Refresh the catalog copy, or add the row where the catalog is edited`;
+      else if (findingsFile.run.framework === 'node') why = 'the rules of typescript-kanon and node-kanon are not catalog entries yet, so they cannot be explained';
       throw new Error(`rule ${id} is not in the catalog: ${why}`);
     }
   }
@@ -210,7 +224,7 @@ function run(argv) {
   let built;
   try {
     const findingsFile = JSON.parse(readFileSync(args.findings, 'utf8'));
-    built = buildExplanations(findingsFile, loadCatalog(args.catalog));
+    built = buildExplanations(findingsFile, loadCatalog(args.catalog), args.catalog);
   } catch (error) {
     console.error(`explain.mjs: ${error.message}`);
     return 2;

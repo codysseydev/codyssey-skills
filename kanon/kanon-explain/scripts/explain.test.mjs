@@ -177,6 +177,19 @@ test('a rule ID missing from the catalog exits 2, names the ID and writes nothin
   assert.equal(existsSync(r.outReport), false);
 });
 
+test('a rule ID whose catalog file has no row in families.json names that file and the missing row', (t) => {
+  const catalog = path.join(scratch(t), 'catalog');
+  cpSync(CATALOG, catalog, { recursive: true });
+  writeFileSync(path.join(catalog, 'broken.json'), '{');
+  writeFileSync(path.join(catalog, 'new-topic.json'), JSON.stringify({ family: 'new-topic', sections: [{ entries: [{ id: 'ZZZZ-404' }] }] }));
+  const findings = withFindings(t, (v) => {
+    v.findings.push({ ...v.findings[0], id: 'ZZZZ-404', file: 'app/z.php' });
+  });
+  const r = runFixture(t, { findings, catalog });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /rule ZZZZ-404 is not in the catalog: new-topic\.json holds it, but families\.json has no row for "new-topic"\. Refresh the catalog copy, or add the row where the catalog is edited/);
+});
+
 test('a findings file that does not validate exits 2, names the cause and writes nothing', (t) => {
   const findings = withFindings(t, (v) => {
     delete v.findings[0].why;
