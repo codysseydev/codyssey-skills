@@ -11,7 +11,7 @@ import { isUtf8 } from 'node:buffer';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { InputError, git, names, quote, topLevel } from './app-router.mjs';
+import { InputError, TEXT_LIMIT, blobText, git, names, quote, topLevel } from './app-router.mjs';
 import { nameSpan, proseText } from './findings.mjs';
 
 // ---- the marker ----------------------------------------------------------------------------
@@ -219,9 +219,10 @@ function needContents(repo, range) {
 }
 
 // The text of a file in a commit, '' when the commit has no such file.
-export function textAt(repo, commit, file) {
-  const found = git(repo, ['cat-file', 'blob', `${commit}:${file}`]);
-  if (found.status === 0) return found.stdout.toString('utf8');
+export function textAt(repo, commit, file, limit = TEXT_LIMIT) {
+  const { text, tooLarge } = blobText(repo, `${commit}:${file}`, { limit });
+  if (text !== undefined) return text;
+  if (tooLarge) throw new InputError(`cannot read ${JSON.stringify(file)} at ${commit}: it is larger than ${limit} bytes`);
   const entry = git(repo, ['--literal-pathspecs', 'ls-tree', '--full-tree', commit, '--', file]);
   if (entry.status === 0 && !/^\d+ blob /.test(entry.stdout.toString('utf8'))) return ''; // not there, or a submodule
   throw new InputError(`cannot read ${JSON.stringify(file)} at ${commit}: in a partial clone, check out that commit first`);
@@ -234,14 +235,17 @@ function submodulesOf(repo, head) {
 
 // Reads a file of the commit `head`, or of the working tree when `head` is null; '' when there is no such file. The
 // caller leaves out symbolic links of the working tree.
-export function readerOf(repo, head) {
+export function readerOf(repo, head, limit = TEXT_LIMIT) {
   return (file) => {
-    if (head !== null) return textAt(repo, head, file);
+    if (head !== null) return textAt(repo, head, file, limit);
     try {
-      return lstatSync(path.join(repo, file)).isFile() ? readFileSync(path.join(repo, file), 'utf8') : '';
+      const found = lstatSync(path.join(repo, file));
+      if (!found.isFile()) return '';
+      if (found.size <= limit) return readFileSync(path.join(repo, file), 'utf8');
     } catch {
       return '';
     }
+    throw new InputError(`cannot read ${JSON.stringify(file)}: it is larger than ${limit} bytes`);
   };
 }
 

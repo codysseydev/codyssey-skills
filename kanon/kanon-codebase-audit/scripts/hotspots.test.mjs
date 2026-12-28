@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { alwaysAudited } from '../../kanon-pr-audit/scripts/changes.mjs';
 import { PLANTED, REFERENCE } from '../../kanon-pr-audit/scripts/fixtures/symfony-reference/planted.mjs';
-import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore } from './hotspots.mjs';
+import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore, readBlobs } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
@@ -54,6 +54,36 @@ const initRepo = () => {
 };
 
 const php = (body) => `<?php\n${body}\n`;
+
+test('the files are read in parts, so their sizes together have no limit, and one that is too large is named', () => {
+  const dir = initRepo();
+  const texts = { 'a.php': 'a'.repeat(900), 'b.php': '', 'c.php': '\u20ac'.repeat(300), 'd.php': 'd'.repeat(50) };
+  commit(dir, texts, '2025-01-01T12:00:00Z');
+  const files = Object.keys(texts).map((file) => ({ path: file, sha: git(dir, ['rev-parse', `HEAD:${file}`]).trim() }));
+  for (const part of [1, 900, 1000, 1 << 20]) {
+    const blobs = readBlobs(dir, [...files, files[0]], { part });
+    assert.deepEqual(files.map(({ sha }) => blobs.get(sha).toString('utf8')), Object.values(texts), `parts of ${part} bytes`);
+  }
+  assert.deepEqual([...readBlobs(dir, [])], []);
+  // How often git is asked for contents: once for all, or once per file.
+  const bin = fresh('bin');
+  const log = path.join(bin, 'log');
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$@" >> '${log}'\nexec '${real}' "$@"\n`);
+  chmodSync(path.join(bin, 'git'), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  try {
+    for (const [part, reads] of [[1 << 20, 1], [900, 3], [1, 4]]) {
+      writeFileSync(log, '');
+      readBlobs(dir, files, { part });
+      assert.equal(readFileSync(log, 'utf8').match(/cat-file --batch$/gm).length, reads, `parts of ${part} bytes`);
+    }
+  } finally {
+    process.env.PATH = before;
+  }
+  assert.throws(() => readBlobs(dir, files, { limit: 899 }), { message: 'cannot read `a.php` at HEAD: it holds 900 bytes, more than the 899 that one file can have here' });
+});
 
 // Window default for HEAD at 2025-06-30 is 2024-06-30.
 function mainFixture() {

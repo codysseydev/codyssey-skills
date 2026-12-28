@@ -10,10 +10,10 @@
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { git, quote, topLevel } from './app-router.mjs';
+import { blobText, git, quote, topLevel } from './app-router.mjs';
 import { nameSpan, proseText, RUNTIMES } from './findings.mjs';
 
-export const READ_LIMIT = 512 * 1024;
+export const READ_LIMIT = 512 * 1024; // bytes
 // A line longer than this is not looked at: the files belong to the audited project, and every expression below is
 // linear on a line, so a hostile file costs time in proportion to its size only.
 export const LINE_LIMIT = 2000;
@@ -75,8 +75,8 @@ function readRepo({ repo, head, worktree }) {
     if (skipped(name)) continue;
     names.add(name);
     if (isCandidate(name)) {
-      const text = gitOut(repo, ['cat-file', 'blob', `${head}:${name}`]);
-      if (text !== null && text.length <= READ_LIMIT) files.set(name, text);
+      const { text } = blobText(repo, `${head}:${name}`, { limit: READ_LIMIT });
+      if (text !== undefined) files.set(name, text);
     }
   }
   return { files, names };

@@ -21,7 +21,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { git } from './app-router.mjs';
+import { TEXT_LIMIT, blobText, git } from './app-router.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.json');
@@ -475,7 +475,8 @@ export function checkRepo({ repo, head, worktree }) {
 const escapes = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
 
 // Returns file => { lines } or { reason }, reading each file once. Call checkRepo first.
-export function makeLineReader({ repo, head, worktree }) {
+export function makeLineReader({ repo, head, worktree, limit = TEXT_LIMIT }) {
+  const tooLarge = { reason: `cited file is larger than ${limit} bytes, too large to check the line` };
   const cache = new Map();
   const root = path.resolve(repo);
   const read = (file) => {
@@ -487,13 +488,20 @@ export function makeLineReader({ repo, head, worktree }) {
         const real = realpathSync(abs);
         const realRel = path.relative(realpathSync(root), real);
         if (escapes(realRel)) return { reason: 'cited file is outside --repo' };
+        if (statSync(real).size > limit) return tooLarge;
         return { lines: splitLines(readFileSync(real, 'utf8')) };
       } catch {
         return { reason: 'cited file is not in the working tree' };
       }
     }
-    const text = gitText(root, ['cat-file', 'blob', `${head}:${rel.split(path.sep).join('/')}`]);
-    return text === null ? { reason: `cited file is not at ${head}` } : { lines: splitLines(text) };
+    let found = {};
+    try {
+      found = blobText(root, `${head}:${rel.split(path.sep).join('/')}`, { limit, lazyFetch: true });
+    } catch {
+      // an auditor cited a path with a NUL byte
+    }
+    if (found.tooLarge) return tooLarge;
+    return found.text === undefined ? { reason: `cited file is not at ${head}` } : { lines: splitLines(found.text) };
   };
   return (file) => {
     if (!cache.has(file)) cache.set(file, read(file));

@@ -1760,6 +1760,20 @@ test('the line reader reads the commit that was asked for: no replacement object
   }
 });
 
+test('a cited file over the read limit is dropped with its size as the reason, not as a file that is missing', () => {
+  const repo = makeRepo({ 'big.ts': `${'x'.repeat(999)}\n`, 'fits.ts': 'x\n'.repeat(250) });
+  const head = gitIn(repo, ['rev-parse', 'HEAD']);
+  try {
+    for (const worktree of [false, true]) {
+      const read = makeLineReader({ repo, head, worktree, limit: 500 });
+      assert.deepEqual(read('big.ts'), { reason: 'cited file is larger than 500 bytes, too large to check the line' });
+      assert.equal(read('fits.ts').lines.length, 250, 'a file of exactly the limit is read');
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test('the line reader fetches a cited file that a partial clone does not have', () => {
   const repo = makeRepo({ 'a.ts': 'old\n' });
   const head = gitIn(repo, ['rev-parse', 'HEAD']);
@@ -2034,6 +2048,10 @@ test('runtime signals: --worktree reads the files on disk, a subfolder is refuse
     assert.match(found.stdout, /frankenphp: `Caddyfile`/, mode.join(' '));
     assert.ok(!found.stdout.includes('`Dockerfile`'), mode.join(' '));
   }
+  // The limit counts bytes in both modes: this file has fewer characters than that, and more bytes.
+  const wide = makeRepo({ Dockerfile: `FROM dunglas/frankenphp\n${'# \u20ac\n'.repeat(120000)}`, Caddyfile: 'php_server\n' });
+  after(() => rmSync(wide, { recursive: true, force: true }));
+  for (const mode of [['--head', 'HEAD'], ['--worktree']]) assert.ok(!signalsWith(script, wide, 'symfony', ...mode).stdout.includes('`Dockerfile`'), mode.join(' '));
 });
 
 test('runtime signals: a hostile file costs time in proportion to its size', () => {
