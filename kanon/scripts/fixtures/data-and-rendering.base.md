@@ -247,8 +247,8 @@ rule, or the sheet's check idea for a rule, where one exists.
   DATA-071), up to three retries otherwise, with exponential backoff. It finds the status on
   the error or on its `cause`, so a service that wraps the HTTP failure needs no retry rule of
   its own. A hook sets `retry` only for a reason written in a comment, and never decides by
-  string-matching `error.message` for a status. Recognise a not-found with
-  `isNotFoundError`; add a typed error where a new case is needed; where the API sends a
+  string-matching `error.message` for a status. Recognise a not-found from a server fetch with
+  `isNotFoundError`, and one from `apiClient` with `getErrorStatus(error) === 404` (DATA-025); add a typed error where a new case is needed; where the API sends a
   stable error `code`, check the code, never the sentence. Mutation hooks decide their own
   retry through `shouldRetryMutation` (DATA-027). **SHOULD.**
   - Why: a query is never retried after a 4xx, because the same request would get the same answer.
@@ -265,11 +265,12 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **DATA-028. Every store exports a typed actions object**, with event names from an enum in
   `types/*.enums.ts`. Components, hooks and services call the actions; only the store file
-  sends events to the store (`store.send(...)` in XState Store). An event that sets one field
-  takes the field name and a value of that field's type, never
-  `field: keyof State; value: string`. **MUST.** An event is named in the past tense for what
-  happened, not for the field it writes (**SHOULD**).
-  - Why: the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker.
+  sends events to the store (`store.send(...)` in XState Store). An event is named in the past
+  tense for what happened, not for the field it writes (DATA-029). An event that
+  sets one field takes the field name and a value of that field's type, never
+  `field: keyof State; value: string`. **SHOULD** for the actions object and the event names;
+  **MUST** for the typed field and value.
+  - Why: the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker: with a state of two or more fields, such as `{ isOpen: boolean; count: number }`, `setField({ field: 'isOpen', value: 'false' })` compiles, and the string `'false'` is truthy.
   - From: D25
 
 - **DATA-029. A store event and its action are named in the past tense for what happened**
@@ -668,8 +669,8 @@ implementation.
   the parent in a comment. In a diff, a `useMemo`, `useCallback` or `memo` call that the change
   adds is new. A call that was there before and was moved or edited is not. Memoization that
   was there before the compiler was switched on may stay, because removing it can change what
-  the compiler generates; an audit of a whole codebase reports a call only when the history
-  shows that it came later. Code MUST be correct without the compiler too: where dev or tests
+  the compiler generates; a whole-codebase audit sees files at HEAD and no change, so it does
+  not report the memoization part of this rule. That audit still checks the next sentence. Code MUST be correct without the compiler too: where dev or tests
   run uncompiled, a value that loses its hook is a new identity on every render and must not
   feed an effect dependency array. This rule wins over Vercel
   [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md).

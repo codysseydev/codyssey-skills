@@ -399,9 +399,9 @@
           "id": "STRUCT-027",
           "family": "structure",
           "scope": "nextjs",
-          "keyword": "MUST",
+          "keyword": "SHOULD",
           "title": "`*.enums.ts` and `*.types.ts` hold no runtime values.",
-          "rule": "`types/*.enums.ts` contains enums only, and `types/*.types.ts` contains types only, with no class, function or constant. A constant goes in `constants/` (STRUCT-007), and an error class or predicate in `utils/` or `src/lib`. A value several features must agree on, such as the page size, is defined once in `src/constants/`. **MUST**.",
+          "rule": "`types/*.enums.ts` contains enums only, and `types/*.types.ts` contains types only, with no class, function or constant. A constant goes in `constants/` (STRUCT-007), and an error class or predicate in `utils/` or `src/lib`. A value several features must agree on, such as the page size, is defined once in `src/constants/`. **SHOULD**.",
           "why": "a type file that holds runtime code runs it on every import, and a value defined twice drifts, for example two page sizes that disagree on where page two starts.",
           "checks": [
             {

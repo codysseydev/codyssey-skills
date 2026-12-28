@@ -713,7 +713,7 @@
     {
       "id": "DATA-028",
       "family": "data-and-rendering",
-      "keyword": "MUST"
+      "keyword": "SHOULD"
     },
     {
       "id": "DATA-029",
@@ -4339,7 +4339,7 @@
     {
       "id": "STRUCT-027",
       "family": "structure",
-      "keyword": "MUST"
+      "keyword": "SHOULD"
     },
     {
       "id": "STRUCT-028",
@@ -5884,7 +5884,7 @@
     {
       "id": "TOOLING-011",
       "family": "tooling",
-      "keyword": "MUST"
+      "keyword": "SHOULD"
     },
     {
       "id": "TOOLING-012",

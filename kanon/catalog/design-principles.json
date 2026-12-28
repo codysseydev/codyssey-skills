@@ -267,7 +267,7 @@
             "An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`.",
             "A 404 for an id that does not exist is such a failure. A 404 that means \"none yet\", for an optional record the member has not created, is an expected state: the service returns `null` for it (DATA-025)."
           ],
-          "why": "a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a service throws `NotFoundError` from `src/lib/apiErrors.ts` for a 404, and the page calls `notFound()` for that case and rethrows every other error.",
+          "why": "a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a server fetch throws `UpstreamApiError` from `src/lib/upstreamApiError.ts` for a 404, and the page calls `notFound()` when `isNotFoundError` says so and rethrows every other error.",
           "sources": [
             "Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming",
             "Exception Handling as Design https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design",

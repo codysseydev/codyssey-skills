@@ -139,7 +139,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `STRUCT-026` **Stores live in `store/*.store.ts`.** State-choice and store-shape rules are in `data-and-rendering.md`. **SHOULD**.
   - Why: a store holds state that several components share, and a fixed folder and suffix make every store findable by one pattern.
   - From: S20
-- `STRUCT-027` **`*.enums.ts` and `*.types.ts` hold no runtime values.** `types/*.enums.ts` contains enums only, and `types/*.types.ts` contains types only, with no class, function or constant. A constant goes in `constants/` (STRUCT-007), and an error class or predicate in `utils/` or `src/lib`. A value several features must agree on, such as the page size, is defined once in `src/constants/`. **MUST**.
+- `STRUCT-027` **`*.enums.ts` and `*.types.ts` hold no runtime values.** `types/*.enums.ts` contains enums only, and `types/*.types.ts` contains types only, with no class, function or constant. A constant goes in `constants/` (STRUCT-007), and an error class or predicate in `utils/` or `src/lib`. A value several features must agree on, such as the page size, is defined once in `src/constants/`. **SHOULD**.
   - Why: a type file that holds runtime code runs it on every import, and a value defined twice drifts, for example two page sizes that disagree on where page two starts.
   - Check: guard-test row STRUCT-027 (`*.enums.ts` files export only enums, and `*.types.ts` files export only types).
   - From: S31
