@@ -102,7 +102,7 @@ If `families` is empty (no hotspot routed anywhere), spawn nothing, write an emp
 
 ### 6. Synthesize and report
 
-Write all auditors' lines, clean lines included (one for each family without a finding), to `<scratch>/auditor.jsonl`, then run `kanon-pr-audit`'s script unchanged, with the audited HEAD as both ends:
+Write all auditors' lines, clean lines included (one for each family without a finding), to `<scratch>/auditor.jsonl`, those of each auditor below one line of your own that names its families, `{"auditor": ["<family>", ...]}` (`<pr-skill>/references/fan-out.md`, "Collecting the output"), then run `kanon-pr-audit`'s script unchanged, with the audited HEAD as both ends:
 
 ```bash
 node <pr-skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs \

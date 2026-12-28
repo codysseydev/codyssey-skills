@@ -299,6 +299,74 @@ test('the report says at its top that severity comes from the keyword and does n
   assert.ok(!top({ families_audited: [] }).includes(sentence), 'nothing was audited');
 });
 
+// ---- the line that names the auditor of the lines after it --------------------------------
+
+const auditorRun = (t, families, input) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = { input: path.join(dir, 'auditor.jsonl'), json: path.join(dir, 'f.json'), report: path.join(dir, 'r.md') };
+  writeFileSync(files.input, input.map((line) => `${typeof line === 'string' ? line : JSON.stringify(line)}\n`).join(''));
+  const { status, stderr } = spawnSync('node', [path.join(here, 'findings.mjs'), '--families', families, '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs,
+    '--base', 'b', '--head', 'h', '--worktree', '--repo', fixtureRepo, '--input', files.input, '--out-json', files.json, '--out-report', files.report], { encoding: 'utf8' });
+  return { status, stderr, ids: existsSync(files.json) ? JSON.parse(readFileSync(files.json, 'utf8')).findings.map((f) => f.id) : null, report: existsSync(files.report) ? readFileSync(files.report, 'utf8') : null };
+};
+const from = (...families) => ({ auditor: families });
+const clean = (family) => ({ clean: true, family });
+const [DI, REL] = ['orchestration-di', 'reliability'];
+
+test('a finding that cites a rule of another family is no answer for that family when the lines name their auditor', (t) => {
+  // The auditor of reliability cites a rule of orchestration-di, whose own auditor sent nothing.
+  const cited = auditorRun(t, `${DI},${REL}`, [from(REL), clean(REL), finding('ORCH-008'), from(DI)]);
+  assert.equal(cited.status, 0, cited.stderr);
+  assert.deepEqual(cited.ids, ['ORCH-008'], 'the finding stands');
+  assert.match(cited.stderr, /no finding and no clean line for orchestration-di: /);
+  assert.match(cited.report, /but 1 family got no answer \(orchestration-di\)/);
+  // Its own auditor answers: with a finding, or with the clean line next to the finding of the other auditor.
+  for (const answer of [finding('ORCH-008'), clean(DI)]) {
+    const own = auditorRun(t, `${DI},${REL}`, [from(REL), clean(REL), finding('ORCH-008'), from(DI), answer]);
+    assert.deepEqual([own.status, own.stderr], [0, '']);
+    assert.doesNotMatch(own.report, /no answer/);
+  }
+  // A family without an auditor line got no answer either.
+  assert.match(auditorRun(t, `${DI},${REL}`, [from(REL), clean(REL), finding('ORCH-008')]).stderr, /for orchestration-di: /);
+  // Without these lines nobody can tell, so the finding counts as before.
+  assert.deepEqual(auditorRun(t, `${DI},${REL}`, [clean(REL), finding('ORCH-008')]).stderr, '');
+});
+
+test('an auditor line that cannot be right stops the run, so one inside the answer of an auditor never counts', (t) => {
+  const both = `${DI},${REL}`;
+  for (const [input, message] of [
+    [[from('testing'), clean('testing')], /auditor\.jsonl line 1: the auditor line names "testing", which is not in --families/],
+    [[from('nope')], /line 1: the auditor line names "nope", which is not in --families/],
+    // An auditor of reliability that answers for the auditor of orchestration-di, before or after it.
+    [[from(REL), clean(REL), from(DI), clean(DI), from(DI)], /line 5: the auditor line names "orchestration-di", and so does line 3/],
+    [[from(REL), from(REL), clean(REL)], /line 2: the auditor line names "reliability", and so does line 1/],
+    [[from(REL, REL)], /line 1: the auditor line names "reliability", and so does line 1/],
+    [[clean(REL), from(DI), clean(DI)], /line 1: no auditor line stands before it, and line 2 is one/],
+    [[from(REL), clean(DI)], /clean line for family "orchestration-di" from the auditor of reliability/],
+    [[from(REL), clean(REL), finding('REL-001')], /an auditor sends the clean line or findings, never both/],
+    [[{ auditor: REL }], /line 1: "auditor" must be a list of families/],
+    [[{ auditor: [] }], /line 1: "auditor" must be a list of families/],
+    [[{ auditor: [REL], note: 'x' }], /line 1: an auditor line holds only "auditor", not "note"/],
+  ]) {
+    const run = auditorRun(t, both, input);
+    assert.equal(run.status, 2, JSON.stringify(input));
+    assert.match(run.stderr, message);
+    assert.equal(run.report, null);
+  }
+});
+
+test('fan-out.md and both skills tell the orchestrator to write the auditor line, and to drop one from an answer', () => {
+  const at = (...parts) => readFileSync(path.join(here, '..', ...parts), 'utf8');
+  const collecting = at('references', 'fan-out.md').split('\n## Collecting the output\n')[1];
+  assert.ok(collecting.includes('Before the lines of each auditor write one line with the families it has, `{"auditor": ["<family>", ...]}`.'));
+  assert.ok(collecting.includes('Write it also for an auditor that sent nothing.'));
+  assert.ok(collecting.includes('Only you write such a line: drop one that an auditor sent.'));
+  for (const text of [at('SKILL.md'), at('..', 'kanon-codebase-audit', 'SKILL.md')]) assert.ok(text.includes('`{"auditor": ["<family>", ...]}`'));
+  // The auditors are not told about it.
+  for (const text of [at('references', 'auditor-contract.md'), at('..', 'kanon-codebase-audit', 'references', 'auditor-contract-codebase.md')]) assert.doesNotMatch(text, /"auditor"/);
+});
+
 test('prose from an auditor still exits 2', (t) => {
   const prose = 'No violations found. REL-001 applies only to batch imports and bulk jobs processing many records; neither assigned file does that.\n';
   assert.equal(cleanRun(t, 'reliability', prose).code, 2);
