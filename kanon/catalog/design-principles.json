@@ -244,7 +244,7 @@
           "scope": "language-agnostic",
           "keyword": "SHOULD",
           "title": "Guard clauses: return early, keep the happy path flat",
-          "rule": "Check the bad case first and return or throw; do not nest the work inside `if` / `else`. This is about statements: a branch in a template or in returned markup, which shows one element or another, is not a nested statement, so this rule does not cover it. **SHOULD**.",
+          "rule": "Check the bad case first and return or throw; do not nest the work inside `if` / `else`. This is about statements: a branch in a template or in returned markup, which shows one element or another, is not a nested statement, so this rule does not cover it. Statements inside a callback in the markup are still statements. **SHOULD**.",
           "items": [
             "A condition with a negation inside a negation is named, as in DESIGN-003: a pure function or named constants, not a nested `!`."
           ],
