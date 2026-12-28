@@ -321,7 +321,7 @@
           "from": "S17",
           "examples": {
             "bad": "// src/features/orders/components/orderComponents.tsx\nexport function OrderBadge({ label }: { label: string }) {\n  return <span>{label}</span>;\n}\n\nexport function InvoiceTotal({ total }: { total: string }) {\n  return <p>{total}</p>;\n}\n",
-            "good": "// src/features/global-ui/Tabs/Tabs.tsx\nimport type { ReactNode } from 'react';\n\ntype TabsPartProps = {\n  children: ReactNode;\n};\n\n// Only this file uses it, so it is not exported.\nfunction TabsDivider() {\n  return <hr />;\n}\n\nexport function Tabs({ children }: TabsPartProps) {\n  return <div>{children}</div>;\n}\n\nexport function TabList({ children }: TabsPartProps) {\n  return (\n    <>\n      <div role=\"tablist\">{children}</div>\n      <TabsDivider />\n    </>\n  );\n}\n\nexport function TabPanel({ children }: TabsPartProps) {\n  return <div role=\"tabpanel\">{children}</div>;\n}\n"
+            "good": "// src/features/global-ui/Tabs/Tabs.tsx\nimport type { ReactNode } from 'react';\n\ntype TabsProps = {\n  children: ReactNode;\n};\n\ntype TabListProps = {\n  children: ReactNode;\n};\n\ntype TabPanelProps = {\n  children: ReactNode;\n};\n\n// Only this file uses it, so it is not exported.\nfunction TabsDivider() {\n  return <hr />;\n}\n\nexport function Tabs({ children }: TabsProps) {\n  return <div>{children}</div>;\n}\n\nexport function TabList({ children }: TabListProps) {\n  return (\n    <>\n      <div role=\"tablist\">{children}</div>\n      <TabsDivider />\n    </>\n  );\n}\n\nexport function TabPanel({ children }: TabPanelProps) {\n  return <div role=\"tabpanel\">{children}</div>;\n}\n"
           },
           "status": "active"
         },

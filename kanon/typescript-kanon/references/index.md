@@ -90,7 +90,7 @@ The columns:
 | TYPES-027 | b | nextjs (proposed: typescript) | `ts-tests.md` | yes: the guard-test file `src/lib/tests/architectureRules.test.ts` and the `.ai/rules/` folder become "the repo's architecture test". Premise: a Node project also ships a guard test; if #270 says it will not, the row moves to stays | `TSTEST-004` |
 | TYPES-028 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: Storybook stories | none |
 | TYPES-029 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: Testing Library `waitFor` and `findBy*` timeouts; Check is a template guard-test row | none |
-| TYPES-030 | b | nextjs (proposed: typescript) | `ts-tests.md` | yes: drop the Vitest config keys (`clearMocks`, `unstubGlobals`, `unstubEnvs`, `isolate`) and the threads sentence; keep "a test restores the global state it changes". Runner confirmed by #270 | `TSTEST-005` |
+| TYPES-030 | b | nextjs (proposed: typescript) | `ts-tests.md` | yes: drop the Vitest config keys (`clearMocks`, `unstubGlobals`, `unstubEnvs`, `isolate`) and the pool sentence; keep "a test restores the global state it changes". Runner confirmed by #270 | `TSTEST-005` |
 | TYPES-031 | a | language-agnostic | `core.md` (`core-kanon`) | no: already `language-agnostic`, rendered in `core.md` as TYPES-031 | `TYPES-031` (existing, no new id) |
 | TYPES-032 | b | nextjs (proposed: typescript) | `ts-tests.md` | yes: the example (theme colors copied from `@theme` in `app/globals.css`) becomes a neutral copied constant | `TSTEST-006` |
 | TYPES-033 | c | nextjs | stays in `nextjs-kanon` | no, the rule stays: the check reads `.ai/rules/*.md` and the template guard test | none |
