@@ -290,6 +290,7 @@ const NOT_AUDITED = {
   nestjs: 'NestJS: the audit does not read the rules of nestjs-kanon yet',
 };
 const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJS', vue: 'Vue', nuxt: 'Nuxt', vue2: 'Vue 2', nuxt3: 'Nuxt 3', nestjs: 'NestJS' };
+const UNREAD_CLAIM = 'Vue or Nuxt'; // a Vue or Nuxt plan claims nothing about the other runs
 const UNREAD_WHY = {
   nestjs: 'NestJS, not audited yet', other: 'a package with no TypeScript file', vue2: 'Vue 2, not audited', nuxt3: 'Nuxt 3 or older, not audited',
   'next-and-nest': 'lists next and @nestjs/core', nextjs: 'a Next.js app that is not at the repository root, or beside a composer.json',
@@ -358,7 +359,9 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   if (fw === 'node' && missing.length > 0 && !besideNext && [...packages.values()].some((p) => p.kind === 'node' || p.kind === 'typescript')) {
     throw new InputError(`cannot audit a Node or TypeScript package: install ${missing.join(' and ')} next to kanon-pr-audit`);
   }
-  const notInstalled = `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the TypeScript and ${RUN_NAMES[fw]} rules were not checked`;
+  const notInstalled = fw === 'node'
+    ? `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the TypeScript and ${RUN_NAMES[fw]} rules were not checked`
+    : `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_NAMES[fw]} run did not check the TypeScript and ${RUN_NAMES[fw]} rules`;
   const whyNot = ({ kind }) => {
     if (fw !== 'node') return missing.length > 0 ? notInstalled : null;
     return NOT_AUDITED[kind] ?? (missing.length > 0 && (kind === 'node' || kind === 'typescript') ? notInstalled : null);
@@ -372,7 +375,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const uncovered = new Map(pack.filter((f) => !f.hasRules).map((f) => [f.family, []]));
   const vueFiles = [];
   const leftToPhp = [];
-  const unread = new Map(); // package folder -> { kind, files } of the changed files that no run reads
+  const unread = new Map(); // package folder -> { kind, files } of the changed files that no Vue or Nuxt run reads
   const outsideCode = [];
   const vueInLibraries = [];
   const matchers = new Map();
@@ -498,7 +501,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     else if (vueFiles.length > 0) sentence = ` The TypeScript rules do not read the script of ${vueFiles.length} changed .vue ${plural(vueFiles.length, 'file', 'files')}: ${capNames(vueFiles, nameSpan)}.`;
     notes.push(`Not covered: the ${RUN_NAMES[fw]} rules of ${noRules.length} of ${pack.length} families, which hold no active rule yet.${sentence}`);
   }
-  // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
+  // One plan names the files that no Vue or Nuxt run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
   // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. A repository with neither keeps its plans as they were.
   const hasKind = (...kinds) => [...packages.values()].some((p) => kinds.includes(p.kind));
   const reporter = fw === 'vue' ? hasKind('vue', 'vue2') : fw === 'nuxt' && hasKind('nuxt', 'nuxt3') && !hasKind('vue', 'vue2');
@@ -507,7 +510,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const parts = all.slice(0, LISTED);
     if (all.length > LISTED) parts.push(`and ${all.length - LISTED} more package${all.length - LISTED === 1 ? '' : 's'}`);
     if (outsideCode.length > 0) parts.push(`outside every package: ${capNames(outsideCode, nameSpan)}`);
-    notes.push(`Not covered: no run reads these changed files: ${parts.join('; ')}`);
+    notes.push(`Not covered: no ${UNREAD_CLAIM} run reads these changed files (a Node, Next.js or PHP run reads only those its rule families cover): ${parts.join('; ')}`);
   }
   if (leftToPhp.length > 0) notes.push(`Not read by the ${RUN_NAMES[fw]} run, left to the PHP run: ${capNames(leftToPhp, nameSpan)}`);
   // In a Vue or Nuxt plan a file that is skipped, a package that is not audited and a package.json that cannot be read are gaps
@@ -515,8 +518,8 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   // The Node plan does the same in a repository that has a Vue or Nuxt package: its packages that are not audited are named there too.
   const gapOn = fw !== 'node' || hasKind('vue', 'vue2', 'nuxt', 'nuxt3');
   const gap = (note) => (gapOn && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
-  // "Not audited: none" next to a list of files that no run reads would say the opposite.
-  const named = notes.some((note) => note.startsWith('Not covered: no run reads'));
+  // "Not audited: none" next to a list of files that no Vue or Nuxt run reads would say the opposite.
+  const named = notes.some((note) => note.startsWith('Not covered: no Vue or Nuxt run reads'));
   return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(named && note === 'Not audited: none')).map(gap).map(proseText) };
 }
 

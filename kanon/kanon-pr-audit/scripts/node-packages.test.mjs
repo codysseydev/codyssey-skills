@@ -1046,7 +1046,7 @@ test('vue run: no Vue app with a changed file is no run; a Nuxt app, a Vue 2 app
   assert.deepEqual(kinds(vue), { 'apps/web': 'vue' });
   assert.deepEqual(familiesOf(vue, 'apps/web/src/App.vue'), ['core']);
   assert.deepEqual(vue.not_read, { 'apps/old': { kind: 'vue2', files: ['apps/old/src/Old.ts'] } });
-  assert.match(noteOf(vue, 'Not covered: no run reads'), /`apps\/old` \(Vue 2, not audited, 1 file\)/);
+  assert.match(noteOf(vue, 'Not covered: no Vue or Nuxt run reads'), /`apps\/old` \(Vue 2, not audited, 1 file\)/);
   const nuxt = vuePlan(repo, 'nuxt').plan;
   assert.deepEqual(kinds(nuxt), { 'apps/site': 'nuxt' });
   assert.deepEqual(familiesOf(nuxt, 'apps/site/app/app.vue'), ['core']);
@@ -1169,7 +1169,7 @@ test('a Vue plan with no run hands the notes of every gap to the PHP run: old Vu
   commit(old.dir, { 'src/x.ts': 'export const a = 2;\n' });
   const a = vuePlan(old, 'vue');
   assert.match(a.stdout, /^Vue run: none/m);
-  assert.match(a.stdout, /Argument for findings\.mjs in another run:\n--note 'Not covered: no run reads these changed files: `\.` \(Vue 2, not audited, 1 file\)'/);
+  assert.match(a.stdout, /Argument for findings\.mjs in another run:\n--note 'Not covered: no Vue or Nuxt run reads these changed files \(a Node, Next\.js or PHP run reads only those its rule families cover\): `\.` \(Vue 2, not audited, 1 file\)'/);
   // the Nuxt plan of the same repo says nothing twice
   assert.doesNotMatch(vuePlan(old, 'nuxt').stdout, /PHP run/);
   // links and submodules, and a Vue app whose skill is not installed
@@ -1239,7 +1239,7 @@ test('inertia: a Vue plan with no run hands its notes to the PHP run', () => {
   const { stdout, plan } = vuePlan(repo, 'vue');
   assert.match(stdout, /^Vue run: none/m);
   assert.match(stdout, /^Argument for findings.mjs in another run:$/m);
-  assert.match(noteOf(plan, 'Not covered: no run reads'), /`packages\/lib` \(not audited: in a PHP repository only the PHP and Vue parts are audited, 1 file\)/);
+  assert.match(noteOf(plan, 'Not covered: no Vue or Nuxt run reads'), /`packages\/lib` \(not audited: in a PHP repository only the PHP and Vue parts are audited, 1 file\)/);
 });
 
 test('the Node plan of a repo with no Vue package stays as it was', () => {
@@ -1290,7 +1290,7 @@ test('a skill that is not installed: a Vue run needs vue-kanon and its index.md,
   const a = planFrom(noVue, repo, 'vue');
   assert.equal(a.status, 0, a.stderr);
   assert.match(a.stdout, /^Vue run: none/m);
-  assert.match(a.stdout, /vue-kanon is not installed, so the TypeScript and Vue rules were not checked/);
+  assert.match(a.stdout, /vue-kanon is not installed, so the Vue run did not check the TypeScript and Vue rules/);
   const noIndex = installCopy(SKILLS, (dir) => rmSync(path.join(dir, 'vue-kanon', 'references', 'index.md')));
   assert.match(planFrom(noIndex, repo, 'vue').stdout, /^Vue run: none/m);
   const noNuxt = installCopy(SKILLS.filter((n) => n !== 'nuxt-kanon'));
@@ -1375,7 +1375,7 @@ test('a Vue plan with no run hands its note to another run, whoever names the fi
   commit(repo.dir, { 'app/app.vue': 'b\n', 'web/src/a.ts': 'export const a = 2;\n' });
   const vue = vuePlan(repo, 'vue');
   assert.match(vue.stdout, /^Vue run: none/m);
-  assert.match(handedTo(vue.stdout), /--note 'Not covered: no run reads these changed files: `web` \(Vue 2, not audited, 1 file\)'/);
+  assert.match(handedTo(vue.stdout), /--note 'Not covered: no Vue or Nuxt run reads these changed files \(a Node, Next\.js or PHP run reads only those its rule families cover\): `web` \(Vue 2, not audited, 1 file\)'/);
   assert.match(vuePlan(repo, 'nuxt').stdout, /^Nuxt run: yes/m);
   // Nuxt changed, a Vue 3 app unchanged and a NestJS api changed.
   const nest = repoWith({ 'package.json': NUXT_APP, 'app/app.vue': 'a\n', 'web/package.json': APP, 'web/src/App.vue': 'a\n', 'api/package.json': NEST, 'api/src/main.ts': code });
@@ -1407,7 +1407,7 @@ test('unread files are not filtered: every one is named, with the right total', 
     Dockerfile: 'FROM node\n', 'tools/tsconfig.json': { compilerOptions: {} },
   });
   commit(repo.dir, { 'web/a.ts': 'export const a = 2;\n', 'api/Dockerfile': 'FROM node:24\n', 'api/openapi.yaml': 'a: 2\n', 'api/src/main.ts': 'export const a = 2;\n', Dockerfile: 'FROM node:24\n', 'tools/tsconfig.json': { compilerOptions: { strict: true } } });
-  const note = noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no run reads');
+  const note = noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no Vue or Nuxt run reads');
   assert.match(note, /`api` \(NestJS, not audited yet, 3 files\)/);
   assert.match(note, /outside every package: `Dockerfile`, `tools\/tsconfig\.json`$/);
 });
@@ -1415,20 +1415,20 @@ test('unread files are not filtered: every one is named, with the right total', 
 test('the Nuxt plan names the files no run reads when the repository has no Vue package, and the Vue plan then says nothing', () => {
   const repo = repoWith({ 'new/package.json': NUXT_APP, 'new/app/app.vue': 'a\n', 'old/package.json': { name: 'old', dependencies: { nuxt: '^3.15.0' } }, 'old/a.ts': code });
   commit(repo.dir, { 'new/app/app.vue': 'b\n', 'old/a.ts': 'export const a = 2;\n' });
-  assert.match(noteOf(vuePlan(repo, 'nuxt').plan, 'Not covered: no run reads'), /`old` \(Nuxt 3 or older, not audited, 1 file\)/);
-  assert.equal(noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no run reads'), undefined);
+  assert.match(noteOf(vuePlan(repo, 'nuxt').plan, 'Not covered: no Vue or Nuxt run reads'), /`old` \(Nuxt 3 or older, not audited, 1 file\)/);
+  assert.equal(noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no Vue or Nuxt run reads'), undefined);
   // with a Vue app too, the Vue plan names it and the Nuxt plan does not
   const both = repoWith({ 'new/package.json': NUXT_APP, 'new/app/app.vue': 'a\n', 'v/package.json': APP, 'v/a.ts': code, 'old/package.json': { name: 'old', dependencies: { nuxt: '^3.15.0' } }, 'old/a.ts': code });
   commit(both.dir, { 'new/app/app.vue': 'b\n', 'old/a.ts': 'export const a = 2;\n' });
-  assert.equal(noteOf(vuePlan(both, 'nuxt').plan, 'Not covered: no run reads'), undefined);
-  assert.match(noteOf(vuePlan(both, 'vue').plan, 'Not covered: no run reads'), /`old`/);
+  assert.equal(noteOf(vuePlan(both, 'nuxt').plan, 'Not covered: no Vue or Nuxt run reads'), undefined);
+  assert.match(noteOf(vuePlan(both, 'vue').plan, 'Not covered: no Vue or Nuxt run reads'), /`old`/);
 });
 
 test('"Not audited: none" is left out next to a list of files that no run reads', () => {
   const repo = repoWith({ 'package.json': APP, 'old/package.json': { name: 'old', dependencies: { vue: '^2.7.0' } }, 'old/a.ts': code, 'src/App.vue': 'a\n' });
   commit(repo.dir, { 'old/a.ts': 'export const a = 2;\n', 'src/App.vue': 'b\n' });
   const { plan } = vuePlan(repo, 'vue');
-  assert.ok(noteOf(plan, 'Not covered: no run reads'));
+  assert.ok(noteOf(plan, 'Not covered: no Vue or Nuxt run reads'));
   assert.equal(noteOf(plan, 'Not audited: none'), undefined);
 });
 
@@ -1469,8 +1469,9 @@ test('the prompts say that a row of a clash table changes a rule, and nothing el
 // the skills of a framework.
 const KINDS = {
   none: null, plain: { name: 'p', scripts: { build: 'x' } }, node: { dependencies: { fastify: '5' } }, nest: NEST, vue: APP, vue2: { dependencies: { vue: '^2.7' } },
-  nuxt: NUXT_APP, nuxt3: { dependencies: { nuxt: '^3.15' } }, lib: { exports: './i', peerDependencies: { vue: '^3' } }, ts: { name: 't', exports: './i' }, bad: '{bad',
+  nuxt: NUXT_APP, nuxt3: { dependencies: { nuxt: '^3.15' } }, lib: { exports: './i', peerDependencies: { vue: '^3' } }, ws: { name: 'w', private: true, workspaces: ['pa'] }, ts: { name: 't', exports: './i' }, bad: '{bad',
 };
+// (a workspace root with no TypeScript file is `rootws` below)
 const GEN_FILES = ['src/A.vue', 'src/a.ts', 'Dockerfile', 'tools/tsconfig.json', 'src/S.php'];
 const NEEDS = { node: ['typescript-kanon', 'node-kanon'], vue: ['typescript-kanon', 'vue-kanon'], nuxt: ['typescript-kanon', 'vue-kanon', 'nuxt-kanon'] };
 const ESCAPE = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1522,13 +1523,13 @@ test('over planAudit: every changed file is read or named, nothing is named that
       if (read.has(file) || phpLeft(file)) continue;
       const dir = ownerOf(file, dirs);
       const direct = notes.some((n) => /^(?:Not covered|Unreviewed|Not read by)/.test(n) && n.includes(`\`${file}\``));
-      const counted = dir !== null && notes.some((n) => /^Not covered: (?:no run reads|not audited)/.test(n) && new RegExp(`\`${ESCAPE(dir)}\` \\(`).test(n));
+      const counted = dir !== null && notes.some((n) => /^Not covered: (?:no Vue or Nuxt run reads|not audited)/.test(n) && new RegExp(`\`${ESCAPE(dir)}\` \\(`).test(n));
       const outside = dir === null && notes.some((n) => /outside every package/.test(n) || /^Outside every package/.test(n));
       if (!direct && !counted && !outside) fail(`${file} is in no report`);
     }
     // 2. a package named as not read, or not audited, has exactly that many unread files, and none of them is read by a run.
-    // The Node report of a repository with a Vue package names it as "see the Vue plan" (a limit, see fan-out.md).
-    for (const note of notes.filter((n) => /^Not covered: (?:no run reads|not audited)/.test(n) && !/see the (?:Vue|Nuxt) plan/.test(n))) {
+    // The Node report of a repository with a Vue package names it as "see the Vue plan", and a package of a run whose skill is missing counts every file of the package, TypeScript files that the Node run reads included (limits, see fan-out.md).
+    for (const note of notes.filter((n) => /^Not covered: (?:no Vue or Nuxt run reads|not audited)/.test(n) && !/see the (?:Vue|Nuxt) plan|not installed/.test(n))) {
       for (const [, dir, count] of note.matchAll(/`([^`]+)` \([^)]*?(\d+) (?:changed )?files?\)/g)) {
         const owned = files.filter((f) => ownerOf(f, dirs) === dir && !phpLeft(f));
         if (owned.filter(unread).length !== Number(count) || owned.some((f) => read.has(f))) fail(`${dir} is named with ${count} files, ${owned.filter(unread).length} are unread and ${owned.filter((f) => read.has(f)).length} are read`);
@@ -1540,8 +1541,10 @@ test('over planAudit: every changed file is read or named, nothing is named that
         if (listed.some((f) => !all.includes(f)) || listed.length + Number(outsideNames[2] ?? 0) !== all.length) fail(`outside list ${listed.length}+${outsideNames[2] ?? 0} is not ${all.length}`);
       }
     }
+    // 3a. a Vue or Nuxt note claims nothing about the other runs.
+    if (notes.some((n) => /\bno run\b/.test(n))) fail('a note claims that no run reads a file');
     // 3. no PHP file and no root composer.json is named as unread.
-    if (composer && notes.some((n) => /^Not covered: no run reads/.test(n) && /\.php`|`composer\.json`/.test(n))) fail('a file of the PHP run is named as unread');
+    if (composer && notes.some((n) => /^Not covered: no Vue or Nuxt run reads/.test(n) && /\.php`|`composer\.json`/.test(n))) fail('a file of the PHP run is named as unread');
     for (const n of notes) mentioned.add(n.split(':')[0] + ':' + n.split(':')[1]);
   }
   assert.deepEqual(failures.slice(0, 5), [], `${failures.length} wrong or missing names`);
@@ -1556,7 +1559,7 @@ test('a plain Vue app at the root: the Node plan hands nothing on, and the Vue r
   assert.deepEqual(handedOn(node.plan, 'node'), []);
   const vue = vuePlan(repo, 'vue');
   assert.match(vue.stdout, /^Vue run: yes/m);
-  assert.ok(!vue.plan.notes.some((n) => /not audited|no run reads/.test(n)), vue.plan.notes.join('\n'));
+  assert.ok(!vue.plan.notes.some((n) => /not audited|run reads/.test(n)), vue.plan.notes.join('\n'));
   assert.equal(noteOf(vue.plan, 'Not audited: none'), 'Not audited: none');
 });
 
@@ -1579,11 +1582,11 @@ test('beside a root composer.json the PHP files and composer.json are left to th
   const repo = repoWith({ ...COMPOSER, 'app/A.php': '<?php\n', 'routes/web.php': '<?php\n', 'frontend/package.json': APP, 'frontend/src/App.vue': 'a\n', 'frontend/page.php': '<?php\n' });
   commit(repo.dir, { 'composer.json': { require: { 'laravel/framework': '^12.0' } }, 'app/A.php': '<?php\n// b\n', 'routes/web.php': '<?php\n// b\n', 'frontend/src/App.vue': 'b\n', 'frontend/page.php': '<?php\n// b\n' });
   const { plan } = vuePlan(repo, 'vue');
-  assert.equal(noteOf(plan, 'Not covered: no run reads'), undefined);
+  assert.equal(noteOf(plan, 'Not covered: no Vue or Nuxt run reads'), undefined);
   assert.match(noteOf(plan, 'Not read by the Vue run'), /`app\/A\.php`.*`composer\.json`|`composer\.json`.*`app\/A\.php`/);
   const old = repoWith({ ...COMPOSER, 'package.json': { name: 'a', dependencies: { vue: '^2.7.0' } }, 'app/A.php': '<?php\n', 'src/a.ts': code, 'src/b.ts': code });
   commit(old.dir, { 'app/A.php': '<?php\n// b\n', 'src/a.ts': 'export const a = 2;\n', 'src/b.ts': 'export const a = 3;\n' });
-  assert.match(noteOf(vuePlan(old, 'vue').plan, 'Not covered: no run reads'), /`\.` \(Vue 2, not audited, 2 files\)/);
+  assert.match(noteOf(vuePlan(old, 'vue').plan, 'Not covered: no Vue or Nuxt run reads'), /`\.` \(Vue 2, not audited, 2 files\)/);
 });
 
 test('packages are capped at ten names too, with the number of the rest', () => {
@@ -1596,7 +1599,22 @@ test('packages are capped at ten names too, with the number of the rest', () => 
   }
   const repo = repoWith(base);
   commit(repo.dir, changed);
-  const note = noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no run reads');
+  const note = noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no Vue or Nuxt run reads');
   assert.match(note, /; and 3 more packages$/);
   assert.equal(note.match(/`old\/p\d\d`/g).length, 10);
+});
+
+test('the note about files no Vue or Nuxt run reads claims nothing about the Node, Next.js or PHP run', () => {
+  // A workspace root without a TypeScript file, a fastify api and a Vue app: the Node run reads tsconfig.base.json and ci.yml.
+  const ws = repoWith({ 'package.json': { name: 'root', private: true, workspaces: ['apps/*'] }, 'tsconfig.base.json': { compilerOptions: {} }, '.github/workflows/ci.yml': 'a: 1\n', 'apps/api/package.json': { name: 'api', dependencies: { fastify: '5' } }, 'apps/api/src/main.ts': code, 'apps/web/package.json': APP, 'apps/web/src/App.vue': 'a\n' });
+  commit(ws.dir, { 'tsconfig.base.json': { compilerOptions: { strict: true } }, '.github/workflows/ci.yml': 'a: 2\n', 'apps/web/src/App.vue': 'b\n' });
+  const note = noteOf(vuePlan(ws, 'vue').plan, 'Not covered: no ');
+  assert.equal(note, 'Not covered: no Vue or Nuxt run reads these changed files (a Node, Next.js or PHP run reads only those its rule families cover): `.` (a package with no TypeScript file, 2 files)');
+  assert.doesNotMatch(note, /no run reads/);
+  // Symfony at the root, Vue in frontend/: the PHP run reads the YAML files.
+  const sf = repoWith({ 'composer.json': { require: { 'symfony/framework-bundle': '^8.0' } }, 'config/services.yaml': 'a: 1\n', 'config/packages/messenger.yaml': 'a: 1\n', 'frontend/package.json': APP, 'frontend/src/App.vue': 'a\n' });
+  commit(sf.dir, { 'config/services.yaml': 'a: 2\n', 'config/packages/messenger.yaml': 'a: 2\n', 'frontend/src/App.vue': 'b\n' });
+  const vue = vuePlan(sf, 'vue').plan;
+  assert.ok(vue.notes.every((n) => !/no run reads/.test(n)));
+  assert.match(noteOf(vue, 'Not covered: no Vue or Nuxt run reads'), /^Not covered: no Vue or Nuxt run reads these changed files \(a Node, Next\.js or PHP run reads only those its rule families cover\): outside every package: `config\/packages\/messenger\.yaml`, `config\/services\.yaml`$/);
 });
