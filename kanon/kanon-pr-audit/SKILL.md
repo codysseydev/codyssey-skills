@@ -153,8 +153,8 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
 
 Exit codes:
 
-- 0: present the report and keep `findings.json`. When stderr names families without a finding and without a clean line, first re-prompt the auditor of each for its lines, once, and run the script again; for what is still missing the report has a note and says so in its verdict.
-- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line mixed with a finding of the same family is also exit 2. Never hand-edit findings.
+- 0: present the report and keep `findings.json`. When stderr names families that got no answer, first re-prompt the auditor of each for its lines, once, and run the script again; for what is still missing the report has a note and says so in its verdict.
+- 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line and a finding of the same family from one auditor are also exit 2; without `{"auditor": ...}` lines the script takes all lines as one auditor's. When the message is about an `{"auditor": ...}` line, correct your own line or drop the one an auditor sent; do not re-prompt. Never hand-edit findings.
 - 1: stop and report the message (a schema failure or an unexpected error).
 
 Auditors are spawned once per run. Re-prompting a single auditor is allowed when the script refused its output or named a family it did not answer for; spawning the others again is not.

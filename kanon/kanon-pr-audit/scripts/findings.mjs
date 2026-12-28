@@ -457,17 +457,23 @@ export function readAuditorLines(text, file) {
   return { lines, cleanFamilies, auditors };
 }
 
-// Throws when an auditor line names a family that is not audited, or that another one names too. An auditor that sends
-// such a line for a family of someone else ends here, because the orchestrator wrote one for that family.
+// Throws unless each audited family stands in exactly one auditor line; a file without any is fine. An auditor that sends
+// such a line ends here, because the orchestrator wrote one for that family. So does a line that the orchestrator forgot:
+// the answer below it would count as the answer of the auditor above.
 function checkAuditors(auditors, audited, file) {
   const seen = new Map();
   for (const { families, at } of auditors) {
     for (const family of families) {
       const where = `${file} line ${at}: the auditor line names "${family}"`;
       if (!audited.includes(family)) throw new Error(`${where}, which is not in --families (${audited.join(', ') || 'none'})`);
+      if (seen.get(family) === at) throw new Error(`${where} twice`);
       if (seen.has(family)) throw new Error(`${where}, and so does line ${seen.get(family)}: a family has one auditor, and only the orchestrator writes these lines`);
       seen.set(family, at);
     }
+  }
+  const missing = audited.filter((family) => !seen.has(family));
+  if (auditors.length > 0 && missing.length > 0) {
+    throw new Error(`${file}: no auditor line names ${missing.join(', ')}: write one above the lines of each auditor, also for one that sent nothing. Put it above the answer that is in the file already, not at the end`);
   }
 }
 
@@ -868,6 +874,7 @@ function run(argv, options) {
   let args;
   let result;
   let silent = [];
+  let noAnswer; // what stderr says about them
   let overlay = null;
   let shown;
   try {
@@ -942,7 +949,15 @@ function run(argv, options) {
       for (const family of sent.cleanFamilies) answered.add(family);
     }
     silent = args.familyList.filter((family) => !answered.has(family));
-    if (silent.length > 0) notes.push(`No finding and no clean line came back for ${silent.join(', ')}, so nobody knows whether ${silent.length === 1 ? 'its' : 'their'} rules are kept.`);
+    if (silent.length > 0) {
+      const [their, auditor] = silent.length === 1 ? ['its', 'auditor'] : ['their', 'auditors'];
+      const unknown = `so nobody knows whether ${their} rules are kept.`;
+      const cited = silent.filter((family) => lines.some((line) => rules.get(line.id)?.family === family)); // only with auditor lines
+      noAnswer = auditors.length > 0 ? `no answer for ${silent.join(', ')} from ${their} own ${auditor}` : `no finding and no clean line for ${silent.join(', ')}`;
+      notes.push(auditors.length > 0
+        ? `No answer for ${silent.join(', ')} came from ${their} own ${auditor}, ${unknown}${cited.length > 0 ? ` What this report lists for ${cited.join(', ')} came from another auditor.` : ''}`
+        : `No finding and no clean line came back for ${silent.join(', ')}, ${unknown}`);
+    }
     checkRepo({ repo: args.repo, head: args.head, worktree: args.worktree });
     result = buildFindings({
       readFileLines: makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree }),
@@ -979,7 +994,7 @@ function run(argv, options) {
     console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
     return 2;
   }
-  if (silent.length > 0) console.error(`findings.mjs: no finding and no clean line for ${silent.join(', ')}: ask the auditor of each for its lines and run this again; the report says that they got no answer`);
+  if (silent.length > 0) console.error(`findings.mjs: ${noAnswer}: ask the auditor of each for its lines and run this again; the report says that they got no answer`);
   return 0;
 }
 

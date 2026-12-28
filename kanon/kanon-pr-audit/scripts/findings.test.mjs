@@ -330,7 +330,14 @@ test('a finding that cites a rule of another family is no answer for that family
   const cited = auditorRun(t, `${DI},${REL}`, [from(REL), clean(REL), finding('ORCH-008'), from(DI)]);
   assert.equal(cited.status, 0, cited.stderr);
   assert.deepEqual(cited.ids, ['ORCH-008'], 'the finding stands');
-  assert.match(cited.stderr, /no finding and no clean line for orchestration-di: /);
+  assert.match(cited.stderr, /no answer for orchestration-di from its own auditor: /);
+  // The note may not say that no finding of the family came back: one did, from the other auditor.
+  const note = 'No answer for orchestration-di came from its own auditor, so nobody knows whether its rules are kept.';
+  assert.ok(cited.report.split('\n').includes(`Note: ${note} What this report lists for orchestration-di came from another auditor.`), cited.report);
+  const quiet = auditorRun(t, `${DI},${REL}`, [from(REL), clean(REL), from(DI)]);
+  assert.ok(quiet.report.split('\n').includes(`Note: ${note}`), quiet.report);
+  const both = auditorRun(t, `${DI},${REL},testing`, [from(REL), clean(REL), finding('ORCH-008'), from(DI), from('testing')]);
+  assert.ok(both.report.split('\n').includes('Note: No answer for orchestration-di, testing came from their own auditors, so nobody knows whether their rules are kept. What this report lists for orchestration-di came from another auditor.'), both.report);
   assert.match(cited.report, /but 1 family got no answer \(orchestration-di\)/);
   // Its own auditor answers: with a finding, or with the clean line next to the finding of the other auditor.
   for (const answer of [finding('ORCH-008'), clean(DI)]) {
@@ -338,10 +345,24 @@ test('a finding that cites a rule of another family is no answer for that family
     assert.deepEqual([own.status, own.stderr], [0, '']);
     assert.doesNotMatch(own.report, /no answer/);
   }
-  // A family without an auditor line got no answer either.
-  assert.match(auditorRun(t, `${DI},${REL}`, [from(REL), clean(REL), finding('ORCH-008')]).stderr, /for orchestration-di: /);
   // Without these lines nobody can tell, so the finding counts as before.
   assert.deepEqual(auditorRun(t, `${DI},${REL}`, [clean(REL), finding('ORCH-008')]).stderr, '');
+});
+
+test('a forgotten auditor line stops the run, so the answer below it is not taken for the answer of the auditor above', (t) => {
+  // The auditor of testing cites a rule of its own and one of orchestration-di, whose auditor sent nothing.
+  const answer = [finding('TEST-001'), finding('ORCH-008')];
+  const families = `${DI},testing,${REL}`;
+  const forgotten = auditorRun(t, families, [from(DI), ...answer, from(REL), clean(REL)]);
+  assert.equal(forgotten.status, 2);
+  assert.match(forgotten.stderr, /no auditor line names testing: write one above the lines of each auditor, also for one that sent nothing\. Put it above the answer that is in the file already, not at the end/);
+  assert.equal(forgotten.report, null);
+  // With the line in its place the silent auditor is named, and only that one.
+  const right = auditorRun(t, families, [from(DI), from('testing'), ...answer, from(REL), clean(REL)]);
+  assert.equal(right.status, 0, right.stderr);
+  assert.match(right.report, /but 1 family got no answer \(orchestration-di\)/);
+  // All that are missing are named at once.
+  assert.match(auditorRun(t, families, [from(REL), clean(REL)]).stderr, /no auditor line names orchestration-di, testing: /);
 });
 
 test('an auditor line that cannot be right stops the run, so one inside the answer of an auditor never counts', (t) => {
@@ -352,10 +373,10 @@ test('an auditor line that cannot be right stops the run, so one inside the answ
     // An auditor of reliability that answers for the auditor of orchestration-di, before or after it.
     [[from(REL), clean(REL), from(DI), clean(DI), from(DI)], /line 5: the auditor line names "orchestration-di", and so does line 3/],
     [[from(REL), from(REL), clean(REL)], /line 2: the auditor line names "reliability", and so does line 1/],
-    [[from(REL, REL)], /line 1: the auditor line names "reliability", and so does line 1/],
+    [[from(REL, REL)], /line 1: the auditor line names "reliability" twice/],
     [[clean(REL), from(DI), clean(DI)], /line 1: no auditor line stands before it, and line 2 is one/],
-    [[from(REL), clean(DI)], /clean line for family "orchestration-di" from the auditor of reliability/],
-    [[from(REL), clean(REL), finding('REL-001')], /an auditor sends the clean line or findings, never both/],
+    [[from(REL), clean(DI), from(DI)], /clean line for family "orchestration-di" from the auditor of reliability/],
+    [[from(DI), clean(DI), from(REL), clean(REL), finding('REL-001')], /an auditor sends the clean line or findings, never both/],
     [[{ auditor: REL }], /line 1: "auditor" must be a list of families/],
     [[{ auditor: [] }], /line 1: "auditor" must be a list of families/],
     [[{ auditor: [REL], note: 'x' }], /line 1: an auditor line holds only "auditor", not "note"/],
@@ -371,9 +392,13 @@ test('fan-out.md and both skills tell the orchestrator to write the auditor line
   const at = (...parts) => readFileSync(path.join(here, '..', ...parts), 'utf8');
   const collecting = at('references', 'fan-out.md').split('\n## Collecting the output\n')[1];
   assert.ok(collecting.includes('Before the lines of each auditor write one line with the families it has, `{"auditor": ["<family>", ...]}`.'));
-  assert.ok(collecting.includes('Write it also for an auditor that sent nothing.'));
+  assert.ok(collecting.includes('Write it also for an auditor that sent nothing: when the file has one such line, each family of `--families` must stand in one'));
   assert.ok(collecting.includes('Only you write such a line: drop one that an auditor sent.'));
-  for (const text of [at('SKILL.md'), at('..', 'kanon-codebase-audit', 'SKILL.md')]) assert.ok(text.includes('`{"auditor": ["<family>", ...]}`'));
+  assert.ok(collecting.includes('Put a line that you forgot above the answer of its auditor, never at the end of the file'));
+  for (const text of [at('SKILL.md'), at('..', 'kanon-codebase-audit', 'SKILL.md')]) {
+    assert.ok(text.includes('`{"auditor": ["<family>", ...]}`'));
+    assert.ok(text.includes('When the message is about an `{"auditor": ...}` line, correct your own line or drop the one an auditor sent; do not re-prompt.'));
+  }
   // The auditors are not told about it.
   for (const text of [at('references', 'auditor-contract.md'), at('..', 'kanon-codebase-audit', 'references', 'auditor-contract-codebase.md')]) assert.doesNotMatch(text, /"auditor"/);
 });
