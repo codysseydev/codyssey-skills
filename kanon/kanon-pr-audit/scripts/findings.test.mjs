@@ -265,6 +265,23 @@ test('a clean line for one family beside a finding of another audited family is 
   assert.equal(findings.length, 1);
 });
 
+test('a family without a finding and without a clean line is named on stderr, and the report and the exit code stay as they are', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const audit = (input) => {
+    writeFileSync(path.join(dir, 'auditor.jsonl'), input);
+    const result = spawnSync('node', [path.join(here, 'findings.mjs'), '--families', 'reliability,orchestration-di,testing', '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs,
+      '--base', 'b', '--head', 'h', '--worktree', '--repo', fixtureRepo, '--input', path.join(dir, 'auditor.jsonl'), '--out-json', path.join(dir, 'f.json'), '--out-report', path.join(dir, 'r.md')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return { stderr: result.stderr, report: readFileSync(path.join(dir, 'r.md'), 'utf8') };
+  };
+  const partly = audit(`${finding('ORCH-008')}\n`);
+  assert.match(partly.stderr, /no finding and no clean line for reliability, testing: /);
+  const full = audit(`${finding('ORCH-008')}\n{"clean": true, "family": "reliability"}\n{"clean": true, "family": "testing"}\n`);
+  assert.equal(full.stderr, '');
+  assert.equal(partly.report, full.report);
+});
+
 test('prose from an auditor still exits 2', (t) => {
   const prose = 'No violations found. REL-001 applies only to batch imports and bulk jobs processing many records; neither assigned file does that.\n';
   assert.equal(cleanRun(t, 'reliability', prose).code, 2);
