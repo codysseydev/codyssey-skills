@@ -820,6 +820,7 @@ function run(argv, options) {
   }
   let args;
   let result;
+  let silent = [];
   let overlay = null;
   let shown;
   try {
@@ -883,6 +884,9 @@ function run(argv, options) {
         throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
       }
     }
+    // An auditor answers for each of its families. One that takes several can forget one, which would then stand in the report as audited.
+    const answered = new Set([...cleanFamilies, ...lines.map((line) => rules.get(line.id)?.family)]);
+    silent = args.familyList.filter((family) => !answered.has(family));
     checkRepo({ repo: args.repo, head: args.head, worktree: args.worktree });
     result = buildFindings({
       readFileLines: makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree }),
@@ -919,6 +923,7 @@ function run(argv, options) {
     console.error(`findings.mjs: cannot write ${args['out-report']}: ${error.message}`);
     return 2;
   }
+  if (silent.length > 0) console.error(`findings.mjs: no finding and no clean line for ${silent.join(', ')}: ask the auditor of each for its lines, the report names them as audited`);
   return 0;
 }
 

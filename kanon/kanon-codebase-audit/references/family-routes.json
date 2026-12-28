@@ -24,8 +24,8 @@
     "symfony-authorization": { "always": true, "paths": ["**/*Voter.php", "**/*Controller.php", "**/*Handler.php", "src/**/Security/**", "config/packages/security.*"], "signals": ["#[Route", "#[AsMessageHandler", "#[WithHttpStatus(403"] },
     "symfony-domain": { "always": true, "paths": ["**/*Handler.php", "**/*Exception.php", "**/*Result.php", "src/**/Entity/**", "src/**/ValueObject/**", "src/**/Domain/**", "src/**/Model/**", "src/**/Enum/**", "src/**/Service/**"], "signals": ["Doctrine\\ORM\\Mapping", "#[AsMessageHandler", "\\LogicException"] },
     "symfony-persistence": { "always": true, "paths": ["**/*Repository.php", "src/**/Entity/**", "migrations/**", "**/Migrations/**", "config/packages/doctrine.*", "config/packages/doctrine_migrations.*", "config/packages/*/doctrine.*"], "signals": ["Doctrine\\ORM", "Doctrine\\DBAL", "executeStatement(", "executeQuery(", "->getRepository(", "->findOneBy", "->findBy", "createQuery(", "Doctrine\\Persistence", "\\PDO", "->findAll("] },
-    "symfony-integrations": { "always": true, "paths": ["**/*Gateway.php", "**/*Client.php", "**/*Adapter.php", "**/*Webhook*.php", "**/*-services.php", "src/**/Integration/**", "src/**/RemoteEvent/**", "config/services.*", "config/packages/framework.*", "config/packages/http_client.*", "config/packages/notifier.*", "config/packages/*/framework.*"], "signals": ["Client $", "Sdk", "GuzzleHttp\\", "curl_", "getParameter(", "Api $", "file_get_contents('http", "new Client(", "Client;", "HttpClient::create", "PhpAmqpLib\\", "ContainerBagInterface"] },
-    "symfony-console": { "always": true, "paths": ["**/*Handler.php", "**/*Command.php", "**/*Event.php", "src/**/Command/**", "src/**/Scheduler/**", "src/**/Message/**", "config/packages/messenger.*", "config/packages/*/messenger.*", "config/packages/framework.*", "config/packages/*/framework.*"], "signals": ["#[AsCommand", "#[AsSchedule", "#[AsCronTask", "#[AsPeriodicTask", "#[AsMessageHandler", "Gateway $", "Client $", "BatchHandlerInterface"] },
+    "symfony-integrations": { "always": true, "paths": ["**/*Gateway.php", "**/*Client.php", "**/*Adapter.php", "**/*Webhook*.php", "**/*-services.php", "src/**/Integration/**", "src/**/RemoteEvent/**", "config/services.*", "config/packages/framework.*", "config/packages/http_client.*", "config/packages/notifier.*", "config/packages/*/framework.*"], "signals": ["Client $", "Sdk", "GuzzleHttp\\", "curl_", "getParameter(", "Api $", "file_get_contents('http", "new Client(", "Client;", "HttpClient::create", "PhpAmqpLib\\", "ContainerBagInterface", "use Stripe\\", " \\Stripe\\", "(\\Stripe\\", "use Mailgun\\", " \\Mailgun\\", "(\\Mailgun\\", "use Twilio\\", " \\Twilio\\", "(\\Twilio\\", "use Aws\\", " \\Aws\\", "(\\Aws\\", "ClientInterface $"] },
+    "symfony-console": { "always": true, "paths": ["**/*Handler.php", "**/*Command.php", "**/*Event.php", "src/**/Command/**", "src/**/Scheduler/**", "src/**/Message/**", "config/packages/messenger.*", "config/packages/*/messenger.*", "config/packages/framework.*", "config/packages/*/framework.*"], "signals": ["#[AsCommand", "#[AsSchedule", "#[AsCronTask", "#[AsPeriodicTask", "#[AsMessageHandler", "Gateway $", "Client $", "BatchHandlerInterface", "use Stripe\\", " \\Stripe\\", "(\\Stripe\\", "use Mailgun\\", " \\Mailgun\\", "(\\Mailgun\\", "use Twilio\\", " \\Twilio\\", "(\\Twilio\\", "use Aws\\", " \\Aws\\", "(\\Aws\\", "ClientInterface $"] },
     "symfony-performance": { "always": true, "paths": ["**/*Repository.php", "**/*QueryHandler.php"], "signals": ["EntityManagerInterface", "createQueryBuilder(", "createQuery(", "Doctrine\\DBAL\\Connection", "Doctrine\\Common\\Collections", "->getRepository(", "->findBy", "getResult("] },
     "symfony-isolation": { "always": true, "paths": ["**/*.php", "config/services.*"] },
     "symfony-testing": { "always": true, "paths": ["tests/**", "**/Tests/**", "**/*Test.php", "**/*Controller.php", "**/*Exception.php"], "signals": ["#[ORM\\Entity", "#[Route", "DispatchAfterCurrentBusStamp", "#[Entity"] },
@@ -65,5 +65,17 @@
     "symfony-frankenphp-worker": ["Caddyfile*", "**/Caddyfile*", "public/index.php", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env.example", ".env.dist", "config/**", "src/Kernel.php"],
     "laravel-frankenphp-classic": ["Caddyfile*", "**/Caddyfile*", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env.example", ".env.dist", "config/**", "app/Providers/**"],
     "symfony-frankenphp-classic": ["Caddyfile*", "**/Caddyfile*", "Dockerfile*", "**/Dockerfile*", "**/*.dockerfile", "**/compose*.y*ml", "**/docker-compose*.y*ml", ".env.example", ".env.dist", "config/**", "src/Kernel.php"]
+  },
+  "groups": {
+    "symfony": {
+      "one_auditor_up_to_files": 5,
+      "auditors": [
+        ["symfony-isolation", "symfony-di"],
+        ["symfony-controllers", "symfony-http-api", "symfony-authorization"],
+        ["symfony-persistence", "symfony-performance", "symfony-domain"],
+        ["symfony-messenger", "symfony-console", "symfony-integrations"],
+        ["symfony-testing"]
+      ]
+    }
   }
 }

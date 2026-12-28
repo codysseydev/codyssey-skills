@@ -78,6 +78,16 @@ test('one auditor was shown the file in full, one half of it', () => {
   assert.equal(stdout, 'core: 0 of 40 added lines never shown\nts-tests: 20 of 40 added lines never shown: `src/a.test.ts` 20\n');
 });
 
+test('an auditor with several families passes one transcript for each of them, and each family counts all its files', () => {
+  const repo = repoWith({ 'src/A.php': '<?php\n', 'src/B.php': '<?php\n' });
+  commit(repo.dir, { 'src/A.php': `<?php\n${body('a', 4)}`, 'src/B.php': `<?php\n${body('b', 4)}` });
+  const one = transcript(result(readFileSync(path.join(repo.dir, 'src/A.php'), 'utf8')));
+  const files = ['src/A.php', 'src/B.php'];
+  const { json } = ok(repo, { 'symfony-di': files, 'symfony-isolation': files }, { 'symfony-di': one, 'symfony-isolation': one });
+  const expected = { transcript: true, added: 8, unseen: 4, files: [{ file: 'src/B.php', unseen: 4 }], not_counted: [] };
+  assert.deepEqual(json.families, [{ family: 'symfony-di', ...expected }, { family: 'symfony-isolation', ...expected }]);
+});
+
 test('a diff, a list of text blocks and parts read one after the other all count as shown', () => {
   const repo = repoWith({ 'src/a.ts': 'x\n' });
   commit(repo.dir, { 'src/a.ts': `x\n${body('line', 9)}` });

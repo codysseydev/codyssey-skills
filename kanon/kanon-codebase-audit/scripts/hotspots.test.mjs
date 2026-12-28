@@ -1451,6 +1451,20 @@ const SYMFONY_BROKEN = [
   [['SYM-078'], 'src/EventListener/StampOrder.php', "namespace App\\EventListener;\n\nuse Doctrine\\Persistence\\Event\\LifecycleEventArgs;\n\n#[AsDoctrineListener(event: 'postPersist')]\nfinal class StampOrder { public function postPersist(LifecycleEventArgs $args): void { $args->getObjectManager()->persist($args->getObject()); } }"],
   [['SYM-085'], 'src/Billing/Publisher.php', 'namespace App\\Billing;\n\nuse PhpAmqpLib\\Connection\\AMQPStreamConnection;\n\nfinal class Publisher { public function __construct(private AMQPStreamConnection $c) {} }'],
   [['SYM-085'], 'src/Billing/Factory.php', `namespace App\\Billing;\n\n${STRIPE}final class Factory { public function make(string $key): object { return new StripeClient($key); } }`],
+  // A vendor class whose name does not end in Client, in a controller: imported, written in full, or behind an interface.
+  ...[
+    ['Charge', 'use Stripe\\Charge;', 'Charge::create([]);'],
+    ['Key', '', "new \\Stripe\\StripeClient('k');"],
+    ['Mailgun', 'use Mailgun\\Mailgun;', "Mailgun::create('k');"],
+    ['Sms', 'use Twilio\\Rest\\Client as Twilio;', "new Twilio('k');"],
+    ['Bucket', 'use Aws\\S3\\S3MultiRegionClient as Bucket;', 'new Bucket([]);'],
+    ['Setup', '', "\\Stripe\\Stripe::setApiKey('k');"],
+    ['Fee', '', 'return \\Stripe\\Charge::create([]);'],
+    ['Post', '', '(fn (\\Mailgun\\Mailgun $m) => $m)($this->mail);'],
+    ['Store', '', 'new \\Aws\\S3\\S3Client([]);'],
+    ['Call', '', 'new \\Twilio\\Rest\\Client();'],
+    ['Search', 'use Elastic\\Elasticsearch\\ClientInterface;', '(fn (ClientInterface $search) => $search)($this->search);'],
+  ].map(([name, use, line]) => [['SYM-085', 'SYM-091'], `src/Controller/${name}Controller.php`, `namespace App\\Controller;\n\n${use}\n\n#[Route('/x')]\nfinal class ${name}Controller { public function __invoke() { ${line} } }`]),
   [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
   [['SYM-095'], 'src/Billing/Worker.php', 'namespace App\\Billing;\n\nfinal class Worker implements BatchHandlerInterface { private array $seen = []; }'],
   // One line each in a controller, which always reached the old family.
@@ -1485,6 +1499,242 @@ test('symfony topic families (#257): a functional test with createClient() is no
   commit(dir, { 'tests/Controller/OrderTest.php': php("namespace App\\Tests\\Controller;\n\nfinal class OrderTest extends WebTestCase { public function testShow(): void { $client = static::createClient(); $client->request('GET', '/orders/1'); } }") }, '2025-01-01T12:00:00Z');
   const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
   assert.ok(!entry(coverage, 'tests/Controller/OrderTest.php').families.some((f) => f.family === 'symfony-integrations' && f.reasons.includes('family signal')));
+});
+
+test('symfony topic families (#257): a project class under a folder with a vendor name is no vendor class', () => {
+  const dir = initRepo();
+  commit(dir, { 'src/Billing/Totals.php': php('namespace App\\Billing;\n\nuse App\\Billing\\Stripe\\Fees;\n\nfinal class Totals { public function sum(Fees $fees): int { return 1; } }') }, '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.deepEqual(entry(coverage, 'src/Billing/Totals.php').families.map((f) => f.family), ['core', 'symfony-isolation']);
+});
+
+// ---- auditors that take several families -------------------------------------------------
+const GROUPS = JSON.parse(readFileSync(realRoutes, 'utf8')).groups ?? {};
+// The rules one auditor of a group reads, in bytes: about the largest rule file one auditor gets today (Laravel's orchestration-di.md).
+const GROUP_RULE_BYTES = 12_500;
+const GROUP_DETECT = { rules: ['orchestration-di', 'http-api', 'authorization', 'performance'].map((family, i) => ({ id: `T-00${i}`, family, signals: [`${family}!`] })) };
+const groupRoutes = (groups) => writeJson('grouped-routes.json', { ...ROUTES, groups });
+const LARAVEL_GROUPS = { laravel: { one_auditor_up_to_files: 2, auditors: [['orchestration-di', 'http-api'], ['authorization']] } };
+const groupPlan = (files, groups = LARAVEL_GROUPS) => {
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(Object.entries(files).map(([file, families]) => [file, php(`// ${families.map((f) => `${f}!`).join(' ')}`)])), '2025-01-01T12:00:00Z');
+  return plan(dir, [], { detect: writeJson('group-detect.json', GROUP_DETECT), routes: groupRoutes(groups) });
+};
+
+test('auditor groups: above the limit each group is one auditor with the files of all its families, a family in no group has its own', () => {
+  const { coverage, out } = groupPlan({ 'app/A.php': ['orchestration-di'], 'app/B.php': ['http-api', 'performance'], 'app/C.php': ['authorization'] });
+  assert.deepEqual(coverage.families, {
+    authorization: ['app/C.php'], 'http-api': ['app/B.php'], 'orchestration-di': ['app/A.php'], performance: ['app/B.php'],
+  });
+  assert.deepEqual(coverage.auditors, [
+    { families: ['performance'], files: ['app/B.php'] },
+    { families: ['orchestration-di', 'http-api'], files: ['app/A.php', 'app/B.php'] },
+    { families: ['authorization'], files: ['app/C.php'] },
+  ]);
+  const text = reportOf(out);
+  assert.match(text, /^### Auditors \(3\)$/m);
+  assert.match(text, /3 files were routed to the families that share auditors, more than 2, so each group has its own auditor\./);
+  assert.match(text, /^- orchestration-di, http-api: 2 files$/m);
+  assert.match(text, /^- performance: 1 file$/m);
+  assert.match(text, /reads each of its files against the rules of all its families/);
+  assert.match(text, /^Not audited, no deep-read file was routed to them: core, architecture, filament, integrations, isolation, models-domain, persistence, php-core, reliability, testing\.$/m);
+});
+
+test('auditor groups: up to the limit one auditor takes every routed family of all groups', () => {
+  const { coverage, out } = groupPlan({ 'app/A.php': ['orchestration-di', 'performance'], 'app/C.php': ['authorization'] });
+  assert.deepEqual(coverage.auditors, [
+    { families: ['performance'], files: ['app/A.php'] },
+    { families: ['orchestration-di', 'authorization'], files: ['app/A.php', 'app/C.php'] },
+  ]);
+  assert.match(reportOf(out), /2 files were routed to the families that share auditors, not more than 2, so one auditor takes them all\./);
+});
+
+test('auditor groups: a file that only a family outside the groups gets does not count for the limit', () => {
+  const { coverage } = groupPlan({ 'app/A.php': ['orchestration-di'], 'app/B.php': ['performance'], 'app/C.php': ['authorization'] });
+  assert.deepEqual(coverage.auditors.map((a) => a.families), [['performance'], ['orchestration-di', 'authorization']]);
+});
+
+test('auditor groups: a group of which one family was routed has only that family', () => {
+  const { coverage } = groupPlan({ 'app/A.php': ['http-api'], 'app/B.php': ['http-api'], 'app/C.php': ['authorization'] });
+  assert.deepEqual(coverage.auditors, [{ families: ['http-api'], files: ['app/A.php', 'app/B.php'] }, { families: ['authorization'], files: ['app/C.php'] }]);
+});
+
+test('auditor groups: a malformed groups entry exits 2 and names the framework', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('app();') }, '2025-01-01T12:00:00Z');
+  const good = LARAVEL_GROUPS.laravel;
+  for (const [bad, says] of [
+    [null, /groups/],
+    [{ ...good, extra: 1 }, /one_auditor_up_to_files/],
+    [{ ...good, one_auditor_up_to_files: -1 }, /one_auditor_up_to_files/],
+    [{ ...good, one_auditor_up_to_files: '5' }, /one_auditor_up_to_files/],
+    [{ ...good, auditors: [[]] }, /auditors/],
+    [{ ...good, auditors: {} }, /auditors/],
+    [{ ...good, auditors: [['http-api'], ['http-api', 'authorization']] }, /"http-api" twice/],
+    [{ ...good, auditors: [['symfony-di']] }, /"symfony-di"/],
+  ]) {
+    const result = cli(['plan', '--repo', dir, '--framework', 'laravel', '--detect', detectFile, '--routes', groupRoutes({ laravel: bad }), '--out', path.join(fresh('out'), 'c.json')]);
+    assert.equal(result.status, 2, `${JSON.stringify(bad)}: ${result.stderr}`);
+    assert.match(result.stderr, says);
+    assert.match(result.stderr, /laravel/);
+  }
+});
+
+test('auditor groups: a routes file that holds null is bad input, exit 2', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('app();') }, '2025-01-01T12:00:00Z');
+  const result = cli(['plan', '--repo', dir, '--framework', 'laravel', '--detect', detectFile, '--routes', writeJson('routes.json', null), '--out', path.join(fresh('out'), 'c.json')]);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /has no "laravel" table/);
+});
+
+test('auditor groups: only Symfony has groups, and the plan and the report of another framework say nothing about auditors', () => {
+  assert.deepEqual(Object.keys(GROUPS), ['symfony']);
+  for (const framework of ['laravel', 'php']) {
+    const { coverage, out } = plan(main, [], { framework, detect: realDetect, routes: realRoutes });
+    for (const key of ['auditors', 'grouping']) assert.ok(!(key in coverage), `${framework} ${key}`);
+    assert.doesNotMatch(reportOf(out), /### Auditors/);
+  }
+});
+
+test('auditor groups: every Symfony topic family is in one group, and the rules of a group stay under the limit', () => {
+  const topics = FRAMEWORK_FAMILIES.symfony.filter((family) => family.startsWith('symfony-'));
+  assert.deepEqual(GROUPS.symfony.auditors.flat().sort(), [...topics].sort());
+  const folder = { symfony: 'symfony-kanon', laravel: 'laravel-kanon' };
+  for (const [framework, { auditors }] of Object.entries(GROUPS)) {
+    for (const families of auditors) {
+      const bytes = families.reduce((sum, family) => sum + readFileSync(path.join(repoRoot, 'kanon', folder[framework], 'references', `${family}.md`)).length, 0);
+      assert.ok(bytes <= GROUP_RULE_BYTES, `${families.join(' + ')}: ${bytes} bytes of rules, more than ${GROUP_RULE_BYTES}. Move a family to another group in family-routes.json and in fan-out.md`);
+    }
+  }
+});
+
+test('auditor groups: fan-out.md names the groups and the limit of family-routes.json', () => {
+  const section = fanOutMd.split('\n## Symfony\n')[1].split('\n## ')[0];
+  const rows = [...section.matchAll(/^\| Group \d+ \| (.+?) \|$/gm)].map(([, cell]) => [...cell.matchAll(/`(symfony-[a-z-]+)`/g)].map(([, family]) => family));
+  assert.deepEqual(rows, GROUPS.symfony.auditors);
+  assert.ok(section.includes(`Up to ${GROUPS.symfony.one_auditor_up_to_files} changed files`), 'the limit');
+});
+
+const flat = (text) => text.replace(/\s+/g, ' ');
+
+test('auditor groups: the text tells the orchestrator who reads what, for both audits', () => {
+  const section = flat(fanOutMd.split('\n## Symfony\n')[1].split('\n## ')[0]);
+  assert.ok(section.includes('- Up to 5 changed files: one auditor takes every topic family that a file was routed to.'));
+  assert.ok(section.includes('- More: one auditor per group below, with those families of the group that a file was routed to.'));
+  assert.ok(section.includes('An auditor gets every file of all its families and checks each file against all of them'));
+  assert.match(section, /count the changed files that got at least one topic family, also `composer\.json`, configuration and CI workflow files/);
+  const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
+  const spawn = /^Spawn one auditor per family.*$/m.exec(skill)[0];
+  assert.ok(spawn.includes('when `coverage.json` has `auditors`, one per entry of that list'));
+  assert.ok(spawn.includes('the files of its entry in `auditors`'));
+});
+
+test('auditor groups: the block for several families replaces what the contract says for one', () => {
+  const block = flat(/```\n(You audit several families in this run[\s\S]*?)\n```/.exec(fanOutMd)[1]);
+  assert.ok(block.includes('Check every assigned file against the rules of every family above'));
+  assert.ok(block.includes('This replaces the last point of the brief'));
+  assert.ok(block.includes('Where the brief names the testing auditor, that is you when symfony-testing is in the list above'));
+  // The two places of the contracts that the block speaks about.
+  for (const contract of ['kanon-pr-audit/references/auditor-contract.md', 'kanon-codebase-audit/references/auditor-contract-codebase.md']) {
+    const text = readFileSync(path.join(repoRoot, 'kanon', contract), 'utf8').split('\n```\n')[1];
+    assert.match(flat(text.slice(text.lastIndexOf('\n- '))), /^ - If your assigned files are clean, return exactly one line, .* Never send that line together with finding lines\.$/, contract);
+    assert.match(flat(text), /the testing auditor's lane/, contract);
+  }
+});
+
+test('auditor groups: a runtime family that got no file is named as not audited', () => {
+  const dir = initRepo();
+  commit(dir, { 'src/A.php': php('namespace App;\n\nfinal class A {}') }, '2025-01-01T12:00:00Z');
+  const yml = path.join(fresh('yml'), 'kanon.yml');
+  writeFileSync(yml, 'mode: canon-first\nruntime: symfony-frankenphp-worker\n');
+  const { coverage, out } = plan(dir, ['--kanon-yml', yml], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.ok(coverage.grouping.not_audited.includes('symfony-frankenphp-worker'));
+  assert.match(reportOf(out), /^Not audited, no deep-read file was routed to them: .*symfony-frankenphp-worker.*\.$/m);
+});
+
+// The files of a small feature, one more than the limit of the real data takes.
+const SMALL_FEATURE = {
+  'src/Billing/PayInvoice/PayInvoiceController.php': "namespace App\\Billing\\PayInvoice;\n\n#[Route('/pay')]\nfinal class PayInvoiceController {}",
+  'src/Billing/PayInvoice/PayInvoiceCommand.php': 'namespace App\\Billing\\PayInvoice;\n\nfinal readonly class PayInvoiceCommand {}',
+  'src/Billing/PayInvoice/PayInvoiceCommandHandler.php': 'namespace App\\Billing\\PayInvoice;\n\n#[AsMessageHandler]\nfinal readonly class PayInvoiceCommandHandler {}',
+  'src/Billing/Invoice.php': 'namespace App\\Billing;\n\nuse Doctrine\\ORM\\Mapping as ORM;\n\n#[ORM\\Entity]\nclass Invoice {}',
+  'src/Billing/Tests/InvoiceTest.php': 'namespace App\\Billing\\Tests;\n\nfinal class InvoiceTest extends TestCase {}',
+  'src/Billing/InvoiceRepository.php': 'namespace App\\Billing;\n\nfinal class InvoiceRepository {}',
+};
+
+test('auditor groups: with the real data a Symfony change of 5 files has one topic auditor, one of 6 files has up to five', () => {
+  const planOf = (files) => {
+    const dir = initRepo();
+    commit(dir, Object.fromEntries(files.map(([file, text]) => [file, php(text)])), '2025-01-01T12:00:00Z');
+    return plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes }).coverage;
+  };
+  const all = Object.entries(SMALL_FEATURE);
+  const topics = (coverage) => coverage.auditors.filter(({ families }) => families.some((f) => f.startsWith('symfony-')));
+  const small = planOf(all.slice(0, 5));
+  assert.equal(topics(small).length, 1);
+  assert.equal(topics(small)[0].files.length, 5);
+  const large = planOf(all);
+  assert.deepEqual(topics(large).map((a) => a.families), GROUPS.symfony.auditors.map((g) => g.filter((f) => f in large.families)).filter((g) => g.length > 0));
+  assert.equal(topics(large).length, 5);
+  // Every routed family has one auditor, whatever the size, and each auditor reads at least the files of its families.
+  for (const coverage of [small, large]) {
+    assert.deepEqual(coverage.auditors.flatMap((a) => a.families).sort(), Object.keys(coverage.families));
+    for (const { families, files } of coverage.auditors) assert.deepEqual([...files].sort(), [...new Set(families.flatMap((f) => coverage.families[f]))].sort());
+  }
+});
+
+// findings.mjs and drift.mjs know families only, so this holds without a change in them. It guards what the text asks for.
+test('auditor groups: the lines of an auditor with several families keep the family of each rule, in the report, the dedupe and the drift', () => {
+  const block = /You audit several families in this run[\s\S]*?\n```/.exec(fanOutMd)?.[0];
+  assert.ok(block, 'fan-out.md holds the block');
+  for (const contract of ['kanon-pr-audit/references/auditor-contract.md', 'kanon-codebase-audit/references/auditor-contract-codebase.md']) {
+    const text = readFileSync(path.join(repoRoot, 'kanon', contract), 'utf8').replace(/\s+/g, ' ');
+    for (const words of ['ONE family', 'our rule file']) assert.ok(text.includes(words), `${contract}: ${words}`);
+  }
+  const clean = (family) => /\{"clean": true, "family": "<family>"\}/.exec(block)[0].replace('<family>', family);
+
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(Object.entries(SMALL_FEATURE).map(([file, text]) => [file, php(text)])), '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const audited = Object.keys(coverage.families);
+  const web = coverage.auditors.find((a) => a.families.includes('symfony-http-api'));
+  assert.deepEqual(web.families, ['symfony-controllers', 'symfony-http-api', 'symfony-authorization']);
+
+  const familyOf = new Map(JSON.parse(readFileSync(realDetect, 'utf8')).rules.map((rule) => [rule.id, rule.family]));
+  const finding = (id) => JSON.stringify({ id, file: web.files[0], line: 1, why: 'w', fix: 'f' });
+  const ids = ['symfony-http-api', 'symfony-authorization'].map((family) => [...familyOf].find(([, f]) => f === family)[0]);
+  // One auditor: two families with a finding, one of them sent twice, and a clean line for the third. The others are clean.
+  const lines = [finding(ids[0]), finding(ids[0]), finding(ids[1]), clean('symfony-controllers'), ...audited.filter((f) => !web.families.includes(f)).map(clean)];
+  const refs = ['core-kanon', 'php-kanon', 'symfony-kanon'].flatMap((skill) => ['--references', path.join(repoRoot, 'kanon', skill, 'references')]);
+  const synthesize = (families, input) => {
+    const out = fresh('run');
+    writeFileSync(path.join(out, 'auditor.jsonl'), `${input.join('\n')}\n`);
+    const result = spawnSync('node', [findingsScript, '--framework', 'symfony', ...refs, '--families', families.join(','), '--base', coverage.head, '--head', coverage.head,
+      '--repo', dir, '--input', path.join(out, 'auditor.jsonl'), '--out-json', path.join(out, 'findings.json'), '--out-report', path.join(out, 'report.md')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return { json: JSON.parse(readFileSync(path.join(out, 'findings.json'), 'utf8')), file: path.join(out, 'findings.json'), report: readFileSync(path.join(out, 'report.md'), 'utf8') };
+  };
+  const run = synthesize(audited, lines);
+  assert.deepEqual(run.json.findings.map((f) => [f.id, f.family]).sort(), ids.map((id) => [id, familyOf.get(id)]).sort());
+  assert.deepEqual(run.json.dropped.map((d) => d.id), [ids[0]]);
+  assert.ok(run.report.includes(`Families audited: ${audited.join(', ')}.`), 'each family by its own name');
+
+  // An earlier run in which no file called for authorization, though its group ran.
+  const earlier = synthesize(audited.filter((f) => f !== 'symfony-authorization'), lines.filter((l) => !l.includes(ids[1])));
+  const drift = path.join(fresh('drift'), 'drift.md');
+  const result = spawnSync('node', [path.join(repoRoot, 'kanon', 'kanon-drift', 'scripts', 'drift.mjs'), '--previous', earlier.file, '--current', run.file, '--current-label', 'now', '--out', drift], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const text = readFileSync(drift, 'utf8');
+  assert.match(text, /symfony-authorization \(audited in now only\)/);
+  assert.doesNotMatch(text, /symfony-http-api \(audited in/);
+});
+
+test('auditor groups: a coverage.json of an older version, without auditors, still renders', () => {
+  const { coverage } = groupPlan({ 'app/A.php': ['orchestration-di'] });
+  delete coverage.auditors;
+  delete coverage.grouping;
+  assert.doesNotMatch(reportOf(writeJson('coverage.json', coverage)), /### Auditors/);
 });
 
 // ---- the real data -----------------------------------------------------------------------

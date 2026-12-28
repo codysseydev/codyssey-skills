@@ -114,7 +114,7 @@ Check the exit code of `git show`, not the file: the shell redirect creates an e
 
 ### 4. Fan out
 
-Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. For `nextjs`, the Next.js section of `references/fan-out.md` also says how to find the applicable rule files, find the App Router folder (`app/` or `src/app/`) and route the changed files with `scripts/app-router.mjs`, compute the stack facts and the "Not applied (condition)" ids, and what framework context every auditor gets. For `node`, spawn one auditor for each prompt file the Node plan wrote. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned and, for every framework but `node`, write the files each one got to `<scratch>/plan.json` as `{"families": {"<family>": ["<file>", ...]}}`: step 5 needs both.
+Spawn one auditor per applicable family, as `references/fan-out.md` says, with the contract in `references/auditor-contract.md`. For `symfony`, the topic families share auditors: the Symfony section of `references/fan-out.md` says which, and "An auditor with several families" what such an auditor gets on top. For `nextjs`, the Next.js section of `references/fan-out.md` also says how to find the applicable rule files, find the App Router folder (`app/` or `src/app/`) and route the changed files with `scripts/app-router.mjs`, compute the stack facts and the "Not applied (condition)" ids, and what framework context every auditor gets. For `node`, spawn one auditor for each prompt file the Node plan wrote. Spawn the auditors once per audit run. Auditors return JSON lines only and never apply the mode. Note which families you spawned auditors for and, for every framework but `node`, write the files each family's auditor got to `<scratch>/plan.json` as `{"families": {"<family>": ["<file>", ...]}}`: step 5 needs both.
 
 ### 5. Synthesize
 
@@ -125,9 +125,9 @@ node <skill>/scripts/shown-lines.mjs --repo "$PWD" --base <base-sha> --head <hea
   --transcript <family>=<file> [--transcript <family>=<file>]... --out <scratch>/shown.json
 ```
 
-For `node` the plan is `<scratch>/node/plan.json`. With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. In Claude Code the transcript of a subagent is `agent-<agent id>.jsonl` in the `subagents` folder of this session, under `~/.claude/projects/`; the result of the Agent call names the id. Pass only the transcripts of the auditors of this run, and do not open them: the script prints counts and file names. Leave out an auditor whose transcript you cannot find. When the script stops because of a transcript, leave out the transcript that the message names and run it again, until it names none: the report lists those auditors as not counted. When you find no transcript, or the script fails for another reason, leave `--shown-lines` out below: the report then says that nothing was counted. Do not send an auditor back to read more; the numbers are for the reader of the report.
+For `node` the plan is `<scratch>/node/plan.json`. With uncommitted changes in scope pass `--worktree` in place of `--head <head-sha>`. In Claude Code the transcript of a subagent is `agent-<agent id>.jsonl` in the `subagents` folder of this session, under `~/.claude/projects/`; the result of the Agent call names the id. Pass only the transcripts of the auditors of this run, and do not open them: the script prints counts and file names. An auditor with several families has one transcript: pass it once for each of its families. Leave out an auditor whose transcript you cannot find. When the script stops because of a transcript, leave out the transcript that the message names and run it again, until it names none: the report lists those auditors as not counted. When you find no transcript, or the script fails for another reason, leave `--shown-lines` out below: the report then says that nothing was counted. Do not send an auditor back to read more; the numbers are for the reader of the report.
 
-Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (a clean auditor sends its one clean line; the file is empty only when no auditor was spawned, `--families none`), then run:
+Write all auditors' JSON lines to `<scratch>/auditor.jsonl` (a clean auditor sends its one clean line, an auditor with several families one for each family without a finding; the file is empty only when no auditor was spawned, `--families none`), then run:
 
 ```bash
 node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
@@ -153,11 +153,11 @@ node <skill>/scripts/findings.mjs --framework laravel|symfony|php|nextjs|node \
 
 Exit codes:
 
-- 0: present the report and keep `findings.json`.
+- 0: present the report and keep `findings.json`. When stderr names families without a finding and without a clean line, first re-prompt the auditor of each for its lines, once, and run the script again; what is still missing you name when you present the report.
 - 2: fix the input the message names and run again. For a bad auditor line, re-prompt that one auditor for JSON lines only, or the one clean line. A clean line mixed with a finding of the same family is also exit 2. Never hand-edit findings.
 - 1: stop and report the message (a schema failure or an unexpected error).
 
-Auditors are spawned once per run. Re-prompting a single auditor whose output the script refused is allowed; spawning the others again is not.
+Auditors are spawned once per run. Re-prompting a single auditor is allowed when the script refused its output or named a family it did not answer for; spawning the others again is not.
 
 If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch>/report.md` (requires the GitHub CLI, authenticated).
 

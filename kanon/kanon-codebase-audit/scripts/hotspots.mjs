@@ -346,6 +346,41 @@ function compileFallbacks(routes, framework, noDetect, families, appFolder = nul
   return fallbacks;
 }
 
+// `groups` of the routes file maps a framework to the families that share an auditor:
+// `{ "one_auditor_up_to_files": 5, "auditors": [["family", ...], ...] }`. A framework without an entry has one auditor per
+// family, and its plan and report say nothing about auditors. Returns null for such a framework.
+function auditorGroups(routes, framework) {
+  const entry = routes?.groups?.[framework];
+  if (entry === undefined) return null;
+  const { one_auditor_up_to_files: limit, auditors, ...rest } = entry ?? {};
+  const isGroup = (group) => Array.isArray(group) && group.length > 0 && group.every((family) => typeof family === 'string');
+  if (!Number.isInteger(limit) || limit < 0 || !Array.isArray(auditors) || !auditors.every(isGroup) || Object.keys(rest).length > 0) {
+    throw new InputError(`the "groups" entry of ${framework} in the routes file must be { "one_auditor_up_to_files": <n>, "auditors": [["<family>", ...], ...] }`);
+  }
+  const seen = new Set();
+  for (const family of auditors.flat()) {
+    if (!FRAMEWORK_FAMILIES[framework].includes(family)) throw new InputError(`the "groups" entry of ${framework} in the routes file names "${family}", which is not a family of ${framework}`);
+    if (seen.has(family)) throw new InputError(`the "groups" entry of ${framework} in the routes file names "${family}" twice`);
+    seen.add(family);
+  }
+  return { limit, auditors };
+}
+
+// Who reads what: each auditor takes the routed families of its group and every file that one of them got. When the files
+// of all groups together are few, one auditor takes all groups. A family in no group has its own auditor.
+function assignAuditors({ limit, auditors }, families, known) {
+  const grouped = auditors.flat();
+  const filesOf = (group) => [...new Set(group.flatMap((family) => families[family]))].sort();
+  const routed = (group) => group.filter((family) => families[family] !== undefined);
+  const files = filesOf(routed(grouped)).length;
+  const shared = files <= limit ? [grouped] : auditors;
+  const alone = Object.keys(families).filter((family) => !grouped.includes(family)).map((family) => [family]);
+  return {
+    grouping: { files, one_auditor_up_to_files: limit, not_audited: known.filter((family) => families[family] === undefined) },
+    auditors: [...alone, ...shared.map(routed).filter((group) => group.length > 0)].map((group) => ({ families: group, files: filesOf(group) })),
+  };
+}
+
 // ---- Next.js: detection, stack facts, scope globs ---------------------------------------
 // The core rule files always apply; an add-on or the overlay only when its detection matches the repo at HEAD.
 // This table is the one in kanon-pr-audit/references/fan-out.md ("Rule files"); a test keeps the two equal.
@@ -515,6 +550,7 @@ export function plan(args) {
   const routes = readJson(args.routes, 'routes file');
   const nextjs = args.framework === 'nextjs';
   let appRouter = null;
+  const groups = auditorGroups(routes, args.framework);
   const runtime = runtimeOf(args);
   const runtimeFamilies = runtime === null ? [] : RUNTIMES[runtime].families;
   const compile = (families) => {
@@ -570,6 +606,7 @@ export function plan(args) {
       for (const { family } of families) (deep[family] ??= []).push(file);
     }
   }
+  const families = Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]]));
   return {
     head,
     framework: args.framework,
@@ -588,7 +625,8 @@ export function plan(args) {
     dead_detect: dead,
     ...(always.size === 0 ? {} : { always_families: [...always.keys()].sort() }),
     fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
-    families: Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]])),
+    families,
+    ...(groups === null ? {} : assignAuditors(groups, families, [...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies])),
     files: files.map(({ path: p, commits, hotspot, decision, families, hits, reason }) => ({
       path: p,
       commits,
@@ -683,6 +721,15 @@ export function renderCoverage(coverage) {
 
   const always = coverage.always_families ?? [];
   if (always.length > 0) out.push('', '### Family routes', '', `A file also goes to these families when its path or its text matches their entry in family-routes.json, shown below as "${ALWAYS_PATH}" or "${ALWAYS_SIGNAL}", even when no rule detect matches: ${always.join(', ')}.`);
+
+  if (coverage.auditors !== undefined) {
+    const { files: count, one_auditor_up_to_files: limit, not_audited: notAudited } = coverage.grouping;
+    out.push('', `### Auditors (${coverage.auditors.length})`, '');
+    if (count > 0) out.push(`${plural(count, 'file')} ${count === 1 ? 'was' : 'were'} routed to the families that share auditors, ${count > limit ? `more than ${limit}, so each group has its own auditor` : `not more than ${limit}, so one auditor takes them all`}. An auditor reads each of its files against the rules of all its families, so a file can be checked by more families than its line under "Deep read" names.`, '');
+    for (const auditor of coverage.auditors) out.push(`- ${auditor.families.join(', ')}: ${plural(auditor.files.length, 'file')}`);
+    if (coverage.auditors.length === 0) out.push('None.');
+    if (notAudited.length > 0) out.push('', `Not audited, no deep-read file was routed to them: ${notAudited.join(', ')}.`);
+  }
 
   const deep = files.filter((f) => f.decision === 'deep');
   out.push('', `### Deep read (${deep.length})`, '');
