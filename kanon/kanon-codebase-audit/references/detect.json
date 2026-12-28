@@ -5939,7 +5939,7 @@
     {
       "id": "TYPES-005",
       "family": "types-and-tests",
-      "keyword": "MUST"
+      "keyword": "SHOULD"
     },
     {
       "id": "TYPES-006",
@@ -6434,7 +6434,7 @@
     {
       "id": "UI-064",
       "family": "ui-a11y-seo",
-      "keyword": "MUST"
+      "keyword": "SHOULD"
     },
     {
       "id": "UI-065",

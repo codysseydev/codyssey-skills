@@ -76,7 +76,8 @@
             "In TypeScript the object of the lesson is a module of functions beside the type. Services and pure functions are not banned.",
             "Pure means no `Date.now()`, no `window` and no module state: everything arrives as an argument (DESIGN-010). A pure function is tested without rendering, with `// @vitest-environment node` (TYPES-019).",
             "Example: `isOverdue(invoice, now)` in `src/features/<name>/utils/invoiceStatus.ts`, used by the invoice row component and covered by `src/features/<name>/tests/utils/invoiceStatus.test.ts`.",
-            "A condition with a negation inside a negation (`!isArchived && !(isDraft && !isOwner)`) becomes a named pure function or named constants, so a reader sees what it means without solving the logic."
+            "A condition with a negation inside a negation (`!isArchived && !(isDraft && !isOwner)`) becomes a named pure function or named constants, so a reader sees what it means without solving the logic.",
+            "A finding that a rule is repeated names the second copy by file and line. A condition that exists once is not a repeated rule."
           ],
           "why": "when every caller reads a field and branches on it, each place has its own copy of the rule, and the copies drift after enough unrelated changes. One function next to the data keeps one version, and a test covers it without a component.",
           "sources": [
@@ -86,6 +87,10 @@
             "The Specification Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"
           ],
           "from": "P3 (core part)",
+          "examples": {
+            "bad": "import type { Invoice } from '../types/invoice.types';\n\n// src/features/invoices/components/InvoiceRow.tsx\nexport function InvoiceRow({ invoice, now }: { invoice: Invoice; now: Date }) {\n  const isLate = invoice.paidAt === null && new Date(invoice.dueAt) < now;\n  return <li>{isLate ? <strong>Overdue</strong> : invoice.number}</li>;\n}\n\n// src/features/invoices/components/InvoiceBanner.tsx\nexport function InvoiceBanner({ invoice, now }: { invoice: Invoice; now: Date }) {\n  // The second copy already disagrees with the first on the day the invoice is due.\n  const isLate = invoice.paidAt === null && new Date(invoice.dueAt) <= now;\n  return isLate ? <p>This invoice is overdue.</p> : null;\n}\n",
+            "good": "// src/features/invoices/utils/invoiceStatus.ts\nimport type { Invoice } from '../types/invoice.types';\n\nexport function isOverdue(invoice: Invoice, now: Date): boolean {\n  return invoice.paidAt === null && new Date(invoice.dueAt) < now;\n}\n\n// src/features/invoices/components/InvoiceRow.tsx\nexport function InvoiceRow({ invoice, now }: { invoice: Invoice; now: Date }) {\n  return (\n    <li>\n      {invoice.number}\n      {isOverdue(invoice, now) && <strong>Overdue</strong>}\n    </li>\n  );\n}\n\n// src/features/invoices/components/InvoiceBanner.tsx\nexport function InvoiceBanner({ invoice, now }: { invoice: Invoice; now: Date }) {\n  return isOverdue(invoice, now) ? <p>This invoice is overdue.</p> : null;\n}\n"
+          },
           "status": "active"
         },
         {
@@ -217,7 +222,7 @@
           "title": "Honest dependencies: pass in time, config and storage",
           "rule": "Logic receives what it depends on as arguments. Only hooks, providers and one module per global touch the browser or the environment. **SHOULD**.",
           "items": [
-            "Time: a function that needs \"now\" takes `now` as an argument (a number or a `Date`; a default of `Date.now()` is fine). No bare `Date.now()` or `new Date()` inside `utils/` or `src/lib/` logic.",
+            "Time: a function that needs \"now\" takes `now` as an argument (a number or a `Date`; a default of `Date.now()` is fine, but a call in render that DATA-062 covers passes `now`). No bare `Date.now()` or `new Date()` inside `utils/` or `src/lib/` logic.",
             "Randomness: `Math.random()` and `crypto.randomUUID()` inside `utils/` logic are hidden dependencies, like the clock and environment reads. The function takes the random value, or a function that makes one, as an argument.",
             "Environment: `process.env` is read in one module, `src/lib/env.ts` (DATA-042).",
             "Storage and location: `localStorage`, `sessionStorage` and `window.location` are read inside a small wrapper module, such as `src/lib/authSession.ts`, or inside a hook, never in a rule function."
@@ -239,7 +244,7 @@
           "scope": "language-agnostic",
           "keyword": "SHOULD",
           "title": "Guard clauses: return early, keep the happy path flat",
-          "rule": "Check the bad case first and return or throw; do not nest the work inside `if` / `else`. **SHOULD**.",
+          "rule": "Check the bad case first and return or throw; do not nest the work inside `if` / `else`. This is about statements: a branch in a template or in returned markup, which shows one element or another, is not a nested statement, so this rule does not cover it. Statements inside a callback in the markup are still statements. **SHOULD**.",
           "items": [
             "A condition with a negation inside a negation is named, as in DESIGN-003: a pure function or named constants, not a nested `!`."
           ],
@@ -259,7 +264,8 @@
           "title": "Fail loudly, with a named error",
           "rule": "An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed, with the one exception of PHP-056: a `catch` around one operation whose comment says why the failure is safe to ignore. \"Ignore errors\", \"should not happen\" and \"not important\" are not reasons. **SHOULD**.",
           "items": [
-            "An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`."
+            "An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`.",
+            "A 404 for an id that does not exist is such a failure. A 404 that means \"none yet\", for an optional record the member has not created, is an expected state: the service returns `null` for it (DATA-025)."
           ],
           "why": "a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a service throws `NotFoundError` from `src/lib/apiErrors.ts` for a 404, and the page calls `notFound()` for that case and rethrows every other error.",
           "sources": [
@@ -398,9 +404,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A function declared inside a component that returns JSX becomes a component, or its branches move to the `return`",
-          "rule": "`renderBody()` and `renderContent()` with several return shapes inside the component body are the pattern. A small named component in the same file, or the branches written in the `return`, replaces them. **SHOULD**.",
+          "rule": "`renderBody()` and `renderContent()` with several return shapes inside the component body are the pattern. A small named component in the same file, or the branches written in the `return`, replaces them. A branch in the returned JSX is not a nested statement, so DESIGN-011 does not forbid it. **SHOULD**.",
           "why": "a render helper reads whatever the component body has in scope, so its inputs are hidden and its branches sit away from the markup they produce. A named component takes its inputs as props, and branches in the `return` read top to bottom.",
           "from": "P16",
+          "examples": {
+            "bad": "// src/features/orders/components/OrderPanel.tsx\nimport { ErrorState } from '@/features/global-ui/ErrorState/ErrorState';\nimport { Skeleton } from '@/features/global-ui/Skeleton/Skeleton';\n\nimport type { Order } from '../types/order.types';\nimport { OrderList } from './OrderList';\n\ntype OrderPanelProps = {\n  orders: readonly Order[];\n  isError: boolean;\n  isPending: boolean;\n};\n\nexport function OrderPanel({ orders, isError, isPending }: OrderPanelProps) {\n  function renderBody() {\n    if (isError) {\n      return <ErrorState title=\"The orders could not be loaded\" />;\n    }\n    if (isPending) {\n      return <Skeleton />;\n    }\n    return <OrderList orders={orders} />;\n  }\n\n  return (\n    <section>\n      <h2>Orders</h2>\n      {renderBody()}\n    </section>\n  );\n}\n",
+            "good": "// src/features/orders/components/OrderPanel.tsx\nimport { ErrorState } from '@/features/global-ui/ErrorState/ErrorState';\nimport { Skeleton } from '@/features/global-ui/Skeleton/Skeleton';\n\nimport type { Order } from '../types/order.types';\nimport { OrderList } from './OrderList';\n\ntype OrderPanelProps = {\n  orders: readonly Order[];\n  isError: boolean;\n  isPending: boolean;\n};\n\nexport function OrderPanel({ orders, isError, isPending }: OrderPanelProps) {\n  if (isError) {\n    return <ErrorState title=\"The orders could not be loaded\" />;\n  }\n\n  return (\n    <section>\n      <h2>Orders</h2>\n      {isPending ? <Skeleton /> : <OrderList orders={orders} />}\n    </section>\n  );\n}\n"
+          },
           "status": "active"
         }
       ]

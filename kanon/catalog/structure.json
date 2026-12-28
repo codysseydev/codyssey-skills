@@ -39,7 +39,7 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Pages are thin.",
-          "rule": "A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. **SHOULD**.",
+          "rule": "A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. A page that always redirects and renders nothing (UI-056) has no entry component. **SHOULD**.",
           "why": "a page's job is to turn a route into a feature render, so the logic stays in the feature, where a test reaches it without the router.",
           "from": "S2",
           "status": "active"
@@ -298,6 +298,7 @@
             "| Kind           | Name                              | Lives in                            |",
             "| -------------- | --------------------------------- | ----------------------------------- |",
             "| Component      | `PascalCase.tsx`                  | `components/` or feature root       |",
+            "| Component set  | `PascalCase.tsx`                  | `components/` or feature root       |",
             "| Hook           | `useCamelCase.ts`                 | `hooks/`                            |",
             "| Store          | `camelCase.store.ts`              | `store/`                            |",
             "| Types          | `camelCase.types.ts`              | `types/`                            |",
@@ -313,10 +314,15 @@
             "A server-only fetcher is named `<subject>.server.ts` (`shipments.server.ts` next to the client `shipments.service.ts`) and starts with `import 'server-only'` (STRUCT-013).",
             "The folder is `services/`, never `service/`.",
             "A shared type file in `src/types/` is named after the subject it types (`shipmentTracking.types.ts`, `inventoryFilters.enums.ts`).",
-            "A module of render functions that is not one component is camelCase in `components/` (`shipments/components/shipmentSections.tsx` exports `renderShipmentSections`)."
+            "A module of render functions that is not one component is camelCase in `components/` (`shipments/components/shipmentSections.tsx` exports `renderShipmentSections`).",
+            "A component set is a `.tsx` file that exports a main component and the parts that are used only with it (`Tabs.tsx` exports `Tabs`, `TabList` and `TabPanel`). The file is named after the main component. A small component that only its own file uses, such as the one DESIGN-020 asks for, is not exported and makes no set."
           ],
           "why": "a reader finds a file by what it is, and a guard or lint rule can select files by suffix, as STRUCT-027 does for `*.enums.ts` and `*.types.ts`.",
           "from": "S17",
+          "examples": {
+            "bad": "// src/features/orders/components/orderComponents.tsx\nexport function OrderBadge({ label }: { label: string }) {\n  return <span>{label}</span>;\n}\n\nexport function InvoiceTotal({ total }: { total: string }) {\n  return <p>{total}</p>;\n}\n",
+            "good": "// src/features/global-ui/Tabs/Tabs.tsx\nimport type { ReactNode } from 'react';\n\ntype TabsProps = {\n  children: ReactNode;\n};\n\ntype TabListProps = {\n  children: ReactNode;\n};\n\ntype TabPanelProps = {\n  children: ReactNode;\n};\n\n// Only this file uses it, so it is not exported.\nfunction TabsDivider() {\n  return <hr />;\n}\n\nexport function Tabs({ children }: TabsProps) {\n  return <div>{children}</div>;\n}\n\nexport function TabList({ children }: TabListProps) {\n  return (\n    <>\n      <div role=\"tablist\">{children}</div>\n      <TabsDivider />\n    </>\n  );\n}\n\nexport function TabPanel({ children }: TabPanelProps) {\n  return <div role=\"tabpanel\">{children}</div>;\n}\n"
+          },
           "status": "active"
         },
         {
@@ -420,20 +426,24 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "One definition per helper, service method, component, page scaffold, constant and mutation hook.",
-          "rule": "Before writing one, search `src/lib` and the feature's `utils/`. A second definition of the same job is a finding, and a local copy with a different regex counts as a second definition, not a variant. Something two features need goes to `src/lib`, or to `global-ui` for a component. **SHOULD**. The cases that recur:",
+          "rule": "Before writing one, search `src/lib` and the feature's `utils/`. A second definition of the same job is a finding, and a local copy with a different regex counts as a second definition, not a variant. A constant copied into a file that cannot import the original, such as a color in CSS and in TypeScript, is allowed when it has the sync test of TYPES-032. The limits that CF-017 compares count as such a copy. Something two features need goes to `src/lib`, or to `global-ui` for a component. **SHOULD**. The cases that recur:",
           "items": [
             "a. Pure helpers: title-case a slug (`capitalizeSlug`), truncate (`truncateText`), sort newest first (`newestFirst`), wait (`wait`), and format a date, a price or a count. All live in `src/lib`, with one definition each, such as `formatPublishDate` in `src/lib/formatDate.ts`, `normalizeExternalUrl` and `capitalizeFirst`. Dates and prices: DATA-059. URLs: ACCESS-003.",
             "b. In an app with one language, a count followed by a noun goes through `formatCount(count, 'pallet')` in `src/lib/formatCount.ts`, with an irregular plural passed as the third argument. A new inline `count === 1 ? 'x' : 'xs'` is a finding. The noun alone, with no count, goes through `pluralize(count, singular, plural)` in the same file.",
             "c. Service methods: cookies are read with `getCookie` in `src/lib/getCookie.ts`, and the CSRF cookie request is `csrfService.initializeCsrf` in `src/lib/csrf.service.ts`. Sign-out and sign-in do not expire cookies from script (ACCESS-008).",
             "d. Components: a feature component that does the job of a `global-ui` component wraps it, as its sibling components do, instead of copying its markup.",
             "e. Constants: slug-to-title is `capitalizeSlug` in `src/lib/capitalizeSlug.ts`.",
-            "f. A piece rebuilt \"to match\" another and announced by a comment (`Mirrors DEFAULT_VARIANT`, `Same markup as renderRow`) is a second definition. Import the original instead.",
+            "f. A piece rebuilt \"to match\" another and announced by a comment (`Mirrors DEFAULT_VARIANT`, `Same markup as renderRow`) is a second definition. Import the original instead. A constant copied into a file that cannot import the original, with the sync test of TYPES-032, is not such a piece.",
             "g. A class string of six or more utilities written in three or more files becomes one shared constant.",
             "h. Page scaffolds: pages of one kind share one layout component, such as `StaticPageLayout` (breadcrumb, spacer, text column) for static text pages, not a copy of its grid.",
             "i. Mutation hooks: the same `useMutation`, error report and toast skeleton repeated across hooks is one `useFeatureMutation` wrapper (see DATA-032 for what it owns)."
           ],
           "why": "two copies of one job drift, and a fix lands in one while the other keeps the bug, for example two date formatters that disagree on the time zone.",
           "from": "S28 (core part)",
+          "examples": {
+            "bad": "// src/features/invoices/utils/invoiceLabel.ts\n// Same output as formatPrice in src/lib/formatPrice.ts.\nfunction formatInvoicePrice(cents: number): string {\n  return `${(cents / 100).toFixed(2)} EUR`;\n}\n\nexport function invoiceLabel(number: string, cents: number): string {\n  return `Invoice ${number}: ${formatInvoicePrice(cents)}`;\n}\n",
+            "good": "// @vitest-environment node\n// src/lib/tests/brandTokens.test.ts\n// CSS and TypeScript cannot share a constant, so the accent color is written twice:\n//   app/globals.css         --color-accent: #2563eb;\n//   src/lib/brandTokens.ts  export const ACCENT_COLOR = '#2563eb';\nimport { readFileSync } from 'node:fs';\n\nimport { expect, test } from 'vite-plus/test';\n\nimport { ACCENT_COLOR } from '@/lib/brandTokens';\n\ntest('the accent color is the one of the theme', () => {\n  const css = readFileSync('app/globals.css', 'utf8');\n  expect(/--color-accent:\\s*([^;]+);/.exec(css)?.[1]).toBe(ACCENT_COLOR);\n});\n"
+          },
           "status": "active"
         },
         {

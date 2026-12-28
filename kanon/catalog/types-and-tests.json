@@ -85,9 +85,9 @@
           "id": "TYPES-005",
           "family": "types-and-tests",
           "scope": "nextjs",
-          "keyword": "MUST",
+          "keyword": "SHOULD",
           "title": "Use `type` for object shapes, including component props.",
-          "rule": "Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **MUST**.",
+          "rule": "Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **SHOULD**.",
           "why": "one form for every object shape ends the choice in review, and two `interface` declarations with one name merge silently where two `type` declarations fail to compile.",
           "from": "T5",
           "checks": [
@@ -109,9 +109,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Use an enum when the value set is meaningful and reused",
-          "rule": "(event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD**.",
+          "rule": "(event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. The kind of a toast is one exported string union and stays one, although many files use it: callers write `showToast(..., 'error')` (DATA-037), and a plain string does not compile against a string enum. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD**.",
           "why": "a set declared twice drifts when one copy gains a member, and the code that switches on the other copy never sees it.",
           "from": "T6 (core part)",
+          "examples": {
+            "bad": "// src/types/toast.enums.ts\nexport enum ToastKind {\n  Success = 'success',\n  Error = 'error',\n}\n\n// src/lib/showToast.ts\nexport function showToast(text: string, kind: ToastKind): string {\n  return `${kind}: ${text}`;\n}\n\n// src/features/files/components/UploadField.tsx\nexport function reportOversizedFile(): void {\n  // Does not compile: the string 'error' is not a ToastKind.\n  showToast('The file is larger than 5 MB.', 'error');\n}\n",
+            "good": "// src/types/toast.types.ts\nexport type ToastKind = 'success' | 'error' | 'info' | 'warning';\n\ntype ToastMessage = {\n  text: string;\n  kind: ToastKind;\n};\n\n// src/lib/showToast.ts\nconst queue: ToastMessage[] = [];\n\nexport function showToast(text: string, kind: ToastKind): void {\n  queue.push({ text, kind });\n}\n\n// src/features/files/components/UploadField.tsx\nexport function reportOversizedFile(): void {\n  showToast('The file is larger than 5 MB.', 'error');\n}\n"
+          },
           "status": "active"
         },
         {
@@ -276,9 +280,13 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "A pure-logic test starts with `// @vitest-environment node` on line 1.",
-          "rule": "Pure logic means services, stores, utils and schemas that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. **SHOULD**.",
+          "rule": "Pure logic means services, stores, utils, schemas and route handlers that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. A project whose Vitest config already sets `environment: 'node'` needs no pragma. **SHOULD**.",
           "why": "logic that takes plain values needs no DOM, so running its test under `node` proves it has no hidden browser dependency.",
           "from": "T10",
+          "examples": {
+            "bad": "// src/features/orders/tests/utils/orderTotal.test.ts\n// vite.config.ts sets test.environment to 'jsdom', and this test needs no DOM.\nimport { expect, test } from 'vite-plus/test';\n\nimport { orderTotal } from '../../utils/orderTotal';\n\ntest('adds the lines of an order', () => {\n  expect(orderTotal([{ cents: 1250 }, { cents: 750 }])).toBe(2000);\n});\n",
+            "good": "// @vitest-environment node\n// app/feed.xml/route.test.ts, in a project whose vite.config.ts sets test.environment to 'jsdom'\nimport { expect, test } from 'vite-plus/test';\n\nimport { GET } from './route';\n\ntest('answers with an RSS document', async () => {\n  const response = await GET();\n  expect(response.headers.get('content-type')).toBe('application/rss+xml; charset=utf-8');\n});\n"
+          },
           "status": "active"
         },
         {
@@ -446,7 +454,7 @@
           "scope": "nextjs",
           "keyword": "SHOULD",
           "title": "Tests reset the global state they change.",
-          "rule": "The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs test files in threads with isolation on, which keeps files from leaking into each other. **SHOULD**.",
+          "rule": "The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs each test file in its own process (`forks`, the Vitest default) with isolation on, which keeps files from leaking into each other. **SHOULD**.",
           "why": "a test that switches a global on leaves it on for every test that runs after it, so results depend on run order.",
           "from": "T29",
           "sources": [

@@ -53,6 +53,7 @@ The course is PHP, so each rule says what its term means in TypeScript.
   - Pure means no `Date.now()`, no `window` and no module state: everything arrives as an argument (DESIGN-010). A pure function is tested without rendering, with `// @vitest-environment node` (TYPES-019).
   - Example: `isOverdue(invoice, now)` in `src/features/<name>/utils/invoiceStatus.ts`, used by the invoice row component and covered by `src/features/<name>/tests/utils/invoiceStatus.test.ts`.
   - A condition with a negation inside a negation (`!isArchived && !(isDraft && !isOwner)`) becomes a named pure function or named constants, so a reader sees what it means without solving the logic.
+  - A finding that a rule is repeated names the second copy by file and line. A condition that exists once is not a repeated rule.
   - Why: when every caller reads a field and branches on it, each place has its own copy of the rule, and the copies drift after enough unrelated changes. One function next to the data keeps one version, and a test covers it without a component.
   - Source: Tell, Don't Ask https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/tell-dont-ask
   - Source: Tell, Don't Ask https://codyssey.dev/quick-tips/tell-dont-ask
@@ -106,7 +107,7 @@ The course is PHP, so each rule says what its term means in TypeScript.
   - From: P6
 
 - **DESIGN-010. Honest dependencies: pass in time, config and storage** Logic receives what it depends on as arguments. Only hooks, providers and one module per global touch the browser or the environment. **SHOULD.**
-  - Time: a function that needs "now" takes `now` as an argument (a number or a `Date`; a default of `Date.now()` is fine). No bare `Date.now()` or `new Date()` inside `utils/` or `src/lib/` logic.
+  - Time: a function that needs "now" takes `now` as an argument (a number or a `Date`; a default of `Date.now()` is fine, but a call in render that DATA-062 covers passes `now`). No bare `Date.now()` or `new Date()` inside `utils/` or `src/lib/` logic.
   - Randomness: `Math.random()` and `crypto.randomUUID()` inside `utils/` logic are hidden dependencies, like the clock and environment reads. The function takes the random value, or a function that makes one, as an argument.
   - Environment: `process.env` is read in one module, `src/lib/env.ts` (DATA-042).
   - Storage and location: `localStorage`, `sessionStorage` and `window.location` are read inside a small wrapper module, such as `src/lib/authSession.ts`, or inside a hook, never in a rule function.
@@ -118,7 +119,7 @@ The course is PHP, so each rule says what its term means in TypeScript.
   - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: P7
 
-- **DESIGN-011. Guard clauses: return early, keep the happy path flat** Check the bad case first and return or throw; do not nest the work inside `if` / `else`. **SHOULD.**
+- **DESIGN-011. Guard clauses: return early, keep the happy path flat** Check the bad case first and return or throw; do not nest the work inside `if` / `else`. This is about statements: a branch in a template or in returned markup, which shows one element or another, is not a nested statement, so this rule does not cover it. Statements inside a callback in the markup are still statements. **SHOULD.**
   - A condition with a negation inside a negation is named, as in DESIGN-003: a pure function or named constants, not a nested `!`.
   - Why: with the failure cases on the outside, every precondition has passed by the last line, so the happy path sits at the top indentation level and reads straight down.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
@@ -127,6 +128,7 @@ The course is PHP, so each rule says what its term means in TypeScript.
 
 - **DESIGN-012. Fail loudly, with a named error** An expected failure is signalled with a named error class and recognised with `instanceof` or a helper such as `isNotFoundError`; it is not a string compared with `error.message`. Nothing is swallowed, with the one exception of PHP-056: a `catch` around one operation whose comment says why the failure is safe to ignore. "Ignore errors", "should not happen" and "not important" are not reasons. **SHOULD.**
   - An outcome the user's input causes is the exception: DESIGN-013 returns it as a discriminated union from a pure function, never from a `queryFn` or `mutationFn`.
+  - A 404 for an id that does not exist is such a failure. A 404 that means "none yet", for an optional record the member has not created, is an expected state: the service returns `null` for it (DATA-025).
   - Why: a named error can be caught on its own and keeps its meaning when the message wording changes, and a swallowed error hides a fault. For example, a service throws `NotFoundError` from `src/lib/apiErrors.ts` for a 404, and the page calls `notFound()` for that case and rethrows every other error.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - Source: Exception Handling as Design https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/exception-handling-as-design
@@ -176,7 +178,7 @@ The course is PHP, so each rule says what its term means in TypeScript.
   - Source: The Builder Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-builder-pattern
   - From: P15
 
-- **DESIGN-020. A function declared inside a component that returns JSX becomes a component, or its branches move to the `return`** `renderBody()` and `renderContent()` with several return shapes inside the component body are the pattern. A small named component in the same file, or the branches written in the `return`, replaces them. **SHOULD.**
+- **DESIGN-020. A function declared inside a component that returns JSX becomes a component, or its branches move to the `return`** `renderBody()` and `renderContent()` with several return shapes inside the component body are the pattern. A small named component in the same file, or the branches written in the `return`, replaces them. A branch in the returned JSX is not a nested statement, so DESIGN-011 does not forbid it. **SHOULD.**
   - Why: a render helper reads whatever the component body has in scope, so its inputs are hidden and its branches sit away from the markup they produce. A named component takes its inputs as props, and branches in the `return` read top to bottom.
   - From: P16
 

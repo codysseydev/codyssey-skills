@@ -80,7 +80,8 @@ rule, or the sheet's check idea for a rule, where one exists.
   (`!bg-surface`, `!my-0`) and does not pass a width, radius or padding class
   (`className="rounded-full px-8"`) to `Button`, `Input`, `Select` or another primitive in
   `src/features/global-ui/`. A wanted look becomes a variant or prop on the primitive; a
-  state-dependent look uses a state variant such as `enabled:` or `disabled:`. **SHOULD.**
+  state-dependent look uses a state variant such as `enabled:` or `disabled:`. A primitive may
+  set classes on its own parts; it does not restyle another primitive. **SHOULD.**
   - Why: a look set at one call site drifts from every other use of the primitive, and a later
     change to the primitive no longer reaches it.
   - From: U67
@@ -184,6 +185,8 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **UI-021. Every form control has a label, and the form works by keyboard alone.** In a
   combobox every action, including a trailing "Show more", is an option the arrow keys reach.
+  The rule covers form controls only. A `label` element that is used as plain text is not a
+  breach of this rule, although a lint tool may report it. A `span` avoids the report.
   **MUST.**
   - Why: a control without a label has no name for a screen reader, and an action the keyboard
     cannot reach is lost to keyboard users.
@@ -494,7 +497,7 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 ## Page metadata
 
-- **UI-056. Every page exports `metadata` or `generateMetadata`.** **SHOULD.**
+- **UI-056. Every page exports `metadata` or `generateMetadata`.** A page that always redirects and renders nothing is exempt, because its metadata is never used. **SHOULD.**
   - Why: a page without its own metadata ships the layout's title and description, so search
     results show the same snippet for many pages.
   - From: U14
@@ -552,10 +555,12 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: a wrong declared size makes a link preview crop or stretch the image.
   - From: U20
 
-- **UI-064. Every static page card is wired and present.** Each static page has a 1200x630
-  card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card
-  manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and
-  `og:image` and `twitter:image` point at its own card with `summary_large_image`. **MUST.**
+- **UI-064. Every static page card is wired and present.** Each static page has a 1200x630 card
+  at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest
+  `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and
+  `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: {
+  index: false }` (UI-059), a detail page (UI-062) and a page that always redirects and renders
+  nothing (UI-056) need no card. **SHOULD.**
   - Why: a page without its own card shares the fallback image, and a card missing from
     `public/` breaks the preview.
   - From: U21

@@ -235,7 +235,7 @@
           "family": "php-core",
           "scope": "language-agnostic",
           "keyword": "MUST NOT",
-          "rule": "A precondition **MUST NOT** be left as a comment (\"caller must ensure\"); a guard or a type enforces it. One form is allowed: a condition that no guard or type can check, such as whether a write on a remote server is idempotent, may be a comment at the place where the caller decides (the call site, or the option that opts in). At an option, the comment names the condition; at the call site it also says why it holds. In a language that cannot check who holds a lock, the called function may state that the caller holds it, when its name says so (Go: `removeLocked`). The shape of data from outside can be checked by parsing it, so it is not such a condition. A comment that states something a guard or a type could check stays forbidden.",
+          "rule": "A precondition **MUST NOT** be left as a comment (\"caller must ensure\"); a guard or a type enforces it. A precondition is something the caller must do, or must have made true, for the code to be correct; a comment that asks nothing of the caller, such as a note on why the keys of an object have their order, is not one. One form is allowed: a condition that no guard or type can check, such as whether a write on a remote server is idempotent, may be a comment at the place where the caller decides (the call site, or the option that opts in). At an option, the comment names the condition; at the call site it also says why it holds. In a language that cannot check who holds a lock, the called function may state that the caller holds it, when its name says so (Go: `removeLocked`). The shape of data from outside can be checked by parsing it, so it is not such a condition. A comment that states something a guard or a type could check stays forbidden.",
           "checks": [
             {
               "tool": "grep",
@@ -246,11 +246,11 @@
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
-          "status": "active",
           "examples": {
-            "good": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class RoomSync\n{\n    public function __construct(private SupplierClient $supplier) {}\n\n    public function push(RoomId $id, array $body): void\n    {\n        // PUT /rooms/{id} replaces the whole room (supplier API docs, \"Updating a room\"), so a repeat leaves the same state.\n        $this->supplier->put(\"/rooms/{$id}\", $body, retryOnTimeout: true);\n    }\n}",
+            "good": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class RoomSync\n{\n    public function __construct(private SupplierClient $supplier) {}\n\n    public function push(RoomId $id, array $body): void\n    {\n        // PUT /rooms/{id} replaces the whole room (supplier API docs, \"Updating a room\"), so a repeat leaves the same state.\n        $this->supplier->put(\"/rooms/{$id}\", $body, retryOnTimeout: true);\n    }\n}\n\nfinal readonly class RoomExport\n{\n    /** @return array<string, string> */\n    public function row(Room $room): array\n    {\n        // Name first, because that is the column people look for. No code depends on the order.\n        return [\n            'name' => $room->name,\n            'floor' => $room->floor,\n        ];\n    }\n}",
             "bad": "<?php\n\ndeclare(strict_types=1);\n\nfinal readonly class CancelReservation\n{\n    public function __construct(private Reservations $reservations) {}\n\n    /** The caller must ensure the reservation is not checked in. */\n    public function __invoke(ReservationId $id): void\n    {\n        $this->reservations->get($id)->cancel();\n    }\n}"
-          }
+          },
+          "status": "active"
         },
         {
           "id": "PHP-056",

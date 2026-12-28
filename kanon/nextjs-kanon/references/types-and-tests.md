@@ -37,11 +37,11 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `TYPES-004` **Type API boundaries once.** Response and request shapes are declared in the feature's `types/*.types.ts` and imported; do not re-declare the shape inline in a component or hook. **SHOULD**.
   - Why: the frontend already restates each backend response in TypeScript and nothing checks that the two agree; a second inline copy can drift from both.
   - From: T4
-- `TYPES-005` **Use `type` for object shapes, including component props.** Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **MUST**.
+- `TYPES-005` **Use `type` for object shapes, including component props.** Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **SHOULD**.
   - Why: one form for every object shape ends the choice in review, and two `interface` declarations with one name merge silently where two `type` declarations fail to compile.
   - Check: Oxlint `typescript/consistent-type-definitions` set to `'type'`, a rule Oxlint 1.94 lists under that name.
   - From: T5
-- `TYPES-006` **Use an enum when the value set is meaningful and reused** (event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD**.
+- `TYPES-006` **Use an enum when the value set is meaningful and reused** (event names, states, categories the code switches on). Enums live in `types/*.enums.ts` (STRUCT-020). A string union is fine for a short local set. The kind of a toast is one exported string union and stays one, although many files use it: callers write `showToast(..., 'error')` (DATA-037), and a plain string does not compile against a string enum. A set is declared once: not as a union in `*.types.ts` and an enum in `*.enums.ts`. **SHOULD**.
   - Why: a set declared twice drifts when one copy gains a member, and the code that switches on the other copy never sees it.
   - From: T6 (core part)
 - `TYPES-007` **Co-locate types with the feature** in its `types/` folder (STRUCT-024, STRUCT-025). **SHOULD**.
@@ -89,7 +89,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `TYPES-018` **In `src/lib/` and `app/`, a test may sit beside its file or in `tests/`.** Both are accepted. Do not move an existing test just to change its place. **MAY**.
   - Why: both layouts read well in folders of small single-file modules, and a move only adds churn to the diff.
   - From: T9
-- `TYPES-019` **A pure-logic test starts with `// @vitest-environment node` on line 1.** Pure logic means services, stores, utils and schemas that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. **SHOULD**.
+- `TYPES-019` **A pure-logic test starts with `// @vitest-environment node` on line 1.** Pure logic means services, stores, utils, schemas and route handlers that never render and never touch `window`, `document` or `localStorage`. If the test fails under `node` with a missing global, it has a hidden DOM dependency: remove the pragma. A project whose Vitest config already sets `environment: 'node'` needs no pragma. **SHOULD**.
   - Why: logic that takes plain values needs no DOM, so running its test under `node` proves it has no hidden browser dependency.
   - From: T10
 - `TYPES-020` **Component and hook tests use Testing Library and exercise user behaviour**, not implementation details. Query by role or visible text first (`getByRole`, `getByText`) and use `data-testid` only when no accessible handle exists. Do not assert Tailwind class names or use CSS-selector queries (`container.querySelector`, `.firstChild`, `.children`) when an accessible handle exists. Create a `userEvent.setup()` instance for interactions and use `waitFor` for async assertions; do not use `fireEvent` in new tests. **SHOULD**.
@@ -127,7 +127,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: a tight per-assertion cap can beat the Vitest deadline on a slow run and make the suite flake.
   - Check: guard-test row TYPES-029.
   - From: T25
-- `TYPES-030` **Tests reset the global state they change.** The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs test files in threads with isolation on, which keeps files from leaking into each other. **SHOULD**.
+- `TYPES-030` **Tests reset the global state they change.** The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs each test file in its own process (`forks`, the Vitest default) with isolation on, which keeps files from leaking into each other. **SHOULD**.
   - Why: a test that switches a global on leaves it on for every test that runs after it, so results depend on run order.
   - Source: The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern
   - Source: clearMocks (Vitest config) https://vitest.dev/config/clearmocks

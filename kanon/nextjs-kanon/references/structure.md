@@ -21,7 +21,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Why: one folder per product area holds everything that area needs, so a change to `shipments` touches one folder instead of a file in each of five type-named folders.
   - Source: Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable
   - From: S1
-- `STRUCT-002` **Pages are thin.** A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. **SHOULD**.
+- `STRUCT-002` **Pages are thin.** A file in `app/**/page.tsx` reads `params`, builds metadata, and renders one feature entry component. No data shaping, no business logic. A page that always redirects and renders nothing (UI-056) has no entry component. **SHOULD**.
   - Why: a page's job is to turn a route into a feature render, so the logic stays in the feature, where a test reaches it without the router.
   - From: S2
 - `STRUCT-003` **Logic is separate from UI.** Parsing, formatting, filtering and decision logic live in `utils/`, `hooks/` or `services/`, so it can be tested without rendering. See DESIGN-002. **SHOULD**.
@@ -99,6 +99,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   | Kind           | Name                              | Lives in                            |
   | -------------- | --------------------------------- | ----------------------------------- |
   | Component      | `PascalCase.tsx`                  | `components/` or feature root       |
+  | Component set  | `PascalCase.tsx`                  | `components/` or feature root       |
   | Hook           | `useCamelCase.ts`                 | `hooks/`                            |
   | Store          | `camelCase.store.ts`              | `store/`                            |
   | Types          | `camelCase.types.ts`              | `types/`                            |
@@ -114,6 +115,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - The folder is `services/`, never `service/`.
   - A shared type file in `src/types/` is named after the subject it types (`shipmentTracking.types.ts`, `inventoryFilters.enums.ts`).
   - A module of render functions that is not one component is camelCase in `components/` (`shipments/components/shipmentSections.tsx` exports `renderShipmentSections`).
+  - A component set is a `.tsx` file that exports a main component and the parts that are used only with it (`Tabs.tsx` exports `Tabs`, `TabList` and `TabPanel`). The file is named after the main component. A small component that only its own file uses, such as the one DESIGN-020 asks for, is not exported and makes no set.
   - Why: a reader finds a file by what it is, and a guard or lint rule can select files by suffix, as STRUCT-027 does for `*.enums.ts` and `*.types.ts`.
   - From: S17
 - `STRUCT-021` **Files in `constants/` and `utils/` have plain camelCase names**, with no `.constants.ts` or `.utils.ts` suffix (the two rows of the STRUCT-020 table). Examples: `constants/shipmentCarriers.ts`, `utils/styles.ts`. A file is never called `constants.ts`. **SHOULD**.
@@ -144,13 +146,13 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Shared code and pages
 
-- `STRUCT-028` **One definition per helper, service method, component, page scaffold, constant and mutation hook.** Before writing one, search `src/lib` and the feature's `utils/`. A second definition of the same job is a finding, and a local copy with a different regex counts as a second definition, not a variant. Something two features need goes to `src/lib`, or to `global-ui` for a component. **SHOULD**. The cases that recur:
+- `STRUCT-028` **One definition per helper, service method, component, page scaffold, constant and mutation hook.** Before writing one, search `src/lib` and the feature's `utils/`. A second definition of the same job is a finding, and a local copy with a different regex counts as a second definition, not a variant. A constant copied into a file that cannot import the original, such as a color in CSS and in TypeScript, is allowed when it has the sync test of TYPES-032. The limits that CF-017 compares count as such a copy. Something two features need goes to `src/lib`, or to `global-ui` for a component. **SHOULD**. The cases that recur:
   - a. Pure helpers: title-case a slug (`capitalizeSlug`), truncate (`truncateText`), sort newest first (`newestFirst`), wait (`wait`), and format a date, a price or a count. All live in `src/lib`, with one definition each, such as `formatPublishDate` in `src/lib/formatDate.ts`, `normalizeExternalUrl` and `capitalizeFirst`. Dates and prices: DATA-059. URLs: ACCESS-003.
   - b. In an app with one language, a count followed by a noun goes through `formatCount(count, 'pallet')` in `src/lib/formatCount.ts`, with an irregular plural passed as the third argument. A new inline `count === 1 ? 'x' : 'xs'` is a finding. The noun alone, with no count, goes through `pluralize(count, singular, plural)` in the same file.
   - c. Service methods: cookies are read with `getCookie` in `src/lib/getCookie.ts`, and the CSRF cookie request is `csrfService.initializeCsrf` in `src/lib/csrf.service.ts`. Sign-out and sign-in do not expire cookies from script (ACCESS-008).
   - d. Components: a feature component that does the job of a `global-ui` component wraps it, as its sibling components do, instead of copying its markup.
   - e. Constants: slug-to-title is `capitalizeSlug` in `src/lib/capitalizeSlug.ts`.
-  - f. A piece rebuilt "to match" another and announced by a comment (`Mirrors DEFAULT_VARIANT`, `Same markup as renderRow`) is a second definition. Import the original instead.
+  - f. A piece rebuilt "to match" another and announced by a comment (`Mirrors DEFAULT_VARIANT`, `Same markup as renderRow`) is a second definition. Import the original instead. A constant copied into a file that cannot import the original, with the sync test of TYPES-032, is not such a piece.
   - g. A class string of six or more utilities written in three or more files becomes one shared constant.
   - h. Page scaffolds: pages of one kind share one layout component, such as `StaticPageLayout` (breadcrumb, spacer, text column) for static text pages, not a copy of its grid.
   - i. Mutation hooks: the same `useMutation`, error report and toast skeleton repeated across hooks is one `useFeatureMutation` wrapper (see DATA-032 for what it owns).

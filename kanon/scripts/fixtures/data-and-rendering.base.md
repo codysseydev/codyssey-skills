@@ -208,7 +208,8 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 - **DATA-022. A feature exposes one combined hook** (`use<Feature>`) that joins query data,
   store state, store actions (including async ones) and handlers, so the entry component has
-  one source. **SHOULD.**
+  one source. A child component, such as a form, may own the hook of its own mutation, as long
+  as the entry component still reads from the combined hook only. **SHOULD.**
   - Why: the query never knows about page state and the store never knows about retries, and the hook is the one place they meet.
   - From: D20
 
@@ -231,11 +232,12 @@ rule, or the sheet's check idea for a rule, where one exists.
   - From: D22
 
 - **DATA-025. Render "no data yet" from `isPending`, failure from `isError`, and check
-  `isError` first.** Use `isLoading` only when the code needs "pending and fetching" (a
-  spinner for an enabled query). When an endpoint answers "none" with a 404 (an optional
-  record the member has not created yet), the service turns it into `null`, so the query
-  never errors for an expected state. A list endpoint that answers 200 with an empty array
-  needs no `null`. **SHOULD.**
+  `isError` first.** Use `isLoading` only when the code needs "pending and fetching" (a spinner
+  for an enabled query). When an endpoint answers "none" with a 404 (an optional record the
+  member has not created yet), the service turns it into `null`, so the query never errors for
+  an expected state. An unknown id is not such a state: its 404 stays an error with a name
+  (DESIGN-012). A list endpoint that answers 200 with an empty array needs no `null`.
+  **SHOULD.**
   - Why: an errored query with no data flips back to pending on the next fetch, so a UI that tests `isPending` first shows its loading state again after a failure and can refetch in a loop.
   - Source: Migrating to TanStack Query v5 https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5
   - From: D23
@@ -355,12 +357,16 @@ implementation.
   - Source: Value Objects https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/value-objects
   - From: NX-05
 
-- **DATA-037. Submit flow.** `onSubmit` calls a function from the feature's `services/`,
-  never `apiClient` directly. On failure it maps the error with `parseApiFormError`, shows it
-  with `showToast(..., 'error')` and puts the message and the field errors into the form
-  library's status and error state; success shows a toast and resets or navigates. A request
-  that two forms send (a sign-up box in the header and one in the footer) is one service
-  function both forms call. Service location follows DATA-039. **SHOULD.**
+- **DATA-037. Submit flow.** `onSubmit` calls a service function, directly or through the
+  form's mutation hook, never `apiClient`. On failure it maps the error with
+  `parseApiFormError`, shows it with `showToast(..., 'error')` and puts the message and the
+  field errors into the form library's status and error state; success shows a toast and resets
+  or navigates. With `useFeatureMutation` the wrapper shows the toast (DATA-032), and the form
+  still sets its errors and resets or navigates. A submit that ends in a hard navigation, such
+  as a sign-in (DATA-058), shows no success toast, because the page load empties the toast
+  queue in memory. A request that two forms send (a sign-up box in the header and one in the
+  footer) is one service function both forms call. Service location follows DATA-039.
+  **SHOULD.**
   - Why: the service owns the request and the form owns what the user sees, so one failure reads the same way on every form.
   - From: D45
 
@@ -396,10 +402,11 @@ implementation.
 ## API calls and configuration
 
 - **DATA-039. Browser API calls use the configured `apiClient` from `src/lib/apiClient.ts`**,
-  never a raw HTTP client instance or `fetch`. Calls live in `services/`; hooks call services;
-  components never import `apiClient`. **SHOULD.** A service is an exported object of
-  functions (`export const thingService = { fetchThing }`), not a class and not a
-  `new XService()` singleton. **SHOULD.**
+  never a raw HTTP client instance or `fetch`. Calls live in the feature's `services/`, or in
+  `src/lib/` when several features use the service (STRUCT-020); hooks call services;
+  components never import `apiClient`. **SHOULD.** A service is an exported object of functions
+  (`export const thingService = { fetchThing }`), not a class and not a `new XService()`
+  singleton. **SHOULD.**
   - Why: the configured client carries the base URL, the credentials and the error handling, and the service layer is the one place a test stubs the API.
   - Check: guard-test row DATA-039: `apiClient` is imported only from `*.service.ts` and `*.service.tsx` files.
   - From: D27 (core part)
@@ -416,16 +423,17 @@ implementation.
   - Why: the type is declared where the response arrives, so every caller reads the same shape and no component reshapes it again.
   - From: D29
 
-- **DATA-042. Environment variables are read in one module.** `src/lib/env.ts` exports
-  typed, named values (`API_BASE_URL`, `SITE_URL`) and fails fast when a required one is
-  missing. No `process.env.*` elsewhere in `src/` or `app/`, except `NODE_ENV` and the
-  variables Next.js reads itself. Read each `NEXT_PUBLIC_*` variable with its literal name
-  (`process.env.NEXT_PUBLIC_API_BASE_URL`); Next inlines only literal reads, so no dynamic
-  lookup. `NEXT_PUBLIC_*` and `NODE_ENV` are inlined at build time. `APP_ENVIRONMENT` lives in
-  the module. `next.config` reads the variables the build needs before the app runs and stays
-  outside the module. **MUST.**
+- **DATA-042. Environment variables are read in one module.** `src/lib/env.ts` exports typed,
+  named values (`API_BASE_URL`, `SITE_URL`) and fails fast when a required one is missing. No
+  `process.env.*` elsewhere in `src/` or `app/`, except `NODE_ENV` and the variables Next.js
+  reads itself. Files in a `tests/` folder and `*.test.ts` and `*.test.tsx` files are exempt: a
+  test may set a variable, and TYPES-030 says that it restores it. Read each `NEXT_PUBLIC_*`
+  variable with its literal name (`process.env.NEXT_PUBLIC_API_BASE_URL`); Next inlines only
+  literal reads, so no dynamic lookup. `NEXT_PUBLIC_*` and `NODE_ENV` are inlined at build
+  time. `APP_ENVIRONMENT` lives in the module. `next.config` reads the variables the build
+  needs before the app runs and stays outside the module. **MUST.**
   - Why: a missing variable fails at startup with its name, instead of later as an undefined URL deep in a request.
-  - Check: guard-test row DATA-042: environment variables are read only through `src/lib/env.ts`.
+  - Check: guard-test row DATA-042: environment variables are read only through `src/lib/env.ts`. Files in a `tests/` folder and `*.test.ts` and `*.test.tsx` files are exempt.
   - From: D30 (core part)
 
 - **DATA-043. A `NEXT_PUBLIC_` variable holds only a value meant to be public, and every
@@ -602,12 +610,20 @@ implementation.
 ## Hydration, layout and caching
 
 - **DATA-062. The first client render matches the server.** No `window`, `document`,
-  `localStorage` or `matchMedia` read in a `useState` or `useMemo` initializer or in the
-  render body; use `useSyncExternalStore` with a server snapshot, or an effect. One exception:
-  `perViewerSeedUpdatedAt()` of DATA-012 reads the stored auth flag in render, because the
-  value changes query timing and never markup. DATA-013 is one case of this rule, and
-  STRUCT-016 covers server entries. **SHOULD.**
-  - Why: the server cannot read these values, so a first client render that reads them differs from the server HTML and fails hydration.
+  `localStorage` or `matchMedia` read in a `useState` or `useMemo` initializer or in the render
+  body; use `useSyncExternalStore` with a server snapshot, or an effect. The clock counts too,
+  in the same places: `Date.now()` and `new Date()` without an argument are not called
+  directly, in a `useState` or `useMemo` initializer, or through a function whose `now`
+  argument is left out, when the value reaches the markup of the first render, in a client
+  component or in a server component that is prerendered. A call in an effect or an event
+  handler does not count. One exception: `perViewerSeedUpdatedAt()` of DATA-012 reads the
+  stored auth flag in render, because the value changes query timing and never markup. A
+  component that the server never renders, such as one loaded with `dynamic(..., { ssr: false
+  })`, is exempt. DATA-013 is one case of this rule, and STRUCT-016 covers server entries.
+  **SHOULD.**
+  - Why: the server cannot read these values, so a first client render that reads them differs from the server HTML and fails hydration. A clock read in render gives one time on the server and another in the browser, and a prerendered page keeps the time of its last render. The React docs start a clock with `useState(() => Date.now())`, which fits an app that renders in the browser only: here the server runs the initializer first, and hydration runs it again.
+  - Source: Text content does not match server-rendered HTML https://nextjs.org/docs/messages/react-hydration-error
+  - Source: purity https://react.dev/reference/eslint-plugin-react-hooks/lints/purity
   - From: D56
 
 - **DATA-063. Content that depends on member data does not push the page.** A notice, banner
@@ -644,17 +660,25 @@ implementation.
 
 ## React and effects
 
-- **DATA-067. No hand memoization for render speed in new code.** New code skips `useMemo`,
-  `useCallback` and `memo` unless a dependency array or an effect needs a stable identity.
-  Code MUST be correct without the compiler too: where dev or tests run uncompiled, a value
-  that loses its hook is a new identity on every render and must not feed an effect
-  dependency array. This rule wins over Vercel
+- **DATA-067. No hand memoization for render speed in new code.** New code is what a change
+  adds while the compiler is on. It skips `useMemo`, `useCallback` and `memo` unless a
+  dependency array or an effect needs a stable identity. The compiler skips a component with
+  the `'use no memo'` directive. When a comment gives the reason for the directive, that
+  component and the children it renders may be memoized by hand; a child in another file names
+  the parent in a comment. In a diff, a `useMemo`, `useCallback` or `memo` call that the change
+  adds is new. A call that was there before and was moved or edited is not. Memoization that
+  was there before the compiler was switched on may stay, because removing it can change what
+  the compiler generates; an audit of a whole codebase reports a call only when the history
+  shows that it came later. Code MUST be correct without the compiler too: where dev or tests
+  run uncompiled, a value that loses its hook is a new identity on every render and must not
+  feed an effect dependency array. This rule wins over Vercel
   [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md).
   **SHOULD.**
   - Condition: the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.
   - Why: the compiler memoizes for render speed, so hand-written memoization in new code adds code without adding speed.
   - Source: React Compiler https://react.dev/learn/react-compiler
   - Source: reactCompiler https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler
+  - Source: use no memo https://react.dev/reference/react-compiler/directives/use-no-memo
   - From: D62
 
 - **DATA-068. No effect that copies props or derived values into state.** Derive during
@@ -680,13 +704,15 @@ implementation.
   - Source: Data Security https://nextjs.org/docs/app/guides/data-security
   - From: D65
 
-- **DATA-071. A 429 shows a wait message and is never retried; resend buttons have a
-  cooldown; polls and client fetch loops have a cap; a failed fetch is not rendered as
-  empty.** A client loop that fetches until done has a page cap and stops on error.
-  `shouldRetryQuery` (DATA-026) already stops on any 4xx, so the wait message is the half
-  each screen adds. `toServiceError` maps a 429 to `RATE_LIMIT_MESSAGE`, and error toasts
-  built with `showErrorToast` show the title "Too many requests" on a 429; any other failure
-  keeps the toast's own text. Resend buttons share one `createCooldown`. **SHOULD.**
+- **DATA-071. A 429 shows a wait message and is never retried; resend buttons have a cooldown;
+  polls and client fetch loops have a cap; a failed fetch is not rendered as empty.** A client
+  loop that fetches until done has a page cap and stops on error. A finding about an endless
+  loop names the line that repeats the call after an error: an effect that loads the next page
+  on scroll is not a loop when the list unmounts on an error. `shouldRetryQuery` (DATA-026)
+  already stops on any 4xx, so the wait message is the half each screen adds. `toServiceError`
+  maps a 429 to `RATE_LIMIT_MESSAGE`, and error toasts built with `showErrorToast` show the
+  title "Too many requests" on a 429; any other failure keeps the toast's own text. Resend
+  buttons share one `createCooldown`. **SHOULD.**
   - Why: the API rate-limits per client, so a retry or an unbounded loop after a 429 extends the wait, and an empty render hides a failure the user should see.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
   - From: D67
