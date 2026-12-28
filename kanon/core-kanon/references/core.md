@@ -48,7 +48,7 @@ The rules that hold in any language. Each is an entry of the catalog family name
   - Source: The Factory Design Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-factory-pattern
   - Source: The Repository Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern
   - From: P1
-- `DESIGN-011` **Guard clauses: return early, keep the happy path flat** Check the bad case first and return or throw; do not nest the work inside `if` / `else`. This is about statements: a branch in a template or in returned markup, which shows one element or another, is not a nested statement, and the rules for that markup cover it. **SHOULD**.
+- `DESIGN-011` **Guard clauses: return early, keep the happy path flat** Check the bad case first and return or throw; do not nest the work inside `if` / `else`. This is about statements: a branch in a template or in returned markup, which shows one element or another, is not a nested statement, so this rule does not cover it. **SHOULD**.
   - A condition with a negation inside a negation is named, as in DESIGN-003: a pure function or named constants, not a nested `!`.
   - Why: with the failure cases on the outside, every precondition has passed by the last line, so the happy path sits at the top indentation level and reads straight down.
   - Source: Guard Clauses and Defensive Programming https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming
