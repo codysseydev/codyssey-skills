@@ -651,12 +651,17 @@ implementation.
 
 ## React and effects
 
-- **DATA-067. No hand memoization for render speed in new code.** New code skips `useMemo`,
-  `useCallback` and `memo` unless a dependency array or an effect needs a stable identity. The
-  compiler skips a component with the `'use no memo'` directive, so that component and the
-  children it renders may be memoized by hand. Code MUST be correct without the compiler too:
-  where dev or tests run uncompiled, a value that loses its hook is a new identity on every
-  render and must not feed an effect dependency array. This rule wins over Vercel
+- **DATA-067. No hand memoization for render speed in new code.** New code is what a change
+  adds while the compiler is on. It skips `useMemo`, `useCallback` and `memo` unless a
+  dependency array or an effect needs a stable identity. The compiler skips a component with
+  the `'use no memo'` directive, so that component and the children it renders may be memoized
+  by hand. In a diff, a `useMemo`, `useCallback` or `memo` on an added line is new, and one on
+  an unchanged or moved line is not. Memoization that was there before the compiler was
+  switched on may stay, because removing it can change what the compiler generates; an audit of
+  a whole codebase reports a call only when the history shows that it came later. Code MUST be
+  correct without the compiler too: where dev or tests run uncompiled, a value that loses its
+  hook is a new identity on every render and must not feed an effect dependency array. This
+  rule wins over Vercel
   [`rerender-memo`](https://github.com/vercel-labs/agent-skills/blob/main/skills/react-best-practices/rules/rerender-memo.md).
   **SHOULD.**
   - Condition: the React Compiler is on (<https://nextjs.org/docs/app/api-reference/config/next-config-js/reactCompiler>), which the fixed stack does.
