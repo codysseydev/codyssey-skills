@@ -320,7 +320,9 @@ file", it means all of these families and files.
   {"clean": true, "family": "<family>"}. The clean line of one family may stand next to
   the findings of another, never next to a finding of its own family.
 - Where the brief names the testing auditor, that is you when symfony-testing is in the
-  list above: a missing test is then yours to report. When it is not, leave it out.
+  list above: code without a test is then yours to report. When it is not, leave it out.
+  A test or a check that a rule of one of your families itself demands is not meant
+  here: its breach stays yours, whoever has symfony-testing.
 - A lane note that gives a case to another family above does not take it away from you:
   report the case once, under the rule that the note names.
 ```

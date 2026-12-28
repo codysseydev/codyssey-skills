@@ -1643,7 +1643,8 @@ test('auditor groups: the block for several families replaces what the contract 
   const block = flat(/```\n(You audit several families in this run[\s\S]*?)\n```/.exec(fanOutMd)[1]);
   assert.ok(block.includes('Check every assigned file against the rules of every family above'));
   assert.ok(block.includes('This replaces the last point of the brief'));
-  assert.ok(block.includes('Where the brief names the testing auditor, that is you when symfony-testing is in the list above'));
+  assert.ok(block.includes('Where the brief names the testing auditor, that is you when symfony-testing is in the list above: code without a test is then yours to report. When it is not, leave it out.'));
+  assert.ok(block.includes('A test or a check that a rule of one of your families itself demands is not meant here: its breach stays yours, whoever has symfony-testing.'));
   // The two places of the contracts that the block speaks about.
   for (const contract of ['kanon-pr-audit/references/auditor-contract.md', 'kanon-codebase-audit/references/auditor-contract-codebase.md']) {
     const text = readFileSync(path.join(repoRoot, 'kanon', contract), 'utf8').split('\n```\n')[1];
