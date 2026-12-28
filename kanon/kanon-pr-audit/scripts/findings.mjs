@@ -770,13 +770,15 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
   }
   if (shown !== undefined && !nothing) out.push(...shownLinesSection(run.families_audited, shown));
   const total = real.length;
+  const noResult = total === 0 && !nothing && silent.length === run.families_audited.length;
   let verdict;
   if (total > 0) verdict = `${plural(total, 'finding')} (${counts.high} high / ${counts.med} med / ${counts.low} low)`;
   else if (nothing) verdict = 'nothing in scope';
+  else if (noResult) verdict = 'no result: no family got an answer';
   else verdict = run.mode === 'canon-first' ? 'canon-compliant' : 'no findings';
   if (suggestions.length > 0) verdict += `, ${plural(suggestions.length, 'suggestion')}`;
   if (result.dropped.length > 0) verdict += `, ${result.dropped.length} dropped (see Dropped)`;
-  out.push(`**Verdict:** ${verdict}${silentText(silent)}${unseenText(run.families_audited, shown)}`, '');
+  out.push(`**Verdict:** ${verdict}${noResult ? '' : silentText(silent)}${unseenText(run.families_audited, shown)}`, '');
   return out.join('\n');
 }
 

@@ -289,6 +289,17 @@ test('a family without a finding and without a clean line is named on stderr, in
   assert.deepEqual(full.notes, []);
   assert.equal(verdict(full), '1 finding (1 high / 0 med / 0 low)');
   assert.doesNotMatch(full.report, /no clean line|no answer/);
+  // Nobody answered at all: no word of the verdict may sound like a pass.
+  assert.equal(verdict(audit('')), 'no result: no family got an answer');
+  assert.equal(verdict(audit(`${finding('NOPE-001')}\n`)), 'no result: no family got an answer, 1 dropped (see Dropped)');
+});
+
+test('the verdict is "no result" in both modes when no family got an answer', () => {
+  const run = { base: 'a', head: 'b', mode_source: 'default', framework: 'laravel', families_audited: ['core', 'testing'], notes: [] };
+  const verdict = (mode, silent, families = run.families_audited) => /^\*\*Verdict:\*\* (.*)$/m.exec(renderReport({ run: { ...run, mode, families_audited: families }, findings: [], dropped: [] }, null, undefined, silent))[1];
+  for (const mode of ['canon-first', 'project-first']) assert.equal(verdict(mode, ['core', 'testing']), 'no result: no family got an answer');
+  assert.equal(verdict('canon-first', ['core']), 'canon-compliant, but 1 family got no answer (core), so this does not cover its rules');
+  assert.equal(verdict('canon-first', [], []), 'nothing in scope');
 });
 
 test('the report says at its top that severity comes from the keyword and does not rank the effect on users (#530)', () => {
