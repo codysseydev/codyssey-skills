@@ -322,7 +322,7 @@ No family of `vue-kanon` or `nuxt-kanon` holds a rule yet (their entries are can
 
 A reference file without a rule is never audited. The plan routes the changed files by its `paths:` and writes them into a `Not covered, no rules yet: <family> (<files>)` note. The scripts of `.vue` files are not read by the `ts-*` families, whose rules name `.ts` and `.tsx` files, and a `Not covered, TypeScript rules` note names them. `findings.mjs` adds a clause to the verdict when a note starts with `Not covered`.
 
-In a repo with a root `composer.json` the Vue run reads only `resources/js/**`, `*.vue`, `package.json`, `tsconfig*.json` and `vite.config.*`. The PHP run is planned as before and loses no file.
+In a repo with a root `composer.json` the PHP run reads `*.php` files and `composer.json`, so the Vue run leaves exactly those to it and reads every other file of the package as usual, wherever it is (`resources/js`, a Nuxt `server/` folder, a `.ts` file under `src/`). The PHP run is planned as before and loses no file.
 
 Left out, counted and reported as in Node: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. Nuxt output folders (`.nuxt`, `.output`) are not listed apart: they are not committed in a Nuxt app and a file in them is a `core` file like any other.
 

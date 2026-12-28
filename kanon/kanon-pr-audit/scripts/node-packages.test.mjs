@@ -1002,7 +1002,7 @@ test('vue run: no Vue file changed, a Node package, a Nuxt app and a Vue 2 app',
   assert.match(node.notes.find((n) => n.startsWith('Not audited')), /a Nuxt app: the Nuxt run audits it/);
 });
 
-test('inertia: a root with composer.json gives the Vue run its front end and leaves the rest to the PHP run', () => {
+test('inertia: a root with composer.json leaves PHP files and composer.json to the PHP run, every other file stays with the Vue run', () => {
   const repo = repoWith({
     'composer.json': { require: { 'laravel/framework': '^13.0' } }, 'package.json': APP, 'app/Foo.php': '<?php\n',
     'resources/js/App.vue': 'a\n', 'resources/js/app.ts': code, '.github/workflows/ci.yml': 'a: 1\n', 'vite.config.ts': code,
@@ -1012,8 +1012,9 @@ test('inertia: a root with composer.json gives the Vue run its front end and lea
   assert.deepEqual(familiesOf(plan, 'resources/js/App.vue'), ['core']);
   assert.ok(familiesOf(plan, 'vite.config.ts').includes('ts-types'));
   assert.ok(familiesOf(plan, 'package.json').includes('core'));
-  for (const file of ['app/Foo.php', '.github/workflows/ci.yml']) assert.deepEqual(familiesOf(plan, file), [], file);
-  assert.ok(plan.notes.includes('Left to the PHP run (outside the front end of this repository): 2 changed files'), plan.notes.join('\n'));
+  assert.deepEqual(familiesOf(plan, 'app/Foo.php'), []);
+  assert.ok(familiesOf(plan, '.github/workflows/ci.yml').includes('core'));
+  assert.ok(plan.notes.includes('Left to the PHP run (PHP files and composer.json): 1 changed file'), plan.notes.join('\n'));
   assert.deepEqual(plan.unreviewed, []);
   // The plan reads and changes nothing for the PHP run, and a PHP-only change is no Vue run.
   const only = repoWith({ 'composer.json': { require: { 'laravel/framework': '^13.0' } }, 'package.json': APP, 'app/Foo.php': '<?php\n' });
@@ -1043,4 +1044,41 @@ test('--framework takes node, vue or nuxt, and --node needs the Node run', () =>
   const forced = run(args(['--framework', 'vue', '--node', '.']));
   assert.equal(forced.status, 2);
   assert.match(forced.stderr, /--node names a Node backend/);
+});
+
+// Every changed file is read by the Vue or Nuxt run, left to the PHP run (PHP files, composer.json), or named as not covered
+// or unreviewed. None falls between the runs.
+const accounted = (plan, changed) => changed.filter((file) => {
+  const left = /\.php$|^composer\.json$/.test(file);
+  const read = familiesOf(plan, file).length > 0;
+  const named = plan.notes.some((n) => /^(?:Not covered|Unreviewed)/.test(n) && n.includes(`\`${file}\``));
+  return !(left || read || named);
+});
+
+test('inertia: a .ts file outside resources/js and a Nuxt server/ folder next to a composer.json stay with the Vue or Nuxt run', () => {
+  const composer = { 'composer.json': { require: { 'laravel/framework': '^13.0' } } };
+  const vue = repoWith({ ...composer, 'package.json': APP, 'src/x.ts': code, 'src/y.js': 'export const y = 1;\n', 'app/Foo.php': '<?php\n' });
+  const changedVue = { 'src/x.ts': 'export const a = 2;\n', 'src/y.js': 'export const y = 2;\n', 'app/Foo.php': '<?php\n// b\n', 'composer.json': { require: { 'laravel/framework': '^13.1' } } };
+  commit(vue.dir, changedVue);
+  const planVue = vuePlan(vue, 'vue').plan;
+  assert.deepEqual(familiesOf(planVue, 'src/x.ts'), SHARED_FAMILIES);
+  assert.deepEqual(familiesOf(planVue, 'src/y.js'), ['core', 'ts-tooling']);
+  assert.deepEqual(accounted(planVue, Object.keys(changedVue)), []);
+
+  const nuxt = repoWith({ ...composer, 'package.json': NUXT_APP, 'server/api/pay.ts': code, 'app/app.vue': 'a\n', 'nuxt.config.ts': code });
+  const changedNuxt = { 'server/api/pay.ts': 'export const a = 2;\n', 'app/app.vue': 'b\n', 'nuxt.config.ts': 'export const a = 3;\n' };
+  commit(nuxt.dir, changedNuxt);
+  const planNuxt = vuePlan(nuxt, 'nuxt').plan;
+  assert.deepEqual(familiesOf(planNuxt, 'server/api/pay.ts'), SHARED_FAMILIES);
+  assert.match(planNuxt.notes.find((n) => n.startsWith('Not covered, no rules yet')), /`nuxt-server` \(`server\/api\/pay\.ts`\)/);
+  assert.deepEqual(accounted(planNuxt, Object.keys(changedNuxt)), []);
+});
+
+test('inertia: a diff that adds composer.json changes nothing for the front end files, the PHP files are left to the PHP run', () => {
+  const repo = repoWith({ 'package.json': APP, 'src/x.ts': code, 'app/Foo.php': '<?php\n' });
+  commit(repo.dir, { 'composer.json': { require: { 'laravel/framework': '^13.0' } }, 'src/x.ts': 'export const a = 2;\n', 'app/Foo.php': '<?php\n// b\n' });
+  const { plan } = vuePlan(repo, 'vue');
+  assert.deepEqual(familiesOf(plan, 'src/x.ts'), SHARED_FAMILIES);
+  assert.ok(plan.notes.includes('Left to the PHP run (PHP files and composer.json): 2 changed files'), plan.notes.join('\n'));
+  assert.deepEqual(accounted(plan, ['src/x.ts', 'app/Foo.php', 'composer.json']), []);
 });

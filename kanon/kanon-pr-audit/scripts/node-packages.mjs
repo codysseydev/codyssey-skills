@@ -129,9 +129,10 @@ const CODE = '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
 const TYPESCRIPT = '**/*.{ts,tsx,mts,cts}';
 const GUARD_TEST = 'test/architectureRules.test.ts';
 const VUE_FILES = '**/*.vue';
-// Where the Vue run reads a root that also has a composer.json (Inertia): the front end of the PHP app. The PHP run keeps
-// every file it audits; these are the files the Vue run reads as well. The rest of the root is left to the PHP run.
-const FRONTEND_OF_PHP_ROOT = ['resources/js/**', VUE_FILES, 'package.json', 'tsconfig*.json', 'vite.config.*'];
+// A root that also has a composer.json (Inertia) is audited by a PHP run too. That run reads PHP files and composer.json
+// and nothing else of the front end, so only these files are left to it. Every other file stays with the Vue run, wherever
+// it is in the package, and the PHP run keeps every file it audits: the Vue run reads some of them as well.
+const READ_BY_PHP_RUN = ['**/*.php', 'composer.json'];
 
 // core.md and the ts-*.md files have no `paths:` of their own.
 const SHARED_ROUTES = {
@@ -326,7 +327,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const found = packages.get(dir);
     if (!relevant(found)) continue;
     const inPackage = within(dir, file);
-    if (fw !== 'node' && found.kind === fw && dir === '.' && files.includes('composer.json') && !FRONTEND_OF_PHP_ROOT.some((glob) => globToRegExp(glob).test(inPackage))) {
+    if (fw !== 'node' && found.kind === fw && dir === '.' && files.includes('composer.json') && READ_BY_PHP_RUN.some((glob) => globToRegExp(glob).test(inPackage))) {
       leftToPhp.push(file);
       continue;
     }
@@ -406,7 +407,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   if (tsGap.length > 0) notes.push(`Not covered, TypeScript rules: they name .ts and .tsx files, so the script of a .vue file is not read by them: ${spans(tsGap)}`);
   const noRules = pack.filter((f) => !f.hasRules).map((f) => f.family);
   if (audited.length > 0 && noRules.length > 0) notes.push(`Families with no rules yet, never audited: ${list(noRules.map(nameSpan))}`);
-  if (leftToPhp.length > 0) notes.push(`Left to the PHP run (outside the front end of this repository): ${count(leftToPhp.length)}`);
+  if (leftToPhp.length > 0) notes.push(`Left to the PHP run (PHP files and composer.json): ${count(leftToPhp.length)}`);
   return { run: isRun, next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(proseText) };
 }
 
