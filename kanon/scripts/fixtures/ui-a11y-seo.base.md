@@ -497,7 +497,7 @@ rule, or the sheet's check idea for a rule, where one exists.
 
 ## Page metadata
 
-- **UI-056. Every page exports `metadata` or `generateMetadata`.** A page whose only code is a `redirect()` or `permanentRedirect()` call is exempt, because it never renders its metadata. **SHOULD.**
+- **UI-056. Every page exports `metadata` or `generateMetadata`.** A page that always redirects and renders nothing is exempt, because its metadata is never used. **SHOULD.**
   - Why: a page without its own metadata ships the layout's title and description, so search
     results show the same snippet for many pages.
   - From: U14
@@ -559,8 +559,8 @@ rule, or the sheet's check idea for a rule, where one exists.
   at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest
   `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and
   `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: {
-  index: false }` (UI-059), a page with a dynamic segment (UI-062) and a page that only
-  redirects (UI-056) need no card. **SHOULD.**
+  index: false }` (UI-059), a detail page (UI-062) and a page that always redirects and renders
+  nothing (UI-056) need no card. **SHOULD.**
   - Why: a page without its own card shares the fallback image, and a card missing from
     `public/` breaks the preview.
   - From: U21

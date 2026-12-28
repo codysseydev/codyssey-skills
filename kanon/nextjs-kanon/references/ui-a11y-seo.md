@@ -229,7 +229,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Page metadata
 
-- `UI-056` **Every page exports `metadata` or `generateMetadata`.** A page whose only code is a `redirect()` or `permanentRedirect()` call is exempt, because it never renders its metadata. **SHOULD**.
+- `UI-056` **Every page exports `metadata` or `generateMetadata`.** A page that always redirects and renders nothing is exempt, because its metadata is never used. **SHOULD**.
   - Why: a page without its own metadata ships the layout's title and description, so search results show the same snippet for many pages.
   - From: U14
 - `UI-057` **Build metadata with the helpers in `src/lib/metadata.ts`.** `generateContentMetadata` builds a detail page whose content comes from the API, `generateStaticPageMetadata` a static page, and `generateFallbackMetadata` the `catch` of a detail page. A detail page whose content is not published yet follows UI-066. The helpers keep the `<title>` at or under 60 characters with the ` | <Site name>` suffix, and the description between 120 and 155 characters. **SHOULD**.
@@ -254,7 +254,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 - `UI-063` **Declare `1200x630` only on cards known to be that size:** the generated card, the static fallback card, the teaser card and the static page cards. Do not declare it on an image from the API. **SHOULD**.
   - Why: a wrong declared size makes a link preview crop or stretch the image.
   - From: U20
-- `UI-064` **Every static page card is wired and present.** Each static page has a 1200x630 card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: { index: false }` (UI-059), a page with a dynamic segment (UI-062) and a page that only redirects (UI-056) need no card. **SHOULD**.
+- `UI-064` **Every static page card is wired and present.** Each static page has a 1200x630 card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: { index: false }` (UI-059), a detail page (UI-062) and a page that always redirects and renders nothing (UI-056) need no card. **SHOULD**.
   - Why: a page without its own card shares the fallback image, and a card missing from `public/` breaks the preview.
   - From: U21
 - `UI-065` **A static card carries the page's own `h1` word for word** (the page title for pages without a server-rendered `h1`). Change the `h1` and regenerate the card in the same commit. Never edit a card image by hand. **SHOULD**.
