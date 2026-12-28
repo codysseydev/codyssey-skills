@@ -267,8 +267,8 @@ rule, or the sheet's check idea for a rule, where one exists.
   `types/*.enums.ts`. Components, hooks and services call the actions; only the store file
   sends events to the store (`store.send(...)` in XState Store). An event that sets one field
   takes the field name and a value of that field's type, never
-  `field: keyof State; value: string`. **MUST.** An event is named in the past tense for what
-  happened, not for the field it writes (**SHOULD**).
+  `field: keyof State; value: string`. **SHOULD.** An event is named in the past tense for what
+  happened, not for the field it writes (DATA-029).
   - Why: the actions object is the store's whole public surface, and a string-typed field and value let any field take any value past the type checker.
   - From: D25
 
