@@ -35,7 +35,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Declarations
 
-- `TS-005` **Use `type` for object shapes.** Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging only`. **MUST**.
+- `TS-005` **Use `type` for object shapes.** Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging only`. **SHOULD**.
   - Why: one form for every object shape ends the choice in review, and two `interface` declarations with one name merge silently where two `type` declarations fail to compile.
   - Example: the first block breaks the rule, the second follows it.
 

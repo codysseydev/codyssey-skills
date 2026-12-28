@@ -36,7 +36,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 
 ## Scripts and CI workflows
 
-- `TSTOOL-008` **Scripts are TypeScript.** Files under `scripts/` are `.ts`, so the Oxlint and `tsc` setup covers them. They run with Node's built-in type stripping (`node scripts/x.ts`), with no `tsx` dependency, so they use no enums and no namespaces. `tsconfig.json` covers `scripts/**/*.ts`, so type-aware lint reads them, and the typecheck of `scripts/` runs with `erasableSyntaxOnly`, through its own tsconfig where the project's tsconfig does not set it: a script that needs more than type erasure fails the type check. Relative imports carry the `.ts` extension. **SHOULD**.
+- `TSTOOL-008` **Scripts are TypeScript.** Every file under `scripts/` that runs is `.ts`, so the Oxlint and `tsc` setup covers it. A `.json` data file that a script reads, such as a size baseline, is allowed. Scripts run with Node's built-in type stripping (`node scripts/x.ts`), with no `tsx` dependency, so they use no enums and no namespaces. `tsconfig.json` covers `scripts/**/*.ts`, so type-aware lint reads them, and the typecheck of `scripts/` runs with `erasableSyntaxOnly`, through its own tsconfig where the project's tsconfig does not set it: a script that needs more than type erasure fails the type check. Relative imports carry the `.ts` extension. **SHOULD**.
   - Why: Node's type stripping only erases types, so an enum in a script passes in the editor and fails when Node runs it; `erasableSyntaxOnly` makes that a type error first.
   - Check: the `tsc` option `erasableSyntaxOnly`.
   - From: TOOLING-007
