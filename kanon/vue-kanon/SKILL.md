@@ -8,8 +8,8 @@ description: >-
   host project's own conventions. It reads `typescript-kanon` and `core-kanon`, which
   must be installed next to it. Do NOT auto-apply this in a codebase with established
   team standards unless the user explicitly asks for the canon there. For a Nuxt app,
-  load `nuxt-kanon` too. The audit is `kanon-pr-audit`, which does not read
-  this skill yet. This is the rulebook for WRITING code.
+  load `nuxt-kanon` too. The audit is `kanon-pr-audit`, which audits a Vue app with the
+  core and TypeScript rules until a Vue family holds an active rule. This is the rulebook for WRITING code.
 ---
 
 # Vue Kanon
@@ -229,9 +229,9 @@ row is `candidate`: the Vue rule that settles it is not written yet. Both go to
 - The rule files are generated from the catalog and hold only their scope and section
   headings today. #384 and #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
   entries as `candidate`. A rule shows in its file once its entry is `active`.
-- `kanon-pr-audit` does not know Vue or Nuxt yet, so it does not read this skill. In a
-  repo with no root `composer.json` and no `next` it stops and audits nothing. #399 adds
-  both.
+- `kanon-pr-audit` plans a Vue and a Nuxt run (#399). No family of this skill holds an active
+  rule yet, so the run audits `core` and the `typescript-kanon` families, and reports the
+  rules of the families without a rule as not covered.
 - The Detection section of `node-kanon` does not name `vue` or `nuxt` yet and sends both
   to `node-kanon`. #382 changes it. Until then, use the table in this skill for a Vue
   project.

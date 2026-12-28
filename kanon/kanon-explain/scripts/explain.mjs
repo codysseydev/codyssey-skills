@@ -95,6 +95,7 @@ export function buildExplanations(findingsFile, catalog, dir) {
       let why = 'the catalog copy may be stale, refresh it and run again';
       if (unlisted !== undefined) why = `${unlisted}.json holds it, but families.json has no row for "${unlisted}". Refresh the catalog copy, or add the row where the catalog is edited`;
       else if (findingsFile.run.framework === 'node') why = 'the rules of typescript-kanon and node-kanon are not catalog entries yet, so they cannot be explained';
+      else if (findingsFile.run.framework === 'vue' || findingsFile.run.framework === 'nuxt') why = 'the rules of typescript-kanon are not catalog entries yet, so they cannot be explained';
       throw new Error(`rule ${id} is not in the catalog: ${why}`);
     }
   }

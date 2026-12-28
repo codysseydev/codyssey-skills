@@ -2355,14 +2355,33 @@ test('a findings file with framework vue or nuxt passes the audit schema, and an
   }
 });
 
-test('a note that starts with "Not covered" goes into the verdict line, also with no finding', () => {
+test('a note that starts with "Not covered" goes into the verdict line, anywhere in the notes, also with no finding', () => {
   const run = { mode: 'canon-first', mode_source: 's', framework: 'vue', families_audited: ['core'], base: 'b', head: 'h', notes: [] };
   const verdictOf = (notes, families = ['core']) => renderReport({ run: { ...run, families_audited: families, notes }, findings: [], dropped: [] }, null, undefined, []).split('\n').find((l) => l.startsWith('**Verdict:**'));
   assert.equal(verdictOf([]), '**Verdict:** canon-compliant');
-  assert.equal(verdictOf(['Scope: committed changes']), '**Verdict:** canon-compliant');
-  const gap = 'Not covered, no rules yet: `vue-components` (`src/A.vue`)';
-  assert.match(verdictOf([gap]), /^\*\*Verdict:\*\* canon-compliant, but some changed files are not covered by any rule yet \(see the Not covered notes\)/);
-  assert.match(verdictOf([gap], []), /^\*\*Verdict:\*\* nothing in scope, but some changed files are not covered/);
+  assert.equal(verdictOf(['Scope: committed changes', 'Not audited: none']), '**Verdict:** canon-compliant');
+  const gap = 'Not covered: the Vue rules of 9 of 9 families, which hold no active rule yet.';
+  const clause = ', but not every rule was checked and some changed files were read by no rule (see the Not covered notes)';
+  assert.equal(verdictOf([gap]), `**Verdict:** canon-compliant${clause}`);
+  assert.equal(verdictOf(['Scope: committed changes', gap]), `**Verdict:** canon-compliant${clause}`);
+  assert.equal(verdictOf(['Scope: committed changes', gap], []), `**Verdict:** nothing in scope${clause}`);
+});
+
+test('framework vue and nuxt need the families of their lists, and the stop names the packs to pass', () => {
+  for (const [framework, hint] of [['vue', 'core-kanon, typescript-kanon and vue-kanon'], ['nuxt', 'core-kanon, typescript-kanon, vue-kanon and nuxt-kanon']]) {
+    const dir = mkdtempSync(path.join(tmpdir(), 'kanon-vue-refs-'));
+    const messages = [];
+    const quiet = console.error;
+    console.error = (m) => messages.push(m);
+    try {
+      const code = main(['--framework', framework, '--references', coreRefs, '--families', 'none', '--base', 'b', '--head', 'h', '--repo', fixtureRepo, '--input', path.join(dir, 'in.jsonl'), '--out-json', path.join(dir, 'o.json'), '--out-report', path.join(dir, 'r.md')]);
+      assert.equal(code, 2);
+    } finally {
+      console.error = quiet;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    assert.ok(messages.some((m) => m.includes(`hold no rules for ts-types, ts-tests, ts-design, ts-tooling: pass every folder a ${framework} audit needs (${hint})`)), messages.join('\n'));
+  }
 });
 
 const vueSteps = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
@@ -2371,6 +2390,8 @@ test('step 2 names the Vue and Nuxt runs, the Inertia split and what stays uncha
   assert.match(vueSteps, /--framework nuxt/);
   assert.match(vueSteps, /Vue run: yes/);
   assert.match(vueSteps, /PHP run keeps every file it audits/);
+  assert.match(vueSteps, /Argument for findings.mjs in the PHP run/);
+  assert.match(vueSteps, /Vue and Nuxt plans, because a monorepo can hold a Next.js app/);
   assert.match(vueSteps, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
   assert.match(skillMd, /Not covered/);
 });

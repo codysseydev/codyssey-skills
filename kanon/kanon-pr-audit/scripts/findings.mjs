@@ -719,10 +719,10 @@ function unseenText(families, shown) {
 }
 
 // What the verdict line says about families whose auditor sent neither a finding nor a clean line, '' when there are none.
-// A note that starts with "Not covered" names changed files that no rule reads (node-packages.mjs writes them for Vue and Nuxt).
+// A note that starts with "Not covered" names rules that were not checked or changed files that no rule reads (node-packages.mjs writes them for Vue and Nuxt).
 const NOT_COVERED = /^Not covered\b/;
 function notCoveredText(run) {
-  return run.notes.some((note) => NOT_COVERED.test(note)) ? ', but some changed files are not covered by any rule yet (see the Not covered notes), so this does not cover them' : '';
+  return run.notes.some((note) => NOT_COVERED.test(note)) ? ', but not every rule was checked and some changed files were read by no rule (see the Not covered notes)' : '';
 }
 
 function silentText(silent) {

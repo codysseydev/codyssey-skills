@@ -320,13 +320,17 @@ A Next.js app at the root is audited with or without `typescript-kanon` and `nod
 
 No family of `vue-kanon` or `nuxt-kanon` holds a rule yet (their entries are candidates, which the reference files do not show), so the last two rows are empty and `FRAMEWORK_FAMILIES.vue` and `.nuxt` list `core` and the four `ts-*` families only. A family joins the lists, and gets its auditor, in the pull request that makes its first rule active.
 
-A reference file without a rule is never audited. The plan routes the changed files by its `paths:` and writes them into a `Not covered, no rules yet: <family> (<files>)` note. The scripts of `.vue` files are not read by the `ts-*` families, whose rules name `.ts` and `.tsx` files, and a `Not covered, TypeScript rules` note names them. `findings.mjs` adds a clause to the verdict when a note starts with `Not covered`.
+A reference file without a rule is never audited and not in `--families`. While any family has none, every Vue or Nuxt run carries one note, `Not covered: the Vue rules of <n> of <m> families, which hold no active rule yet.`, and names the first ten `.vue` files, which only `core` reads (the `ts-*` rules name `.ts` and `.tsx` files). The files each such family would read are in `plan.json` (`not_covered`), never in a note. `findings.mjs` adds a clause to the verdict when a note starts with `Not covered`.
 
-In a repo with a root `composer.json` the PHP run reads `*.php` files and `composer.json`, so the Vue run leaves exactly those to it and reads every other file of the package as usual, wherever it is (`resources/js`, a Nuxt `server/` folder, a `.ts` file under `src/`). The PHP run is planned as before and loses no file.
+The plan also names, in `Not covered: no run reads these changed files`, the changed files that no run reads and that a shared family would have read: packages that are NestJS, a Next.js app below the root, Vue 2, Nuxt 3, with no TypeScript file, or Node or TypeScript beside a root `composer.json`, and files outside every package.
+
+In a repo with a root `composer.json` the PHP run is planned as before and keeps every file it audits. The Vue run reads every changed file of the package that one of its families routes, and names the others (`*.php` files among them) as left to the PHP run. It does not claim that the PHP run reads them: what the PHP run reads is in its own section.
 
 Left out, counted and reported as in Node: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. Nuxt output folders (`.nuxt`, `.output`) are not listed apart: they are not committed in a Nuxt app and a file in them is a `core` file like any other.
 
-The prompts and the last line the script prints are the Node ones with the framework context of `Vue` or `Nuxt`; spawn the auditors as in "Spawn" above with `<scratch>/vue/prompts` or `<scratch>/nuxt/prompts`.
+Limits, not built: a Nuxt module template that lists `nuxt` in `devDependencies` only (no `peerDependencies`) is audited as an app; a package whose `start` script runs `node server.js` and lists `vue` is a Vue app; a change that only deletes files is not routed (the same as in the Node run); `.nuxt` and `.output` are not skipped, they are not committed.
+
+The prompts, and the line to copy that the script prints right after the run line, are the Node ones with the framework context of `Vue` or `Nuxt`; spawn the auditors as in "Spawn" above with `<scratch>/vue/prompts` or `<scratch>/nuxt/prompts`.
 
 ## An auditor with several families
 

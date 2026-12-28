@@ -7,8 +7,8 @@ description: >-
   project. It adds Nuxt rules on top of `vue-kanon`, which it reads from. It reads
   `typescript-kanon` and `core-kanon` too; all three must be installed next to it. Do
   NOT auto-apply this in a codebase with established team standards unless the user
-  explicitly asks for the canon there. The audit is `kanon-pr-audit`, which does not read
-  this skill yet. This is the rulebook for WRITING code.
+  explicitly asks for the canon there. The audit is `kanon-pr-audit`, which audits a Nuxt app with the core
+  and TypeScript rules until a family holds an active rule. This is the rulebook for WRITING code.
 ---
 
 # Nuxt Kanon
@@ -154,8 +154,8 @@ values are listed there.
 - A fifth family, `nuxt-page` with the page rules, is added by #387.
 - `vue-kanon` holds no rules yet either (#388 to #394). A Nuxt app gets the rules of
   `typescript-kanon` and `core-kanon` today.
-- `kanon-pr-audit` does not read this skill until #399. It names a package that lists
-  `nuxt` as not audited.
+- `kanon-pr-audit` plans a Nuxt run (#399). It reads the rule files of this skill and
+  audits a family once it holds an active rule; until then it reports its rules as not covered.
 - The Detection section of `node-kanon` does not name `nuxt` yet and sends a Nuxt app to
   `node-kanon`. #382 changes it. Until then, use the table in `../vue-kanon/SKILL.md`.
 - Not decided: where the handler functions in `server/` come from. Nuxt 4.6 added the

@@ -52,14 +52,52 @@ const has = (pkg, key, name) => isObject(pkg[key]) && Object.hasOwn(pkg[key], na
 const lists = (pkg, name) => DEPENDENCY_KEYS.some((key) => has(pkg, key, name));
 const isTypeScript = (file) => /\.(?:ts|tsx|mts|cts)$/.test(file) && !/\.d\.[mc]?ts$/.test(file);
 
-// The major version of a readable range such as `^3.5.0` or `4`; null for `catalog:`, `workspace:*`, `latest` and the like.
+// The highest major version that one range allows: `^3.5.0` and `3.x` give 3, `^2 || ^3` 3, `2 - 3` 3, `<3` 2, `<3.5.0` 3,
+// `>=2` and `latest` Infinity (no upper bound). `npm:vue@^2.7` and `workspace:^2.7` are read without their prefix.
+// null when the range cannot be read.
+export function highestMajor(range) {
+  const text = range.trim().replace(/^npm:(?:@[^/@]+\/)?[^@]+@/, '').replace(/^workspace:/, '');
+  if (text === '' || /^(?:\*|x|latest|next)$/i.test(text)) return Infinity;
+  let best = null;
+  for (const alternative of text.split('||')) {
+    const parts = alternative.trim();
+    const hyphen = /^v?(\d+)(?:\.[\dx*]+)*\s+-\s+v?(\d+)/.exec(parts);
+    if (hyphen !== null) {
+      best = Math.max(best ?? 0, Number(hyphen[2]));
+      continue;
+    }
+    let upper = null;
+    let unbounded = false;
+    let readable = false;
+    for (const token of parts.split(/\s+/).filter(Boolean)) {
+      const found = /^(<=|<|>=|>|\^|~|=)?v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?/.exec(token);
+      if (found === null) continue;
+      readable = true;
+      const [, operator = '', major, minor, patch] = found;
+      const value = Number(major);
+      if (operator === '<') upper = Math.min(upper ?? Infinity, Number(minor ?? 0) > 0 || Number(patch ?? 0) > 0 ? value : value - 1);
+      else if (operator === '<=') upper = Math.min(upper ?? Infinity, value);
+      else if (operator === '>=' || operator === '>') unbounded = true;
+      else upper = Math.min(upper ?? Infinity, value);
+    }
+    if (!readable) return null;
+    best = Math.max(best ?? 0, upper ?? (unbounded ? Infinity : 0));
+  }
+  return best;
+}
+
+// The highest major version the package allows for `name`, over the dependency keys; null when a key holds `catalog:` or a
+// range that cannot be read: such a package counts as current.
 function majorOf(pkg, name) {
+  let best = null;
   for (const key of DEPENDENCY_KEYS) {
     const range = has(pkg, key, name) ? pkg[key][name] : null;
-    const found = typeof range === 'string' ? /^\s*(?:[\^~]|>=|=|v)?\s*(\d+)(?:[.x*\s]|$)/.exec(range) : null;
-    if (found !== null) return Number(found[1]);
+    if (range === null) continue;
+    const found = typeof range === 'string' && !range.startsWith('catalog:') ? highestMajor(range) : null;
+    if (found === null) return null;
+    best = Math.max(best ?? 0, found);
   }
-  return null;
+  return best;
 }
 
 function startCommand(pkg) {
@@ -129,10 +167,11 @@ const CODE = '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
 const TYPESCRIPT = '**/*.{ts,tsx,mts,cts}';
 const GUARD_TEST = 'test/architectureRules.test.ts';
 const VUE_FILES = '**/*.vue';
-// A root that also has a composer.json (Inertia) is audited by a PHP run too. That run reads PHP files and composer.json
-// and nothing else of the front end, so only these files are left to it. Every other file stays with the Vue run, wherever
-// it is in the package, and the PHP run keeps every file it audits: the Vue run reads some of them as well.
-const READ_BY_PHP_RUN = ['**/*.php', 'composer.json'];
+// A root that also has a composer.json (Inertia) is audited by a PHP run too, which keeps every file it audits. The Vue run
+// reads every changed file of the package that one of its families routes, wherever the file is, and leaves the files that
+// none of its families routes to the PHP run. The Vue run names them, so none is dropped without a word.
+const LISTED = 10; // names a note of a Vue or Nuxt run lists before it says "and N more"
+const capNames = (names, make) => (names.length <= LISTED ? names.map(make).join(', ') : `${names.slice(0, LISTED).map(make).join(', ')}, and ${names.length - LISTED} more`);
 
 // core.md and the ts-*.md files have no `paths:` of their own.
 const SHARED_ROUTES = {
@@ -142,6 +181,8 @@ const SHARED_ROUTES = {
   'ts-design': [TYPESCRIPT],
   'ts-tooling': [CODE, 'package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig*.json', '.nvmrc', '.npmrc', '.github/**', '.oxlintrc.json', 'knip.*', '*.config.*'],
 };
+// What a shared family could read in any folder: a changed file outside these is nothing to list as not covered.
+const SHARED_RELEVANT = [...Object.values(SHARED_ROUTES).flat(), VUE_FILES].map((glob) => globToRegExp(glob));
 // Files a Node rule is about that the `paths:` of its rule file does not name.
 const EXTRA_ROUTES = {
   'node-architecture': [GUARD_TEST],
@@ -198,7 +239,7 @@ export function routesFor(kind, src, root = false, pack = []) {
   const routes = Object.fromEntries(SHARED_FAMILIES.map((family) => [family, SHARED_ROUTES[family]]));
   if (kind === 'vue' || kind === 'nuxt') {
     routes.core = [...routes.core, VUE_FILES];
-    for (const { family, globs, hasRules } of pack) if (hasRules) routes[family] = globs;
+    if (!root) for (const { family, globs, hasRules } of pack) if (hasRules) routes[family] = globs;
     return routes;
   }
   if (kind !== 'node') return routes;
@@ -242,6 +283,11 @@ const NOT_AUDITED = {
   nestjs: 'NestJS: the audit does not read the rules of nestjs-kanon yet',
 };
 const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJS', vue: 'Vue', nuxt: 'Nuxt', vue2: 'Vue 2', nuxt3: 'Nuxt 3', nestjs: 'NestJS' };
+const UNREAD_WHY = {
+  nestjs: 'NestJS, not audited yet', other: 'a package with no TypeScript file', vue2: 'Vue 2, not audited', nuxt3: 'Nuxt 3 or older, not audited',
+  'next-and-nest': 'lists next and @nestjs/core', nextjs: 'a Next.js app that is not at the repository root, or beside a composer.json',
+  node: 'a Node run does not run beside a composer.json', typescript: 'a Node run does not run beside a composer.json',
+};
 const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other: 'not audited', vue: 'Vue app', nuxt: 'Nuxt app' };
 const OLD_KIND = { vue: 'vue2', nuxt: 'nuxt3' };
 
@@ -283,11 +329,21 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   // The root of a workspace holds the lockfile, the CI and the pnpm settings of the backend below it.
   const backends = [...packages.values()].filter((p) => p.kind === 'node').map((p) => p.dir).sort();
   for (const found of packages.values()) {
-    if (fw !== 'node' || (found.kind !== 'typescript' && found.kind !== 'other')) continue;
+    if (found.kind !== 'typescript' && found.kind !== 'other') continue;
     if (manifests.get(found.dir).workspaces === undefined && !owned.get(found.dir).includes('pnpm-workspace.yaml')) continue;
-    const below = backends.find((dir) => found.dir === '.' || dir.startsWith(`${found.dir}/`));
-    if (below !== undefined) Object.assign(found, { kind: 'node', why: `workspace root of ${nameSpan(below)}`, root: true });
+    const inside = (dir) => found.dir === '.' || dir.startsWith(`${found.dir}/`);
+    if (fw === 'node') {
+      const below = backends.find(inside);
+      if (below !== undefined) Object.assign(found, { kind: 'node', why: `workspace root of ${nameSpan(below)}`, root: true });
+      continue;
+    }
+    // The root of a workspace of Vue apps holds their lockfile, CI and tsconfig.base.json: the Vue run audits those with the
+    // shared layers, as the Node run does for a backend. A Nuxt run takes the root only when no Vue app and no Node backend is below.
+    const apps = [...packages.values()].filter((p) => inside(p.dir));
+    const mine = apps.some((p) => p.kind === fw) && !apps.some((p) => p.kind === 'node') && (fw === 'vue' || !apps.some((p) => p.kind === 'vue'));
+    if (mine) Object.assign(found, { kind: fw, why: `workspace root of ${nameSpan(apps.find((p) => p.kind === fw).dir)}`, root: true });
   }
+  const phpRoot = files.includes('composer.json');
 
   const besideNext = packages.get('.')?.kind === 'nextjs';
   if (fw === 'node' && missing.length > 0 && !besideNext && [...packages.values()].some((p) => p.kind === 'node' || p.kind === 'typescript')) {
@@ -295,16 +351,21 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   }
   const notInstalled = `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the TypeScript and ${RUN_NAMES[fw]} rules were not checked`;
   const whyNot = ({ kind }) => {
-    if (fw !== 'node') return kind === OLD_KIND[fw] ? NOT_AUDITED[kind] : missing.length > 0 ? notInstalled : null;
+    if (fw !== 'node') return missing.length > 0 ? notInstalled : null;
     return NOT_AUDITED[kind] ?? (missing.length > 0 && (kind === 'node' || kind === 'typescript') ? notInstalled : null);
   };
-  // The Vue and Nuxt runs plan the packages of their own kind; every other package is in another run.
-  const relevant = (p) => fw === 'node' || p.kind === fw || p.kind === OLD_KIND[fw];
+  // The Vue and Nuxt runs plan the packages of their own kind. Another package is read by another run (a Node, Next.js, Vue or
+  // Nuxt run) or by none; the Vue and Nuxt plans name the files that none reads.
+  const relevant = (p) => fw === 'node' || p.kind === fw;
+  const readElsewhere = (p) => (p.kind === 'vue' || p.kind === 'nuxt') || (!phpRoot && (p.kind === 'node' || p.kind === 'typescript' || (p.kind === 'nextjs' && p.dir === '.')));
 
   const families = Object.fromEntries(FRAMEWORK_FAMILIES[fw].map((family) => [family, []]));
   const uncovered = new Map(pack.filter((f) => !f.hasRules).map((f) => [f.family, []]));
-  const tsGap = [];
+  const vueFiles = [];
   const leftToPhp = [];
+  const unread = new Map(); // package folder -> { kind, files } of the changed files that no run reads
+  const outsideCode = [];
+  const vueInLibraries = [];
   const matchers = new Map();
   const touched = new Map();
   const outside = [];
@@ -322,12 +383,19 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const dir = ownerOf(file, dirs);
     if (dir === null) {
       if (fw === 'node') outside.push(file);
+      else if (SHARED_RELEVANT.some((re) => re.test(file))) outsideCode.push(file);
       continue;
     }
     const found = packages.get(dir);
-    if (!relevant(found)) continue;
+    if (!relevant(found)) {
+      if (fw !== 'node' && !readElsewhere(found) && SHARED_RELEVANT.some((re) => re.test(within(dir, file)))) {
+        if (!unread.has(dir)) unread.set(dir, { kind: found.kind, files: [] });
+        unread.get(dir).files.push(file);
+      }
+      continue;
+    }
     const inPackage = within(dir, file);
-    if (fw !== 'node' && found.kind === fw && dir === '.' && files.includes('composer.json') && READ_BY_PHP_RUN.some((glob) => globToRegExp(glob).test(inPackage))) {
+    if (fw !== 'node' && phpRoot && dir === '.' && /\.php$/.test(file)) {
       leftToPhp.push(file);
       continue;
     }
@@ -353,15 +421,16 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const hits = matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(inPackage)));
     for (const [family] of hits) families[family].push(file);
     let reached = hits.length > 0;
-    if (found.kind === fw && fw !== 'node') {
+    if (fw === 'node' && globToRegExp(VUE_FILES).test(file)) vueInLibraries.push(file);
+    if (found.kind === fw && fw !== 'node' && !found.root) {
       for (const { family, globs, hasRules } of pack) {
         if (hasRules || !globs.some((glob) => globToRegExp(glob).test(inPackage))) continue;
         uncovered.get(family).push(file);
         reached = true;
       }
-      if (globToRegExp(VUE_FILES).test(file)) tsGap.push(file);
+      if (globToRegExp(VUE_FILES).test(file)) vueFiles.push(file);
     }
-    if (!reached) unreviewed.push(file);
+    if (!reached) (fw !== 'node' && phpRoot && dir === '.' ? leftToPhp : unreviewed).push(file);
   }
 
   const covered = [...touched.keys()].sort().map((dir) => packages.get(dir));
@@ -401,14 +470,26 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
   if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${spans(flat.map((p) => p.dir))}`);
   if (idle.length > 0) notes.push(`Applicable, not audited (no files routed): ${list(idle)}`);
-  // Read by renderReport in findings.mjs: a note that starts with "Not covered" goes into the verdict line.
-  const gaps = [...uncovered].filter(([, hit]) => hit.length > 0);
-  if (gaps.length > 0) notes.push(`Not covered, no rules yet: ${list(gaps.map(([family, hit]) => `${nameSpan(family)} (${spans(hit)})`))}`);
-  if (tsGap.length > 0) notes.push(`Not covered, TypeScript rules: they name .ts and .tsx files, so the script of a .vue file is not read by them: ${spans(tsGap)}`);
-  const noRules = pack.filter((f) => !f.hasRules).map((f) => f.family);
-  if (audited.length > 0 && noRules.length > 0) notes.push(`Families with no rules yet, never audited: ${list(noRules.map(nameSpan))}`);
-  if (leftToPhp.length > 0) notes.push(`Left to the PHP run (PHP files and composer.json): ${count(leftToPhp.length)}`);
-  return { run: isRun, next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(proseText) };
+  // Read by renderReport in findings.mjs: a note that starts with "Not covered" goes into the verdict line. The notes of a
+  // Vue or Nuxt run keep one short form whatever the change: the files of each family are in plan.json, not in a note.
+  const noRules = pack.filter((f) => !f.hasRules);
+  const notCovered = Object.fromEntries([...uncovered].filter(([, hit]) => hit.length > 0));
+  const notRead = Object.fromEntries([...unread].map(([dir, v]) => [dir, v]));
+  if (fw === 'node' && vueInLibraries.length > 0) {
+    notes.push(`Not covered: ${vueInLibraries.length} .vue file${vueInLibraries.length === 1 ? '' : 's'} in a package that is a library or a module, which no Vue rule and no TypeScript rule reads: ${capNames(vueInLibraries, nameSpan)}`);
+  }
+  if (fw !== 'node' && audited.length > 0 && noRules.length > 0) {
+    const sentence = vueFiles.length === 0 ? '' : ` The script and the template of ${vueFiles.length} changed .vue file${vueFiles.length === 1 ? ' was' : 's were'} read by core only: ${capNames(vueFiles, nameSpan)}.`;
+    notes.push(`Not covered: the ${RUN_NAMES[fw]} rules of ${noRules.length} of ${pack.length} families, which hold no active rule yet.${sentence}`);
+  }
+  const hasApp = [...packages.values()].some((p) => p.kind === fw);
+  if (fw !== 'node' && hasApp && (unread.size > 0 || outsideCode.length > 0)) {
+    const parts = [...unread].map(([dir, v]) => `${nameSpan(dir)} (${UNREAD_WHY[v.kind] ?? v.kind}, ${v.files.length} file${v.files.length === 1 ? '' : 's'})`);
+    if (outsideCode.length > 0) parts.push(`outside every package: ${capNames(outsideCode, nameSpan)}`);
+    notes.push(`Not covered: no run reads these changed files: ${parts.join('; ')}`);
+  }
+  if (leftToPhp.length > 0) notes.push(`Not read by the ${RUN_NAMES[fw]} run, left to the PHP run: ${capNames(leftToPhp, nameSpan)}`);
+  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.map(proseText) };
 }
 
 // ---- prompts -------------------------------------------------------------------------------
@@ -429,6 +510,24 @@ function clashTable() {
   return table.join('\n');
 }
 
+// A table of the clashes with the layer below, read from the pack that owns it.
+function packClashes(skill, relative, heading) {
+  const file = path.join(SKILLS, skill, relative);
+  const section = readSkillFile(file, skill).split(`\n${heading}\n`)[1]?.split('\n## ')[0];
+  const table = section?.split('\n').filter((line) => line.startsWith('|')) ?? [];
+  if (table.length < 3) throw new InputError(`${file} has no table under "${heading}": install ${skill} and kanon-pr-audit from the same commit`);
+  return table.join('\n');
+}
+
+// What the shared layers read differently in a Vue or Nuxt app. These are not rows of the packs yet: a rule of typescript-kanon
+// that fits `.ts` files as written is judged here against what the framework does.
+const VUE_EXCEPTIONS = [
+  'Where a rule of your layer meets the way a Vue or Nuxt app is written, judge it by what the framework does:',
+  '- TS-005: module augmentation such as `declare module \'vue-router\' { interface RouteMeta { ... } }` merges into a package interface, so it stays an `interface`, like `declare global`.',
+  '- TS-003: in a Nuxt app, `$fetch` and `useFetch` on a path of the app\'s own `server/` routes take the response type from the route handler, so a call with no type argument is typed.',
+  '- TSDESIGN-002: assigning to `ref.value`, to a `reactive` object or to Pinia state in an action is how those values are changed. Report it only where a function mutates an argument or shared data it was given.',
+];
+
 function vueContextBlock(family, packages, framework) {
   const lines = [
     `Framework context (${RUN_NAMES[framework]}). This block is context only. Your rule file is the only rule source.`,
@@ -441,7 +540,23 @@ function vueContextBlock(family, packages, framework) {
     'Follow every carve-out: a "What is NOT a violation" section, and an exception written inside an entry.',
     'A `Check:` line tells you what to look for. You do not run it.',
   ];
+  lines.push(
+    '',
+    'In a workspace, a file that a rule wants at the project root (the lockfile, `pnpm-workspace.yaml`, `.nvmrc`,',
+    'lint and format config, CI workflows, `tsconfig.base.json`) may sit in the workspace root. Look there before you',
+    'report it as missing.'
+  );
   if (family.startsWith('ts-')) lines.push('', 'The rules of your layer name `.ts` and `.tsx` files. Your file list holds no `.vue` file: the script of a `.vue` file is not covered.');
+  if (SHARED_FAMILIES.includes(family)) {
+    lines.push(
+      '',
+      'These rows change rules of your layer in a Vue or Nuxt app. Where a row says that a rule is settled by a Vue or Nuxt rule that is not written yet, the row is still how the app is built: do not report the rule for it.',
+      '',
+      packClashes('vue-kanon', 'SKILL.md', '## Clashes with the layer below')
+    );
+    if (framework === 'nuxt') lines.push('', packClashes('nuxt-kanon', path.join('references', 'index.md'), '## Clashes with the layers below'));
+    if (family.startsWith('ts-')) lines.push('', ...VUE_EXCEPTIONS);
+  }
   return lines.join('\n');
 }
 
@@ -602,8 +717,14 @@ function run(argv) {
     ...plan.notes,
     ...families.map((family) => `${family}: ${plan.families[family].length} file(s), ${path.join(prompts, `${family}.md`)}`),
   ];
-  if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  else if (plan.next) {
+  if (plan.run && fw !== 'node') {
+    // The line to copy comes first in a Vue or Nuxt run: a long listing below it cannot cut it off.
+    lines.splice(1, 0, 'Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
+  } else if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
+  else if (fw !== 'node' && plan.php_root) {
+    const kept = plan.notes.filter((note) => /^Not covered/.test(note));
+    if (kept.length > 0) lines.push('Argument for findings.mjs in the PHP run:', noteArgs(kept));
+  } else if (plan.next) {
     const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
     if (kept.length > 0) lines.push('Argument for findings.mjs in the Next.js run:', noteArgs(kept));
   }
