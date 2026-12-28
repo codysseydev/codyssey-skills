@@ -132,7 +132,7 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: a tight per-assertion cap can beat the Vitest deadline on a slow run and make the suite flake.
   - Check: guard-test row TYPES-029.
   - From: T25
-- **TYPES-030. Tests reset the global state they change.** The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs test files in threads with isolation on, which keeps files from leaking into each other. **SHOULD.**
+- **TYPES-030. Tests reset the global state they change.** The Vitest config resets mocks, stubbed globals and stubbed env (`clearMocks`, `unstubGlobals`, `unstubEnvs`) before each test, so test files do not have to; a test that sets `process.env.TZ`, fake timers or global stubs restores them. Do not set `isolate: false`: the config runs each test file in its own process (`forks`, the Vitest default) with isolation on, which keeps files from leaking into each other. **SHOULD.**
   - Why: a test that switches a global on leaves it on for every test that runs after it, so results depend on run order.
   - Source: The Singleton Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern
   - Source: clearMocks (Vitest config) https://vitest.dev/config/clearmocks
