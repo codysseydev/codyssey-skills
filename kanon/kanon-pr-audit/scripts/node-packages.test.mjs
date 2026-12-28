@@ -8,7 +8,7 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES, parseRules } from './findings.mjs';
 import { linkCheck, sortNames } from './changes.mjs';
-import { NODE_FAMILIES, SHARED_FAMILIES, classify, globToRegExp, highestMajor, ownerOf, packFamilies, planAudit, referenceFile, routesFor } from './node-packages.mjs';
+import { NODE_FAMILIES, SHARED_FAMILIES, classify, globToRegExp, highestMajor, ownerOf, packFamilies, handedOn, planAudit, referenceFile, routesFor } from './node-packages.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'node-packages.mjs');
@@ -1471,49 +1471,132 @@ const KINDS = {
   none: null, plain: { name: 'p', scripts: { build: 'x' } }, node: { dependencies: { fastify: '5' } }, nest: NEST, vue: APP, vue2: { dependencies: { vue: '^2.7' } },
   nuxt: NUXT_APP, nuxt3: { dependencies: { nuxt: '^3.15' } }, lib: { exports: './i', peerDependencies: { vue: '^3' } }, ts: { name: 't', exports: './i' }, bad: '{bad',
 };
-const GEN_FILES = ['src/A.vue', 'src/a.ts', 'Dockerfile', 'tools/tsconfig.json'];
+const GEN_FILES = ['src/A.vue', 'src/a.ts', 'Dockerfile', 'tools/tsconfig.json', 'src/S.php'];
 const NEEDS = { node: ['typescript-kanon', 'node-kanon'], vue: ['typescript-kanon', 'vue-kanon'], nuxt: ['typescript-kanon', 'vue-kanon', 'nuxt-kanon'] };
+const ESCAPE = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-test('over planAudit: every changed file is read or named, with the right total', () => {
+// Builds the three plans of a repository in the process and follows SKILL.md step 2: the Node plan only runs without a root
+// composer.json, a plan with a run is a report, and a Vue or Nuxt plan with no run hands its "Not covered" notes to a report.
+// Without any report the notes of every plan are printed and nothing is lost.
+const generated = (spec, missingSkills, packs) => {
+  const { root, below, composer } = spec;
+  const tree = {};
+  const put = (dir, kind) => {
+    if (KINDS[kind] === null) return;
+    tree[`${dir === '.' ? '' : `${dir}/`}package.json`] = typeof KINDS[kind] === 'string' ? KINDS[kind] : JSON.stringify(KINDS[kind]);
+  };
+  put('.', root);
+  if (composer) tree['composer.json'] = '{}';
+  for (const file of GEN_FILES) tree[file] = 'x';
+  put('pa', below);
+  for (const file of GEN_FILES) tree[`pa/${file}`] = 'x';
+  const files = Object.keys(tree);
+  const plans = {};
+  for (const framework of composer ? ['vue', 'nuxt'] : ['node', 'vue', 'nuxt']) {
+    const missing = NEEDS[framework].filter((name) => missingSkills.includes(name));
+    plans[framework] = planAudit({ files, changed: files, read: (file) => tree[file] ?? '', readBase: () => '', scope: 's', missing, framework, pack: framework === 'node' || missing.length > 0 ? [] : packs[framework] });
+  }
+  const running = Object.entries(plans).filter(([, plan]) => plan.run).map(([name]) => name);
+  const handed = Object.entries(plans).filter(([, plan]) => !plan.run).flatMap(([name, plan]) => handedOn(plan, name));
+  const reports = [...running.map((name) => plans[name].notes), ...(composer || running.length > 0 ? [handed] : [])];
+  const notes = reports.length > 0 ? reports.flat() : Object.values(plans).flatMap((plan) => plan.notes);
+  const read = new Set(Object.values(plans).flatMap((plan) => Object.values(plan.families).flat()));
+  const dirs = new Set(files.filter((f) => /(^|\/)package\.json$/.test(f) && tree[f][1] === '"').map((f) => path.posix.dirname(f)));
+  return { tree, files, plans, notes, read, dirs, handed };
+};
+
+test('over planAudit: every changed file is read or named, nothing is named that a run reads, and the totals are exact', () => {
   const packs = { vue: packFamilies('vue'), nuxt: packFamilies('nuxt') };
   const failures = [];
   const kinds = Object.keys(KINDS);
+  const mentioned = new Set();
   for (const root of kinds) for (const composer of [false, true]) for (const below of kinds.filter((k) => k !== 'none')) for (const missingSkills of [[], ['vue-kanon'], ['nuxt-kanon']]) {
     const spec = { root, below, composer };
     if (![root, below].some((k) => ['vue', 'vue2', 'nuxt', 'nuxt3'].includes(k))) continue;
-    const tree = {};
-    const put = (dir, kind) => {
-      if (KINDS[kind] === null) return;
-      const prefix = dir === '.' ? '' : `${dir}/`;
-      tree[`${prefix}package.json`] = typeof KINDS[kind] === 'string' ? KINDS[kind] : JSON.stringify(KINDS[kind]);
-    };
-    put('.', root);
-    if (composer) tree['composer.json'] = '{}';
-    for (const file of GEN_FILES) tree[file] = 'x';
-    put('pa', below);
-    for (const file of GEN_FILES) tree[`pa/${file}`] = 'x';
-    const files = Object.keys(tree);
-    const plans = {};
-    for (const framework of ['node', 'vue', 'nuxt']) {
-      const missing = NEEDS[framework].filter((name) => missingSkills.includes(name));
-      plans[framework] = planAudit({ files, changed: files, read: (file) => tree[file] ?? '', readBase: () => '', scope: 's', missing, framework, pack: framework === 'node' || missing.length > 0 ? [] : packs[framework] });
-    }
-    const used = composer ? ['vue', 'nuxt'] : ['node', 'vue', 'nuxt'];
-    const dirs = new Set(files.filter((f) => /(^|\/)package\.json$/.test(f) && tree[f][1] === '"').map((f) => path.posix.dirname(f)));
-    const read = new Set(used.flatMap((fw) => Object.values(plans[fw].families).flat()));
-    const notes = used.flatMap((fw) => plans[fw].notes);
-    for (const file of files.filter((f) => /\.(?:vue|ts)$|tsconfig|Dockerfile/.test(f))) {
-      if (read.has(file)) continue;
+    const { files, plans, notes, read, dirs } = generated(spec, missingSkills, packs);
+    const fail = (why) => failures.push(`${JSON.stringify(spec)} missing=${missingSkills}: ${why}`);
+    const phpLeft = (file) => composer && (/\.php$/.test(file) || file === 'composer.json');
+    const unread = (file) => !read.has(file) && !phpLeft(file);
+    // 1. every changed file is read, left to the PHP run, or named.
+    for (const file of files) {
+      if (read.has(file) || phpLeft(file)) continue;
       const dir = ownerOf(file, dirs);
       const direct = notes.some((n) => /^(?:Not covered|Unreviewed|Not read by)/.test(n) && n.includes(`\`${file}\``));
-      let counted = false;
-      if (dir !== null) {
-        const total = files.filter((f) => ownerOf(f, dirs) === dir && !read.has(f)).length;
-        const found = notes.filter((n) => /^Not (?:covered|audited)/.test(n)).map((n) => new RegExp(`\`${dir.replace(/[.]/g, '\\.')}\` \\([^)]*?(\\d+) (?:changed )?files?\\)`).exec(n)).filter(Boolean);
-        counted = found.some((m) => Number(m[1]) >= total);
-      }
-      if (!direct && !counted) failures.push(`${JSON.stringify(spec)} missing=${missingSkills} ${file}`);
+      const counted = dir !== null && notes.some((n) => /^Not covered: (?:no run reads|not audited)/.test(n) && new RegExp(`\`${ESCAPE(dir)}\` \\(`).test(n));
+      const outside = dir === null && notes.some((n) => /outside every package/.test(n) || /^Outside every package/.test(n));
+      if (!direct && !counted && !outside) fail(`${file} is in no report`);
     }
+    // 2. a package named as not read, or not audited, has exactly that many unread files, and none of them is read by a run.
+    // The Node report of a repository with a Vue package names it as "see the Vue plan" (a limit, see fan-out.md).
+    for (const note of notes.filter((n) => /^Not covered: (?:no run reads|not audited)/.test(n) && !/see the (?:Vue|Nuxt) plan/.test(n))) {
+      for (const [, dir, count] of note.matchAll(/`([^`]+)` \([^)]*?(\d+) (?:changed )?files?\)/g)) {
+        const owned = files.filter((f) => ownerOf(f, dirs) === dir && !phpLeft(f));
+        if (owned.filter(unread).length !== Number(count) || owned.some((f) => read.has(f))) fail(`${dir} is named with ${count} files, ${owned.filter(unread).length} are unread and ${owned.filter((f) => read.has(f)).length} are read`);
+      }
+      const outsideNames = /outside every package: (.*?)(?:, and (\d+) more)?$/.exec(note);
+      if (outsideNames !== null) {
+        const listed = outsideNames[1].split(', ').map((n) => n.slice(1, -1));
+        const all = files.filter((f) => ownerOf(f, dirs) === null && unread(f));
+        if (listed.some((f) => !all.includes(f)) || listed.length + Number(outsideNames[2] ?? 0) !== all.length) fail(`outside list ${listed.length}+${outsideNames[2] ?? 0} is not ${all.length}`);
+      }
+    }
+    // 3. no PHP file and no root composer.json is named as unread.
+    if (composer && notes.some((n) => /^Not covered: no run reads/.test(n) && /\.php`|`composer\.json`/.test(n))) fail('a file of the PHP run is named as unread');
+    for (const n of notes) mentioned.add(n.split(':')[0] + ':' + n.split(':')[1]);
   }
-  assert.deepEqual(failures.slice(0, 5), [], `${failures.length} files are in no report`);
+  assert.deepEqual(failures.slice(0, 5), [], `${failures.length} wrong or missing names`);
+});
+
+test('a plain Vue app at the root: the Node plan hands nothing on, and the Vue report does not say the app was not audited', () => {
+  const repo = repoWith({ 'package.json': APP, 'src/a.ts': code, 'src/A.vue': 'a\n' });
+  commit(repo.dir, { 'src/a.ts': 'export const a = 2;\n', 'src/A.vue': 'b\n' });
+  const node = planOf(repo);
+  assert.match(node.stdout, /^Node run: none/m);
+  assert.doesNotMatch(node.stdout, /Argument for findings\.mjs/);
+  assert.deepEqual(handedOn(node.plan, 'node'), []);
+  const vue = vuePlan(repo, 'vue');
+  assert.match(vue.stdout, /^Vue run: yes/m);
+  assert.ok(!vue.plan.notes.some((n) => /not audited|no run reads/.test(n)), vue.plan.notes.join('\n'));
+  assert.equal(noteOf(vue.plan, 'Not audited: none'), 'Not audited: none');
+});
+
+test('the Node plan beside a Next.js app at the root hands on the same notes, and the "Not covered" ones too', () => {
+  const plan = { next: true, notes: ['Not audited: `a` (x, 1 changed file)', 'Not covered: not audited: `b` (y)', 'Symbolic links, skipped: `c`', 'Packages: none', 'Not audited: none'] };
+  assert.deepEqual(handedOn(plan, 'node'), plan.notes.slice(0, 3));
+  assert.deepEqual(handedOn({ ...plan, next: false }, 'node'), []);
+  assert.deepEqual(handedOn(plan, 'vue'), ['Not covered: not audited: `b` (y)']);
+});
+
+test('a workspace with Vue 2 and Nuxt 4 below: the root tsconfig.json is read by the Nuxt run and not named by the Vue plan', () => {
+  const repo = repoWith({ 'package.json': { name: 'root', private: true, workspaces: ['apps/*'] }, 'tsconfig.json': { compilerOptions: {} }, 'apps/old/package.json': { name: 'old', dependencies: { vue: '^2.7.0' } }, 'apps/old/a.ts': code, 'apps/site/package.json': NUXT_APP, 'apps/site/app/app.vue': 'a\n' });
+  commit(repo.dir, { 'tsconfig.json': { compilerOptions: { strict: true } }, 'apps/site/app/app.vue': 'b\n' });
+  assert.ok(Object.values(vuePlan(repo, 'nuxt').plan.families).flat().includes('tsconfig.json'));
+  const vue = vuePlan(repo, 'vue').plan;
+  assert.ok(!vue.notes.some((n) => n.includes('`tsconfig.json`') || n.includes('`.` (')), vue.notes.join('\n'));
+});
+
+test('beside a root composer.json the PHP files and composer.json are left to the PHP run, wherever the Vue package is', () => {
+  const repo = repoWith({ ...COMPOSER, 'app/A.php': '<?php\n', 'routes/web.php': '<?php\n', 'frontend/package.json': APP, 'frontend/src/App.vue': 'a\n', 'frontend/page.php': '<?php\n' });
+  commit(repo.dir, { 'composer.json': { require: { 'laravel/framework': '^12.0' } }, 'app/A.php': '<?php\n// b\n', 'routes/web.php': '<?php\n// b\n', 'frontend/src/App.vue': 'b\n', 'frontend/page.php': '<?php\n// b\n' });
+  const { plan } = vuePlan(repo, 'vue');
+  assert.equal(noteOf(plan, 'Not covered: no run reads'), undefined);
+  assert.match(noteOf(plan, 'Not read by the Vue run'), /`app\/A\.php`.*`composer\.json`|`composer\.json`.*`app\/A\.php`/);
+  const old = repoWith({ ...COMPOSER, 'package.json': { name: 'a', dependencies: { vue: '^2.7.0' } }, 'app/A.php': '<?php\n', 'src/a.ts': code, 'src/b.ts': code });
+  commit(old.dir, { 'app/A.php': '<?php\n// b\n', 'src/a.ts': 'export const a = 2;\n', 'src/b.ts': 'export const a = 3;\n' });
+  assert.match(noteOf(vuePlan(old, 'vue').plan, 'Not covered: no run reads'), /`\.` \(Vue 2, not audited, 2 files\)/);
+});
+
+test('packages are capped at ten names too, with the number of the rest', () => {
+  const base = { 'package.json': APP, 'src/App.vue': 'a\n' };
+  const changed = { 'src/App.vue': 'b\n' };
+  for (let i = 0; i < 13; i += 1) {
+    base[`old/p${String(i).padStart(2, '0')}/package.json`] = { name: `p${i}`, dependencies: { vue: '^2.7.0' } };
+    base[`old/p${String(i).padStart(2, '0')}/a.ts`] = code;
+    changed[`old/p${String(i).padStart(2, '0')}/a.ts`] = 'export const a = 2;\n';
+  }
+  const repo = repoWith(base);
+  commit(repo.dir, changed);
+  const note = noteOf(vuePlan(repo, 'vue').plan, 'Not covered: no run reads');
+  assert.match(note, /; and 3 more packages$/);
+  assert.equal(note.match(/`old\/p\d\d`/g).length, 10);
 });

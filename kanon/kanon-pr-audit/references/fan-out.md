@@ -330,7 +330,7 @@ In a repo with a root `composer.json` the PHP run is planned as before and keeps
 
 Left out, counted and reported as in Node: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. Nuxt output folders (`.nuxt`, `.output`) are not listed apart: they are not committed in a Nuxt app and a file in them is a `core` file like any other.
 
-Limits, not built: a Nuxt module template that lists `nuxt` in `devDependencies` only (no `peerDependencies`) is audited as an app; a package whose `start` script runs `node server.js` and lists `vue` is a Vue app; a change that only deletes files is not routed (the same as in the Node run); `.nuxt` and `.output` are not skipped, they are not committed.
+Limits, not built: the Node report of a repository with a Node and a Vue package still names the Vue package as not audited ("see the Vue plan"), which says it was not audited by that run; a Nuxt module template that lists `nuxt` in `devDependencies` only (no `peerDependencies`) is audited as an app; a package whose `start` script runs `node server.js` and lists `vue` is a Vue app; a change that only deletes files is not routed (the same as in the Node run); `.nuxt` and `.output` are not skipped, they are not committed.
 
 The prompts, and the line to copy that the script prints right after the run line, are the Node ones with the framework context of `Vue` or `Nuxt`; spawn the auditors as in "Spawn" above with `<scratch>/vue/prompts` or `<scratch>/nuxt/prompts`.
 

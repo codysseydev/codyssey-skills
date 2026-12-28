@@ -349,6 +349,8 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const apps = [...packages.values()].filter((p) => inside(p.dir));
     const mine = apps.some((p) => p.kind === fw) && !apps.some((p) => p.kind === 'node') && (fw === 'vue' || !apps.some((p) => p.kind === 'vue'));
     if (mine) Object.assign(found, { kind: fw, why: `workspace root of ${nameSpan(apps.find((p) => p.kind === fw).dir)}`, root: true });
+    // The Vue plan does not name a root that the Nuxt run takes.
+    else if (fw === 'vue' && apps.some((p) => p.kind === 'nuxt') && !apps.some((p) => p.kind === 'vue' || p.kind === 'node')) found.takenByNuxt = true;
   }
   const phpRoot = files.includes('composer.json');
 
@@ -364,7 +366,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   // The Vue and Nuxt runs plan the packages of their own kind. Another package is read by another run (a Node, Next.js, Vue or
   // Nuxt run) or by none; the Vue and Nuxt plans name the files that none reads.
   const relevant = (p) => fw === 'node' || p.kind === fw;
-  const readElsewhere = (p) => (p.kind === 'vue' || p.kind === 'nuxt') || (!phpRoot && (p.kind === 'node' || p.kind === 'typescript' || (p.kind === 'nextjs' && p.dir === '.')));
+  const readElsewhere = (p) => p.takenByNuxt === true || (p.kind === 'vue' || p.kind === 'nuxt') || (!phpRoot && (p.kind === 'node' || p.kind === 'typescript' || (p.kind === 'nextjs' && p.dir === '.')));
 
   const families = Object.fromEntries(FRAMEWORK_FAMILIES[fw].map((family) => [family, []]));
   const uncovered = new Map(pack.filter((f) => !f.hasRules).map((f) => [f.family, []]));
@@ -387,6 +389,11 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
       ignored += 1;
       continue;
     }
+    // Beside a root composer.json the PHP run reads `*.php` and the root composer.json, wherever they are.
+    if (fw !== 'node' && phpRoot && (/\.php$/.test(file) || file === 'composer.json')) {
+      leftToPhp.push(file);
+      continue;
+    }
     const dir = ownerOf(file, dirs);
     if (dir === null) {
       if (fw === 'node') outside.push(file);
@@ -402,10 +409,6 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
       continue;
     }
     const inPackage = within(dir, file);
-    if (fw !== 'node' && phpRoot && /\.php$/.test(file)) {
-      leftToPhp.push(file);
-      continue;
-    }
     if (OUTPUT_FOLDERS.test(inPackage)) {
       const folder = file.slice(0, file.length - inPackage.length + inPackage.indexOf('/') + 1);
       output.set(folder, (output.get(folder) ?? 0) + 1);
@@ -500,7 +503,9 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const hasKind = (...kinds) => [...packages.values()].some((p) => kinds.includes(p.kind));
   const reporter = fw === 'vue' ? hasKind('vue', 'vue2') : fw === 'nuxt' && hasKind('nuxt', 'nuxt3') && !hasKind('vue', 'vue2');
   if (reporter && (unread.size > 0 || outsideCode.length > 0)) {
-    const parts = [...unread].map(([dir, v]) => `${nameSpan(dir)} (${UNREAD_WHY[v.kind] ?? v.kind}, ${v.files.length} file${v.files.length === 1 ? '' : 's'})`);
+    const all = [...unread].map(([dir, v]) => `${nameSpan(dir)} (${UNREAD_WHY[v.kind] ?? v.kind}, ${v.files.length} file${v.files.length === 1 ? '' : 's'})`);
+    const parts = all.slice(0, LISTED);
+    if (all.length > LISTED) parts.push(`and ${all.length - LISTED} more package${all.length - LISTED === 1 ? '' : 's'}`);
     if (outsideCode.length > 0) parts.push(`outside every package: ${capNames(outsideCode, nameSpan)}`);
     notes.push(`Not covered: no run reads these changed files: ${parts.join('; ')}`);
   }
@@ -692,6 +697,15 @@ function realFolder(given) {
   return path.join(realpathSync(dir), ...rest);
 }
 
+// The notes that a plan with no run hands to another run. A Vue or Nuxt plan hands on every "Not covered" note, whether or not it is
+// the plan that names the files. The Node plan hands nothing on, except beside a Next.js app at the root: the Vue or Nuxt plan names
+// every file that no run reads, so the Node plan saying "a Vue app: see the Vue plan" would be false in the report of the Vue run.
+export function handedOn(plan, framework) {
+  if (framework !== 'node') return plan.notes.filter((note) => /^Not covered/.test(note));
+  if (!plan.next) return [];
+  return plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Not covered|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
+}
+
 function run(argv) {
   const args = parseArgs(argv);
   const repo = topLevel(args.repo);
@@ -746,13 +760,9 @@ function run(argv) {
     // The line to copy comes first in a Vue or Nuxt run: a long listing below it cannot cut it off.
     lines.splice(1, 0, 'Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
   } else if (plan.run) lines.push('Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  else if (fw !== 'node' || !plan.next) {
-    // A plan with no run hands its gaps to another run that exists (Node, Next.js, Vue, Nuxt or PHP), whether or not it names them first.
-    const kept = plan.notes.filter((note) => /^Not covered/.test(note));
-    if (kept.length > 0) lines.push('Argument for findings.mjs in another run:', noteArgs(kept));
-  } else {
-    const kept = plan.notes.filter((note) => /^(?:Not audited: (?!none$)|Not covered|Unreadable package\.json|Symbolic links|Submodules)/.test(note));
-    if (kept.length > 0) lines.push('Argument for findings.mjs in the Next.js run:', noteArgs(kept));
+  else {
+    const kept = handedOn(plan, fw);
+    if (kept.length > 0) lines.push(fw === 'node' ? 'Argument for findings.mjs in the Next.js run:' : 'Argument for findings.mjs in another run:', noteArgs(kept));
   }
   console.log(lines.join('\n'));
   return 0;
