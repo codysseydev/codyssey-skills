@@ -528,6 +528,10 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
   const names = existsSync(dir)
     ? readdirSync(dir).filter((f) => f.endsWith('.json') && !NOT_FAMILY_FILES.has(f)).sort()
     : [];
+  // Without this a deleted file is seen only through its reference or detect.json, and `generate` would write both without it.
+  for (const family of byFamily.keys()) {
+    if (!names.includes(`${family}.json`)) problems.push(`${CATALOG_DIR}/${family}.json: missing; "${family}" has a row in ${CATALOG_DIR}/families.json`);
+  }
   const seenIds = new Map();
   const catalogs = [];
 
