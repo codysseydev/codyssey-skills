@@ -556,10 +556,11 @@ rule, or the sheet's check idea for a rule, where one exists.
   - Why: a wrong declared size makes a link preview crop or stretch the image.
   - From: U20
 
-- **UI-064. Every static page card is wired and present.** Each static page has a 1200x630
-  card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card
-  manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and
-  `og:image` and `twitter:image` point at its own card with `summary_large_image`. **MUST.**
+- **UI-064. Every static page card is wired and present.** Each static page has a 1200x630 card
+  at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest
+  `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and
+  `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: {
+  index: false }` (UI-059) and a page with a dynamic segment (UI-062) need no card. **SHOULD.**
   - Why: a page without its own card shares the fallback image, and a card missing from
     `public/` breaks the preview.
   - From: U21

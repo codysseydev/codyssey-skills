@@ -908,11 +908,15 @@
           "id": "UI-064",
           "family": "ui-a11y-seo",
           "scope": "nextjs",
-          "keyword": "MUST",
+          "keyword": "SHOULD",
           "title": "Every static page card is wired and present.",
-          "rule": "Each static page has a 1200x630 card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. **MUST**.",
+          "rule": "Each static page has a 1200x630 card at `public/images/static-og-images/<name>-og-image.png` and an entry in the card manifest `scripts/og-static-pages.json`. Its metadata uses `STATIC_OG_IMAGE_BASE`, and `og:image` and `twitter:image` point at its own card with `summary_large_image`. A page that sets `robots: { index: false }` (UI-059) and a page with a dynamic segment (UI-062) need no card. **SHOULD**.",
           "why": "a page without its own card shares the fallback image, and a card missing from `public/` breaks the preview.",
           "from": "U21",
+          "examples": {
+            "bad": "// app/pricing/page.tsx\nimport type { Metadata } from 'next';\n\nimport { Pricing } from '@/features/pricing/Pricing';\n\n// A public page that shares the card of the home page.\nexport const metadata: Metadata = {\n  title: 'Pricing',\n  openGraph: { images: ['/images/static-og-images/home-og-image.png'] },\n};\n\nexport default function PricingPage() {\n  return <Pricing />;\n}\n",
+            "good": "// app/account/page.tsx\nimport { Account } from '@/features/account/Account';\nimport { ROUTES } from '@/constants/routes';\nimport { generateStaticPageMetadata } from '@/lib/metadata';\n\n// A signed-in page that search engines do not index, so it has no card.\nexport const metadata = generateStaticPageMetadata({\n  title: 'Your account',\n  description: 'Change your name, your email address and your password, and see the devices that are signed in to your account right now.',\n  path: ROUTES.account,\n  noindex: true,\n});\n\nexport default function AccountPage() {\n  return <Account />;\n}\n"
+          },
           "status": "active"
         },
         {

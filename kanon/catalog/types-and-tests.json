@@ -85,9 +85,9 @@
           "id": "TYPES-005",
           "family": "types-and-tests",
           "scope": "nextjs",
-          "keyword": "MUST",
+          "keyword": "SHOULD",
           "title": "Use `type` for object shapes, including component props.",
-          "rule": "Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **MUST**.",
+          "rule": "Extend with an intersection (`type A = B & { ... }`); there is no exception for `interface ... extends`. Augmenting a global (`Window`, `Navigator`) inside `declare global` stays `interface`, with `// oxlint-disable-next-line @typescript-eslint/consistent-type-definitions -- declaration merging only`. **SHOULD**.",
           "why": "one form for every object shape ends the choice in review, and two `interface` declarations with one name merge silently where two `type` declarations fail to compile.",
           "from": "T5",
           "checks": [
