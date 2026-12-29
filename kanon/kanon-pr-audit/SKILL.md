@@ -101,7 +101,7 @@ node <skill>/scripts/node-packages.mjs --repo "$PWD" --base <base-sha> --head <h
 ```
 
 - `Vue run: yes` (or `Nuxt run: yes`): a Vue (or Nuxt) app at the root or in any nested package has a changed file. It is a run of its own with the framework `vue` (or `nuxt`): `core` and the four `typescript-kanon` families, plus each family of `vue-kanon` (and `nuxt-kanon`) that holds rules. The root of a workspace of Vue apps is audited with the shared layers, as the Node run does for a backend's root. A `package.json` that lists `nuxt` is a Nuxt app, one that lists `vue` only is a Vue app. A package that names `vue` or `nuxt` in `peerDependencies` is a library or a module, whatever else it lists, and the Node plan takes it as TypeScript only. A package whose newest allowed `vue` is below 3 or `nuxt` below 4 (`^2 || ^3` is new, `>=2` is new, `<3` is old; `catalog:` counts as new) is not audited.
-- No family of `vue-kanon` or `nuxt-kanon` holds an active rule yet, so the Vue and Nuxt runs audit the shared layers only. The line to copy (`--families ... --note ...`) is the first thing the plan prints after the run line. While any family has no active rule the plan writes one short `Not covered: the Vue rules of <n> of <m> families` note, and names the first ten `.vue` files, which only `core` reads. The `typescript-kanon` rules name `.ts` and `.tsx` files, so they never read the script of a `.vue` file. `findings.mjs` puts every note that starts with `Not covered` into the verdict line, so a change that `core` finds nothing in is never reported as clean without it. The files of each family are in `plan.json`.
+- No family of `vue-kanon` or `nuxt-kanon` holds an active rule yet, so the Vue and Nuxt runs audit the shared layers only. The line to copy (`--families ... --note ...`) is the first thing the plan prints after the run line. While any family has no active rule the plan writes one short `Not covered: the Vue rules of <n> of <m> families` note, and names the first ten `.vue` files, which no active rule but those of `core` covers. The `typescript-kanon` rules name `.ts` and `.tsx` files, so they never read the script of a `.vue` file. `findings.mjs` puts every note that starts with `Not covered` into the verdict line, so a change that `core` finds nothing in is never reported as clean without it. The files of each family are in `plan.json`.
 - A second `Not covered` note names every changed file that no Vue or Nuxt run reads, with no filter on the file type (a Node, Next.js or PHP run reads only those its rule families cover; the note says so and claims nothing more) (ten names at most, and the total): packages that are NestJS, a Next.js app that is not at the root, Vue 2, Nuxt 3, a package with no TypeScript file, a Node or TypeScript package beside a root `composer.json` (the Node run does not run there), and files outside every package. Only one plan prints it: the Vue plan when the repo has a Vue or Vue 2 package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package.
 - A Vue or Nuxt plan that has no run (`none`) prints `Argument for findings.mjs in another run:` with its `Not covered` notes, whether or not it is the plan that names the files. Pass each distinct `--note` once to the `findings.mjs` call of one run that exists, chosen in this order: the PHP run (root `composer.json`), else the Next.js run (`next` at the root), else the first of the Vue, Nuxt and Node runs that printed `yes`. When no run exists, stop as above and tell the user what the notes name. The Node plan hands nothing on, except beside a Next.js app at the root: the Vue or Nuxt plan names every file that no Vue or Nuxt run reads. Beside a root `composer.json`, `*.php` files and `composer.json` are left to the PHP run in any folder and are never named as unread.
 - The Node run names the `.vue` files of a library or module as not covered the same way.
@@ -176,6 +176,22 @@ Exit codes:
 Auditors are spawned once per run. Re-prompting a single auditor is allowed when the script refused its output or named a family it did not answer for; spawning the others again is not.
 
 If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch>/report.md` (requires the GitHub CLI, authenticated).
+
+## A trial of candidate rules
+
+`/kanon-pr-audit --trial <family>,<family>` (for example `--trial vue-access,vue-ui`) also tries the `candidate` rules of the named catalog families on the change. Use it only when the user asks for a trial: without it no candidate rule is read, and every plan, report and verdict is as described above. A trial makes no rule active, and nothing it reports counts in the verdict or the severity totals.
+
+1. Write the rule files. The candidates are in the rule catalog only, which an installed copy of this skill does not have, so run the script from a checkout of codysseydev/codyssey-skills, at the commit the skills were installed from. It stops on a family that is unknown or has no candidate rule, and names those that have some: tell the user and run no trial.
+
+   ```bash
+   node <checkout>/kanon/kanon-pr-audit/scripts/trial.mjs --families <family>,<family> --out <scratch>/trial-rules
+   ```
+
+2. Get the prompts. For a Vue or Nuxt run add `--trial-references <scratch>/trial-rules` to the plan command of step 2: it writes one prompt for each family that a changed file reaches, in `<out>/trial-prompts/`, and prints the `--trial` and `--trial-references` arguments. For a PHP or Next.js run build each prompt as in step 4, with the file from `trial-rules` as the rule file. Node has no trial, because its rules are not in the catalog.
+3. Spawn one auditor per trial prompt, besides the auditors of the run. Write their lines to a file of their own, `<scratch>/trial.jsonl`, in the form step 5 describes. Never put them into `auditor.jsonl`. `shown-lines.mjs` does not count these auditors.
+4. Add `--trial <families you spawned> --trial-references <scratch>/trial-rules --trial-input <scratch>/trial.jsonl` to the `findings.mjs` call. The findings go to `trial` in `findings.json`, each with the kind `trial` and no severity, and to the section "Trial of candidate rules (does not count)" of the report.
+
+When you present the report, name the trial findings apart and say that they are for judging the rules, not the change.
 
 ## Notes
 
