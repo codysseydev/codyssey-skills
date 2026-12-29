@@ -176,8 +176,7 @@
           },
           "sources": [
             "TypeScript, noUnusedLocals https://www.typescriptlang.org/tsconfig/noUnusedLocals.html",
-            "TypeScript, noUnusedParameters https://www.typescriptlang.org/tsconfig/noUnusedParameters.html",
-            "Oxc issue 30135, type-aware rules and .vue files https://github.com/oxc-project/oxc/issues/30135"
+            "TypeScript, noUnusedParameters https://www.typescriptlang.org/tsconfig/noUnusedParameters.html"
           ],
           "from": "new",
           "status": "candidate"
