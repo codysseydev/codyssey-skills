@@ -1494,7 +1494,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction: every later statement in it fails, and a commit stores nothing. So code that catches the exception and goes on in the same transaction puts the insert in a savepoint, a mark that a rollback can return to; in Laravel that is a `DB::transaction()` inside the open one, and the exception has to leave its closure. MySQL undoes only the failed statement.",
+          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction: every later statement in it fails, and a commit stores nothing and reports no error. So code that catches the exception and goes on in the same transaction puts the insert in a savepoint, a mark that a rollback can return to; in Laravel that is a `DB::transaction()` inside the open one, and the exception has to leave its closure. MySQL undoes only the failed statement.",
           "detect": {
             "signals": [
               "->unique();",

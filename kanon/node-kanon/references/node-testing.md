@@ -291,7 +291,7 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
           retries: 30
     ```
 
-    `docker compose up --wait` starts it, and the tests read `TEST_DATABASE_URL=mysql://root:root@127.0.0.1:3307`, or `postgres://postgres:postgres@127.0.0.1:5433`. The CI job runs the same image tag in a Docker container next to the job (GitHub Actions calls it a service container) and sets the same variable. The shared tests are the ones in NTEST-003, and `testDatabase` is in NTEST-010.
+    `docker compose up --wait` starts it, and the tests read `TEST_DATABASE_URL=mysql://root:root@127.0.0.1:3307`, or `postgres://postgres:postgres@127.0.0.1:5433` with a PostgreSQL driver in place of `mysql2`. The CI job runs the same image tag in a Docker container next to the job (GitHub Actions calls it a service container) and sets the same variable. The shared tests are the ones in NTEST-003, and `testDatabase` is in NTEST-010.
 
     ```ts
     // src/modules/orders/persistence/tests/mysql-orders.test.ts
