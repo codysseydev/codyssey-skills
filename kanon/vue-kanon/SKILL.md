@@ -72,7 +72,8 @@ owner decisions of 2026-12-18, except the one for Vue Test Utils, which is the n
   `ERR_PACKAGE_PATH_NOT_EXPORTED` and runs on 6.0.3 (checked 2026-12-18). The Nuxt
   TypeScript guide tells users to install TypeScript 6 for the same reason
   (https://nuxt.com/docs/4.x/guide/concepts/typescript, read 2026-12-17).
-- **Typecheck of a `.ts`-only package**: `tsc` 7.
+- **Typecheck of a `.ts`-only package**: `tsc` 7. The app lists an exact 7.x `typescript`
+  too, for the tools that read its `tsconfig` files (VTOOL-003).
 - **Compiler flags**: `noUnusedLocals` and `noUnusedParameters` are on in the Vue
   `tsconfig`.
 - **Lint**: Oxlint, caret range. It lints only the `<script>` blocks of a `.vue` file
@@ -84,7 +85,8 @@ owner decisions of 2026-12-18, except the one for Vue Test Utils, which is the n
   Prettier on 11 `.vue` files: 3 differ, in layout only).
 - **Vite+**: an optional wrapper in a plain Vue project (`vp check`, `vp test`,
   `vp staged`, `vp hooks`). `vue-tsc` stays a separate required check, because
-  `vp check` does not typecheck `.vue` files (Vite+ 1.12.0, run on 2026-12-29).
+  `vp check` does not typecheck `.vue` files (Vite+ 1.12.0, run on 2026-12-29), and
+  `typeCheck` is off in its `lint` block (VTOOL-014).
 - **Package manager**: pnpm 12. `packageManager` names one exact 12.x version. Do not
   assume Corepack: it ships with Node.js up to but not including 25.0.0
   (https://github.com/nodejs/corepack, read 2026-12-17), so Node 26 does not carry it.

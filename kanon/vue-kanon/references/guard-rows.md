@@ -4,7 +4,7 @@ The Vitest rows for the rules of this pack that Oxlint cannot check, as text to 
 
 ## Where the test goes
 
-A project has one guard test: `test/architectureRules.test.ts`, next to `src/` (in a Nuxt app, next to `app/`). Copy the `ts` blocks of this file into it in order, the helper first. In a Nuxt app, append the block of `guard-rows.md` in `nuxt-kanon` after them. The typecheck needs `@types/node`, and `node` in the `types` of the `tsconfig`. A Nuxt app needs another setting: see "Where the row goes" in the file of `nuxt-kanon`.
+A project has one guard test: `test/architectureRules.test.ts`, next to `src/` (in a Nuxt app, next to `app/`). Copy the `ts` blocks of this file into it in order, the helper first. In a Nuxt app, append the block of `guard-rows.md` in `nuxt-kanon` after them. The typecheck needs `@types/node`, and `node` in the `types` of the `tsconfig`. In a project from `create-vue`, add `test/**/*.ts` to the `include` of `tsconfig.vitest.json`, because no config names that folder (VTOOL-004). A Nuxt app needs another setting: see "Where the row goes" in the file of `nuxt-kanon`.
 
 Then run `vitest run test/architectureRules.test.ts`. If it reports no test files, the `include` of the Vitest config leaves the file out: add the path there.
 
@@ -323,6 +323,23 @@ guardRow({
 
 Misses: a project with `.vue` files and no `vue-tsc` at all. `vue-tsc` in `optionalDependencies` or `peerDependencies`. A `vue-tsc` version outside 3.4.x, and an exact version that was never published. A TypeScript version forced by `overrides` in `pnpm-workspace.yaml`. A `package.json` in a folder above the guard test, such as the workspace root.
 
+## pnpm is pinned to one version
+
+`packageManager` in `package.json` is `pnpm@` and one full version, as VTOOL-011 asks. The row is the row `NTOOL-009` of `node-kanon` with the id of this pack. Change both copies together. A prerelease and a `+sha512.` hash after the version are allowed. In a pnpm workspace the field sits in the root `package.json`, so a package with its own guard test adds the entry `{ key: 'package.json', reason: 'the workspace root names the version' }`.
+
+```ts
+guardRow({
+  id: 'VTOOL-011',
+  files: ['package.json'],
+  pattern:
+    /^(?![\s\S]*"packageManager"\s*:\s*"pnpm@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+sha\d+\.[\da-f]+)?")|"packageManager"\s*:\s*[{[]/,
+  allowlist: [],
+  fix: 'Set "packageManager" to one exact version, for example "pnpm@12.31.0", and remove devEngines.packageManager.',
+});
+```
+
+Misses: a version that was never published, since the row checks only the form. `pmOnFail` in `pnpm-workspace.yaml`, which with `ignore` or `warn` runs whatever version is installed. A second pnpm version, or a use of Corepack, in a CI workflow or a Dockerfile. It also reports any object or array named `packageManager` elsewhere in the file.
+
 ## An image has an alt text, and a click handler sits on a button or a link
 
 Two rows for the rules `VUI-023` and `VUI-020` of `vue-ui`. Oxlint cannot check either: it reads no template. Both patterns sit in one start tag, so the tag reader of the rows above is enough. The `ts` block below uses `VUE_FILES`, `INSTALLED`, `START_TAG` and `attributesOf` from the block of the `v-html` row.
@@ -382,6 +399,7 @@ Misses for `VUI-020`: a listener written as `v-on="{ click: open }"` or with a d
 | `v-if` with `v-for` on one element | `.vue` files | components | `VSFC-030` |
 | one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-005` |
 | typecheck pin | every `package.json` | tooling | `VTOOL-003` |
+| pnpm pin | `package.json` next to the guard test | tooling | `VTOOL-011` |
 | image without `alt` | `.vue` files | ui | `VUI-023` |
 | click listener on a `div` or `span` | `.vue` files | ui | `VUI-020` |
 
