@@ -56,7 +56,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 ## Boundaries and integrations
 
 - A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.
-- Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction. Code that catches it and goes on inside one runs the insert in a savepoint (a nested transaction) that the exception leaves: `DB::transaction()` in Laravel, or `transactional()` around an insert through the DBAL connection with Doctrine, because a failed `flush()` closes the EntityManager.
+- Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction: later statements fail, and a commit stores nothing without an error. Code that catches it and goes on inside one runs the insert in a savepoint (a nested transaction) that the exception leaves: `DB::transaction()` in Laravel, or `transactional()` around an insert through the DBAL connection with Doctrine, because a failed `flush()` closes the EntityManager.
 - In a codebase being migrated, a new capability **MUST** be built as a new
   slice in a module folder in the target shape; code for it **MUST NOT** be
   added to legacy service classes, fat controllers, or a model that already

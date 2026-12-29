@@ -1494,8 +1494,8 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction. Code that catches it and goes on inside one runs the insert in a savepoint (a nested transaction) that the exception leaves: `DB::transaction()` in Laravel, or `transactional()` around an insert through the DBAL connection with Doctrine, because a failed `flush()` closes the EntityManager.",
-          "why": "After the violation every later statement of that PostgreSQL transaction fails, and a commit stores nothing and reports no error. A savepoint is a mark that a rollback can return to; caught inside the closure, the exception never triggers that rollback. MySQL undoes only the failed statement after a duplicate key, but a deadlock rolls back the whole transaction there.",
+          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction: later statements fail, and a commit stores nothing without an error. Code that catches it and goes on inside one runs the insert in a savepoint (a nested transaction) that the exception leaves: `DB::transaction()` in Laravel, or `transactional()` around an insert through the DBAL connection with Doctrine, because a failed `flush()` closes the EntityManager.",
+          "why": "later statements fail, and a commit stores nothing without an error",
           "detect": {
             "signals": [
               "->unique();",
