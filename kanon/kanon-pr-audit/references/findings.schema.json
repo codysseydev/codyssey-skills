@@ -28,6 +28,7 @@
       "properties": {
         "families": { "type": "array", "minItems": 1, "items": { "type": "string" } },
         "no_answer": { "type": "array", "items": { "type": "string" } },
+        "unreadable": { "type": "string" },
         "findings": { "type": "array", "items": { "$ref": "#/$defs/trial_finding" } },
         "dropped": { "type": "array", "items": { "$ref": "#/$defs/dropped" } }
       }

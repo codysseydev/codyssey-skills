@@ -50,8 +50,14 @@ write(catalog, {
   'mixed.json': family('mixed', undefined, [rule('MIX-001', 'mixed', 'active'), rule('MIX-002', 'mixed', 'candidate'), rule('MIX-003', 'mixed', 'deprecated')]),
   'settled.json': family('settled', undefined, [rule('SET-001', 'settled', 'active')]),
 });
-const trialOf = (families, out = fresh('refs')) => {
-  const result = node('trial.mjs', ['--families', families, '--catalog', catalog, '--out', out]);
+const fixtureCatalog = (name, files) => {
+  const dir = fresh(name);
+  cpSync(catalog, dir, { recursive: true });
+  write(dir, files);
+  return dir;
+};
+const trialOf = (families, out = fresh('refs'), from = catalog) => {
+  const result = node('trial.mjs', ['--families', families, '--catalog', from, '--out', out]);
   return { out, ...result };
 };
 
@@ -104,6 +110,17 @@ test('trial.mjs: a second trial into the same folder leaves no family of the fir
   assert.deepEqual(readdirSync(out).sort(), ['mixed.md', 'vue-ui.md']);
 });
 
+test('trial.mjs: an --out that is a file, empty or not writable is a named bad argument', () => {
+  const file = fresh('file');
+  writeFileSync(file, 'kept\n');
+  for (const [out, message] of [[file, /^trial\.mjs: cannot write to --out .*file-\d+: /], [path.join(file, 'below'), /^trial\.mjs: cannot write to --out /], ['', /^trial\.mjs: --out has no value\n$/]]) {
+    const { status, stderr } = trialOf('vue-ui', out);
+    assert.equal(status, 2, stderr);
+    assert.match(stderr, message);
+  }
+  assert.equal(readFileSync(file, 'utf8'), 'kept\n');
+});
+
 // ---- the plan ------------------------------------------------------------------------------
 // The routes are the `paths:` of the installed vue-kanon files: vue-access reads .vue and .ts files, vue-tooling package.json.
 
@@ -148,7 +165,7 @@ test('the plan with a trial still says that the Vue rules are not covered, and c
   assert.equal(start.exec(during)[0], start.exec(before)[0]);
   assert.match(before, /1 changed \.vue file was read by core only: `src\/App\.vue`\.$/);
   assert.match(during, / Of the active rules, only those of core cover the script and the template of 1 changed \.vue file: `src\/App\.vue`\.$/);
-  assert.ok(plan.notes.includes('Trial of candidate rules, planned for: vue-access (2 changed files); no changed file for: vue-tooling. The verdict does not count it'));
+  assert.ok(plan.notes.includes('Trial of candidate rules, planned for: vue-access (2 changed files); no file routed for: vue-tooling. The verdict does not count it'));
 });
 
 test('a file that only a family on trial reads is routed to it, with no active family in the run', () => {
@@ -177,10 +194,23 @@ test('a later plan without a trial leaves no trial prompt, and a plan with nothi
   assert.ok(!existsSync(path.join(out, 'trial-prompts')));
   const idle = planOf(app, ['--trial-references', trialOf('vue-tooling').out]);
   assert.deepEqual(idle.plan.trial, {});
-  assert.match(idle.stdout, /\nTrial: none, no changed file reaches a family on trial\n$/);
+  assert.match(idle.stdout, /\nTrial: none, no file is routed to a family on trial\n$/);
   assert.ok(!existsSync(path.join(idle.out, 'trial-prompts')));
   const old = repoWith({ 'package.json': { ...APP, dependencies: { vue: '^2.7.0' } } }, { 'src/main.ts': 'export const a = 3;\n' });
   assert.match(planOf(old, ['--trial-references', refs]).stdout, /\nTrial: none, this plan has no run\n$/);
+});
+
+test('a binary file that only a family on trial reads is not shown to its auditor', () => {
+  const png = '\u0089PNG\r\n\u0000\u0000\u0001';
+  const repo = repoWith({ 'public/hero.png': png }, { 'public/hero.png': `${png}\u0000x` });
+  const { plan, out } = planOf(repo, ['--trial-references', trialOf('vue-ui').out]);
+  assert.deepEqual(plan.trial, { 'vue-ui': ['public/hero.png'] });
+  assert.deepEqual(plan.binary, ['public/hero.png']);
+  assert.ok(plan.notes.includes('Binary files, not shown to the auditors: `public/hero.png`'));
+  const prompt = readFileSync(path.join(out, 'trial-prompts', 'vue-ui.md'), 'utf8');
+  assert.match(prompt, /- `public\/hero\.png` \(binary, not shown\)/);
+  assert.doesNotMatch(prompt, /(?:diff|show) .*hero\.png/);
+  assert.deepEqual(planOf(repo).plan.binary, []);
 });
 
 test('the plan refuses a trial folder it cannot use', () => {
@@ -191,6 +221,11 @@ test('the plan refuses a trial folder it cannot use', () => {
   };
   refuses(['--trial-references', trialOf('mixed').out], /holds mixed\.md, and "mixed" is not a family of a Vue run \(one of vue-access, /);
   refuses(['--trial-references', path.join(scratch, 'missing')], /cannot read --trial-references/);
+  // A reference file is no trial rule file, although it has the name of a family of the run.
+  const normal = fresh('normal');
+  mkdirSync(normal);
+  cpSync(path.join(kanon, 'vue-kanon', 'references', 'vue-ui.md'), path.join(normal, 'vue-ui.md'));
+  refuses(['--trial-references', normal], /holds vue-ui\.md, which trial\.mjs did not write/);
   const empty = fresh('empty');
   mkdirSync(empty);
   refuses(['--trial-references', empty], /holds no rule file: write it with trial\.mjs/);
@@ -323,8 +358,13 @@ test('a run whose only auditor is a trial auditor has the verdict of a run with 
   const tried = audit([], { families: 'vue-access', refs: VUE_REFS, lines: [line('VACCESS-901', 'src/App.vue')] }, { families: 'none' });
   assert.equal(tried.status, 0, tried.stderr);
   assert.match(verdictOf(tried.report), /^\*\*Verdict:\*\* nothing in scope/);
-  assert.match(tried.report, /only the trial below ran/);
+  assert.match(tried.report, /No active rule was checked; for the trial, see its section below\./);
   assert.doesNotMatch(tried.report, /no audit ran/);
+  // Nobody answered: the report must not say that the trial ran.
+  const silent = audit([], { families: 'vue-access', refs: VUE_REFS, lines: [] }, { families: 'none' });
+  assert.equal(silent.status, 0, silent.stderr);
+  assert.match(silent.report, /No answer came for vue-access/);
+  assert.doesNotMatch(silent.report, /trial below ran/);
 });
 
 test('a run whose active auditors were not spawned gives no result, and the trial still stands in the report', () => {
@@ -332,6 +372,69 @@ test('a run whose active auditors were not spawned gives no result, and the tria
   assert.equal(tried.status, 0, tried.stderr);
   assert.match(verdictOf(tried.report), /^\*\*Verdict:\*\* no result: no family got an answer/);
   assert.match(tried.report, /1 trial finding\./);
+});
+
+test('a trial answer that cannot be used costs the trial, not the audit', () => {
+  const plain = audit(CLEAN);
+  for (const [lines, message] of [
+    [['{bad'], /trial\.jsonl line 1: not valid JSON/],
+    [['{"clean":true,"family":"vue-ui"}', line('VUI-901', 'src/App.vue')], /trial\.jsonl has a clean line for family "vue-ui" and also a finding for VUI-901/],
+    [['{"auditor":["vue-ui"]}', '{"auditor":["vue-access"]}', '{"auditor":["vue-ui"]}'], /trial\.jsonl line 3: the auditor line names "vue-ui", and so does line 1/],
+    [['{"clean":true,"family":"vue-tooling"}'], /trial\.jsonl has a clean line for family "vue-tooling", which is not in --trial/],
+  ]) {
+    const tried = audit(CLEAN, { families: 'vue-access,vue-ui', refs: VUE_REFS, lines });
+    assert.equal(tried.status, 0, tried.stderr);
+    assert.match(tried.stderr, message);
+    const { trial, ...rest } = JSON.parse(tried.json);
+    assert.deepEqual(rest, JSON.parse(plain.json));
+    assert.match(trial.unreadable, message);
+    assert.deepEqual([trial.families, trial.no_answer, trial.findings, trial.dropped], [['vue-access', 'vue-ui'], [], [], []]);
+    assert.deepEqual(validateFindingsFile(tried.file('out.json')), []);
+    const [head, section] = tried.report.split('### Trial of candidate rules (does not count)');
+    assert.match(section, /The answers of the trial could not be used, so none of them is listed/);
+    assert.match(section, message);
+    assert.ok(!tried.report.includes(scratch), 'the report names no path of this machine');
+    assert.equal(`${head}**Verdict:**${section.split('**Verdict:**')[1]}`, plain.report);
+  }
+});
+
+test('wrong trial arguments stop before an old output is removed', () => {
+  const dir = fresh('old');
+  mkdirSync(dir);
+  const file = (name) => path.join(dir, name);
+  const input = file('in.jsonl');
+  writeFileSync(input, CLEAN.join('\n'));
+  writeFileSync(file('trial.jsonl'), '');
+  const nodeRefs = path.join(kanon, 'node-kanon', 'references');
+  for (const [trial, message] of [
+    [['--trial', 'vue-ui'], /a trial needs --trial, --trial-references and --trial-input together/],
+    [['--trial', 'vue-ui', '--trial-references', VUE_REFS, '--trial-input', file('nope.jsonl')], /cannot read --trial-input/],
+    [['--trial', 'vue-ui', '--trial-references', file('nope'), '--trial-input', file('trial.jsonl')], /cannot read --trial-references/],
+    // Active rules must never be reported as candidates.
+    [['--trial', 'node-http', '--trial-references', nodeRefs, '--trial-input', file('trial.jsonl')], /holds [a-z-]+\.md, which trial\.mjs did not write/],
+    [['--trial', 'vue-ui', '--trial-references', VUE_REFS, '--trial-input', input], /--trial-input resolves to the same path as --input/],
+  ]) {
+    writeFileSync(file('out.json'), 'old\n');
+    writeFileSync(file('out.md'), 'old\n');
+    const result = node('findings.mjs', ['--framework', 'vue', ...REFS, '--families', FAMILIES, '--base', app.base, '--head', app.head, '--repo', app.dir, '--input', input, '--out-json', file('out.json'), '--out-report', file('out.md'), ...trial]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, message);
+    assert.equal(readFileSync(file('out.json'), 'utf8') + readFileSync(file('out.md'), 'utf8'), 'old\nold\n');
+  }
+});
+
+test('the docs name the files of every PHP family that can be on trial', () => {
+  const rows = readFileSync(path.join(kanon, 'kanon-pr-audit', 'references', 'fan-out.md'), 'utf8').split('\n').filter((l) => l.startsWith('|')).join('\n');
+  const skill = readFileSync(path.join(kanon, 'kanon-pr-audit', 'SKILL.md'), 'utf8');
+  const php = JSON.parse(readFileSync(path.join(kanon, 'catalog', 'families.json'), 'utf8')).filter((row) => /^kanon\/(?:php|laravel|symfony)-kanon\//.test(row.reference ?? ''));
+  for (const { family: name } of php) {
+    const { sections } = JSON.parse(readFileSync(path.join(kanon, 'catalog', `${name}.json`), 'utf8'));
+    if (!sections.some((section) => section.entries.some((entry) => entry.status === 'candidate'))) continue;
+    const sentence = /`([a-z-]+)` and `([a-z-]+)` have no row there: their auditors get every changed PHP file/.exec(skill)?.slice(1) ?? [];
+    assert.ok(rows.includes(`\`${name}.md\``) || sentence.includes(name), `${name} has no routing row and no sentence`);
+  }
+  // The advice to skip the overlay at the base belongs to --kanon-yml only.
+  assert.match(skill, /When `--kanon-yml` is given, skip `git show`/);
 });
 
 test('findings.mjs refuses half a trial, a family without a file, an active rule and an output over the trial input', () => {
@@ -342,8 +445,8 @@ test('findings.mjs refuses half a trial, a family without a file, an active rule
   };
   refuses(audit(CLEAN, null, { extra: ['--trial', 'vue-access'] }), /a trial needs --trial, --trial-references and --trial-input together: missing --trial-references and --trial-input/);
   refuses(audit(CLEAN, { families: 'vue-state', refs: VUE_REFS, lines: [] }), /--trial: .* holds no rules for "vue-state" \(it holds vue-access, vue-ui\)/);
-  refuses(audit(CLEAN, { families: 'vue-access', refs: VUE_REFS, lines: ['{"clean":true,"family":"vue-ui"}'] }), /clean line for family "vue-ui", which is not in --trial \(vue-access\)/);
-  refuses(audit(CLEAN, { families: 'ts-types', refs: path.join(kanon, 'typescript-kanon', 'references'), lines: [] }), /which is an active rule in --references/);
+  const active = [...parseRules([path.join(kanon, 'typescript-kanon', 'references')])].find(([, r]) => r.family === 'ts-types')[0];
+  refuses(audit(CLEAN, { families: 'vue-ui', refs: trialOf('vue-ui', fresh('refs'), fixtureCatalog('activated', { 'vue-ui.json': family('vue-ui', ['**/*.css'], [rule(active, 'vue-ui', 'candidate')]) })).out, lines: [] }), /which is an active rule in --references/);
   const dir = fresh('clash');
   mkdirSync(dir);
   const same = path.join(dir, 'same.jsonl');

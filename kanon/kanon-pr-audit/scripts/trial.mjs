@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { InputError } from './app-router.mjs';
+import { trialMarker } from './findings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KANON = path.join(HERE, '..', '..');
@@ -45,7 +46,7 @@ export function trialText(catalog, render) {
     entries: section.entries.filter((entry) => !isRule(entry) || isCandidate(entry)).map((entry) => (isRule(entry) ? { ...entry, status: 'active' } : entry)),
   }));
   const generated = /^<!-- Generated from .* -->$/m;
-  return render({ ...catalog, sections }).text.replace(generated, `<!-- The candidate rules of kanon/catalog/${catalog.family}.json, written by trial.mjs for a trial. None of them is active. -->`);
+  return render({ ...catalog, sections }).text.replace(generated, trialMarker(catalog.family));
 }
 
 function parseArgs(argv) {
@@ -53,7 +54,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i].replace(/^--/, '');
     if (!['--families', '--out', '--catalog'].includes(argv[i])) throw new InputError(`bad argument ${argv[i]}`);
-    if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new InputError(`${argv[i]} has no value`);
+    if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new InputError(`${argv[i]} has no value`);
     if (args[key] !== undefined) throw new InputError(`${argv[i]} given twice`);
     args[key] = argv[i + 1];
   }
@@ -77,18 +78,24 @@ async function run(argv) {
     catalogs.push(catalog);
   }
   const { render } = await import(pathToFileURL(RENDERER).href);
-  mkdirSync(args.out, { recursive: true });
-  // Everything in the folder is read as a trial rule file, so a family of an earlier trial must not stay.
-  const old = readdirSync(args.out).filter((name) => name.endsWith('.md'));
-  const foreign = old.find((name) => !known.includes(name.slice(0, -3)) || !/^<!-- The candidate rules of /m.test(readFileSync(path.join(args.out, name), 'utf8')));
-  if (foreign !== undefined) throw new InputError(`--out ${args.out} holds ${foreign}, which trial.mjs did not write: name an empty folder`);
-  for (const name of old) rmSync(path.join(args.out, name));
-  for (const catalog of catalogs) {
-    const file = path.join(args.out, `${catalog.family}.md`);
-    writeFileSync(file, trialText(catalog, render));
-    console.log(`${catalog.family}: ${candidatesOf(catalog).length} candidate rule(s), ${file}`);
+  const texts = new Map(catalogs.map((catalog) => [catalog.family, trialText(catalog, render)]));
+  try {
+    writeFolder(args.out, texts);
+  } catch (error) {
+    throw error instanceof InputError ? error : new InputError(`cannot write to --out ${args.out}: ${error.message}`);
   }
+  for (const catalog of catalogs) console.log(`${catalog.family}: ${candidatesOf(catalog).length} candidate rule(s), ${path.join(args.out, `${catalog.family}.md`)}`);
   return 0;
+}
+
+// Everything in the folder is read as a trial rule file, so a family of an earlier trial must not stay.
+function writeFolder(out, texts) {
+  mkdirSync(out, { recursive: true });
+  const old = readdirSync(out).filter((name) => name.endsWith('.md'));
+  const foreign = old.find((name) => !readFileSync(path.join(out, name), 'utf8').split('\n').includes(trialMarker(name.slice(0, -3))));
+  if (foreign !== undefined) throw new InputError(`--out ${out} holds ${foreign}, which trial.mjs did not write: name an empty folder`);
+  for (const name of old) rmSync(path.join(out, name));
+  for (const [family, text] of texts) writeFileSync(path.join(out, `${family}.md`), text);
 }
 
 export async function main(argv) {

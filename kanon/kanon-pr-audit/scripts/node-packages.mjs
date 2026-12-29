@@ -24,7 +24,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GIT_ENV, GIT_OPTIONS, InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { DIFF_OPTIONS, NO_PROGRAMS, changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters, shellWord } from './changes.mjs';
-import { FRAMEWORK_FAMILIES, nameSpan, parseRules, proseText } from './findings.mjs';
+import { FRAMEWORK_FAMILIES, nameSpan, parseRules, proseText, readTrialFolder } from './findings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILLS = path.join(HERE, '..', '..');
@@ -453,7 +453,10 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const audited = covered.filter((p) => whyNot(p) === null);
   const nextRun = besideNext ? (touched.get('.') ?? []) : [];
   const notAudited = covered.filter((p) => whyNot(p) !== null && !(p.dir === '.' && besideNext)).map((p) => ({ dir: p.dir, kind: p.kind, why: whyNot(p), files: touched.get(p.dir) }));
-  const binary = [...new Set(Object.values(families).flat())].filter((file) => isBinary(file, read(file))).sort();
+  const notCovered = Object.fromEntries([...uncovered].filter(([, hit]) => hit.length > 0));
+  // A family on trial is routed like an active one: by the `paths:` of its file. One that also holds active rules is in `families`.
+  const trialFiles = Object.fromEntries(trial.map((family) => [family, families[family] ?? notCovered[family] ?? []]).filter(([, files]) => files.length > 0));
+  const binary = [...new Set([...Object.values(families), ...Object.values(trialFiles)].flat())].filter((file) => isBinary(file, read(file))).sort();
   const idle = fw === 'node'
     ? (audited.some((p) => p.kind === 'node') ? NODE_FAMILIES.filter((family) => families[family].length === 0) : [])
     : (audited.length > 0 ? pack.filter((f) => f.hasRules && families[f.family].length === 0).map((f) => f.family) : []);
@@ -489,9 +492,6 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   // Read by renderReport in findings.mjs: a note that starts with "Not covered" goes into the verdict line. The notes of a
   // Vue or Nuxt run keep one short form whatever the change: the files of each family are in plan.json, not in a note.
   const noRules = pack.filter((f) => !f.hasRules);
-  const notCovered = Object.fromEntries([...uncovered].filter(([, hit]) => hit.length > 0));
-  // A family on trial is routed like an active one: by the `paths:` of its file. One that also holds active rules is in `families`.
-  const trialFiles = Object.fromEntries(trial.map((family) => [family, families[family] ?? notCovered[family] ?? []]).filter(([, files]) => files.length > 0));
   const notRead = Object.fromEntries([...unread].map(([dir, v]) => [dir, v]));
   if (fw === 'node' && vueInLibraries.length > 0) {
     notes.push(`Not covered: ${vueInLibraries.length} .vue file${vueInLibraries.length === 1 ? '' : 's'} in a package that the Node run audits as TypeScript or Node, which no Vue rule and no TypeScript rule reads: ${capNames(vueInLibraries, nameSpan)}`);
@@ -511,7 +511,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   if (trial.length > 0 && audited.length > 0) {
     const idleTrial = trial.filter((family) => trialFiles[family] === undefined);
     const planned = Object.entries(trialFiles).map(([family, files]) => `${family} (${count(files.length)})`);
-    notes.push(`Trial of candidate rules, planned for: ${list(planned)}${idleTrial.length > 0 ? `; no changed file for: ${idleTrial.join(', ')}` : ''}. The verdict does not count it`);
+    notes.push(`Trial of candidate rules, planned for: ${list(planned)}${idleTrial.length > 0 ? `; no file routed for: ${idleTrial.join(', ')}` : ''}. The verdict does not count it`);
   }
   // One plan names the files that no Vue or Nuxt run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
   // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. A repository with neither keeps its plans as they were.
@@ -725,20 +725,15 @@ export function handedOn(plan, framework) {
 
 // The families of a trial folder and the text of their files.
 function readTrial(dir, framework, pack) {
-  let names;
+  let texts;
   try {
-    names = readdirSync(dir).filter((name) => name.endsWith('.md')).sort();
+    texts = readTrialFolder(dir);
   } catch (error) {
-    throw new InputError(`cannot read --trial-references ${dir}: ${error.message}`);
+    throw new InputError(error.message);
   }
-  if (names.length === 0) throw new InputError(`--trial-references ${dir} holds no rule file: write it with trial.mjs`);
   const known = pack.map((f) => f.family);
-  const texts = new Map();
-  for (const name of names) {
-    const family = name.slice(0, -3);
-    if (!known.includes(family)) throw new InputError(`--trial-references holds ${name}, and "${family}" is not a family of a ${RUN_NAMES[framework]} run (one of ${known.join(', ')})`);
-    texts.set(family, readFileSync(path.join(dir, name), 'utf8'));
-  }
+  const foreign = [...texts.keys()].find((family) => !known.includes(family));
+  if (foreign !== undefined) throw new InputError(`--trial-references holds ${foreign}.md, and "${foreign}" is not a family of a ${RUN_NAMES[framework]} run (one of ${known.join(', ')})`);
   return texts;
 }
 
@@ -815,7 +810,7 @@ function run(argv) {
     lines.push(...onTrial.map((family) => `Trial, ${family}: ${plan.trial[family].length} file(s), ${path.join(trialPrompts, `${family}.md`)}`));
     lines.push(onTrial.length > 0
       ? `Trial arguments for findings.mjs, beside --trial-input <file>:\n--trial ${onTrial.join(',')} --trial-references ${quote(realFolder(trialRefs))}`
-      : `Trial: none, ${plan.run ? 'no changed file reaches a family on trial' : 'this plan has no run'}`);
+      : `Trial: none, ${plan.run ? 'no file is routed to a family on trial' : 'this plan has no run'}`);
   }
   console.log(lines.join('\n'));
   return 0;
