@@ -195,7 +195,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Cross-module references **MUST** be plain unsigned integer/ULID columns, never Eloquent relationships (`belongsTo` another module's model) and never database foreign keys across modules.",
+          "rule": "Cross-module references **MUST** be plain id columns of the same type as the key they point to (integer, ULID or UUID), never Eloquent relationships (`belongsTo` another module's model) and never database foreign keys across modules.",
           "detect": {
             "signals": [
               "belongsTo"
@@ -219,7 +219,8 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "PostgreSQL, Numeric Types (no unsigned type) https://www.postgresql.org/docs/current/datatype-numeric.html"
           ],
           "status": "active"
         },

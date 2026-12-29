@@ -283,7 +283,8 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Work such as deleting a row by its id needs no key: a repeat changes nothing more. This does not hold for a write that would undo a later change, such as setting a status.
   - The event id is not enough when a sender reports one fact in two events. For a fact that happens once per object, the key is the object id plus the event type. For a fact that can happen again, such as a parcel scan, it also holds what tells two apart, such as the version the sender reports.
   - A key that a client sends is stored and looked up together with the id of that client.
-  - The insert skips a key that exists (`ON CONFLICT DO NOTHING`) and does not fail on it: in PostgreSQL a failed insert ends the whole transaction.
+  - On PostgreSQL the insert skips a key that exists (`ON CONFLICT DO NOTHING`) and does not fail on it: a failed insert aborts the whole transaction.
+  - On MySQL the insert fails on a key that exists with error 1062 (`ER_DUP_ENTRY`), which undoes only that statement. The handler catches this error, no other, and reads the recorded outcome. At the default isolation level that read does not see the row of the other delivery when the transaction has read something before the insert. `INSERT IGNORE` is not a substitute: it also turns other errors, such as a missing foreign key row, into warnings, so work that was never recorded looks like a repeat.
   - Why: two deliveries at the same moment both pass a look-up, and both do the work. A key committed before the work loses the work when the process crashes in between, because the next delivery finds the key and stops.
 
     ```ts
@@ -303,7 +304,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
       });
     }
     ```
-  - Source: Anti-Corruption Layer: Keeping Stripe Out of Your Domain https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/anti-corruption-layer-keeping-stripe-out-of-your-domain; Stripe webhooks, "Handle duplicate events" https://docs.stripe.com/webhooks#handle-duplicate-events
+  - Source: Anti-Corruption Layer: Keeping Stripe Out of Your Domain https://codyssey.dev/courses/building-maintainable-php-applications-domain-driven-design/anti-corruption-layer-keeping-stripe-out-of-your-domain; Stripe webhooks, "Handle duplicate events" https://docs.stripe.com/webhooks#handle-duplicate-events; PostgreSQL, INSERT, "ON CONFLICT Clause" https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT; PostgreSQL, Transactions https://www.postgresql.org/docs/current/tutorial-transactions.html; MySQL 8.4, InnoDB Error Handling https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html; MySQL 8.4, Consistent Nonlocking Reads https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html; MySQL 8.4, "The Effect of IGNORE on Statement Execution" https://dev.mysql.com/doc/refman/8.4/en/sql-mode.html#ignore-effect-on-execution
   - From: HTTP-028
 
 ## Batch work
@@ -328,6 +329,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Backpressuring in Streams, "Memory Exhaustion" https://nodejs.org/en/learn/modules/backpressuring-in-streams#memory-exhaustion; Node.js stream, the `concurrency` option of "readable.map" https://nodejs.org/api/stream.html#readablemapfn-options
   - From: new
 - `NREL-014` **One bad row does not stop a batch.** The Node form of REL-001 in `php-kanon`: the loop catches the named domain error of a row (TSDESIGN-008) or reads its failed result (TSDESIGN-009), records the row's source reference and goes on with the next row. Any other error ends the run. A re-run repeats the good rows, so NREL-012 applies to each row. **SHOULD**.
+  - On PostgreSQL each row gets its own transaction or savepoint, for the reason in REL-001.
   - Why: one typo in a file of a thousand rows should not throw away the others, and the recorded reference lets someone fix that row and run it again. An error that is not about the row, such as a lost database connection, would fail every row after it.
 
     ```ts

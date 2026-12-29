@@ -29,7 +29,7 @@ expensive mistakes to unwind later; every MUST here is critical.
 
 ## Cross-module data
 
-- Cross-module references **MUST** be plain unsigned integer/ULID columns, never
+- Cross-module references **MUST** be plain id columns of the same type as the key they point to (integer, ULID or UUID), never
   Eloquent relationships (`belongsTo` another module's model) and never database
   foreign keys across modules.
 - Modules own their tables. A module **MUST NOT** add columns to another module's

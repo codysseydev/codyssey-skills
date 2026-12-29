@@ -56,7 +56,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
 ## Boundaries and integrations
 
 - A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.
-- Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only.
+- Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction: every later statement in it fails, and a commit stores nothing. So code that catches the exception and goes on in the same transaction puts the insert in a savepoint, a mark that a rollback can return to; in Laravel that is a `DB::transaction()` inside the open one, and the exception has to leave its closure. MySQL undoes only the failed statement.
 - In a codebase being migrated, a new capability **MUST** be built as a new
   slice in a module folder in the target shape; code for it **MUST NOT** be
   added to legacy service classes, fat controllers, or a model that already

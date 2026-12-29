@@ -104,7 +104,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Tests touching the database **MUST** use `RefreshDatabase`. It runs each test in one transaction, and a second connection never sees rows that are not committed. So there is one exception: a test that needs a second real connection or process (two requests that race for one row, a lock held by another session, a browser test) may use `DatabaseTruncation` or `DatabaseMigrations` instead, on a file or server database. In-memory SQLite does not count, because a second connection cannot see it. A test that one connection can run stays with `RefreshDatabase`.",
+          "rule": "Tests touching the database **MUST** use `RefreshDatabase`. It runs each test in one transaction, and a second connection never sees rows that are not committed. So there is one exception: a test that needs a second real connection or process (two requests that race for one row, a lock held by another session, a browser test) may use `DatabaseTruncation` or `DatabaseMigrations` instead, on a file or server database. In-memory SQLite does not count, because a second connection cannot see it. A test that one connection can run stays with `RefreshDatabase`. On PostgreSQL a failed statement aborts that one transaction, so after a provoked duplicate key every later query of the test fails with SQLSTATE 25P02. When the test goes on to read the table, the insert runs in a savepoint: a `DB::transaction()` around it, in the code or in the test, that the exception leaves. MySQL undoes only the failed statement.",
           "why": "It runs each test in one transaction, and a second connection never sees rows that are not committed",
           "detect": {
             "signals": [
@@ -128,7 +128,9 @@
             "Build a Delivery Desk for a Pizzeria https://codyssey.dev/projects/build-a-delivery-desk-for-a-pizzeria",
             "Build an Offline Job System for a Plumbing and Heating Firm https://codyssey.dev/projects/build-an-offline-job-system-for-a-plumbing-and-heating-firm",
             "Build a Meal Subscription Platform https://codyssey.dev/projects/build-a-meal-subscription-platform",
-            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen"
+            "Build a Meal-Prep Ordering System for a Small Kitchen https://codyssey.dev/projects/build-a-meal-prep-ordering-system-for-a-small-kitchen",
+            "PostgreSQL, Transactions (aborted state, ROLLBACK TO) https://www.postgresql.org/docs/current/tutorial-transactions.html",
+            "MySQL 8.4, InnoDB Error Handling https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html"
           ],
           "status": "active"
         },
