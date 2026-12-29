@@ -1388,7 +1388,7 @@ test('family routes: a list of globs is inert once every rule of the family has 
 });
 
 test('family routes: a malformed always entry exits 2 and names the family', () => {
-  for (const bad of [{ always: false, paths: ['**'] }, { paths: ['**'] }, { always: true }, { always: true, paths: '**' }, { always: true, signals: [''] }, { always: true, paths: ['**'], path: ['x'] }, null]) {
+  for (const bad of [{ always: false, paths: ['**'] }, { paths: ['**'] }, { always: true }, { always: true, paths: '**' }, { always: true, signals: [''] }, { always: true, vendors: [] }, { always: true, vendors: 'Stripe' }, { always: true, vendors: ['Stripe\\'] }, { always: true, vendors: ['a|'] }, { always: true, paths: ['**'], path: ['x'] }, null]) {
     const dir = initRepo();
     commit(dir, { 'src/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
     const routes = writeJson('routes-bad.json', { symfony: { 'symfony-di': bad } });
@@ -1504,6 +1504,22 @@ const SYMFONY_BROKEN = [
     ['NullMail', '', '$run = fn (null|\\Mailgun\\Mailgun $x) => $x;'],
     ['NullSms', '', '$run = fn (null|\\Twilio\\Page $x) => $x;'],
     ['NullBucket', '', '$run = fn (null|\\Aws\\Result $x) => $x;'],
+    // The other places a vendor name can stand in.
+    ['Listed', '', 'return [\\Stripe\\Charge::class];'],
+    ['Generic', '', '/** @var list<\\Stripe\\Charge> $all */'],
+    ['Both', '', '$run = fn (Payable&\\Stripe\\Charge $x) => $x;'],
+    ['Negated', '', 'return !\\Stripe\\Charge::retrieve(1);'],
+    ['Returned', '', '$run = function ():\\Stripe\\Charge { return $this->x; };'],
+    ['SecondArgument', '', 'return max(1,\\Stripe\\Charge::count());'],
+    ['LineStart', '', '\n\\Stripe\\Charge::create([]);'],
+    ['Tabbed', '', '\n\t\\Stripe\\Charge::create([]);'],
+    ['Assigned', '', '$x=\\Aws\\Result::of(1);'],
+    ['UsedFunction', 'use function Stripe\\charge;', 'charge(1);'],
+    ['UsedConst', 'use const Twilio\\LIMIT;', 'return LIMIT;'],
+    ['SecondUse', 'use App\\Money, Stripe\\Charge;', 'Charge::create([]);'],
+    ['ThirdUse', 'use App\\Money as Cash,\n    App\\Fees,\n    Mailgun\\Message;', 'Message::of(1);'],
+    ['UseBelowComment', '// Classes we use here\nuse Stripe\\Charge;', 'Charge::create([]);'],
+    ['GroupUse', 'use Stripe\\{Charge, Refund};', 'Charge::create([]);'],
   ].map(([name, use, line]) => [['SYM-085', 'SYM-091'], `src/Controller/${name}Controller.php`, `namespace App\\Controller;\n\n${use}\n\n#[Route('/x')]\nfinal class ${name}Controller { public function __invoke() { ${line} } }`]),
   [['SYM-087'], 'src/Billing/Http.php', "namespace App\\Billing;\n\nfinal class Http { public function run(): void { HttpClient::create()->request('GET', 'https://x.test'); } }"],
   [['SYM-095'], 'src/Billing/Worker.php', 'namespace App\\Billing;\n\nfinal class Worker implements BatchHandlerInterface { private array $seen = []; }'],
@@ -1546,6 +1562,35 @@ test('symfony topic families (#257): a project class under a folder with a vendo
   commit(dir, { 'src/Billing/Totals.php': php('namespace App\\Billing;\n\nuse App\\Billing\\Stripe\\Fees;\n\nfinal class Totals { public function sum(Fees $fees): int { return 1; } }') }, '2025-01-01T12:00:00Z');
   const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
   assert.deepEqual(entry(coverage, 'src/Billing/Totals.php').families.map((f) => f.family), ['core', 'symfony-isolation']);
+});
+
+test('symfony topic families: a class of the project whose name holds a vendor name does not route by itself', () => {
+  const lines = {
+    Group: ['use App\\Billing\\{Money, Stripe\\Fees};', ''],
+    SecondUse: ['use App\\Money, App\\Stripe\\Fees;', ''],
+    UsedFunction: ['use function App\\Stripe\\fee;', ''],
+    Qualified: ['', 'return [\\App\\Stripe\\Fees::class];'],
+    Relative: ['', 'return max($a, Stripe\\Fees::of($a));'],
+    RelativeToNamespace: ['', 'return namespace\\Stripe\\Fees::of($a);'],
+    Closure: ['', 'return function () use ($a, $b) { return Stripe\\Fees::of($a); };'],
+    LongerName: ['use StripeFees\\Rate;', 'return \\AwsReport\\Row::of($a);'],
+    Prose: ['// We use Stripe, Mailgun and Aws.', ''],
+  };
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(Object.entries(lines).map(([name, [use, line]]) => [`src/Billing/${name}.php`, php(`namespace App\\Billing;\n\n${use}\n\nfinal class ${name} { public function run(int $a, int $b): mixed { ${line} } }`)])), '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, ['--top-percent', '100'], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const wrong = Object.keys(lines).filter((name) => entry(coverage, `src/Billing/${name}.php`).families.some((f) => ['symfony-integrations', 'symfony-console'].includes(f.family)));
+  assert.deepEqual(wrong, []);
+});
+
+test('family routes: vendor names in a large file of near misses are read fast and without a stack overflow', () => {
+  const dir = initRepo();
+  const text = `use ${'A, '.repeat(3_000_000)}\nuse ${' '.repeat(200_000)}\n${'use use as use, '.repeat(40_000)}\n${'\\'.repeat(200_000)}`;
+  commit(dir, { 'src/A.php': php(text) }, '2025-01-01T12:00:00Z');
+  const started = performance.now();
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  assert.ok(performance.now() - started < 10_000);
+  assert.ok(!entry(coverage, 'src/A.php').families.some((f) => f.family === 'symfony-console'));
 });
 
 // ---- auditors that take several families -------------------------------------------------

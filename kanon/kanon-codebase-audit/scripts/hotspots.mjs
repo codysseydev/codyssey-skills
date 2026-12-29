@@ -334,19 +334,32 @@ function routesTable(routes, framework) {
   return table;
 }
 
+const vendorNames = (list) => Array.isArray(list) && list.length > 0 && list.every((name) => typeof name === 'string' && /^[A-Za-z_]\w*$/.test(name));
+
+// Finds the top-level namespace of a vendor in PHP code: `\Stripe\` where no longer name ends in it, whatever character
+// stands before it, and `Stripe\` as any name of a `use` list. Anywhere else a name without a leading backslash is relative to the
+// namespace of the file, and `App\Stripe\Fees` is a class of the project. A comment inside a `use` list hides the names after it.
+// The limit of 500 names keeps a huge list in an audited file from overflowing the stack.
+function vendorPattern(vendors) {
+  const vendor = `(?:${vendors.join('|')})\\\\`;
+  const char = '\\w\\\\\\u0080-\\uffff';
+  return new RegExp(`(?<![${char}])\\\\${vendor}|\\buse\\s+(?:(?:function|const)\\s+)?(?:[${char}]+(?:\\s+as\\s+[${char}]+)?\\s*,\\s*){0,500}${vendor}`);
+}
+
 // An entry of the routes file is a list of globs, used only when a rule of the family has no detect data, or an object
-// `{ "always": true, "paths": [...], "signals": [...] }`, which routes next to the detect data of the rules: a file goes
-// to the family when a glob matches its path or its text holds a signal. `paths` and `signals` are optional.
+// `{ "always": true, "paths": [...], "signals": [...], "vendors": [...] }`, which routes next to the detect data of the
+// rules: a file goes to the family when a glob matches its path, its text holds a signal or its code names a class or
+// function of a vendor (`vendorPattern`). The three lists are optional, but one must be there.
 function compileAlways(table, families) {
   const always = new Map();
   for (const [family, entry] of Object.entries(table)) {
     if (!families.has(family) || Array.isArray(entry)) continue;
-    const { always: flag, paths = [], signals = [], ...rest } = entry ?? {};
+    const { always: flag, paths = [], signals = [], vendors, ...rest } = entry ?? {};
     const texts = (list) => Array.isArray(list) && list.every((item) => typeof item === 'string' && item !== '');
-    if (flag !== true || Object.keys(rest).length > 0 || !texts(paths) || !texts(signals) || paths.length + signals.length === 0) {
-      throw new InputError(`the routes file entry of "${family}" must be a list of globs or { "always": true, "paths": [...], "signals": [...] }`);
+    if (flag !== true || Object.keys(rest).length > 0 || !texts(paths) || !texts(signals) || (vendors !== undefined && !vendorNames(vendors)) || (vendors === undefined && paths.length + signals.length === 0)) {
+      throw new InputError(`the routes file entry of "${family}" must be a list of globs or { "always": true, "paths": [...], "signals": [...], "vendors": [...] }, with plain namespace names in "vendors"`);
     }
-    always.set(family, { globs: paths.map(globToRegExp), needles: signals });
+    always.set(family, { globs: paths.map(globToRegExp), needles: signals, vendor: vendors === undefined ? null : vendorPattern(vendors) });
   }
   return always;
 }
@@ -491,9 +504,9 @@ function routeFile(file, text, rules, fallbacks, anchored = false, always = new 
   for (const [family, globs] of fallbacks) {
     if (globs.some((re) => (anchored ? re.test(file) : matchesGlob(re, file)))) add(family, 'family fallback');
   }
-  for (const [family, { globs, needles }] of always) {
+  for (const [family, { globs, needles, vendor }] of always) {
     if (globs.some((re) => matchesGlob(re, file))) add(family, ALWAYS_PATH);
-    else if (needles.some((needle) => text.includes(needle))) add(family, ALWAYS_SIGNAL);
+    else if (needles.some((needle) => text.includes(needle)) || vendor?.test(text)) add(family, ALWAYS_SIGNAL);
   }
   const families = [...reasons.keys()].sort().map((family) => ({ family, reasons: reasons.get(family).sort() }));
   return { families, hits: Object.fromEntries(Object.keys(hits).sort().map((id) => [id, hits[id]])) };
