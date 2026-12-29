@@ -339,11 +339,14 @@ const vendorNames = (list) => Array.isArray(list) && list.length > 0 && list.eve
 // Finds the top-level namespace of a vendor in PHP code: `\Stripe\` where no longer name ends in it, whatever character
 // stands before it, and `Stripe\` as any name of a `use` list. Anywhere else a name without a leading backslash is relative to the
 // namespace of the file, and `App\Stripe\Fees` is a class of the project. A comment inside a `use` list hides the names after it.
-// The limit of 500 names keeps a huge list in an audited file from overflowing the stack.
+// The limit of 500 names before the vendor keeps a huge list in an audited file from overflowing the stack.
+// `gap` is the whitespace of PHP, not `\s`: `\s` also matches U+00A0, U+2028 and U+FEFF, which PHP reads as part of a name. A
+// character that is both can be split between name and gap in many ways, and a file full of them would hang the audit.
 function vendorPattern(vendors) {
   const vendor = `(?:${vendors.join('|')})\\\\`;
   const char = '\\w\\\\\\u0080-\\uffff';
-  return new RegExp(`(?<![${char}])\\\\${vendor}|\\buse\\s+(?:(?:function|const)\\s+)?(?:[${char}]+(?:\\s+as\\s+[${char}]+)?\\s*,\\s*){0,500}${vendor}`);
+  const gap = '[ \\t\\r\\n]';
+  return new RegExp(`(?<![${char}])\\\\${vendor}|\\buse${gap}+(?:(?:function|const)${gap}+)?(?:[${char}]+(?:${gap}+as${gap}+[${char}]+)?${gap}*,${gap}*){0,500}${vendor}`);
 }
 
 // An entry of the routes file is a list of globs, used only when a rule of the family has no detect data, or an object

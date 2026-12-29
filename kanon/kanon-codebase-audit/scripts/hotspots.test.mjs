@@ -1593,6 +1593,33 @@ test('family routes: vendor names in a large file of near misses are read fast a
   assert.ok(!entry(coverage, 'src/A.php').families.some((f) => f.family === 'symfony-console'));
 });
 
+test('family routes: a character that PHP reads as part of a name cannot make the vendor pattern hang', () => {
+  const lists = {
+    NoBreakSpace: `a${'\u00a0'.repeat(20)},${'\u00a0'.repeat(20)}`.repeat(500),
+    LineSeparator: 'a\u2028\ufeff,\u2028\ufeff'.repeat(500),
+    Alias: 'as\u00a0as\u00a0as\u00a0as,'.repeat(500),
+    PlainAlias: `${'as as as, '.repeat(499)}a as as as`,
+    Commas: 'a ,'.repeat(500),
+  };
+  const dir = initRepo();
+  commit(dir, Object.fromEntries(Object.entries(lists).map(([name, list]) => [`src/${name}.php`, php(`use ${list};`)])), '2025-01-01T12:00:00Z');
+  const out = path.join(fresh('out'), 'coverage.json');
+  // In a process of its own with a time limit: a pattern that hangs would otherwise block the test run itself.
+  const result = spawnSync('node', [script, 'plan', '--repo', dir, '--framework', 'symfony', '--detect', realDetect, '--routes', realRoutes, '--out', out], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stderr);
+  const coverage = JSON.parse(readFileSync(out, 'utf8'));
+  for (const name of Object.keys(lists)) assert.ok(!entry(coverage, `src/${name}.php`).families.some((f) => f.family === 'symfony-console'), name);
+});
+
+test('family routes: a vendor is found after 500 names of a use list, not after 501', () => {
+  const dir = initRepo();
+  commit(dir, Object.fromEntries([500, 501].map((count) => [`src/A${count}.php`, php(`use ${'a as b, '.repeat(count)}Stripe\\Charge;`)])), '2025-01-01T12:00:00Z');
+  const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
+  const found = (count) => entry(coverage, `src/A${count}.php`).families.some((f) => f.family === 'symfony-console');
+  assert.deepEqual([found(500), found(501)], [true, false]);
+});
+
 // ---- auditors that take several families -------------------------------------------------
 const GROUPS = JSON.parse(readFileSync(realRoutes, 'utf8')).groups ?? {};
 // The rules one auditor of a group reads, in bytes: about the largest rule file one auditor gets today (Laravel's orchestration-di.md).
