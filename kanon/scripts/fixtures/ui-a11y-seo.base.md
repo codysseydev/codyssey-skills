@@ -190,7 +190,7 @@ rule, or the sheet's check idea for a rule, where one exists.
   **MUST.**
   - Why: a control without a label has no name for a screen reader, and an action the keyboard
     cannot reach is lost to keyboard users.
-  - Check: lint `jsx-a11y/label-has-associated-control`. It reports every `label` without a control, also one that is used as plain text, because it cannot tell that one from a label whose control was forgotten. The first is no breach of this rule.
+  - Check: lint `jsx-a11y/label-has-associated-control`. It reports a `label` without `htmlFor` in which it sees no control and no `{expression}`: one that is used as plain text (no breach of this rule), one whose control was forgotten, or one whose control it does not see, because that is a component or sits more than one element deep. It does not report `<label>{t('name')}</label>`, or an `htmlFor` that matches no `id`, so a forgotten control there stays a review check.
   - From: U7
 
 - **UI-022. Keep one keyboard focus style.** `app/globals.css` styles `:focus-visible` once. A

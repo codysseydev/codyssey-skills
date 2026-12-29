@@ -622,7 +622,7 @@
           "checks": [
             {
               "tool": "guard test",
-              "coverage": "guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true`, `keepValues: true` or `keepDirtyValues: true` in its arguments. A hook whose name ends in `Mutation`, `Query` or `Store` does not count as a form hook: the `reset` of `useContactFormMutation()` is not the reset of a form. `form.reset?.()` and a form object taken out of the result of a hook (`const { form } = useApiForm()`) are not seen. The row sees only files that import `react-hook-form`. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.",
+              "coverage": "guard-test row DATA-073: in a file that imports `react-hook-form`, every call of `reset` taken from a `use...Form...()` call (bare, aliased or on the form object) has `keepFieldsRef: true`, `keepValues: true` or `keepDirtyValues: true` in its arguments. A hook whose name ends in `Mutation`, `Query` or `Store` does not count as a form hook: the `reset` of `useContactFormMutation()` is not the reset of a form. `form.reset?.()`, `form?.reset()`, `useForm().reset()` and a form object taken out of the result of a hook (`const { form } = useApiForm()`) are not seen. The row sees only files that import `react-hook-form`. An options object kept in a variable counts as a fault, because the row cannot read it. No lint rule for this exists in Oxlint or `eslint-plugin-react-hooks` today.",
               "status": "draft"
             }
           ],

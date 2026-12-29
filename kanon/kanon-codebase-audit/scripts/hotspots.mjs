@@ -337,8 +337,10 @@ function routesTable(routes, framework) {
 const vendorNames = (list) => Array.isArray(list) && list.length > 0 && list.every((name) => typeof name === 'string' && /^[A-Za-z_]\w*$/.test(name));
 
 // Finds the top-level namespace of a vendor in PHP code: `\Stripe\` where no longer name ends in it, whatever character
-// stands before it, and `Stripe\` as any name of a `use` list. Anywhere else a name without a leading backslash is relative to the
-// namespace of the file, and `App\Stripe\Fees` is a class of the project. A comment inside a `use` list hides the names after it.
+// stands before it, and `Stripe\` as any name of a `use` list. Elsewhere a name without a leading backslash is relative to the
+// namespace of the file, and `App\Stripe\Fees` is a class of the project. The pattern reads text, not syntax: a trait `use` in a
+// class and the word "use" in a comment match like an import, and `new Stripe\Client()` in a file without a namespace is not
+// found. Neither are the keywords in upper case, or the names after a comment inside a `use` list.
 // The limit of 500 names before the vendor keeps a huge list in an audited file from overflowing the stack.
 // `gap` is the whitespace of PHP, not `\s`: `\s` also matches U+00A0, U+2028 and U+FEFF, which PHP reads as part of a name. A
 // character that is both can be split between name and gap in many ways, and a file full of them would hang the audit.
