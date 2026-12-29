@@ -285,7 +285,7 @@ A UI kit that copies components into `components/ui/` (shadcn-vue is one) brings
 
 ## The typecheck of `.vue` files is pinned
 
-`vue-tsc` does not run on TypeScript 7, so a package that lists it stays on TypeScript 6 while the other packages use `tsc` 7. A package that lists `vue-tsc` in `dependencies` or `devDependencies` names one exact version of `vue-tsc` and one exact 6.x version of `typescript` in the same file. A range (`^6.0.3`, `~6.0.3`, `6.x`), a missing `typescript` and a `catalog:` value are violations: none of them shows the pinned version. A package without `vue-tsc` is not judged. A `package.json` that is not valid JSON is reported with the allowlist key `<path> is not valid JSON`. The rule is written in #394.
+`vue-tsc` does not run on TypeScript 7, so a package that lists it stays on TypeScript 6 while the other packages use `tsc` 7. A package that lists `vue-tsc` in `dependencies` or `devDependencies` names one exact version of `vue-tsc` and one exact 6.x version of `typescript` in the same file. A range (`^6.0.3`, `~6.0.3`, `6.x`), a missing `typescript` and a `catalog:` value are violations: none of them shows the pinned version. A package without `vue-tsc` is not judged. A `package.json` that is not valid JSON is reported with the allowlist key `<path> is not valid JSON`. The rule is `VTOOL-003`.
 
 The row reads every `package.json` below the folder of the guard test, because the typecheck package is separate from the app.
 
@@ -293,7 +293,7 @@ The row reads every `package.json` below the folder of the guard test, because t
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
 
 guardRow({
-  id: 'VTOOL-xxx-typecheck-pin',
+  id: 'VTOOL-003',
   files: ['package.json', '!(node_modules)/**/package.json'],
   except: INSTALLED,
   pattern: /^/,
@@ -381,7 +381,7 @@ Misses for `VUI-020`: a listener written as `v-on="{ click: open }"` or with a d
 | `v-for` without a key | `.vue` files | components | `VSFC-029` |
 | `v-if` with `v-for` on one element | `.vue` files | components | `VSFC-030` |
 | one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-005` |
-| typecheck pin | every `package.json` | tooling | `VTOOL-xxx-typecheck-pin` |
+| typecheck pin | every `package.json` | tooling | `VTOOL-003` |
 | image without `alt` | `.vue` files | ui | `VUI-023` |
 | click listener on a `div` or `span` | `.vue` files | ui | `VUI-020` |
 
