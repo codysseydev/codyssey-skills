@@ -405,7 +405,7 @@
           "keyword": "MUST",
           "title": "A Vue change passes five gates.",
           "rule": "The gates of TSTOOL-001 in a Vue project are the format check, Oxlint, `vue-tsc` (VTOOL-004), `vitest run`, which includes the guard test, and `vite build`. CI runs each of them on every pull request. **MUST**.",
-          "why": "each gate sees faults that the others miss. A type error in a component passes `vite build`, a missing `:key` is found only by the guard test, and an import that points to no file on a page without a test is found by the build.",
+          "why": "each gate sees faults that the others miss. A type error in a component passes `vite build`, a missing `:key` is found only by the guard test, and an `<img src=\"@/assets/missing.svg\">` that points to no file passes `vue-tsc` and stops `vite build`.",
           "checks": [
             {
               "tool": "review",
