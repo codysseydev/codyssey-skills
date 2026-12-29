@@ -176,7 +176,8 @@
           },
           "sources": [
             "TypeScript, noUnusedLocals https://www.typescriptlang.org/tsconfig/noUnusedLocals.html",
-            "TypeScript, noUnusedParameters https://www.typescriptlang.org/tsconfig/noUnusedParameters.html"
+            "TypeScript, noUnusedParameters https://www.typescriptlang.org/tsconfig/noUnusedParameters.html",
+            "Oxlint, eslint/no-unused-vars, Ignored Files https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-unused-vars.html"
           ],
           "from": "new",
           "status": "candidate"
