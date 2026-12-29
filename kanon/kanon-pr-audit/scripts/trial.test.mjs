@@ -204,6 +204,27 @@ test('the plan refuses a trial folder it cannot use', () => {
   assert.match(asNode.stderr, /--trial-references needs --framework vue or nuxt/);
 });
 
+test('without --trial-references the plan is the one of before, byte for byte', () => {
+  const texts = { 'package.json': JSON.stringify(APP), 'src/App.vue': '<template></template>\n', 'src/main.ts': 'export const a = 1;\n' };
+  const read = (f) => texts[f] ?? '';
+  const pack = [{ family: 'vue-access', skill: 'vue-kanon', globs: ['**/*.vue', 'vercel.json'], hasRules: false }, { family: 'vue-ui', skill: 'vue-kanon', globs: ['**/*.css'], hasRules: false }];
+  const plan = planAudit({ files: Object.keys(texts), changed: ['src/App.vue', 'src/main.ts'], read, readBase: read, scope: 'committed changes', framework: 'vue', pack });
+  assert.equal(JSON.stringify(plan, null, 2), JSON.stringify({
+    run: true, php_root: false, reporter: true, not_covered: { 'vue-access': ['src/App.vue'] }, not_read: {}, outside_code: [], next: false,
+    packages: [{ dir: '.', kind: 'vue', why: 'it lists `vue`', src: true }],
+    families: { core: ['src/App.vue', 'src/main.ts'], 'ts-types': ['src/main.ts'], 'ts-tests': ['src/main.ts'], 'ts-design': ['src/main.ts'], 'ts-tooling': ['src/main.ts'] },
+    not_audited: [], unreviewed: [], outside: [], generated: [], newly_marked: [], links: [], binary: [],
+    notes: [
+      'Packages: `.` (Vue app: it lists `vue`)', 'Not audited: none', 'Scope: committed changes', 'Unreviewed (no rule file covers them): none',
+      'Not covered: the Vue rules of 2 of 2 families, which hold no active rule yet. The script and the template of 1 changed .vue file was read by core only: `src/App.vue`.',
+    ],
+  }, null, 2));
+  const { out, stdout, plan: written } = planOf(app);
+  assert.ok(!('trial' in written));
+  assert.doesNotMatch(stdout.replaceAll(out, ''), /trial/i);
+  assert.deepEqual(readdirSync(out).sort(), ['plan.json', 'prompts']);
+});
+
 // ---- findings.json and the report ----------------------------------------------------------
 
 const line = (id, file, extra = {}) => JSON.stringify({ id, file, line: 1, why: `why ${id}`, fix: `fix ${id}`, ...extra });
@@ -304,6 +325,13 @@ test('a run whose only auditor is a trial auditor has the verdict of a run with 
   assert.match(verdictOf(tried.report), /^\*\*Verdict:\*\* nothing in scope/);
   assert.match(tried.report, /only the trial below ran/);
   assert.doesNotMatch(tried.report, /no audit ran/);
+});
+
+test('a run whose active auditors were not spawned gives no result, and the trial still stands in the report', () => {
+  const tried = audit([], { families: 'vue-access', refs: VUE_REFS, lines: [line('VACCESS-901', 'src/App.vue')] });
+  assert.equal(tried.status, 0, tried.stderr);
+  assert.match(verdictOf(tried.report), /^\*\*Verdict:\*\* no result: no family got an answer/);
+  assert.match(tried.report, /1 trial finding\./);
 });
 
 test('findings.mjs refuses half a trial, a family without a file, an active rule and an output over the trial input', () => {

@@ -112,7 +112,7 @@ node <skill>/scripts/node-packages.mjs --repo "$PWD" --base <base-sha> --head <h
 
 ### 3. Read the mode at the base, or from `--kanon-yml <file>`
 
-The skill takes one optional argument, `--kanon-yml <file>` (for example `/kanon-pr-audit --kanon-yml ~/overlays/kanon.yml`), for a team that keeps the overlay outside the repo. When it is given, skip `git show` and do not read `.ai/kanon.yml` from the repo at all. Resolve the path to an absolute path and pass it to the script as `--kanon-yml <abs-path> --kanon-yml-from "<abs-path>"`, so the report header names the file instead of the base ref. A path that does not exist stops the run: report the path and audit nothing. The base-ref safety holds, because a PR cannot change a file outside the repo. Without the argument, read the overlay at the base as follows.
+The skill takes two optional arguments: `--trial <families>` (see "A trial of candidate rules" below) and `--kanon-yml <file>` (for example `/kanon-pr-audit --kanon-yml ~/overlays/kanon.yml`), for a team that keeps the overlay outside the repo. When it is given, skip `git show` and do not read `.ai/kanon.yml` from the repo at all. Resolve the path to an absolute path and pass it to the script as `--kanon-yml <abs-path> --kanon-yml-from "<abs-path>"`, so the report header names the file instead of the base ref. A path that does not exist stops the run: report the path and audit nothing. The base-ref safety holds, because a PR cannot change a file outside the repo. Without the argument, read the overlay at the base as follows.
 
 Read the overlay at the base ref from step 1, never from the working tree, so a PR cannot change the mode or the overlay it is audited under:
 
@@ -181,7 +181,7 @@ If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch
 
 `/kanon-pr-audit --trial <family>,<family>` (for example `--trial vue-access,vue-ui`) also tries the `candidate` rules of the named catalog families on the change. Use it only when the user asks for a trial: without it no candidate rule is read, and every plan, report and verdict is as described above. A trial makes no rule active, and nothing it reports counts in the verdict or the severity totals.
 
-1. Write the rule files. The candidates are in the rule catalog only, which an installed copy of this skill does not have, so run the script from a checkout of codysseydev/codyssey-skills, at the commit the skills were installed from. It stops on a family that is unknown or has no candidate rule, and names those that have some: tell the user and run no trial.
+1. Write the rule files. The candidates are in the rule catalog only, which an installed copy of this skill does not have, so run the script from a checkout of codysseydev/codyssey-skills, at the commit the skills were installed from. Write one folder per run, with the families of that run only: the plan of a Vue run refuses a PHP family. The script stops on a family that is unknown or has no candidate rule, and names those that have some: tell the user and run no trial.
 
    ```bash
    node <checkout>/kanon/kanon-pr-audit/scripts/trial.mjs --families <family>,<family> --out <scratch>/trial-rules
