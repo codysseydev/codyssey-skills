@@ -190,6 +190,24 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VTOOL-001` | Vite builds and serves a Vue app. | new |
+| `VTOOL-002` | A new Vite minor is taken with the next dependency update. | new |
+| `VTOOL-003` | vue-tsc runs on TypeScript 6 from its own package. | new |
+| `VTOOL-004` | The typecheck reads every tsconfig that includes .vue files, and CI requires it. | new |
+| `VTOOL-005` | A package without .vue files is typechecked by tsc 7. | new |
+| `VTOOL-006` | noUnusedLocals and noUnusedParameters are on. | new |
+| `VTOOL-007` | Oxlint lints the script blocks, and guard rows check the templates. | new |
+| `VTOOL-008` | Logic that needs type-aware lint is in .ts files. | new |
+| `VTOOL-009` | There is one lint config, where the toolchain reads it. | new |
+| `VTOOL-010` | Oxfmt formats the repository, and CI checks it. | new |
+| `VTOOL-011` | packageManager names one exact pnpm 12 version. | new |
+| `VTOOL-012` | The lockfile is committed, and only the typecheck tools have exact pins. | new |
+| `VTOOL-013` | Node is pinned to 26. | new |
+| `VTOOL-014` | A plain Vue project may use Vite+. | new |
+| `VTOOL-015` | A Vue change passes five gates. | new |
+| `VTOOL-016` | The shared TypeScript tooling rules hold in a Vue project. | new |
+
+The entries are `candidate`.
 
 ### `vue-ui.md`
 

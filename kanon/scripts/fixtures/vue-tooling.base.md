@@ -1,9 +1,11 @@
 ---
 paths:
-  - 'package.json'
+  - '**/package.json'
   - 'pnpm-workspace.yaml'
   - 'pnpm-lock.yaml'
   - 'tsconfig*.json'
+  - '.oxlintrc.json'
+  - '.oxfmtrc.json'
   - 'vite.config.ts'
   - 'vitest.config.*'
   - '.nvmrc'
@@ -28,3 +30,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
 ## pnpm and pins
 
 ## Node
+
+## Vite+
+
+## Gates

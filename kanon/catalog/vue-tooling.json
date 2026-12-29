@@ -2,10 +2,12 @@
   "family": "vue-tooling",
   "title": "Vue tooling",
   "paths": [
-    "package.json",
+    "**/package.json",
     "pnpm-workspace.yaml",
     "pnpm-lock.yaml",
     "tsconfig*.json",
+    ".oxlintrc.json",
+    ".oxfmtrc.json",
     "vite.config.ts",
     "vitest.config.*",
     ".nvmrc",
@@ -22,37 +24,455 @@
       "heading": "Vite",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-001",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Vite builds and serves a Vue app.",
+          "rule": "`vite.config.ts` loads `@vitejs/plugin-vue`, and `package.json` has the scripts `dev` (`vite`), `build` (`vite build`) and `preview` (`vite preview`). A project on Vite+ (VTOOL-014) uses the same commands through its wrapper. No second bundler or dev server is set up. A Nuxt app is outside this rule, because Nuxt has its own CLI. **MUST**.",
+          "why": "with one tool the dev server and the release build read the same config, so an alias or a plugin added once works in both. `vite build` does not check types: with `const wrong: number = 'x'` in a component it wrote the bundle and exited 0, so VTOOL-004 is a separate step.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads `vite.config.ts` and the scripts of `package.json`. A missing `@vitejs/plugin-vue` stops `vite build` once a `.vue` file is imported, but nothing reports a second bundler.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vite guide, Getting Started https://vite.dev/guide/",
+            "create-vue, the project generator of the Vue team https://github.com/vuejs/create-vue"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-002",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A new Vite minor is taken with the next dependency update.",
+          "rule": "`vite` has a caret range on the pinned line, such as `^8.4.6`, and the weekly grouped update of TSTOOL-007 moves the lockfile to a new minor when it appears. An update that waits says why in the pull request. **SHOULD**.",
+          "why": "Vite gives regular patches only to its newest minor. After the next minor is released, a project that stays on the old one gets important fixes and security patches, and no longer the ordinary bug fixes.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer compares the `vite` version in `pnpm-lock.yaml` with the supported versions on the Vite releases page. A green build says nothing about the age of the version.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vite, Releases, Supported Versions https://vite.dev/releases"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Typecheck",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-003",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "vue-tsc runs on TypeScript 6 from its own package.",
+          "rule": "`.vue` files are typechecked by `vue-tsc`, installed in the package `tools/vue-tsc/`, which is a member of the pnpm workspace. Its `package.json` pins `vue-tsc` to one exact 3.4.x version and `typescript` to exactly `6.0.3`. The `package.json` of the app lists `typescript` at one exact 7.x version and no `vue-tsc`. A pnpm `overrides` entry is not used for this. The rule stands until the owner of the Kanon changes it, also when a Vue tool for TypeScript 7 appears as an alpha. **MUST**.",
+          "condition": "A plain Vue app. `nuxt typecheck` looks for both packages from the folder of the Nuxt app, so `nuxt-kanon` decides where a Nuxt app pins them.",
+          "why": "`vue-tsc` 3.4.5 stops on TypeScript 7.1.2 with `ERR_PACKAGE_PATH_NOT_EXPORTED`, because it loads a file that TypeScript 7 no longer exports. In a package of its own it finds 6.0.3 also when the app lists TypeScript 7. The `typescript` entry of the app is there for the tools that read its `tsconfig` files: without it knip 6.59.0 reports `@vue/tsconfig` and `@tsconfig/node26` as unused, although the `tsconfig` files extend them, and TSTOOL-003 makes knip a blocking step. On pnpm 12.31.0 an `overrides` entry for `vue-tsc>typescript` had no effect: `vue-tsc` still loaded 7.1.2 and stopped.",
+          "checks": [
+            {
+              "tool": "repo guard test",
+              "coverage": "guard-test row `VTOOL-003`: a `package.json` that lists `vue-tsc` with a range, without `typescript`, or with a `typescript` that is not one exact 6.x version. It does not report a project with `.vue` files and no `vue-tsc`, a `vue-tsc` outside 3.4.x, an `overrides` entry, or the `typescript` version of the app. Ran on four `package.json` files: the exact pins passed, and a caret range, 7.1.2 and a missing `typescript` were reported.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// package.json of the app\n{\n  \"devDependencies\": {\n    \"typescript\": \"^7.1.2\",\n    \"vue-tsc\": \"^3.4.5\"\n  }\n}\n",
+            "good": "// package.json of the app\n{\n  \"scripts\": {\n    \"typecheck\": \"pnpm --filter vue-typecheck typecheck\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"7.1.2\"\n  }\n}\n\n// tools/vue-tsc/package.json, with \"tools/*\" under packages in pnpm-workspace.yaml\n{\n  \"name\": \"vue-typecheck\",\n  \"private\": true,\n  \"scripts\": {\n    \"typecheck\": \"vue-tsc --build ../../tsconfig.json\"\n  },\n  \"devDependencies\": {\n    \"typescript\": \"6.0.3\",\n    \"vue-tsc\": \"3.4.5\"\n  }\n}\n"
+          },
+          "sources": [
+            "Nuxt, TypeScript https://nuxt.com/docs/4.x/guide/concepts/typescript",
+            "Announcing TypeScript 7.0 https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/",
+            "pnpm, Workspace https://pnpm.io/workspaces"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-004",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The typecheck reads every tsconfig that includes .vue files, and CI requires it.",
+          "rule": "CI runs `vue-tsc` as a required step in every repository with `.vue` files. When the root `tsconfig.json` only lists `references`, the command of the typecheck package is `vue-tsc --build`, and each referenced config sets `noEmit`. Every `.ts` file is in the `include` of one referenced config, the files in `test/` and `scripts/` too. `create-vue` 3.20261210.1 names neither folder, so `test/**/*.ts` is added to `tsconfig.vitest.json` and `scripts/**/*.ts` to `tsconfig.node.json`. When there is one config that includes the source, the command is `vue-tsc --noEmit -p tsconfig.json`. **MUST**.",
+          "why": "`create-vue` writes a root `tsconfig.json` with `files: []` and references. There `vue-tsc --noEmit -p .` checks no file and exits 0, also with a type error in a component, while `vue-tsc --build` reports the error. A file that no config includes is skipped in the same way: with the configs of `create-vue`, a type error in `test/architectureRules.test.ts` passes `vue-tsc --build` with exit 0.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the workflow, the script and the root `tsconfig.json` together, and plants one type error in a component, in `test/` and in `scripts/` when in doubt: the step must fail each time. A step that checks nothing is green, so no tool shows the mistake.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// package.json of the app\n{\n  \"scripts\": {\n    \"typecheck\": \"pnpm --filter vue-typecheck typecheck\"\n  }\n}\n\n// tools/vue-tsc/package.json, and the root tsconfig.json lists only references\n{\n  \"scripts\": {\n    \"typecheck\": \"vue-tsc --noEmit -p ../../tsconfig.json\"\n  }\n}\n",
+            "good": "// package.json of the app\n{\n  \"scripts\": {\n    \"typecheck\": \"pnpm --filter vue-typecheck typecheck\"\n  }\n}\n\n// tools/vue-tsc/package.json, and the root tsconfig.json lists only references\n{\n  \"scripts\": {\n    \"typecheck\": \"vue-tsc --build ../../tsconfig.json\"\n  }\n}\n"
+          },
+          "sources": [
+            "TypeScript handbook, Project References https://www.typescriptlang.org/docs/handbook/project-references.html",
+            "Vue guide, Using Vue with TypeScript https://vuejs.org/guide/typescript/overview.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-005",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A package without .vue files is typechecked by tsc 7.",
+          "rule": "In a workspace, `vue-tsc` checks all files of a package that has `.vue` files, its `.ts` files included, and `tsc` 7 checks a package that has none. No `declare module '*.vue'` is added to make `tsc` accept a Vue package. **SHOULD**.",
+          "why": "`tsc` reports TS2307 on `import App from './App.vue'`. A `declare module '*.vue'` line silences that and hides real faults: `<Child count=\"three\" />` for a prop of type `number` then passes with exit 0, and `vue-tsc` reports it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `declare module '*.vue'` and compares the typecheck script of each package with the files it holds. The row `VTOOL-003` reads only packages that list `vue-tsc`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/shim.d.ts\ndeclare module '*.vue' {\n  import type { DefineComponent } from 'vue';\n  const component: DefineComponent;\n  export default component;\n}\n",
+            "good": "// src/main.ts, checked by vue-tsc, with no shim in the package\nimport { createApp } from 'vue';\nimport App from './App.vue';\n\ncreateApp(App).mount('#app');\n"
+          },
+          "sources": [
+            "Announcing TypeScript 7.0 https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/",
+            "Vue guide, Using Vue with TypeScript https://vuejs.org/guide/typescript/overview.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-006",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "noUnusedLocals and noUnusedParameters are on.",
+          "rule": "Every `tsconfig` that includes `.vue` files sets `noUnusedLocals` and `noUnusedParameters`, next to the other flags of TS-013. TS-013 leaves unused locals to the lint rule. In a `.vue` file that rule stays silent, so here the compiler reports them. **MUST**.",
+          "why": "Oxlint 1.100.0 reports an unused `const` in a `.ts` file and says nothing about the same line in a `.vue` file. `@vue/tsconfig` 0.9.1 sets neither flag, so a project that extends it adds both.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`noUnusedLocals` and `noUnusedParameters`: TS6133 for an unused local, import or parameter in `<script setup>`. A value that only the template reads counts as used, and a parameter that starts with `_` is not reported. It also reports `const box = ref(null)` that only `ref=\"box\"` in the template uses; `useTemplateRef('box')` is the form that is read in the script. `vue-tsc` reports nothing when a flag is missing, so review reads the `tsconfig`. Ran on a planted local and a planted parameter with `vue-tsc` 3.4.5 on TypeScript 6.0.3.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst total = ref(0);\nconst doubled = computed(() => total.value * 2);\n</script>\n\n<template>\n  <p>{{ total }}</p>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { computed, ref } from 'vue';\n\nconst total = ref(0);\nconst doubled = computed(() => total.value * 2);\n</script>\n\n<template>\n  <p>{{ total }} {{ doubled }}</p>\n</template>\n"
+          },
+          "sources": [
+            "TypeScript, noUnusedLocals https://www.typescriptlang.org/tsconfig/noUnusedLocals.html",
+            "TypeScript, noUnusedParameters https://www.typescriptlang.org/tsconfig/noUnusedParameters.html",
+            "Oxlint, eslint/no-unused-vars, Ignored Files https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-unused-vars.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Lint",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-007",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Oxlint lints the script blocks, and guard rows check the templates.",
+          "rule": "The Oxlint config lists `vue` under `plugins`, together with every other plugin the project uses, and the output is clean as TSTOOL-002 says. `options.typeAware` is `true` and `oxlint-tsgolint` is a dev dependency, so the type-aware rules run on the `.ts` files; Vite+ brings that tool itself. A template rule is a row of the guard test in `guard-rows.md`, or it is left to review. ESLint, `eslint-plugin-vue` and template linters are not installed. **MUST**.",
+          "why": "Oxlint reads only the `<script>` blocks of a `.vue` file, so a green run says nothing about the template. The `plugins` list replaces the default one: without `vue` in it, `export const LIMIT = 10` in `<script setup>` passes with exit 0 and no message. Type-aware rules are skipped as quietly: with `typeAware` off, `save(1)` without `await` in a composable passes, although VTOOL-008 moved it to a `.ts` file for that check.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint with `--max-warnings 0`. With `vue` in `plugins`, `vue/no-export-in-script-setup` reports a planted export in `<script setup>`; without it the same file passes. With `options.typeAware` on, `typescript/no-floating-promises` reports a planted call without `await` in a `.ts` file, and with it off the same file passes. With it on and `oxlint-tsgolint` not installed, Oxlint exits 1. Oxlint does not report that `typeAware` is off or that a plugin is missing from the list, and it reads no template. Review compares `plugins` with the rules the project names. Ran on Oxlint 1.100.0; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"plugins\": [\"typescript\", \"unicorn\", \"oxc\", \"import\", \"vitest\"],\n  \"categories\": { \"correctness\": \"error\" }\n}\n",
+            "good": "{\n  \"plugins\": [\"vue\", \"typescript\", \"unicorn\", \"oxc\", \"import\", \"vitest\"],\n  \"categories\": { \"correctness\": \"error\" },\n  \"options\": { \"typeAware\": true }\n}\n"
+          },
+          "sources": [
+            "Oxlint, Overview https://oxc.rs/docs/guide/usage/linter.html",
+            "Oxlint, Plugins https://oxc.rs/docs/guide/usage/linter/plugins.html",
+            "Oxlint, Type-Aware Linting https://oxc.rs/docs/guide/usage/linter/type-aware.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-008",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Logic that needs type-aware lint is in .ts files.",
+          "rule": "Requests, calculations and other async work are in composables, stores and utilities (`.ts` files), and a component calls them. VTOOL-007 switches the type-aware rules on. The gap in `.vue` files is accepted and is looked at again when Oxlint runs its type-aware rules on `.vue` files. **SHOULD**.",
+          "why": "a type-aware rule needs the types of the code, and Oxlint skips these rules in a `.vue` file. `save(1)` without `await`, where `save` returns a promise, is reported by `typescript/no-floating-promises` in `orders.ts` and passes in `Orders.vue`, so a failed save goes unseen.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for promises and calculations in `<script setup>`. Oxlint 1.100.0 with type-aware rules on reported the missing `await` in the `.ts` file only, and it does not say that it skipped the `.vue` file.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { post } from '@/services/apiClient';\n\nasync function save(id: number): Promise<void> {\n  await post(`/api/orders/${id}`);\n}\n\nfunction submit() {\n  save(1);\n}\n</script>\n\n<template>\n  <button type=\"button\" @click=\"submit\">Save</button>\n</template>\n",
+            "good": "// src/composables/useSaveOrder.ts; `post` belongs to the one API client (VACCESS-009) and returns the Response\nimport { ref } from 'vue';\n\nimport { post } from '@/services/apiClient';\n\nexport function useSaveOrder() {\n  const failed = ref(false);\n\n  async function save(id: number): Promise<void> {\n    try {\n      const response = await post(`/api/orders/${id}`);\n      failed.value = !response.ok;\n    } catch {\n      failed.value = true;\n    }\n  }\n\n  return { failed, save };\n}\n"
+          },
+          "sources": [
+            "Oxc issue 30135, type-aware rules and .vue files https://github.com/oxc-project/oxc/issues/30135",
+            "Oxc issue 30721, plan for linting Vue files https://github.com/oxc-project/oxc/issues/30721"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-009",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "There is one lint config, where the toolchain reads it.",
+          "rule": "A plain Vite project keeps its lint settings in `.oxlintrc.json`. A project on Vite+ keeps them in the `lint` block of `vite.config.ts` and has no `.oxlintrc.json`. A second lint config is dead config in the sense of TSTOOL-004. **MUST**.",
+          "why": "with a `lint` block in `vite.config.ts`, Vite+ 1.12.0 ignored an `.oxlintrc.json` in the same folder: a rule set to `off` there was still reported. Somebody who edits the file sees no effect and no message.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a second lint config. Neither Oxlint nor Vite+ reports a config file that it does not read.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vite+, Lint https://viteplus.dev/guide/lint",
+            "Oxlint, Configuration https://oxc.rs/docs/guide/usage/linter/config.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Format",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-010",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Oxfmt formats the repository, and CI checks it.",
+          "rule": "`.oxfmtrc.json` sets `printWidth: 100` and `singleQuote: true`, and `oxfmt --check` is a CI step. A project on Vite+ keeps the two options in the `fmt` block of `vite.config.ts` instead. Prettier is not installed, and no Prettier config is left behind (TSTOOL-004). **MUST**.",
+          "why": "with one formatter and written options, an editor that formats on save writes what CI expects. Oxfmt wraps at 100 columns by default and Prettier at 80, so two formatters rewrite each other's lines: with default options they disagreed on 7 of 11 sample `.vue` files.",
+          "checks": [
+            {
+              "tool": "Oxfmt",
+              "coverage": "`oxfmt --check` exits 1 and names each file that is not formatted, `.vue` files included. It does not report a missing option, a Prettier config or an installed Prettier: Oxfmt 0.85.0 ignored a `.prettierrc.json` without a message, so review looks for those. Ran on 11 `.vue` files before and after formatting.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// .prettierrc.json, next to an Oxfmt config\n{\n  \"singleQuote\": true\n}\n",
+            "good": "// .oxfmtrc.json\n{\n  \"printWidth\": 100,\n  \"singleQuote\": true\n}\n"
+          },
+          "sources": [
+            "Oxfmt, Overview https://oxc.rs/docs/guide/usage/formatter.html",
+            "Oxfmt, Configuration https://oxc.rs/docs/guide/usage/formatter/config.html",
+            "Vite+, Format https://viteplus.dev/guide/fmt"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "pnpm and pins",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-011",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "packageManager names one exact pnpm 12 version.",
+          "rule": "The root `package.json` holds, for example, `\"packageManager\": \"pnpm@12.31.0\"`. It is not a range, and `devEngines.packageManager` is not set next to it. Corepack is not part of the setup: a developer installs pnpm with the pnpm installer or with `npm install -g pnpm`, CI uses the setup action of pnpm without a `version` input, and pnpm then switches itself to the version in the field. **MUST**.",
+          "why": "Node 26 does not ship Corepack. pnpm 12.31.0 with `pnpm@12.30.1` in the field ran 12.30.1. With `pnpm@^11.0.0` in the field, or with `devEngines.packageManager` next to it, it ran 12.31.0 and printed no message, so each machine keeps the version it happens to have.",
+          "checks": [
+            {
+              "tool": "repo guard test",
+              "coverage": "guard-test row `VTOOL-011`: a missing field, a range, a major alone, another package manager, and a `devEngines.packageManager` beside the field. It does not see `pmOnFail`, a version that was never published, or a pnpm version and a use of Corepack in a workflow, so review reads those. Ran on `pnpm@12.31.0`, which passed, and on `pnpm@^12.0.0` and a `devEngines.packageManager`, which were reported.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"packageManager\": \"pnpm@^12.0.0\"\n}\n",
+            "good": "{\n  \"packageManager\": \"pnpm@12.31.0\"\n}\n"
+          },
+          "sources": [
+            "pnpm, package.json https://pnpm.io/package_json",
+            "pnpm, Installation https://pnpm.io/installation",
+            "Corepack, README https://github.com/nodejs/corepack",
+            "pnpm/action-setup, README https://github.com/pnpm/action-setup"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-012",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The lockfile is committed, and only the typecheck tools have exact pins.",
+          "rule": "`pnpm-lock.yaml` is committed, and CI runs `pnpm install --frozen-lockfile` with the flag written out. `typescript` and `vue-tsc` are exact versions (VTOOL-003). Every other package has a caret range. **MUST**.",
+          "why": "the lockfile already fixes the version that every machine installs, so an exact version in `package.json` adds only an edit per update. The two typecheck tools are the exception, because a new `typescript` major stops `vue-tsc`.",
+          "checks": [
+            {
+              "tool": "pnpm",
+              "coverage": "`pnpm install --frozen-lockfile` stops when `pnpm-lock.yaml` is missing or does not match `package.json`. It does not look at the form of a range and cannot tell that a workflow leaves out the flag, so review reads both. The row `VTOOL-003` covers the two exact pins. Ran on pnpm 12.31.0 with a missing and with a stale lockfile.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"dependencies\": {\n    \"pinia\": \"4.1.1\",\n    \"vue\": \"latest\"\n  }\n}\n",
+            "good": "{\n  \"dependencies\": {\n    \"pinia\": \"^4.1.1\",\n    \"vue\": \"^3.5.48\"\n  }\n}\n"
+          },
+          "sources": [
+            "pnpm, pnpm install https://pnpm.io/cli/install"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Node",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-013",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Node is pinned to 26.",
+          "rule": "This is the Vue form of TSTOOL-005 and TSTOOL-010. `.nvmrc` holds `26`, `engines.node` is `26.x`, `devEngines.runtime` is `{ \"name\": \"node\", \"version\": \"26.x\", \"onFail\": \"error\" }`, and CI reads the version from `.nvmrc`. **MUST**.",
+          "why": "Vite, Vitest and the typecheck run on Node, and each release of them accepts only some Node versions. With `engines.node` alone pnpm prints a warning on another major and carries on, and with `devEngines.runtime` without `onFail` it prints nothing.",
+          "checks": [
+            {
+              "tool": "pnpm",
+              "coverage": "`devEngines.runtime` with `onFail` set to `error`: `pnpm install` stops with `ERR_PNPM_BAD_RUNTIME_VERSION` on another major. It does not read `.nvmrc`, so review compares the two files and the workflow. Ran on pnpm 12.31.0 and Node 26.13.0 with a `package.json` that asks for 24.x.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"engines\": {\n    \"node\": \">=20\"\n  }\n}\n",
+            "good": "{\n  \"engines\": {\n    \"node\": \"26.x\"\n  },\n  \"devEngines\": {\n    \"runtime\": {\n      \"name\": \"node\",\n      \"version\": \"26.x\",\n      \"onFail\": \"error\"\n    }\n  }\n}\n"
+          },
+          "sources": [
+            "pnpm, package.json https://pnpm.io/package_json",
+            "Node.js release schedule https://github.com/nodejs/Release"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Vite+",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VTOOL-014",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MAY",
+          "title": "A plain Vue project may use Vite+.",
+          "rule": "Vite+ (`vp`) runs Vite, Vitest, Oxlint and Oxfmt behind one command. A project that uses it runs `vp check`, `vp test`, `vp staged` and `vp hooks`, and keeps `vue-tsc` as its own required step (VTOOL-004). Its commands take the place of `vite`, `vitest`, `oxlint` and `oxfmt` in the scripts and the gates, `vp check` runs with `--deny-warnings` (TSTOOL-002), and the versions that Vite+ writes under `catalog` in `pnpm-workspace.yaml` stay as they are. In the `lint` block, `typeAware` is `true` and `typeCheck` is `false`, and the `declare module '*.vue'` that `vp migrate` adds to `env.d.ts` is removed (VTOOL-005). A Nuxt app uses the Nuxt CLI instead. **MAY**.",
+          "why": "`vp check` does not typecheck `.vue` files. `vp create` and `vp migrate` switch `typeCheck` on. Version 1.12.0 then reports TS2307 for every import of a `.vue` file in a clean project, and `vp migrate` silences that with the shim that VTOOL-005 forbids. With the shim, a number passed to a prop of type `string` passed `vp check`, and `vue-tsc` reported it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads `typeCheck` in the `lint` block, looks for the shim in `env.d.ts`, and checks that CI still runs `vue-tsc`, because a green `vp check` does not show that it is missing.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vite+, Getting Started https://viteplus.dev/guide/",
+            "Vite+, Check https://viteplus.dev/guide/check",
+            "Vite+, Migrate https://viteplus.dev/guide/migrate"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Gates",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VTOOL-015",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A Vue change passes five gates.",
+          "rule": "The gates of TSTOOL-001 in a Vue project are the format check (VTOOL-010), Oxlint, `vue-tsc` (VTOOL-004), `vitest run`, which includes the guard test, and `vite build`. CI runs each of them on every pull request. **MUST**.",
+          "why": "each gate sees faults that the others miss. A type error in a component passes `vite build`, a missing `:key` is found only by the guard test, and an `<img src=\"@/assets/missing.svg\">` that points to no file passes `vue-tsc` and stops `vite build`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer compares the workflow with the five names. A gate that is missing makes no noise.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vite, Features, TypeScript https://vite.dev/guide/features.html#typescript",
+            "Vitest, Command Line Interface https://vitest.dev/guide/cli"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTOOL-016",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "The shared TypeScript tooling rules hold in a Vue project.",
+          "rule": "TSTOOL-003, TSTOOL-006, TSTOOL-007, TSTOOL-009 and TSTOOL-011 hold unchanged, each with its own keyword; knip passes when the app lists `typescript` (VTOOL-003) and `knip.json` names the files in `scripts/` under `entry`. TSTOOL-008 holds, and in a package with `.vue` files `vue-tsc` is the typecheck that covers `scripts/`. TSTOOL-012 is type-aware, so Oxlint checks it in `.ts` files only (VTOOL-008). **SHOULD**.",
+          "why": "without this list a reader has to guess whether a rule that names `tsc` means something else in a Vue package. For example `scripts/release.ts` is checked by `vue-tsc` like the rest of the app, once `tsconfig.node.json` includes the folder (VTOOL-004).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: each cited rule has its own check in `typescript-kanon`, and a reviewer applies the two Vue differences.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Using Vue with TypeScript https://vuejs.org/guide/typescript/overview.html",
+            "Oxc issue 30135, type-aware rules and .vue files https://github.com/oxc-project/oxc/issues/30135"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
