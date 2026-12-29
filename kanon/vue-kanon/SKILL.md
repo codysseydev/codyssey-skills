@@ -80,11 +80,11 @@ owner decisions of 2026-12-18, except the one for Vue Test Utils, which is the n
   the template rules it cannot express; the first rows are in `references/guard-rows.md`.
   The type-aware lint gap in `.vue` files is accepted: logic that needs type-aware lint
   lives in `.ts` files.
-- **Format**: Oxfmt, caret range. A Vue sample is compared against Prettier before the
-  tooling rules are written (#394).
+- **Format**: Oxfmt, caret range (owner decision 2026-12-29, after a comparison with
+  Prettier on 11 `.vue` files: 3 differ, in layout only).
 - **Vite+**: an optional wrapper in a plain Vue project (`vp check`, `vp test`,
-  `vp staged`, `vp hooks`). `vue-tsc` stays a separate required check. Whether `vp check`
-  typechecks `.vue` files is unverified.
+  `vp staged`, `vp hooks`). `vue-tsc` stays a separate required check, because
+  `vp check` does not typecheck `.vue` files (Vite+ 1.12.0, run on 2026-12-29).
 - **Package manager**: pnpm 12. `packageManager` names one exact 12.x version. Do not
   assume Corepack: it ships with Node.js up to but not including 25.0.0
   (https://github.com/nodejs/corepack, read 2026-12-17), so Node 26 does not carry it.
@@ -203,14 +203,14 @@ decides (proposed).
 
 ## Clashes with the layer below
 
-Rules of `typescript-kanon` that do not fit a Vue project as written. The status of each
-row is `candidate`: the Vue rule that settles it is not written yet. Both go to
-`references/vue-tooling.md` (VTOOL, #394).
+Rules of `typescript-kanon` that do not fit a Vue project as written. The last column names
+the Vue rules that settle the row. They are in the catalog as `candidate`, so they do not
+show in `references/vue-tooling.md` until they are `active`.
 
-| lower rule | what it says | what a Vue project needs | status |
+| lower rule | what it says | what a Vue project needs | settled by |
 |---|---|---|---|
-| TSTOOL-008, TS-013 and TSTOOL-012 | TSTOOL-008 covers the files under `scripts/` and names `tsc` as the check. TS-013 and TSTOOL-012 assume one `tsconfig.json` that type-aware lint shares with the build and the typecheck. None of them names a TypeScript version or `vue-tsc`. | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package, checks the `.vue` files. `tsc` 7 checks a `.ts`-only package (owner decision 2026-12-18). | `candidate` |
-| TS-013 | "Unused locals are left to the `no-unused-vars` lint rule." It already requires `noUnusedParameters`, so that flag does not clash. | `noUnusedLocals` is on in the Vue `tsconfig` (owner decision 2026-12-18). | `candidate` |
+| TSTOOL-008, TS-013 and TSTOOL-012 | TSTOOL-008 covers the files under `scripts/` and names `tsc` as the check. TS-013 and TSTOOL-012 assume one `tsconfig.json` that type-aware lint shares with the build and the typecheck. None of them names a TypeScript version or `vue-tsc`. | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package, checks the `.vue` files. `tsc` 7 checks a `.ts`-only package (owner decision 2026-12-18). | VTOOL-003, VTOOL-004, VTOOL-005, VTOOL-008, VTOOL-016 |
+| TS-013 | "Unused locals are left to the `no-unused-vars` lint rule." It already requires `noUnusedParameters`, so that flag does not clash. | `noUnusedLocals` is on in the Vue `tsconfig` (owner decision 2026-12-18). | VTOOL-006 |
 
 ## Companions
 

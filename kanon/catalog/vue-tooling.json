@@ -269,7 +269,35 @@
       "heading": "Format",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTOOL-010",
+          "family": "vue-tooling",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Oxfmt formats the repository, and CI checks it.",
+          "rule": "`.oxfmtrc.json` sets `printWidth: 100` and `singleQuote: true`, and `oxfmt --check` is a CI step. A project on Vite+ keeps the two options in the `fmt` block of `vite.config.ts` instead. Prettier is not installed, and no Prettier config is left behind (TSTOOL-004). **MUST**.",
+          "why": "with one formatter and written options, an editor that formats on save writes what CI expects. Oxfmt wraps at 100 columns by default and Prettier at 80, so two formatters rewrite each other's lines: with default options they disagreed on 7 of 11 sample `.vue` files.",
+          "checks": [
+            {
+              "tool": "Oxfmt",
+              "coverage": "`oxfmt --check` exits 1 and names each file that is not formatted, `.vue` files included. It does not report a missing option, a Prettier config or an installed Prettier: Oxfmt 0.85.0 ignored a `.prettierrc.json` without a message, so review looks for those. Ran on 11 `.vue` files before and after formatting.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// .prettierrc.json, next to an Oxfmt config\n{\n  \"singleQuote\": true\n}\n",
+            "good": "// .oxfmtrc.json\n{\n  \"printWidth\": 100,\n  \"singleQuote\": true\n}\n"
+          },
+          "sources": [
+            "Oxfmt, Overview https://oxc.rs/docs/guide/usage/formatter.html",
+            "Oxfmt, Configuration https://oxc.rs/docs/guide/usage/formatter/config.html",
+            "Vite+, Format https://viteplus.dev/guide/fmt"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "pnpm and pins",
@@ -404,7 +432,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "A Vue change passes five gates.",
-          "rule": "The gates of TSTOOL-001 in a Vue project are the format check, Oxlint, `vue-tsc` (VTOOL-004), `vitest run`, which includes the guard test, and `vite build`. CI runs each of them on every pull request. **MUST**.",
+          "rule": "The gates of TSTOOL-001 in a Vue project are the format check (VTOOL-010), Oxlint, `vue-tsc` (VTOOL-004), `vitest run`, which includes the guard test, and `vite build`. CI runs each of them on every pull request. **MUST**.",
           "why": "each gate sees faults that the others miss. A type error in a component passes `vite build`, a missing `:key` is found only by the guard test, and an `<img src=\"@/assets/missing.svg\">` that points to no file passes `vue-tsc` and stops `vite build`.",
           "checks": [
             {

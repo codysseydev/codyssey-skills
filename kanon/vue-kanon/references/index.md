@@ -199,6 +199,7 @@ One section per file. Each rule issue fills only its own table.
 | `VTOOL-007` | Oxlint lints the script blocks, and guard rows check the templates. | new |
 | `VTOOL-008` | Logic that needs type-aware lint is in .ts files. | new |
 | `VTOOL-009` | There is one lint config, where the toolchain reads it. | new |
+| `VTOOL-010` | Oxfmt formats the repository, and CI checks it. | new |
 | `VTOOL-011` | packageManager names one exact pnpm 12 version. | new |
 | `VTOOL-012` | The lockfile is committed, and only the typecheck tools have exact pins. | new |
 | `VTOOL-013` | Node is pinned to 26. | new |
@@ -206,7 +207,7 @@ One section per file. Each rule issue fills only its own table.
 | `VTOOL-015` | A Vue change passes five gates. | new |
 | `VTOOL-016` | The shared TypeScript tooling rules hold in a Vue project. | new |
 
-`VTOOL-010` is kept for the formatter rule, which waits for an owner decision. The entries are `candidate`.
+The entries are `candidate`.
 
 ### `vue-ui.md`
 
