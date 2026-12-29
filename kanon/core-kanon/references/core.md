@@ -32,7 +32,7 @@ The rules that hold in any language. Each is an entry of the catalog family name
 
 - `UI-021` **Every form control has a label, and the form works by keyboard alone.** In a combobox every action, including a trailing "Show more", is an option the arrow keys reach. The rule covers form controls only. A `label` element that is used as plain text is not a breach of this rule, although a lint tool may report it. A `span` avoids the report. **MUST**.
   - Why: a control without a label has no name for a screen reader, and an action the keyboard cannot reach is lost to keyboard users.
-  - Check: lint `jsx-a11y/label-has-associated-control`. It reports a `label` without `htmlFor` in which it sees no control and no `{expression}`: one that is used as plain text (no breach of this rule), one whose control was forgotten, or one whose control it does not see, because that is a component or sits more than one element deep. It does not report `<label>{t('name')}</label>`, or an `htmlFor` that matches no `id`, so a forgotten control there stays a review check.
+  - Check: lint `jsx-a11y/label-has-associated-control`. It reports a `label` without `htmlFor` in which it sees no control and no `{expression}`: one that is used as plain text (no breach of this rule), one whose control was forgotten, or one whose control it does not see, because that is a component or sits more than one element deep. It also reports a `label` without any text, such as `<label><input /></label>`, which gives the control no name. It does not report `<label>{t('name')}</label>`, or an `htmlFor` that matches no `id`, so a forgotten control there stays a review check.
   - From: U7
 
 ## Design Principles and Patterns

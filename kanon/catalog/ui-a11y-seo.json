@@ -313,7 +313,7 @@
           "checks": [
             {
               "tool": "Oxlint",
-              "coverage": "lint `jsx-a11y/label-has-associated-control`. It reports a `label` without `htmlFor` in which it sees no control and no `{expression}`: one that is used as plain text (no breach of this rule), one whose control was forgotten, or one whose control it does not see, because that is a component or sits more than one element deep. It does not report `<label>{t('name')}</label>`, or an `htmlFor` that matches no `id`, so a forgotten control there stays a review check.",
+              "coverage": "lint `jsx-a11y/label-has-associated-control`. It reports a `label` without `htmlFor` in which it sees no control and no `{expression}`: one that is used as plain text (no breach of this rule), one whose control was forgotten, or one whose control it does not see, because that is a component or sits more than one element deep. It also reports a `label` without any text, such as `<label><input /></label>`, which gives the control no name. It does not report `<label>{t('name')}</label>`, or an `htmlFor` that matches no `id`, so a forgotten control there stays a review check.",
               "status": "verified"
             }
           ],
