@@ -258,7 +258,7 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
   - Source: OWASP Authorization Cheat Sheet https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
   - From: TEST-014
 - `NTEST-009` **A repository is tested on the production database engine.** The tests of a repository, and of any other code that writes SQL, run against the engine and major version production uses, with the schema built by the project's migrations. An in-memory substitute, another engine or a mocked driver does not count. When the database cannot be reached, the test run fails. It does not skip those tests and pass. **MUST**.
-  - The example uses MySQL 8.4 because its production server runs MySQL 8.4. Use the engine and tag of your own server, in the Compose file and in CI.
+  - The test below uses MySQL 8.4 because its production server runs MySQL 8.4. Use the engine and tag of your own server, in the Compose file and in CI.
   - Why: engines disagree on what they accept. SQLite stores a 40-character id in a `VARCHAR(36)` column, and MySQL 8.4 with its default `sql_mode` refuses the same insert, so a test on SQLite passes for code that fails in production.
 
     ```yaml
@@ -275,7 +275,23 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
           retries: 30
     ```
 
-    `docker compose up --wait` starts it, and the tests read `TEST_DATABASE_URL=mysql://root:root@127.0.0.1:3307`. The CI job runs the same image tag in a Docker container next to the job (GitHub Actions calls it a service container) and sets the same variable. The shared tests are the ones in NTEST-003, and `testDatabase` is in NTEST-010.
+    The same file for PostgreSQL. `-h 127.0.0.1` matters: the server that the image starts for its first setup listens only on a socket, and without the host the check passes too early.
+
+    ```yaml
+    # compose.yaml
+    services:
+      postgres:
+        image: postgres:18 # the tag production runs
+        environment:
+          POSTGRES_PASSWORD: postgres # for tests only
+        ports: ['127.0.0.1:5433:5432'] # 5432 is often taken
+        healthcheck:
+          test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
+          interval: 2s
+          retries: 30
+    ```
+
+    `docker compose up --wait` starts it, and the tests read `TEST_DATABASE_URL=mysql://root:root@127.0.0.1:3307`, or `postgres://postgres:postgres@127.0.0.1:5433` for PostgreSQL. The CI job runs the same image tag in a Docker container next to the job (GitHub Actions calls it a service container) and sets the same variable. The shared tests are the ones in NTEST-003, and `testDatabase` is in NTEST-010, for both engines.
 
     ```ts
     // src/modules/orders/persistence/tests/mysql-orders.test.ts
@@ -320,6 +336,42 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
       });
       beforeAll(async () => {
         pool = createPool({ uri, database: name });
+        await migrate(pool);
+        return () => pool.end();
+      });
+      return () => pool;
+    }
+    ```
+
+    The same file for PostgreSQL, with the `pg` driver:
+
+    ```ts
+    // test/database.ts
+    import { randomUUID } from 'node:crypto';
+    import pg from 'pg';
+    import { beforeAll } from 'vitest';
+    import { migrate } from './migrate.ts';
+
+    /** Call it at the top of a test file. The returned function gives the file's own database. */
+    export function testDatabase(): () => pg.Pool {
+      const uri = process.env.TEST_DATABASE_URL;
+      if (!uri) throw new Error('Set TEST_DATABASE_URL to the test server.');
+      const name = `test_${randomUUID()}`;
+      const ownUri = new URL(uri);
+      ownUri.pathname = name; // `pg` ignores a `database` option next to `connectionString`
+      let pool: pg.Pool;
+
+      beforeAll(async () => {
+        const server = new pg.Client({ connectionString: uri });
+        await server.connect();
+        await server.query(`CREATE DATABASE ${pg.escapeIdentifier(name)}`);
+        return async () => {
+          await server.query(`DROP DATABASE ${pg.escapeIdentifier(name)}`);
+          await server.end();
+        };
+      });
+      beforeAll(async () => {
+        pool = new pg.Pool({ connectionString: ownUri.href });
         await migrate(pool);
         return () => pool.end();
       });

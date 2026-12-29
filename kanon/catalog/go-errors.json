@@ -182,14 +182,18 @@
           "scope": "go",
           "keyword": "SHOULD",
           "title": "A batch import goes on after a bad row.",
-          "rule": "A batch import **SHOULD** record a row that fails with a named error of the module, together with its source reference such as the line number, and go on with the next row. Any other error, a cancelled context included, ends the import and is returned.",
-          "why": "one bad row then does not cost the good ones, and the recorded line lets somebody repair the row and run it again. A lost database connection is no fault of the row, and going on would record every row that is left as bad. Wrong: `if err := s.importRow(ctx, row); err != nil { return failed, err }`. Right: `if errors.Is(err, ErrRowInvalid) { failed = append(failed, FailedRow{Line: row.Line, Err: err}); continue }`, then `if err != nil { return failed, fmt.Errorf(\"import line %d: %w\", row.Line, err) }`.",
+          "rule": "A batch import **SHOULD** record a row that fails with a named error of the module, together with its source reference such as the line number, and go on with the next row. Any other error, a cancelled context included, ends the import and is returned. On PostgreSQL each row is stored in its own transaction or savepoint.",
+          "why": "one bad row then does not cost the good ones, and the recorded line lets somebody repair the row and run it again. A lost database connection is no fault of the row, and going on would record every row that is left as bad. Wrong: `if err := s.importRow(ctx, row); err != nil { return failed, err }`. Right: `if errors.Is(err, ErrRowInvalid) { failed = append(failed, FailedRow{Line: row.Line, Err: err}); continue }`, then `if err != nil { return failed, fmt.Errorf(\"import line %d: %w\", row.Line, err) }`. A duplicate key aborts a PostgreSQL transaction: every later row fails with 25P02 and the commit stores nothing (pgx returns an error for it), unless the code rolls back to a savepoint. In pgx `pgx.BeginFunc(ctx, tx, insertRow)` on the open transaction does that. `database/sql` has no nested transaction, so the code runs `SAVEPOINT` and `ROLLBACK TO SAVEPOINT` itself.",
           "checks": [
             {
               "tool": "review",
               "coverage": "no deterministic check: the reviewer asks which errors the loop goes on after, and whether each recorded row names its source line.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "PostgreSQL, Transactions https://www.postgresql.org/docs/current/tutorial-transactions.html",
+            "Package pgx, Transactions https://pkg.go.dev/github.com/jackc/pgx/v5#hdr-Transactions"
           ],
           "from": "REL-001",
           "status": "candidate"
