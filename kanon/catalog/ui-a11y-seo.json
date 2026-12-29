@@ -313,7 +313,7 @@
           "checks": [
             {
               "tool": "Oxlint",
-              "coverage": "lint `jsx-a11y/label-has-associated-control`.",
+              "coverage": "lint `jsx-a11y/label-has-associated-control`. It reports every `label` without a control, also one that is used as plain text, because it cannot tell that one from a label whose control was forgotten. The first is no breach of this rule.",
               "status": "verified"
             }
           ],

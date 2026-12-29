@@ -220,6 +220,8 @@ The template's guard test ships these portable checks. Each row is a pattern, an
 | DATA-064 | D57 | Only allowlisted files import `next/headers`. |
 | DATA-065 | D58 | No `loading.tsx` file exists under `app/`. |
 | DATA-059 | D61 | Every `toLocaleDateString`, `toLocaleTimeString` or `toLocaleString` call outside the shared date formatter sets `timeZone`. |
+| DATA-072 | new | In a file that imports `react-hook-form`, no `watch()` call reads a field: none without an argument, and none with a name, a template or a list of names written in the call. |
+| DATA-073 | new | In a file that imports `react-hook-form`, every `reset` taken from a form hook passes `keepFieldsRef: true`, `keepValues: true` or `keepDirtyValues: true`. |
 | STRUCT-013 | S11 | Every module on the server-only list starts with `import 'server-only'`. |
 | STRUCT-027 | S31 | `*.enums.ts` files export only enums, and `*.types.ts` files export only types. |
 | TYPES-029 | T25 | Test files pass no `timeout` option to `waitFor`, `waitForElementToBeRemoved`, `findBy*`, `findAllBy*` or `expect.poll`. |

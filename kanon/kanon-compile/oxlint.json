@@ -62,7 +62,7 @@
     "UI-021": {
       "plugins": ["jsx-a11y"],
       "rules": { "jsx-a11y/label-has-associated-control": "error" },
-      "note": "The Oxlint rule covers only the label half of UI-021; the keyboard half stays a review check."
+      "note": "The Oxlint rule covers only the label half of UI-021; the keyboard half stays a review check. It also reports a label that is used as plain text, which UI-021 does not forbid; a span avoids the report."
     },
     "UI-024": {
       "plugins": ["jsx-a11y"],

@@ -32,7 +32,7 @@ The rules that hold in any language. Each is an entry of the catalog family name
 
 - `UI-021` **Every form control has a label, and the form works by keyboard alone.** In a combobox every action, including a trailing "Show more", is an option the arrow keys reach. The rule covers form controls only. A `label` element that is used as plain text is not a breach of this rule, although a lint tool may report it. A `span` avoids the report. **MUST**.
   - Why: a control without a label has no name for a screen reader, and an action the keyboard cannot reach is lost to keyboard users.
-  - Check: lint `jsx-a11y/label-has-associated-control`.
+  - Check: lint `jsx-a11y/label-has-associated-control`. It reports every `label` without a control, also one that is used as plain text, because it cannot tell that one from a label whose control was forgotten. The first is no breach of this rule.
   - From: U7
 
 ## Design Principles and Patterns

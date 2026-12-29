@@ -190,7 +190,7 @@ rule, or the sheet's check idea for a rule, where one exists.
   **MUST.**
   - Why: a control without a label has no name for a screen reader, and an action the keyboard
     cannot reach is lost to keyboard users.
-  - Check: lint `jsx-a11y/label-has-associated-control`.
+  - Check: lint `jsx-a11y/label-has-associated-control`. It reports every `label` without a control, also one that is used as plain text, because it cannot tell that one from a label whose control was forgotten. The first is no breach of this rule.
   - From: U7
 
 - **UI-022. Keep one keyboard focus style.** `app/globals.css` styles `:focus-visible` once. A
