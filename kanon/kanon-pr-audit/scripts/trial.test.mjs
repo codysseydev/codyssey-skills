@@ -12,7 +12,9 @@ import { planAudit } from './node-packages.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kanon = path.join(here, '..', '..');
-const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(kanon, '..', 'tests', 'gitconfig'), GIT_CONFIG_SYSTEM: '/dev/null' };
+// No background git maintenance in the test repositories, see tests/gitconfig.
+const gitconfig = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
+const env = { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: '/dev/null' };
 const scratch = mkdtempSync(path.join(tmpdir(), 'kanon-trial-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let counter = 0;
@@ -420,6 +422,34 @@ test('wrong trial arguments stop before an old output is removed', () => {
     assert.equal(result.status, 2);
     assert.match(result.stderr, message);
     assert.equal(readFileSync(file('out.json'), 'utf8') + readFileSync(file('out.md'), 'utf8'), 'old\nold\n');
+  }
+});
+
+test('a wrong ordinary argument removes the old outputs with trial arguments as without them', () => {
+  const dir = fresh('stale');
+  mkdirSync(dir);
+  const file = (name) => path.join(dir, name);
+  writeFileSync(file('in.jsonl'), CLEAN.join('\n'));
+  writeFileSync(file('trial.jsonl'), '');
+  const good = ['--framework', 'vue', ...REFS, '--families', FAMILIES, '--base', app.base, '--head', app.head, '--repo', app.dir, '--input', file('in.jsonl'), '--out-json', file('out.json'), '--out-report', file('out.md')];
+  const without = (key) => good.filter((_, i) => good[i] !== key && good[i - 1] !== key);
+  const trial = ['--trial', 'vue-ui', '--trial-references', VUE_REFS, '--trial-input', file('trial.jsonl')];
+  for (const [args, message] of [
+    [without('--base'), /missing --base/],
+    [[...good, '--bogus', 'x'], /bad argument "--bogus"/],
+    [[...without('--families'), '--families', 'nope'], /"nope" is not a vue family/],
+    [[...good, '--references', file('nope')], /nope/],
+  ]) {
+    const results = [[], trial, ['--trial', 'vue-ui', '--trial-references', file('nope'), '--trial-input', file('trial.jsonl')]].map((extra) => {
+      writeFileSync(file('out.json'), 'old\n');
+      writeFileSync(file('out.md'), 'old\n');
+      const { status, stderr } = node('findings.mjs', [...args, ...extra]);
+      return { status, stderr, json: existsSync(file('out.json')), report: existsSync(file('out.md')) };
+    });
+    assert.match(results[0].stderr, message);
+    assert.deepEqual(results[0], { status: 2, stderr: results[0].stderr, json: false, report: false });
+    assert.deepEqual(results[1], results[0]);
+    assert.deepEqual(results[2], results[0]);
   }
 });
 

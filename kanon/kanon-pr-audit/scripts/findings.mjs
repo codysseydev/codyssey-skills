@@ -880,6 +880,8 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
 // ---- CLI -----------------------------------------------------------------------------------
 
 const TRIAL_FLAGS = ['trial', 'trial-references', 'trial-input']; // all three or none
+class TrialArgumentError extends Error {} // stops the script before it removes an old output; any other bad argument stops it after
+const badValue = (key, message) => (TRIAL_FLAGS.includes(key) ? new TrialArgumentError(message) : new Error(message));
 
 function parseArgs(argv) {
   const args = { references: [], notes: [], worktree: false };
@@ -893,11 +895,11 @@ function parseArgs(argv) {
       continue;
     }
     if (!argv[i]?.startsWith('--') || !flags.has(key) || argv[i + 1] === undefined) {
-      throw new Error(`bad argument ${JSON.stringify(argv[i])}; see the usage at the top of findings.mjs`);
+      throw badValue(key, `bad argument ${JSON.stringify(argv[i])}; see the usage at the top of findings.mjs`);
     }
-    if (argv[i + 1].startsWith('--')) throw new Error(`--${key} has no value (got ${JSON.stringify(argv[i + 1])})`);
+    if (argv[i + 1].startsWith('--')) throw badValue(key, `--${key} has no value (got ${JSON.stringify(argv[i + 1])})`);
     if (key !== 'references' && key !== 'note') {
-      if (seen.has(key)) throw new Error(`--${key} given twice`);
+      if (seen.has(key)) throw badValue(key, `--${key} given twice`);
       seen.add(key);
     }
     if (key === 'references') args.references.push(argv[i + 1]);
@@ -922,7 +924,7 @@ function parseArgs(argv) {
     }
   }
   const lacking = TRIAL_FLAGS.filter((key) => args[key] === undefined);
-  if (lacking.length > 0 && lacking.length < TRIAL_FLAGS.length) throw new Error(`a trial needs --trial, --trial-references and --trial-input together: missing --${lacking.join(' and --')}`);
+  if (lacking.length > 0 && lacking.length < TRIAL_FLAGS.length) throw new TrialArgumentError(`a trial needs --trial, --trial-references and --trial-input together: missing --${lacking.join(' and --')}`);
   if (lacking.length === 0) args.trialList = [...new Set(args.trial.split(',').map((s) => s.trim()))];
   return args;
 }
@@ -946,15 +948,23 @@ export function readTrialFolder(dir) {
   }));
 }
 
-// What the three trial arguments name: the candidate rules and the text of the trial auditors' answers, or an error.
+// What the three trial arguments name: the candidate rules and the text of the trial auditors' answers.
 function trialArguments(args) {
+  const active = parseRules(args.references); // a folder that cannot be read is an ordinary error
+  try {
+    return readTrialArguments(args, active);
+  } catch (error) {
+    throw new TrialArgumentError(error.message);
+  }
+}
+
+function readTrialArguments(args, active) {
   const dir = args['trial-references'];
   const have = [...readTrialFolder(dir).keys()];
   for (const family of args.trialList) {
     if (!have.includes(family)) throw new Error(`--trial: ${dir} holds no rules for "${family}" (it holds ${have.join(', ')}): write the folder with trial.mjs`);
   }
   const rules = parseRules([dir]);
-  const active = parseRules(args.references);
   const both = [...rules.keys()].find((id) => active.has(id));
   if (both !== undefined) throw new Error(`--trial-references holds ${both}, which is an active rule in --references: write the folder again with trial.mjs, from the same commit as the skills`);
   try {
@@ -1003,8 +1013,11 @@ function run(argv, options) {
     try {
       trial = trialArguments(parseArgs(argv));
     } catch (error) {
-      console.error(`findings.mjs: ${error.message}; nothing was changed`);
-      return 2;
+      // An ordinary error comes up again below, after the old outputs are gone: a stale report must not pass for a new one.
+      if (error instanceof TrialArgumentError) {
+        console.error(`findings.mjs: ${error.message}; nothing was changed`);
+        return 2;
+      }
     }
   }
   for (const key of outs) {
