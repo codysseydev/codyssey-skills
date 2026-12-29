@@ -3,6 +3,7 @@
 //
 //   node findings.mjs --framework laravel|symfony|php|nextjs|node|vue|nuxt --references <dir> [--references <dir>...]
 //     --families a,b,c|none [--note <text>]... [--kanon-yml <file> [--kanon-yml-from <text>]]
+//     [--trial <family>,<family> --trial-references <dir> --trial-input <auditor.jsonl>]
 //     [--shown-lines <file>] --base <sha> --head <sha> --repo <dir> [--worktree] --input <auditor.jsonl> --out-json <file> --out-report <file>
 //
 // --repo is the repository the findings cite (default: the current directory). Each cited file is read at <head>
@@ -16,6 +17,10 @@
 // --shown-lines is the file shown-lines.mjs wrote: how many added lines no tool ever showed to each auditor. The report
 // lists the numbers. Without it the report says that nobody checked. An audit of one commit (--base equal to --head
 // without --worktree, as the codebase audit runs it) has no added lines and no such section.
+//
+// --trial names the families whose candidate rules trial auditors tried, --trial-references the folder trial.mjs wrote and
+// --trial-input the lines of those auditors. What they report goes to `trial` in the findings file and to a section of its
+// own in the report. The verdict, the severity totals, `findings` and `dropped` are the same as without the three.
 //
 // Plain node, no packages. Exit 0 on success, 1 when the output fails the schema, 2 on bad input.
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -467,12 +472,12 @@ export function readAuditorLines(text, file) {
 // Throws unless each audited family stands in exactly one auditor line; a file without any is fine. An auditor that sends
 // such a line ends here, because the orchestrator wrote one for that family. So does a line that the orchestrator forgot:
 // the answer below it would count as the answer of the auditor above.
-function checkAuditors(auditors, audited, file) {
+function checkAuditors(auditors, audited, file, option) {
   const seen = new Map();
   for (const { families, at } of auditors) {
     for (const family of families) {
       const where = `${file} line ${at}: the auditor line names "${family}"`;
-      if (!audited.includes(family)) throw new Error(`${where}, which is not in --families (${audited.join(', ') || 'none'})`);
+      if (!audited.includes(family)) throw new Error(`${where}, which is not in ${option} (${audited.join(', ') || 'none'})`);
       if (seen.get(family) === at) throw new Error(`${where} twice`);
       if (seen.has(family)) throw new Error(`${where}, and so does line ${seen.get(family)}: a family has one auditor, and only the orchestrator writes these lines`);
       seen.set(family, at);
@@ -482,6 +487,36 @@ function checkAuditors(auditors, audited, file) {
   if (auditors.length > 0 && missing.length > 0) {
     throw new Error(`${file}: no auditor line names ${missing.join(', ')}: write one above the lines of each auditor, also for one that sent nothing. Put it above the answer that is in the file already, not at the end`);
   }
+}
+
+// Reads the auditors' lines in `file` and checks them against `audited`, the families that `option` names. `silent` holds
+// those that nobody answered for. An auditor answers for each of its families, and one that takes several can forget one.
+// Without auditor lines nobody knows who sent a finding, and it counts for its family.
+function readAnswers(file, audited, rules, option) {
+  const { lines, cleanFamilies, auditors } = readAuditorLines(readFileSync(file, 'utf8'), file);
+  checkAuditors(auditors, audited, file, option);
+  if (audited.length === 0 && lines.length > 0) {
+    throw new Error(`${file} has ${lines.length} finding line(s) while ${option} is none: no family was audited`);
+  }
+  for (const family of cleanFamilies) {
+    if (!audited.includes(family)) {
+      throw new Error(`${file} has a clean line for family "${family}", which is not in ${option} (${audited.join(', ') || 'none'}): no such family was audited`);
+    }
+  }
+  const answered = new Set();
+  for (const sent of auditors.length > 0 ? auditors : [{ families: audited, lines, cleanFamilies }]) {
+    const foreign = sent.cleanFamilies.find((family) => !sent.families.includes(family));
+    if (foreign !== undefined) throw new Error(`${file} has a clean line for family "${foreign}" from the auditor of ${sent.families.join(', ')}`);
+    for (const line of sent.lines) {
+      const family = rules.get(line.id)?.family;
+      if (family !== undefined && sent.cleanFamilies.includes(family)) {
+        throw new Error(`${file} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
+      }
+      if (sent.families.includes(family)) answered.add(family);
+    }
+    for (const family of sent.cleanFamilies) answered.add(family);
+  }
+  return { lines, auditors, silent: audited.filter((family) => !answered.has(family)) };
 }
 
 // Families present in the loaded references.
@@ -562,11 +597,11 @@ function lineProblem(readFileLines, file, line) {
 
 // Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
 // `readFileLines`, when given, is checked last: a finding on a blank line or past the end of its file is dropped.
-export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines, runtimeSource }) {
+export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines, runtimeSource, trialFamilies = null }) {
   const mode = overlay?.mode ?? 'canon-first';
   const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const runtime = overlay?.runtime ?? null;
-  const inScope = new Set([...FRAMEWORK_FAMILIES[framework], ...(runtime === null ? [] : RUNTIMES[runtime].families)]);
+  const inScope = new Set(trialFamilies ?? [...FRAMEWORK_FAMILIES[framework], ...(runtime === null ? [] : RUNTIMES[runtime].families)]);
   const findings = [];
   const dropped = [];
   const seen = new Set();
@@ -580,9 +615,9 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
     }
     const rule = rules.get(line.id);
     if (rule === undefined) {
-      drop('ID is in no reference');
+      drop(trialFamilies === null ? 'ID is in no reference' : 'ID is in no trial rule file');
     } else if (!inScope.has(rule.family)) {
-      drop(`family ${rule.family} is not part of a ${framework} audit`);
+      drop(trialFamilies === null ? `family ${rule.family} is not part of a ${framework} audit` : `family ${rule.family} is not in --trial`);
     } else if (rule.keyword === null) {
       drop(`rule has no MUST, SHOULD or MAY keyword in ${rule.family}`);
     } else if (line.keyword !== undefined && !rule.keywords.includes(line.keyword)) {
@@ -617,6 +652,18 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
   return {
     run: { mode, mode_source: modeSource, framework, ...(runtime === null ? {} : { runtime, runtime_source: runtimeSource ?? modeSource }), families_audited: families, base, head, notes },
     findings,
+    dropped,
+  };
+}
+
+// The `trial` value of a findings file: what the trial auditors reported on candidate rules, checked like any other finding.
+// No finding has a severity, and the kind is "trial", so none can be taken for one that counts.
+export function buildTrial({ framework, rules, families, lines, base, head, readFileLines, silent = [] }) {
+  const { findings, dropped } = buildFindings({ framework, rules, overlay: null, lines, base, head, modeSource: '', readFileLines, trialFamilies: families });
+  return {
+    families,
+    no_answer: silent,
+    findings: findings.map(({ severity, overlay, ...finding }) => ({ ...finding, kind: 'trial' })),
     dropped,
   };
 }
@@ -730,6 +777,22 @@ function silentText(silent) {
   return `, but ${silent.length} ${silent.length === 1 ? 'family' : 'families'} got no answer (${silent.join(', ')}), so this does not cover ${silent.length === 1 ? 'its' : 'their'} rules`;
 }
 
+function trialSection(trial) {
+  const out = ['### Trial of candidate rules (does not count)', ''];
+  out.push('These rules are candidates: nobody has made them active, and this run tries them on real code. Nothing in this section counts in the verdict or the severity totals, and nothing here is a reason to hold back a merge.', '');
+  out.push(`Families on trial: ${trial.families.join(', ')}. ${plural(trial.findings.length, 'trial finding')}.`);
+  if (trial.no_answer.length > 0) out.push(`No answer came for ${trial.no_answer.join(', ')}, so nobody knows what ${trial.no_answer.length === 1 ? 'its' : 'their'} candidate rules would report.`);
+  out.push('');
+  for (const g of groups(trial.findings)) {
+    const f = g[0];
+    const justified = f.justification ? ` Justification: "${proseText(flat(f.justification))}"` : '';
+    out.push(`- ${g.map((one) => locationSpan(one.file, one.line)).join(', ')} - ${f.id} (${f.family}, ${f.keyword}, candidate) - ${proseText(flat(f.why))} Fix: ${proseText(flat(f.fix))}${justified}`);
+  }
+  if (trial.findings.length > 0) out.push('');
+  if (trial.dropped.length > 0) out.push('Dropped from the trial:', '', ...trial.dropped.map((d) => `- ${proseText(d.id)} ${locationSpan(d.file, d.line)} - ${proseText(d.reason)}`), '');
+  return out;
+}
+
 // `shown` holds the families of a --shown-lines file, or null without one; undefined leaves the section out. `silent`
 // holds the audited families that nobody answered for.
 export function renderReport(result, overlay = null, shown = undefined, silent = []) {
@@ -747,7 +810,7 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
   );
   const nothing = run.families_audited.length === 0;
   out.push(`Families audited: ${nothing ? 'none' : run.families_audited.join(', ')}.`);
-  if (nothing) out.push('Nothing was in scope for the Kanon: no audit ran.');
+  if (nothing) out.push(result.trial === undefined ? 'Nothing was in scope for the Kanon: no audit ran.' : 'Nothing was in scope for the active rules of the Kanon: only the trial below ran.');
   else out.push('Severity comes from the keyword of the rule (MUST is high, SHOULD is med, MAY is low, and so is a SHOULD with a justification) and does not rank the effect on users.');
   for (const note of run.notes) out.push(`Note: ${proseText(note)}`);
   out.push('');
@@ -788,6 +851,7 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
     out.push('');
   }
   if (shown !== undefined && !nothing) out.push(...shownLinesSection(run.families_audited, shown));
+  if (result.trial !== undefined) out.push(...trialSection(result.trial));
   const total = real.length;
   const noResult = total === 0 && !nothing && silent.length === run.families_audited.length;
   let verdict;
@@ -805,7 +869,7 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
 
 function parseArgs(argv) {
   const args = { references: [], notes: [], worktree: false };
-  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'repo', 'input', 'out-json', 'out-report', 'families', 'note', 'shown-lines']);
+  const flags = new Set(['framework', 'references', 'kanon-yml', 'kanon-yml-from', 'base', 'head', 'repo', 'input', 'out-json', 'out-report', 'families', 'note', 'shown-lines', 'trial', 'trial-references', 'trial-input']);
   const seen = new Set();
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i]?.replace(/^--/, '');
@@ -843,15 +907,36 @@ function parseArgs(argv) {
       if (!args.familyList.includes(name)) args.familyList.push(name);
     }
   }
+  const trial = ['trial', 'trial-references', 'trial-input'];
+  const lacking = trial.filter((key) => args[key] === undefined);
+  if (lacking.length > 0 && lacking.length < trial.length) throw new Error(`a trial needs --trial, --trial-references and --trial-input together: missing --${lacking.join(' and --')}`);
+  if (lacking.length === 0) args.trialList = [...new Set(args.trial.split(',').map((s) => s.trim()))];
   return args;
 }
 
-// A first, lenient pass over argv: the paths named by --out-json, --out-report, --input, --kanon-yml and --shown-lines.
+// The trial rules: the folder of trial.mjs must hold each family of --trial, and no rule that the references hold as active.
+function trialRules(args, active) {
+  let found;
+  try {
+    found = parseRules([args['trial-references']]);
+  } catch (error) {
+    throw new Error(`cannot read --trial-references ${args['trial-references']}: ${error.message}`);
+  }
+  const have = loadedFamilies(found);
+  for (const family of args.trialList) {
+    if (!have.has(family)) throw new Error(`--trial: ${args['trial-references']} holds no rules for "${family}" (it holds ${[...have].join(', ') || 'none'}): write the folder with trial.mjs`);
+  }
+  const both = [...found.keys()].find((id) => active.has(id));
+  if (both !== undefined) throw new Error(`--trial-references holds ${both}, which is an active rule in --references: write the folder again with trial.mjs, from the same commit as the skills`);
+  return found;
+}
+
+// A first, lenient pass over argv: the paths named by --out-json, --out-report, --input, --kanon-yml, --shown-lines and --trial-input.
 function pathsIn(argv) {
   const paths = {};
   for (const [i, arg] of argv.entries()) {
     const key = arg.replace(/^--/, '');
-    if (arg.startsWith('--') && ['out-json', 'out-report', 'input', 'kanon-yml', 'shown-lines'].includes(key) && typeof argv[i + 1] === 'string' && !argv[i + 1].startsWith('--')) {
+    if (arg.startsWith('--') && ['out-json', 'out-report', 'input', 'kanon-yml', 'shown-lines', 'trial-input'].includes(key) && typeof argv[i + 1] === 'string' && !argv[i + 1].startsWith('--')) {
       paths[key] = path.resolve(argv[i + 1]);
     }
   }
@@ -871,7 +956,7 @@ export function main(argv, options = {}) {
 function run(argv, options) {
   const named = pathsIn(argv);
   const outs = ['out-json', 'out-report'].filter((k) => named[k] !== undefined);
-  const clash = outs.find((k) => ['input', 'kanon-yml', 'shown-lines', ...outs.filter((o) => o !== k)].some((other) => named[other] === named[k]));
+  const clash = outs.find((k) => ['input', 'kanon-yml', 'shown-lines', 'trial-input', ...outs.filter((o) => o !== k)].some((other) => named[other] === named[k]));
   if (clash !== undefined) {
     console.error(`findings.mjs: --${clash} resolves to the same path as another file argument (${named[clash]}); nothing was changed`);
     return 2;
@@ -936,32 +1021,9 @@ function run(argv, options) {
         throw new Error(`--families: "${name}" is a runtime family: it is audited only when .ai/kanon.yml sets its runtime (${overlay?.runtime ?? 'no runtime key was read'})`);
       }
     }
-    const { lines, cleanFamilies, auditors } = readAuditorLines(readFileSync(args.input, 'utf8'), args.input);
-    checkAuditors(auditors, args.familyList, args.input);
-    if (args.familyList.length === 0 && lines.length > 0) {
-      throw new Error(`${args.input} has ${lines.length} finding line(s) while --families is none: no family was audited`);
-    }
-    for (const family of cleanFamilies) {
-      if (!args.familyList.includes(family)) {
-        throw new Error(`${args.input} has a clean line for family "${family}", which is not in --families (${args.familyList.join(', ') || 'none'}): no such family was audited`);
-      }
-    }
-    // An auditor answers for each of its families. One that takes several can forget one, so the report and stderr name a
-    // family without an answer. Without auditor lines nobody knows who sent a finding, and it counts for its family.
-    const answered = new Set();
-    for (const sent of auditors.length > 0 ? auditors : [{ families: args.familyList, lines, cleanFamilies }]) {
-      const foreign = sent.cleanFamilies.find((family) => !sent.families.includes(family));
-      if (foreign !== undefined) throw new Error(`${args.input} has a clean line for family "${foreign}" from the auditor of ${sent.families.join(', ')}`);
-      for (const line of sent.lines) {
-        const family = rules.get(line.id)?.family;
-        if (family !== undefined && sent.cleanFamilies.includes(family)) {
-          throw new Error(`${args.input} has a clean line for family "${family}" and also a finding for ${line.id} (${line.file}:${line.line}) in it: an auditor sends the clean line or findings, never both`);
-        }
-        if (sent.families.includes(family)) answered.add(family);
-      }
-      for (const family of sent.cleanFamilies) answered.add(family);
-    }
-    silent = args.familyList.filter((family) => !answered.has(family));
+    const { lines, auditors, silent: unanswered } = readAnswers(args.input, args.familyList, rules, '--families');
+    // The report and stderr name a family without an answer.
+    silent = unanswered;
     if (silent.length > 0) {
       const [their, auditor] = silent.length === 1 ? ['its', 'auditor'] : ['their', 'auditors'];
       const unknown = `so nobody knows whether ${their} rules are kept.`;
@@ -972,8 +1034,9 @@ function run(argv, options) {
         : `No finding and no clean line came back for ${silent.join(', ')}, ${unknown}`);
     }
     checkRepo({ repo: args.repo, head: args.head, worktree: args.worktree });
+    const readFileLines = makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree });
     result = buildFindings({
-      readFileLines: makeLineReader({ repo: args.repo, head: args.head, worktree: args.worktree }),
+      readFileLines,
       framework: args.framework,
       rules,
       overlay,
@@ -985,6 +1048,11 @@ function run(argv, options) {
       notes,
       runtimeSource,
     });
+    if (args.trialList !== undefined) {
+      const candidates = trialRules(args, rules);
+      const sent = readAnswers(args['trial-input'], args.trialList, candidates, '--trial');
+      result.trial = buildTrial({ framework: args.framework, rules: candidates, families: args.trialList, lines: sent.lines, base: args.base, head: args.head, readFileLines, silent: sent.silent });
+    }
   } catch (error) {
     console.error(`findings.mjs: ${error.message}`);
     return 2;
@@ -1008,6 +1076,7 @@ function run(argv, options) {
     return 2;
   }
   if (silent.length > 0) console.error(`findings.mjs: ${noAnswer}: ask the auditor of each for its lines and run this again; the report says that they got no answer`);
+  if (result.trial?.no_answer.length > 0) console.error(`findings.mjs: no answer for the trial of ${result.trial.no_answer.join(', ')}: ask the trial auditor of each for its lines and run this again`);
   return 0;
 }
 
