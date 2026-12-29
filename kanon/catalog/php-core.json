@@ -1494,7 +1494,8 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction: every later statement in it fails, and a commit stores nothing and reports no error. So code that catches the exception and goes on in the same transaction puts the insert in a savepoint, a mark that a rollback can return to; in Laravel that is a `DB::transaction()` inside the open one, and the exception has to leave its closure. MySQL undoes only the failed statement.",
+          "rule": "Uniqueness **MUST** be guaranteed by a unique index, and the insert **MUST** translate the duplicate-key violation into a domain exception; a lookup first is a convenience only. On PostgreSQL that violation aborts the whole transaction. Code that catches it and goes on inside one runs the insert in a savepoint (a nested transaction) that the exception leaves: `DB::transaction()` in Laravel, or `transactional()` around an insert through the DBAL connection with Doctrine, because a failed `flush()` closes the EntityManager.",
+          "why": "After the violation every later statement of that PostgreSQL transaction fails, and a commit stores nothing and reports no error. A savepoint is a mark that a rollback can return to; caught inside the closure, the exception never triggers that rollback. MySQL undoes only the failed statement after a duplicate key, but a deadlock rolls back the whole transaction there.",
           "detect": {
             "signals": [
               "->unique();",
@@ -1528,7 +1529,8 @@
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
             "PostgreSQL, Transactions (aborted state, ROLLBACK TO) https://www.postgresql.org/docs/current/tutorial-transactions.html",
             "PostgreSQL, COMMIT (in an aborted transaction) https://www.postgresql.org/docs/current/sql-commit.html",
-            "MySQL 8.4, InnoDB Error Handling https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html"
+            "MySQL 8.4, InnoDB Error Handling https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html",
+            "Doctrine ORM, Exception Handling https://www.doctrine-project.org/projects/doctrine-orm/en/current/reference/transactions-and-concurrency.html#exception-handling"
           ],
           "status": "active"
         },

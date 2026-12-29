@@ -220,7 +220,7 @@
             "https://codyssey.dev/code-reviews/ergodnc-laravel-domain-exceptions",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
-            "PostgreSQL, Numeric Types (no unsigned type) https://www.postgresql.org/docs/current/datatype-numeric.html"
+            "PostgreSQL, Numeric Types (the list of types) https://www.postgresql.org/docs/current/datatype-numeric.html"
           ],
           "status": "active"
         },

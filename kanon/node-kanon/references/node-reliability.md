@@ -329,7 +329,7 @@ Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolu
   - Source: Backpressuring in Streams, "Memory Exhaustion" https://nodejs.org/en/learn/modules/backpressuring-in-streams#memory-exhaustion; Node.js stream, the `concurrency` option of "readable.map" https://nodejs.org/api/stream.html#readablemapfn-options
   - From: new
 - `NREL-014` **One bad row does not stop a batch.** The Node form of REL-001 in `php-kanon`: the loop catches the named domain error of a row (TSDESIGN-008) or reads its failed result (TSDESIGN-009), records the row's source reference and goes on with the next row. Any other error ends the run. A re-run repeats the good rows, so NREL-012 applies to each row. **SHOULD**.
-  - On PostgreSQL each row gets its own transaction or savepoint: a failed statement aborts the transaction it runs in, so in one transaction around the whole loop every later row fails too.
+  - On PostgreSQL each row gets its own transaction, or a savepoint when the rows run one after another on one connection: a failed statement aborts the transaction it runs in.
   - Why: one typo in a file of a thousand rows should not throw away the others, and the recorded reference lets someone fix that row and run it again. An error that is not about the row, such as a lost database connection, would fail every row after it.
 
     ```ts

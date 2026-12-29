@@ -114,7 +114,8 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "A new required column without a constant default **SHOULD** land in three steps on a populated table: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required. A required column with a constant default is added in one step: PostgreSQL and MySQL normally do that without rewriting the stored rows.",
+          "rule": "A new required column on a populated table **SHOULD** land in three steps: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required. With a constant default that is right for the existing rows, one step is enough.",
+          "why": "PostgreSQL and MySQL normally add a column with a constant default without rewriting the stored rows. A default that is wrong for them is a backfill that never happened.",
           "detect": {
             "signals": [
               "Schema::table("
