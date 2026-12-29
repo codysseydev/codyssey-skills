@@ -291,7 +291,7 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
           retries: 30
     ```
 
-    `docker compose up --wait` starts it, and the tests read `TEST_DATABASE_URL=mysql://root:root@127.0.0.1:3307`, or `postgres://postgres:postgres@127.0.0.1:5433` with a PostgreSQL driver in place of `mysql2`. The CI job runs the same image tag in a Docker container next to the job (GitHub Actions calls it a service container) and sets the same variable. The shared tests are the ones in NTEST-003, and `testDatabase` is in NTEST-010.
+    `docker compose up --wait` starts it, and the tests read `TEST_DATABASE_URL=mysql://root:root@127.0.0.1:3307`, or `postgres://postgres:postgres@127.0.0.1:5433` for PostgreSQL. The CI job runs the same image tag in a Docker container next to the job (GitHub Actions calls it a service container) and sets the same variable. The shared tests are the ones in NTEST-003, and `testDatabase` is in NTEST-010, for both engines.
 
     ```ts
     // src/modules/orders/persistence/tests/mysql-orders.test.ts
@@ -336,6 +336,42 @@ The test rules of the lower layers apply here and are not repeated: TSTEST-001 t
       });
       beforeAll(async () => {
         pool = createPool({ uri, database: name });
+        await migrate(pool);
+        return () => pool.end();
+      });
+      return () => pool;
+    }
+    ```
+
+    The same file for PostgreSQL, with the `pg` driver:
+
+    ```ts
+    // test/database.ts
+    import { randomUUID } from 'node:crypto';
+    import pg from 'pg';
+    import { beforeAll } from 'vitest';
+    import { migrate } from './migrate.ts';
+
+    /** Call it at the top of a test file. The returned function gives the file's own database. */
+    export function testDatabase(): () => pg.Pool {
+      const uri = process.env.TEST_DATABASE_URL;
+      if (!uri) throw new Error('Set TEST_DATABASE_URL to the test server.');
+      const name = `test_${randomUUID()}`;
+      const ownUri = new URL(uri);
+      ownUri.pathname = name; // `pg` ignores a `database` option next to `connectionString`
+      let pool: pg.Pool;
+
+      beforeAll(async () => {
+        const server = new pg.Client({ connectionString: uri });
+        await server.connect();
+        await server.query(`CREATE DATABASE ${pg.escapeIdentifier(name)}`);
+        return async () => {
+          await server.query(`DROP DATABASE ${pg.escapeIdentifier(name)}`);
+          await server.end();
+        };
+      });
+      beforeAll(async () => {
+        pool = new pg.Pool({ connectionString: ownUri.href });
         await migrate(pool);
         return () => pool.end();
       });
