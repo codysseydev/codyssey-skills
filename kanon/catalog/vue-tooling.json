@@ -456,7 +456,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "The shared TypeScript tooling rules hold in a Vue project.",
-          "rule": "TSTOOL-003, TSTOOL-006, TSTOOL-007, TSTOOL-009 and TSTOOL-011 hold unchanged, each with its own keyword; knip passes because the app lists `typescript` (VTOOL-003). TSTOOL-008 holds, and in a package with `.vue` files `vue-tsc` is the typecheck that covers `scripts/`. TSTOOL-012 is type-aware, so Oxlint checks it in `.ts` files only (VTOOL-008). **SHOULD**.",
+          "rule": "TSTOOL-003, TSTOOL-006, TSTOOL-007, TSTOOL-009 and TSTOOL-011 hold unchanged, each with its own keyword; knip passes when the app lists `typescript` (VTOOL-003) and `knip.json` names the files in `scripts/` under `entry`. TSTOOL-008 holds, and in a package with `.vue` files `vue-tsc` is the typecheck that covers `scripts/`. TSTOOL-012 is type-aware, so Oxlint checks it in `.ts` files only (VTOOL-008). **SHOULD**.",
           "why": "without this list a reader has to guess whether a rule that names `tsc` means something else in a Vue package. For example `scripts/release.ts` is checked by `vue-tsc` like the rest of the app, once `tsconfig.node.json` includes the folder (VTOOL-004).",
           "checks": [
             {

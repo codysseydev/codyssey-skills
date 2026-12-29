@@ -338,7 +338,7 @@ guardRow({
 });
 ```
 
-Misses: a version that was never published, since the row checks only the form. `pmOnFail` in `pnpm-workspace.yaml`, which with `ignore` or `warn` runs whatever version is installed. A second pnpm version, or a use of Corepack, in a CI workflow or a Dockerfile. It also reports any object or array named `packageManager` elsewhere in the file.
+Misses: a version that was never published, since the row checks only the form. A string `packageManager` key nested in another object of the file. `pmOnFail` in `pnpm-workspace.yaml`, which with `ignore` or `warn` runs whatever version is installed. A second pnpm version, or a use of Corepack, in a CI workflow or a Dockerfile. It also reports any object or array named `packageManager` elsewhere in the file.
 
 ## An image has an alt text, and a click handler sits on a button or a link
 
