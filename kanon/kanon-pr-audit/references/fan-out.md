@@ -257,6 +257,8 @@ Each changed file belongs to the nearest folder above it that has a `package.jso
 | holds a TypeScript file | TypeScript only | `core` and the four `ts-*` families |
 | anything else | not audited | nothing |
 
+The table leaves out the database auditor. When the plan starts one (see [Conditional families](#conditional-families)), a file under a migrations folder or a `.sql` file goes to it whatever the kind of its package, also a kind that gets nothing above.
+
 The signs of a Node backend, each named in the header when it decides:
 
 - a `start` or `serve` script (`start:prod` too) that runs Node on something that is not a repo script, an example, a demo or a playground;
