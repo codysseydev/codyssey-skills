@@ -3601,11 +3601,15 @@
       "family": "persistence",
       "keyword": "MUST",
       "paths": [
-        "**/AppServiceProvider.php"
+        "**/AppServiceProvider.php",
+        "**/*ServiceProvider.php"
       ],
       "signals": [
         "Model::shouldBeStrict()",
-        "Model::unguard()"
+        "Model::unguard()",
+        "requireMorphMap(",
+        "morphMap(",
+        "enforceMorphMap("
       ]
     },
     {

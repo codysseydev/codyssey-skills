@@ -76,11 +76,8 @@ Query-shape performance rules
 - Enums **MUST** be backed, case names **MUST** be UPPER_CASE
   (`case ACTIVE = 'active'`), and the class name carries no suffix.
 - A user-facing enum **MUST** provide a `label()` (or equivalent) helper.
-- A stateful field that could grow past two states **MUST** be a status enum, not a
-  boolean flag: `status` (`draft`/`active`/`archived`) with `isActive()`-style
-  helpers per state on the model, never a new `is_active` column.
-- Domain constants **MUST** be referenced through their enum, never string literals
-  scattered through the code.
+- A stateful field that could grow past two states **MUST** be a status enum, not a boolean flag: a column named `status` or the domain's own word for it (PERS-003), with cases such as `draft`/`active`/`archived` and `isActive()`-style helpers per state on the model, never a new `is_active` column.
+- Domain constants **MUST** be referenced through their enum, never string literals scattered through the code. A module that needs a value another module's enum holds **MUST** write its own enum for it, because it may not import the other one (ISO-001); a private constant that holds the string is not enough.
 
 ## Events
 

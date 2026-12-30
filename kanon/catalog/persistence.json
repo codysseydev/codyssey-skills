@@ -63,7 +63,7 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Lifecycle state **MUST** be a `status` string column cast to a backed enum, with an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).",
+          "rule": "Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), with an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).",
           "detect": {
             "signals": [
               "status",
@@ -167,9 +167,10 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every model **MUST** ship a factory: `final class`, typed `definition(): array`, named states via `->state(...)` for every meaningful lifecycle position. Exception: read-model factories may be non-`final` (see `filament.md`).",
+          "rule": "Every model **MUST** ship a factory: `final class`, typed `definition(): array`, named states via `->state(...)` for every meaningful lifecycle position. Two exceptions: read-model factories may be non-`final` (see `filament.md`), and a model that subclasses a package's model only to change its key type or table name needs no factory; tests create its rows through the package's API. A subclass with behavior of its own still needs a factory.",
           "allowed_in": [
-            "read-model factories"
+            "read-model factories",
+            "a model that subclasses a package's model only to change its key type or table name"
           ],
           "detect": {
             "paths": [
@@ -327,15 +328,23 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and register the morph map.",
+          "rule": "The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Each module's service provider **MUST** register the morph map entries of its own models (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.",
           "detect": {
             "paths": [
-              "**/AppServiceProvider.php"
+              "**/AppServiceProvider.php",
+              "**/*ServiceProvider.php"
             ],
             "signals": [
               "Model::shouldBeStrict()",
-              "Model::unguard()"
+              "Model::unguard()",
+              "requireMorphMap(",
+              "morphMap(",
+              "enforceMorphMap("
             ]
+          },
+          "examples": {
+            "bad": "namespace App\\Providers;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\Relation;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class AppServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        Model::shouldBeStrict();\n        Model::unguard();\n        Relation::enforceMorphMap(['invoice' => Invoice::class]);\n    }\n}",
+            "good": "namespace App\\Providers;\n\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\Relation;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class AppServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        Model::shouldBeStrict();\n        Model::unguard();\n        Relation::requireMorphMap();\n    }\n}\n\nnamespace App\\Billing;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Database\\Eloquent\\Relations\\Relation;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class BillingServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        Relation::morphMap(['invoice' => Invoice::class]);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
