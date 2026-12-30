@@ -9,8 +9,7 @@ tasks.
   intentional irreversible note.
 - PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, morph
   types); use plain string identifiers and a morph map.
-- Lifecycle state **MUST** be a `status` string column cast to a backed enum, with
-  an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).
+- Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), with an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).
 - Cross-module references **MUST** be plain id columns with no `->foreign()`; a
   same-module foreign key **MAY** exist. A migration **MUST NOT** touch a table
   owned by another module (see `isolation.md`).
@@ -21,14 +20,13 @@ tasks.
 
 ## Factories
 
-- Every model **MUST** ship a factory: `final class`, typed `definition(): array`,
-  named states via `->state(...)` for every meaningful lifecycle position.
-  Exception: read-model factories may be non-`final` (see `filament.md`).
+- Every model **MUST** ship a factory: `final class`, typed `definition(): array`, named states via `->state(...)` for every meaningful lifecycle position. Two exceptions: read-model factories may be non-`final` (see `filament.md`), and a model that subclasses a package's model only to change its key type or table name needs no factory; tests create its rows through the package's API. A subclass with behavior of its own still needs a factory.
 - Factories use only framework/package traits, like all other classes.
 
 ## Config
 
 - `env()` **MUST** appear only in config files; nowhere else in the codebase.
+  - Duplicate of: `INT-011`
 - Descriptive header comment blocks in config files **MAY** exist (they are not
   what-narration).
 
@@ -41,8 +39,8 @@ tasks.
 - Event auto-discovery and `$listen` arrays **MUST NOT** be used; every listener
   registration is explicit and greppable.
 - Facades and helpers **MAY** be used in providers.
-- The app service provider **MUST** enable strict Eloquent mode and unguard models
-  (`Model::shouldBeStrict()`, `Model::unguard()`), and register the morph map.
+  - Duplicate of: `ORCH-010`
+- The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. A module that has polymorphic models **MUST** register their morph map entries in its own service provider (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
 
 ## Shape
 

@@ -27,10 +27,8 @@ jobs, application services, middleware.
 
 - Condition-plus-action **MUST** live on the model: `$sub->recoverIfPastDue()`, never
   `if ($sub->isPastDue()) { $sub->activate(); }` in a handler.
-- Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null
-  check in the caller. A plain "find by id or 404" **MUST** use Eloquent's
-  `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a
-  missing row. Custom exceptions are for genuine domain errors.
+- Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain "find by id or 404" on the module's own models **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are for genuine domain errors.
+  - Duplicate of: `MD-030`
 - Comparisons **SHOULD** hide behind intention-revealing methods on the owning
   object (`$achievement->isEarnedAtLevel($level)`, `$a->isHigherThan($b)`), not raw
   attribute comparisons in an orchestrator. A primitive validity guard on a single
@@ -53,8 +51,7 @@ jobs, application services, middleware.
   - `app()`, `resolve()`, `collect()`: production classes **MUST NOT** call them.
     `app()` and `resolve()` are the Laravel form of the no-service-location rule in
     `php-core.md`.
-- Regular classes **MUST** use constructor injection; queued jobs **MUST** use method
-  injection on `handle()`.
+- Regular classes **MUST** use constructor injection; queued jobs **MUST** use method injection on `handle()`. A queued listener takes its services in the constructor, and a queued notification takes none there (ORCH-039).
 - Facades and helpers **MAY** be used in: blade views, route files, migrations,
   service providers, factories, and tests. Filament pages and widgets have their own
   sanctioned `App::make(Dispatcher::class)` exception (see `filament.md`).
@@ -94,12 +91,7 @@ jobs, application services, middleware.
 - Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent
   models. A handler with nothing to return **MAY** return `void`. A list of
   same-shaped report rows **MAY** stay a list of arrays.
-- A handler **MUST** receive the acting user, and the id of any other user or
-  subject the use case writes (a guest id, not the guest model), as a parameter on
-  its command or its `handle()` call; it **MUST NOT** read the authenticated user
-  itself. Queued jobs and console commands have no logged-in user. The controller
-  takes the actor from the authenticated principal, never from request input (see
-  `authorization.md`).
+- A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by.
 - A handler **MAY** check, start or end a session through a module-owned session
   contract (for example `assertAvailable()`, `start($accountId)`, `end()`),
   implemented by an adapter that holds the guard and the session. It still **MUST
@@ -111,10 +103,8 @@ jobs, application services, middleware.
   status, never a bare array.
 - Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render
   themselves (see `models-domain.md`).
-- Validation **MUST** live in Form Request classes with array-syntax rules
-  (`['required', 'string']`), never inline `$request->validate([...])` and never
-  string-pipe rules. Every Form Request **MUST** define both `authorize()` and
-  `rules()`.
+  - Duplicate of: `MD-029`
+- Validation of HTTP input **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`. Input that does not come from an HTTP request (console arguments and options, rows read from an imported file) **MUST** be validated with an injected validator factory and array-syntax rules, in the console command class or a small rules class.
 - A command or query object **MUST NOT** carry an Eloquent model; it carries
   ids, scalars and value objects.
 - All pipes of one bus **MUST** be registered in a single `pipeThrough()` call,
@@ -158,10 +148,7 @@ jobs, application services, middleware.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small
   DTO with the values the job needs. Same rule as events (see `models-domain.md`):
   a serialized model goes stale and drags its loaded state into the queue payload.
-- Queued notifications and queued listeners **MUST** follow the queued-job rules: the
-  queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which
-  Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when
-  they reach an external system, and they carry ids instead of models.
+- Queued notifications and queued listeners **MUST** follow these queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models. The method injection of ORCH-009 is not one of them. A queued listener takes its services in the constructor: the worker builds it from the container, and its `handle()` receives only the event. A queued notification **MUST NOT** take services in its constructor, because the notification object itself is serialized into the queue payload.
 - A queued job **MUST** fail at once on a domain failure a retry cannot fix (the
   `FailOnException` job middleware) and let infrastructure errors propagate so
   the queue retries.

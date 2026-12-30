@@ -149,7 +149,11 @@ generated from them and say so on line 1. Do not edit them by hand.
   leaves deprecated entries out of the reference, and the check fails when an ID that
   exists on `origin/main` is gone.
 - `duplicate_of` on an entry names the rule it repeats. The check fails when that ID
-  does not exist.
+  does not exist, or when the rule it names has a `duplicate_of` of its own. The
+  generator writes it into the reference as a "Duplicate of: `<ID>`" sub-bullet under
+  the rule, and `findings.mjs` drops the twin when its target is a finding on the same
+  file and line that is still a finding after project-first handling and has at
+  least the twin's severity.
 - `provenance` on an entry is an array of `{ url, quote, package }` objects: the
   primary-source page, a short exact quote that backs the rule, and the Composer
   package and version floor the rule needs (`php 8.2+` for language claims). It stays
@@ -195,7 +199,8 @@ After you edit a `SKILL.md`, or rename or remove a file one points to, run `node
   on claude.ai Whiteboard artifacts, generated from journey files kept in the product's
   brain vault. Per product it draws every journey; per feature it extends the journey file
   and syncs the feature's two boards before the plan stop. It ships Python scripts
-  (`check`, `plan`, `commit`) and a sample product to copy.
+  (`check`, `plan`, `commit`), a local preview with a text-fit check (`preview.py`), a sync
+  through the claude-artifacts connector (`sync.py`), and a sample product to copy.
 
 - `bootstrap`: creates a product's brain vault and code repository from templates, and with
   `--frontend nextjs` its Next.js frontend repository. Sets up the event model journey folder

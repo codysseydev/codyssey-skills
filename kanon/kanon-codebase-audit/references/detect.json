@@ -2291,7 +2291,8 @@
       "family": "isolation",
       "keyword": "MUST NOT",
       "paths": [
-        "**/Tests/**"
+        "**/Tests/**",
+        "**/*Test.php"
       ]
     },
     {
@@ -2393,7 +2394,12 @@
       "keyword": "MUST",
       "signals": [
         "Model::query()",
-        "DB::"
+        "DB::",
+        "ConnectionInterface",
+        "::where(",
+        "::with(",
+        "::all()",
+        "::first()"
       ]
     },
     {
@@ -2940,11 +2946,7 @@
       "family": "orchestration-di",
       "keyword": "MUST",
       "signals": [
-        "<?php\n\nnamespace Database\\",
-        "<?php\n\nnamespace App\\Http\\",
-        "<?php\n\nnamespace App\\Jobs;",
-        "<?php\n\nnamespace App\\Listeners;",
-        "<?php\n\nnamespace App\\Models;",
+        "<?php\n\nnamespace ",
         "<?php\n\nuse Illuminate\\Support\\Facades\\Route;"
       ]
     },
@@ -3598,11 +3600,14 @@
       "family": "persistence",
       "keyword": "MUST",
       "paths": [
-        "**/AppServiceProvider.php"
+        "**/*ServiceProvider.php"
       ],
       "signals": [
         "Model::shouldBeStrict()",
-        "Model::unguard()"
+        "Model::unguard()",
+        "requireMorphMap(",
+        "morphMap(",
+        "enforceMorphMap("
       ]
     },
     {

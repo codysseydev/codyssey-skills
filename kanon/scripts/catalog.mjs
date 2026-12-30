@@ -224,13 +224,17 @@ function noteLines(entry) {
 }
 
 // The lines of one list item: the rule line (or note), its table and its sub-bullets. `marker` is "-" or "N.".
+// A rule with `duplicate_of` ends its sub-bullets with "Duplicate of: `<ID>`", for every family: findings.mjs reads it
+// there (parseRules), so the line must keep this exact form.
 function itemLines(entry, catalog, marker) {
   const lines = [];
   const id = isRule(entry) ? entry.id : null;
   const text = isRule(entry) ? `\`${entry.id}\` ${entry.title ? `**${entry.title}** ` : ''}${entry.rule}` : entry.note;
   lines.push({ line: `${marker} ${text}`, id });
   const indent = ' '.repeat(marker.length === 1 ? 2 : marker.length + 1);
-  const subs = isRule(entry) ? [...(entry.items ?? []), ...(catalog.render_notes ? noteLines(entry) : [])] : [];
+  const subs = isRule(entry)
+    ? [...(entry.items ?? []), ...(catalog.render_notes ? noteLines(entry) : []), ...(entry.duplicate_of === undefined ? [] : [`Duplicate of: \`${entry.duplicate_of}\``])]
+    : [];
   // A table sits between the rule line and the sub-bullets, blank-line separated, with the list's indent.
   if (isRule(entry) && entry.table?.length > 0) {
     lines.push({ line: '', id });
@@ -586,7 +590,11 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
     catalogs.push({ file, catalog, row });
   }
 
-  // Every duplicate_of names another entry that exists, in any family and with any status.
+  // Every duplicate_of names another entry that exists, in any family and with any status, and that has none of its own.
+  const duplicateOf = new Map();
+  for (const { catalog } of catalogs) {
+    for (const { entry } of eachRule(catalog)) if (entry.duplicate_of !== undefined) duplicateOf.set(entry.id, entry.duplicate_of);
+  }
   for (const { file, catalog } of catalogs) {
     for (const { where, entry } of eachRule(catalog)) {
       const target = entry.duplicate_of;
@@ -594,6 +602,9 @@ export function collectProblems(root, { base, skipReferences = false } = {}) {
       const label = `${file}: ${where} (${entry.id})`;
       if (target === entry.id) problems.push(`${label}: duplicate_of ${target} is the entry's own ID`);
       else if (!seenIds.has(target)) problems.push(`${label}: duplicate_of ${target} is not an ID in the catalog`);
+      else if (duplicateOf.has(target)) {
+        problems.push(`${label}: duplicate_of ${target} names an entry that has its own duplicate_of (${duplicateOf.get(target)}); point at the final target, so no chain or cycle can drop both sides`);
+      }
     }
   }
 

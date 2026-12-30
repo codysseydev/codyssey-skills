@@ -7,7 +7,7 @@ Applies to: owned-resource handlers, capability-gated routes, guards, Form Reque
 ## Authorization comes from the principal
 
 - `AUTH-001` Authorization **MUST** derive from the authenticated principal, never from request input. A handler that trusts a `user_id`, `team_id`, or `role` from the request body is broken.
-- `AUTH-002` Every endpoint touching owned data **MUST** scope its lookup by the actor (IDOR protection: stopping one user from reading another's record by changing an id). "Fetch by id, then check" is not scoping; the gate lives in the lookup itself.
+- `AUTH-002` Every endpoint touching owned data **MUST** scope its lookup by the actor (IDOR protection: stopping one user from reading another's record by changing an id). "Fetch by id, then check" is not scoping; the gate lives in the lookup itself. One exception: an endpoint with no session actor **MAY** look a record up through a link when the server verifies the link's signature, or finds the record by a token from a secure random source. The record's own public id (ULID, UUID) is not such a token, though a signed link may contain it. The link gives access only to what it was issued for, and it stands in for the actor of AUTH-001 and AUTH-003. A link that opens private data **MUST** expire or be revocable; a link that opens none and does one harmless thing, such as unsubscribing from a mailing list, is exempt from that.
 
 ## Ownership gates live in model lookups
 
@@ -20,13 +20,15 @@ Applies to: owned-resource handlers, capability-gated routes, guards, Form Reque
 
 - Authentication is route middleware (`auth:sanctum`, `verified`). Authorization is the domain gate above. A Form Request `authorize()` returning `true` is correct under this split; **do not** move ownership checks into Form Requests.
 - `AUTH-005` Every Form Request still **MUST** define `authorize()` explicitly (even when it returns `true`) alongside `rules()`.
+  - Duplicate of: `ORCH-025`
 
 ## Capabilities and guards
 
 - `AUTH-006` Capability-gated endpoints **MUST** use ability middleware with a typed constant (`'abilities:'.PublishingAbility::NAME`), never a string literal. A Gate ability checked in a Form Request's `authorize()` **MUST** also be named by a typed constant (`$this->user()->can(FrontDeskAbility::CHECK_IN)`), never a string literal.
-- `AUTH-007` Separate application surfaces **MUST** use separate guards; an admin panel authenticates through its own guard plus an access check (`canAccessPanel()`-style), never the customer app's guard or role enums (see `isolation.md`).
+- `AUTH-007` Separate application surfaces **MUST** use separate guards; an admin panel authenticates through its own guard plus an access check (`canAccessPanel()`-style), never the customer app's guard or role enums (see `isolation.md`). An application surface is a panel or a set of routes for a different group of users than the customer app, such as staff. Its own guard (ISO-014) and its own models (ISO-010) are what the rules require of a surface, not what makes it one. An admin screen inside the customer app, behind the same login, is not a surface.
 
 ## What is NOT a violation
 
 - `authorize(): true` on a Form Request (the split above).
 - A query handler for genuinely public, ownerless data.
+- A lookup through a signed or token link that meets the conditions of AUTH-002.

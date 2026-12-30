@@ -67,12 +67,12 @@
           "family": "symfony-isolation",
           "scope": "symfony",
           "keyword": "MUST NOT",
-          "rule": "A module **MUST NOT** import another module's classes (entities, enums, messages, handlers, services or value objects), except a published domain event and an interface the consuming module owns that the providing module implements (SYM-102); `Framework\\` is allowed from every module. A module's tests **MAY** also import another module's `Tests\\*Factory` and the entity type its methods return, so they can seed the rows that module reads (SYM-074, SYM-111); every other cross-module import from tests is banned.",
+          "rule": "A module **MUST NOT** import another module's classes (entities, enums, messages, handlers, services or value objects), except a published domain event and an interface the consuming module owns that the providing module implements (SYM-102); the class that implements the interface **MAY** import the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's entities or enums, also when the interface names them. `Framework\\` is allowed from every module. A module's tests **MAY** also import what that class may import, when a production class of the module implements the interface, and another module's `Tests\\*Factory` and the entity type its methods return, so they can seed the rows that module reads (SYM-074, SYM-111); the limit on entities and enums does not apply to that factory exception. Every other cross-module import from tests is banned.",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
             "a published domain event",
-            "an interface the consuming module owns that the providing module implements",
-            "in a module's tests: another module's Tests\\*Factory and the entity type its methods return"
+            "an interface the consuming module owns that the providing module implements: the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's entities or enums",
+            "in a module's tests: what the implementing class may import, when a production class of the module implements the interface; another module's Tests\\*Factory and the entity type its methods return"
           ],
           "detect": {
             "signals": [
@@ -83,17 +83,17 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed. A second rule per module covers its classes under a Tests namespace: they may also import the classes in cross_module_test_allowed and any class or namespace that matches *\\Tests\\*Factory. That is looser than the Deptrac check (a helper class inside a namespace that ends in Factory passes here; the Deptrac check flags it), so run both tools. Without cross_module_test_allowed the second rule is skipped.",
+              "coverage": "One rule per module, generated from modules.php: must not depend on the other module namespaces; Framework\\ is allowed; published domain event classes and consumer-owned interfaces are allow-listed (with the signature types that are not entities or enums and the declared exceptions; the list holds classes, not importing classes, so it cannot tell the implementing class from another class). A second rule per module covers its classes under a Tests namespace: they may also import the classes in cross_module_test_allowed and any class or namespace that matches *\\Tests\\*Factory. That is looser than the Deptrac check (a helper class inside a namespace that ends in Factory passes here; the Deptrac check flags it), so run both tools. Without cross_module_test_allowed the second rule is skipped.",
               "status": "verified"
             },
             {
               "tool": "Deptrac",
-              "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed. A module's classes under a Tests namespace form their own tests and factories layers: tests may import other modules' Tests\\*Factory classes and the entity classes listed in cross_module_test_allowed; every other cross-module import from tests is flagged, and production classes may not import a factory or an entity listed in cross_module_test_allowed from another module.",
+              "coverage": "One layer per module with no dependency between module layers; Framework\\ allowed from every layer; published domain event classes and consumer-owned interfaces are allow-listed (with the signature types that are not entities or enums and the declared exceptions; the list holds classes, not importing classes, so it cannot tell the implementing class from another class). A module's classes under a Tests namespace form their own tests and factories layers: tests may import other modules' Tests\\*Factory classes and the entity classes listed in cross_module_test_allowed; every other cross-module import from tests is flagged, and production classes may not import a factory or an entity listed in cross_module_test_allowed from another module.",
               "status": "verified"
             }
           ],
           "examples": {
-            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal class Invoice\n{\n    private function __construct(private int $totalInCents) {}\n\n    public static function forOrder(Order $order): self\n    {\n        return new self($order->totalInCents());\n    }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // banned in tests too: another module's handler\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    private PlaceOrderCommandHandler $placeOrder;\n}",
+            "bad": "namespace Billing\\IssueInvoice;\n\nuse Orders\\Order\\Order; // another module's entity\n\nfinal class Invoice\n{\n    private function __construct(private int $totalInCents) {}\n\n    public static function forOrder(Order $order): self\n    {\n        return new self($order->totalInCents());\n    }\n}\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\InvoiceLookup; // allowed: the interface the consuming module owns\nuse Billing\\Invoice\\Invoice; // another module's entity, banned although InvoiceLookup names it\n\nfinal readonly class OrdersInvoiceLookup implements InvoiceLookup\n{\n    public function for(string $invoiceId): Invoice\n    {\n    }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nuse Orders\\PlaceOrder\\PlaceOrderCommandHandler; // banned in tests too: another module's handler\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    private PlaceOrderCommandHandler $placeOrder;\n}",
             "good": "namespace Billing\\IssueInvoice;\n\nuse Orders\\PlaceOrder\\OrderPlaced; // allowed: a published domain event\n\nnamespace Orders\\Integration;\n\nuse Billing\\IssueInvoice\\OrderTotals; // allowed: interface the consuming module owns\n\nfinal readonly class BillingOrderTotals implements OrderTotals\n{\n    public function totalInCentsFor(string $orderId): int { /* ... */ }\n}\n\nnamespace Billing\\IssueInvoice\\Tests;\n\nfinal class IssueInvoiceTest extends \\PHPUnit\\Framework\\TestCase\n{\n    public function testItInvoicesAPaidOrder(): void\n    {\n        // allowed in a test: another module's test factory and the entity type it returns\n        $order = \\Orders\\Order\\Tests\\OrderFactory::new()->paid()->create();\n        self::assertInstanceOf(\\Orders\\Order\\Order::class, $order);\n    }\n}"
           },
           "sources": [
@@ -107,7 +107,7 @@
           "family": "symfony-isolation",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Cross-module collaboration **MUST** go through a contract (interface) defined by the consuming module and implemented by the providing module, or through a published domain event, never through any other import; a module **MUST** own its copy of any value object it needs, and a slice **MUST** live in the module that owns the capability.",
+          "rule": "In production code, cross-module collaboration **MUST** go through a contract (interface) defined by the consuming module and implemented by the providing module (with the types in its signature and the exceptions it declares, SYM-101), or through a published domain event, never through any other import; a module **MUST** own its copy of any value object it needs, except one in the signature of an interface it implements (SYM-101), and a slice **MUST** live in the module that owns the capability.",
           "detect": {
             "signals": [
               "implements",
@@ -123,7 +123,7 @@
           "checks": [
             {
               "tool": "PHPArkitect",
-              "coverage": "Reports a production class of one module that imports a class of another module, except the classes listed as published events or consumer-owned interfaces (the same rule as SYM-101). Does not check that a listed class is a consumer-owned interface or a published event, that a module keeps its own copy of a value object, or that a slice sits in the module that owns the capability.",
+              "coverage": "Reports a production class of one module that imports a class of another module, except the classes listed as published events or consumer-owned interfaces (with their signature types and declared exceptions; the same rule as SYM-101). Does not check that a listed class is a consumer-owned interface or a published event, that a module keeps its own copy of a value object, or that a slice sits in the module that owns the capability.",
               "status": "verified"
             }
           ]

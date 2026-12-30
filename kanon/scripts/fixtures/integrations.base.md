@@ -24,11 +24,7 @@ kind, decoded external payloads, classes that consume config values.
 
 ## Inbound data
 
-- Decoded external payloads (webhooks, queue messages, API responses) **MUST** be
-  turned into a typed DTO once, at the edge, before any other code reads them. See
-  the typed request/response rule in Connectors, the rule that an orchestrator
-  **MAY** parse inbound payloads in `orchestration-di.md`, and the webhook rules in
-  `http-api.md`.
+- Decoded external payloads (webhooks, queue messages, API responses) **MUST** be turned into a typed DTO once, at the edge, before any other code reads them. One exception: an API response read for one value, once, at the edge, needs no DTO when the type of that value is checked (`is_bool()`, for example); the gateway method then returns that value, also under INT-001 and INT-006. A vendor status or code is still translated (INT-002). A cast is not a check: `(bool) $data['ok']` turns the string "false" into `true`. Webhooks and queue messages always need a DTO. See the typed request/response rule in Connectors, the rule that an orchestrator **MAY** parse inbound payloads in `orchestration-di.md`, and the webhook rules in `http-api.md`.
 
 ## Connectors
 
@@ -66,6 +62,7 @@ kind, decoded external payloads, classes that consume config values.
 
 - Calls to external systems **MUST** run in queued jobs, never synchronously inside
   a request-cycle handler (see `orchestration-di.md`).
+  - Duplicate of: `ORCH-029`
 - Outbound effects triggered by domain changes **MUST** hang off domain events via
   listeners, so the integration can be replayed, retried, or removed without
   touching domain code.

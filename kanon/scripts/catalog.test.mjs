@@ -745,7 +745,7 @@ test('words and code spans of every converted family match its base fixture (cri
   assert.ok(convertedRows(root).some((row) => row.family === 'orchestration-di'));
   assert.deepEqual(baseFixtureProblems(root, fixtures, repoRoot), []);
   const base = readFileSync(path.join(fixtures, 'orchestration-di.base.md'), 'utf8');
-  assert.equal(spans(base).length, 93);
+  assert.equal(spans(base).length, 97);
 });
 
 test('a converted family with no base fixture is reported by name', (t) => {
@@ -1149,9 +1149,13 @@ test('duplicate_of naming an ID that is not in the catalog fails and names the f
   writeJson(root, ORCH_JSON, cat);
   const r = run(root, 'check');
   assert.equal(r.status, 1, r.out);
-  assert.equal(r.lines.length, 1, r.out);
-  assert.ok(r.lines[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
-  assert.ok(r.lines[0].includes('ORCH-999'), r.out);
+  // The reference is checked too, and the catalog now holds a duplicate_of that its Duplicate of line lacks: a second line.
+  assert.equal(r.lines.length, 2, r.out);
+  assert.ok(r.lines[1].startsWith(ORCH_REF), r.out);
+  const mine = r.lines.filter((l) => l.startsWith(ORCH_JSON));
+  assert.equal(mine.length, 1, r.out);
+  assert.ok(mine[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
+  assert.ok(mine[0].includes('ORCH-999'), r.out);
 });
 
 test('duplicate_of naming the entry itself fails', (t) => {
@@ -1162,9 +1166,13 @@ test('duplicate_of naming the entry itself fails', (t) => {
   writeJson(root, ORCH_JSON, cat);
   const r = run(root, 'check');
   assert.equal(r.status, 1, r.out);
-  assert.equal(r.lines.length, 1, r.out);
-  assert.ok(r.lines[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
-  assert.ok(r.lines[0].includes('own ID'), r.out);
+  // The reference is checked too, and the catalog now holds a duplicate_of that its Duplicate of line lacks: a second line.
+  assert.equal(r.lines.length, 2, r.out);
+  assert.ok(r.lines[1].startsWith(ORCH_REF), r.out);
+  const mine = r.lines.filter((l) => l.startsWith(ORCH_JSON));
+  assert.equal(mine.length, 1, r.out);
+  assert.ok(mine[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
+  assert.ok(mine[0].includes('own ID'), r.out);
 });
 
 test('duplicate_of naming an entry in another family file passes', (t) => {
@@ -1172,6 +1180,7 @@ test('duplicate_of naming an entry in another family file passes', (t) => {
   const cat = readJson(root, ORCH_JSON);
   find(cat, 'ORCH-005').entry.duplicate_of = 'AUTH-006';
   writeJson(root, ORCH_JSON, cat);
+  run(root, 'generate');
   const r = run(root, 'check');
   assert.equal(r.status, 0, r.out);
 });
@@ -1673,4 +1682,50 @@ test('mysql-kanon and postgresql-kanon carry the same overlap table, and every I
     for (const name of readdirSync(path.join(repoRoot, dir))) if (name.endsWith('.md')) idsIn(read(repoRoot, `${dir}/${name}`)).forEach((id) => known.add(id));
   }
   assert.deepEqual([...named].filter((id) => !known.has(id)), []);
+});
+
+// ---- duplicate_of in the references (#576) ----
+
+test('duplicate_of is written as a Duplicate of sub-bullet under its rule, in a family with and without render_notes and in a view', () => {
+  const orch = readJson(repoRoot, ORCH_JSON);
+  assert.equal(orch.render_notes, undefined);
+  const lines = render(orch).text.split('\n');
+  const at = lines.findIndex((l) => l.startsWith('- `ORCH-006`'));
+  assert.ok(at > 0);
+  const block = [];
+  for (let i = at + 1; i < lines.length && lines[i].startsWith('  '); i += 1) block.push(lines[i]);
+  assert.deepEqual(block.filter((l) => l.includes('Duplicate of')), ['  - Duplicate of: `MD-030`']);
+  assert.equal(lines.filter((l) => l.includes('Duplicate of:')).length, 2, 'ORCH-006 and ORCH-024');
+
+  const noted = readJson(repoRoot, 'kanon/catalog/access-and-security.json');
+  assert.equal(noted.render_notes, true);
+  const { entry } = find(noted, 'ACCESS-001');
+  entry.duplicate_of = 'ACCESS-002';
+  const text = render(noted).text.split('\n');
+  const rule = text.findIndex((l) => l.startsWith('- `ACCESS-001`'));
+  const sub = text.slice(rule + 1, text.findIndex((l, i) => i > rule && l.startsWith('- ')));
+  assert.ok(sub.includes('  - Duplicate of: `ACCESS-002`'), sub.join('\n'));
+  assert.ok(sub.some((l) => l.startsWith('  - Condition: ') || l.startsWith('  - Why: ') || l.startsWith('  - Source: ') || l.startsWith('  - Check: ')), 'the notes stay');
+
+  const agnostic = readJson(repoRoot, 'kanon/catalog/php-core.json');
+  const viewed = agnostic.sections.flatMap((s) => s.entries).find((e) => e.id !== undefined && e.status === 'active' && e.scope === 'language-agnostic');
+  assert.ok(viewed, 'php-core holds an entry of the language-agnostic view');
+  viewed.duplicate_of = 'PHP-001';
+  const row = readJson(repoRoot, 'kanon/catalog/families.json').find((r) => r.view === 'language-agnostic');
+  const view = renderView(row, [{ catalog: agnostic }]).text.split('\n');
+  const own = view.findIndex((l) => l.startsWith(`- \`${viewed.id}\``));
+  assert.ok(own >= 0);
+  assert.equal(view[view.findIndex((l, i) => i > own && /^\s+- Duplicate of: /.test(l))], '  - Duplicate of: `PHP-001`');
+});
+
+test('check rejects a duplicate_of whose target has a duplicate_of of its own, a chain or a cycle', (t) => {
+  const root = makeRoot(t);
+  const cat = readJson(root, ORCH_JSON);
+  const { s, e, entry } = find(cat, 'ORCH-005');
+  entry.duplicate_of = 'ORCH-006';
+  writeJson(root, ORCH_JSON, cat);
+  run(root, 'generate');
+  const r = run(root, 'check');
+  assert.equal(r.status, 1, r.out);
+  assert.ok(r.lines.some((l) => l.startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`) && l.includes('ORCH-006') && l.includes('MD-030')), r.out);
 });

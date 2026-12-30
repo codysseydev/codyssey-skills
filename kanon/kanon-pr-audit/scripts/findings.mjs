@@ -34,6 +34,8 @@ export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.
 
 const BOLD_KEYWORDS = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/g;
 const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
+// The sub-bullet catalog.mjs writes under a rule that has `duplicate_of`: this rule repeats the one it names.
+const DUPLICATE_LINE = /^\s+- Duplicate of: `([A-Z]+-[0-9]{3})`\r?$/;
 
 // 'core' is the language-agnostic layer (kanon/core-kanon/references/core.md): the active catalog entries of scope
 // language-agnostic, rendered as a view by kanon/scripts/catalog.mjs. Every framework requires it.
@@ -245,7 +247,10 @@ export function validateFindingsFile(file, schemaPath = SCHEMA_PATH) {
 
 // ---- rules from the generated references --------------------------------------------------
 
-// Returns Map id -> { family, keyword | null, keywords }. Family is the reference file name without .md.
+// Returns Map id -> { family, keyword | null, keywords, duplicate_of? }. Family is the reference file name without .md.
+// `duplicate_of` is the ID of the "Duplicate of: `<ID>`" sub-bullet under the rule line: a twin of that rule. A sub-bullet
+// belongs to the last rule line read, also one skipped because an earlier file holds its ID, and to no rule after any
+// other line that starts at the margin.
 // `keywords` holds every bold keyword of the rule line in order; `keyword` is the first, or null when there is none.
 // index.md is skipped: it describes a pack, and its example of an entry (`TS-001` in typescript-kanon) is not a rule.
 // The first file that holds an ID wins. `skip` names families whose files are not read, so that a shared rule is not
@@ -256,11 +261,22 @@ export function parseRules(dirs, skip = new Set()) {
     for (const name of readdirSync(dir).filter((n) => n.endsWith('.md') && n !== 'index.md').sort()) {
       const family = name.slice(0, -3);
       if (skip.has(family)) continue;
+      let current = null;
       for (const line of readFileSync(path.join(dir, name), 'utf8').split('\n')) {
         const m = RULE_LINE.exec(line);
-        if (m === null || rules.has(m[1])) continue;
+        if (m === null) {
+          const twin = current === null ? null : DUPLICATE_LINE.exec(line);
+          if (twin !== null) current.duplicate_of = twin[1];
+          else if (/^\S/.test(line)) current = null;
+          continue;
+        }
+        if (rules.has(m[1])) {
+          current = null;
+          continue;
+        }
         const keywords = [...line.matchAll(BOLD_KEYWORDS)].map((k) => k[1]);
-        rules.set(m[1], { family, keyword: keywords[0] ?? null, keywords });
+        current = { family, keyword: keywords[0] ?? null, keywords };
+        rules.set(m[1], current);
       }
     }
   }
@@ -686,6 +702,21 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
       findings.push(finding);
     }
   }
+  // A twin goes after all lines are judged, so the input order does not matter. It is dropped only when its target, on the
+  // same file and line, is in `findings`, is still a finding (not a suggestion after project-first) and has at least the
+  // twin's severity. In every other case both stay: a drop must not lower the kind or the severity of the place. The
+  // trial path has no overlay, so its targets are findings, and its kind and severity are rewritten afterwards.
+  // No target has a duplicate_of of its own (catalog.mjs check), so no two entries drop each other. The reason names the
+  // twin, the target and the place, then the twin's `why` on one line: the twin may say more than its target does.
+  const RANK = { low: 0, med: 1, high: 2 };
+  const byPlace = new Map(findings.map((f) => [`${f.id}\u0000${f.file}\u0000${f.line}`, f]));
+  const kept = findings.filter((f) => {
+    const target = rules.get(f.id)?.duplicate_of;
+    const found = target === undefined ? undefined : byPlace.get(`${target}\u0000${f.file}\u0000${f.line}`);
+    if (found === undefined || found.kind !== 'finding' || RANK[found.severity] < RANK[f.severity]) return true;
+    dropped.push({ id: f.id, file: f.file, line: f.line, reason: `${f.id} is a duplicate of ${target}, reported at ${f.file}:${f.line}. Twin why: ${flat(f.why)}` });
+    return false;
+  });
   return {
     run: {
       mode,
@@ -698,7 +729,7 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
       head,
       notes,
     },
-    findings,
+    findings: kept,
     dropped,
   };
 }

@@ -6,7 +6,7 @@ Applies to: repositories, Doctrine mapping, queries, migrations, ids, `config/pa
 
 - A lookup by id **MUST** go through a repository method that throws a product exception when the row is missing, mapped to 404 with `#[WithHttpStatus(404)]` (`symfony/http-kernel` 6.3+); callers **MUST NOT** `find()` (`doctrine/orm`) and null-check the result.
 - A module **MUST NOT** add columns to another module's tables; it **MUST** create its own table keyed by the other module's id.
-- Cross-module data access that is not materialized under SYM-104 **MUST** be read-only, through an injected `Doctrine\DBAL\Connection` (`doctrine/dbal`) inside a repository or read-model query with id-based queries; a module **MUST NOT** insert, update or delete rows in another module's tables.
+- Cross-module data access that is not materialized under SYM-104 **MUST** be read-only, through an injected `Doctrine\DBAL\Connection` (`doctrine/dbal`) inside a repository or read-model query with id-based queries; a module **MUST NOT** insert, update or delete rows in another module's tables. A module's tests **MAY** seed another module's rows through that module's factory (SYM-101).
 - Once a second application exists, each application **MUST** own its read models (entities mapped `#[ORM\Entity(readOnly: true)]` (`doctrine/orm`)), its write models and its enums (PHP 8.1+).
 - Queries **MUST** go through a repository and fetch-join what they iterate; production classes outside repositories and read-model queries **MUST NOT** depend on DBAL `Connection` (`doctrine/dbal`).
 - A query rule used by more than one handler **SHOULD** live in one Specification or one named repository method instead of being repeated.

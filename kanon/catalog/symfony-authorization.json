@@ -15,7 +15,7 @@
           "family": "symfony-authorization",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "A message handler **MUST** receive the acting user as a field of its command and **MUST NOT** read `Security` (`symfony/security-bundle` 6.2+) or `TokenStorageInterface` (`symfony/security-core`); the controller takes the actor from the authenticated principal, never from the request body.",
+          "rule": "A message handler **MUST** receive the acting user as a field of its command and **MUST NOT** read `Security` (`symfony/security-bundle` 6.2+) or `TokenStorageInterface` (`symfony/security-core`); the controller takes the actor from the authenticated principal, never from the request body. A use case reached through a signed or token link (SYM-059) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by.",
           "detect": {
             "signals": [
               "Security",
@@ -74,7 +74,7 @@
           "family": "symfony-authorization",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every endpoint touching owned data **MUST** authorize the actor against the loaded entity with a Voter (`symfony/security-core`), checked in the handler through `AuthorizationCheckerInterface`; the controller **MUST** build the command's actor from the same authenticated token the Voter reads, so the handler runs on the synchronous bus, where the token is still in `TokenStorage`, and a handler **MUST NOT** use `find()` (`doctrine/orm`) plus a hand-written ownership check.",
+          "rule": "Every endpoint touching owned data **MUST** authorize the actor against the loaded entity with a Voter (`symfony/security-core`), checked in the handler through `AuthorizationCheckerInterface`; the controller **MUST** build the command's actor from the same authenticated token the Voter reads, so the handler runs on the synchronous bus, where the token is still in `TokenStorage`, and a handler **MUST NOT** use `find()` (`doctrine/orm`) plus a hand-written ownership check. One exception: an endpoint with no session actor **MAY** look a record up through a link when the server verifies the link's signature, or finds the record by a token from a secure random source. The record's own public id (ULID, UUID) is not such a token, though a signed link may contain it. The link gives access only to what it was issued for, and it stands in for the actor and the Voter check. A link to private data **MUST** expire or be revocable; a harmless link (unsubscribe) needs neither.",
           "applies_to": [
             "endpoints and handlers that touch owned data"
           ],
@@ -258,9 +258,10 @@
           "family": "symfony-authorization",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "State-changing and owned-data routes **MUST** require authentication through `access_control` (`symfony/security-bundle`) or `#[IsGranted('IS_AUTHENTICATED_FULLY')]` (`symfony/security-http` 6.2+); only genuinely public reads **MAY** use `PUBLIC_ACCESS` (`symfony/security-core`).",
+          "rule": "State-changing and owned-data routes **MUST** require authentication through `access_control` (`symfony/security-bundle`) or `#[IsGranted('IS_AUTHENTICATED_FULLY')]` (`symfony/security-http` 6.2+); only genuinely public reads, and endpoints reached through a signed or token link that meets SYM-059, **MAY** use `PUBLIC_ACCESS` (`symfony/security-core`).",
           "allowed_in": [
-            "genuinely public reads (`PUBLIC_ACCESS`)"
+            "genuinely public reads (`PUBLIC_ACCESS`)",
+            "endpoints reached through a signed or token link that meets SYM-059 (`PUBLIC_ACCESS`)"
           ],
           "detect": {
             "paths": [

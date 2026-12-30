@@ -15,15 +15,12 @@ Query-shape performance rules
 - Casts **MUST** be declared via the `casts()` method, never the `$casts` property.
 - Models **MUST NOT** declare `$fillable` or `$guarded`. `Model::unguard()` is called
   globally; input validation lives in Form Requests at the boundary.
-- Strict mode **MUST** be enabled in the app service provider:
-  `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes,
-  and missing-attribute access) plus `Model::unguard()`.
+- Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.
+  - Duplicate of: `PERS-011`
 - Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc
   generic.
-- A model that lives outside `App\Models` **MUST** wire its factory explicitly and the
-  factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be
-  relied on.
+- A model that lives outside `App\Models` and has a factory **MUST** wire it explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
 - Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds
   simple domain methods, finders, invariants, and state transitions; logic spanning
   multiple aggregates **MUST** live in a handler instead.
@@ -52,8 +49,7 @@ Query-shape performance rules
   load (a `withSum()` or `withCount()` alias); expose that value through a named
   model method, so strict mode guards the missing attribute and the call site shows
   the precondition.
-- Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and
-  **MUST** eager-load what they iterate.
+- Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, `Post::first()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::find($id)`, `Post::findOrFail($id)`, `Post::create([...])` or named finder on the model (`Team::findByIdForMemberOrFail($teamId, $userId)`, AUTH-003) is not a violation; a null check after `find()` in the caller is still banned by MD-030. Two exceptions, both through an injected `ConnectionInterface`, because there is no model to start from: the cross-module read of ISO-007, and a read-only query that touches no table, such as `select 1` in a health check. Any other query or statement through that connection is a violation, raw SQL included; a transaction (MD-036) and `raw()` are neither.
 - A query rule used by more than one handler **SHOULD** live in one Specification
   (or named scope) object instead of being repeated.
 - Custom traits **MUST NOT** be created; only framework/package traits are allowed
@@ -77,11 +73,8 @@ Query-shape performance rules
 - Enums **MUST** be backed, case names **MUST** be UPPER_CASE
   (`case ACTIVE = 'active'`), and the class name carries no suffix.
 - A user-facing enum **MUST** provide a `label()` (or equivalent) helper.
-- A stateful field that could grow past two states **MUST** be a status enum, not a
-  boolean flag: `status` (`draft`/`active`/`archived`) with `isActive()`-style
-  helpers per state on the model, never a new `is_active` column.
-- Domain constants **MUST** be referenced through their enum, never string literals
-  scattered through the code.
+- A stateful field that could grow past two states **MUST** be a status enum, not a boolean flag: a column named `status` or the domain's own word for it (PERS-003), with cases such as `draft`/`active`/`archived` and `isActive()`-style helpers per state on the model, never a new `is_active` column.
+- Domain constants **MUST** be referenced through their enum, never string literals scattered through the code. A module that needs a value another module's enum holds **MUST** write its own enum for it, because it may not import the other one (ISO-001); a private constant that holds the string is not enough.
 
 ## Events
 
@@ -103,6 +96,7 @@ Query-shape performance rules
 
 - **MUST** be `final readonly` with constructor property promotion and explicit
   types.
+  - Duplicate of: `ORCH-012`
 - Values with format rules (email, money, date ranges) **SHOULD** be value objects
   validated once in their constructor, not strings re-checked in each method.
 - Invariants across related fields (check-in before check-out) **MUST** be enforced
@@ -126,11 +120,7 @@ Query-shape performance rules
 - Each module **MUST** have a base exception with `render(): JsonResponse`; concrete
   domain exceptions extend it and override the status code. Exceptions render
   themselves; controllers never catch them.
-- A custom not-found exception **MUST NOT** be invented for a plain id lookup; use
-  `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups
-  **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the
-  caller. Custom exceptions are reserved for genuine domain errors needing a
-  specific status or message.
+- A custom not-found exception **MUST NOT** be invented for a plain id lookup on the module's own models; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are reserved for genuine domain errors needing a specific status or message.
 - An outcome the caller handles in the same flow (try the next coupon, show a
   price without discount) **SHOULD** be returned as a Result object: a `final
   readonly` result value object (see DTOs and value objects above). A broken rule

@@ -11,5 +11,5 @@ Applies to: Symfony controllers and their route attributes.
 - `SYM-032` A controller **MUST NOT** call or inject another controller, including through `forward()` (`symfony/framework-bundle`); shared work moves into a handler that both controllers call through a bus.
 - `SYM-033` Each user intent **MUST** have its own route, and an endpoint **MUST NOT** pick its action from the request body.
 - `SYM-034` Every route **MUST** be named `{module}.{resource}.{action}` through `#[Route(name:)]` (`symfony/routing` 5.2+); thin public one-off routes **MAY** use a single-segment name.
-- `SYM-035` Route parameters **MUST** be plain ids resolved inside the handler, and `#[MapEntity]` (`symfony/doctrine-bridge` 6.2+) or an entity-typed controller argument **MUST NOT** be used.
+- `SYM-035` Route parameters **MUST** be plain ids, or the token of a link that meets SYM-059, resolved inside the handler, and `#[MapEntity]` (`symfony/doctrine-bridge` 6.2+) or an entity-typed controller argument **MUST NOT** be used.
 - `SYM-036` Controllers **MUST NOT** call `persist()` (`doctrine/orm`) or `flush()` and **SHOULD NOT** hold business rules; they turn the request into a command, dispatch it, and build the response.
