@@ -15,19 +15,19 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Three exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class; the class that implements a consumer-owned interface **MAY** import the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums, also when the interface names them, and the service provider that binds it **MAY** import the interface; and a module's tests **MAY** import what the first two exceptions allow the class under test, and what the second allows a production class of the module that implements the interface, plus another module's factory and the model type its methods return, to seed the rows their own module reads (ISO-018). The limit on models and enums does not apply to that factory exception.",
+          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Three exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class; the class that implements a consumer-owned interface **MAY** import the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums, also when the interface names them, and the service provider that binds it **MAY** import the interface; and a module's tests **MAY** import a published event class that a listener of the module handles, and what the second exception allows a class of the module that implements the interface, plus another module's factory and the model type its methods return, to seed the rows their own module reads (ISO-018). The limit on models and enums does not apply to that factory exception.",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
             "pure infrastructure in the shared `Shared\\` namespace",
             "a listener and the provider that registers it: another module's published event class",
             "the class that implements a consumer-owned interface: the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums",
             "the service provider that binds a consumer-owned interface: the interface",
-            "in a module's tests: what the class under test may import, what a production class of the module that implements the interface may import, plus another module's factory and the model type its methods return"
+            "in a module's tests: a published event class that a listener of the module handles, what a production class of the module that implements the interface may import, plus another module's factory and the model type its methods return"
           ],
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. The allowed classes (`cross_module_allowed`) are a list of classes that every module layer may import, not a list per importing class: it holds the published events, the consumer-owned interfaces, the signature types that are not models or enums and the declared exceptions, and it cannot tell the implementing class from another class. A model or enum the interface names stays banned because it is not on the list. It cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
+              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. The allowed classes (`cross_module_allowed`) are a list of classes that every module layer may import, not a list per importing class: it holds the published events, the consumer-owned interfaces, the signature types that are not models or enums and the declared exceptions, and it cannot tell the implementing class from another class. A model or enum the interface names stays banned because it is not on the list. The check cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
               "status": "verified"
             }
           ],
@@ -51,7 +51,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never direct imports or new-ing up another module's classes.",
+          "rule": "In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never through an import or a `new` of another module's class that ISO-001 does not allow.",
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",
@@ -109,7 +109,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "There is no shared kernel for domain concepts: a module **MUST** own its own copy of any value object it needs rather than importing another module's. Only a dedicated shared-infrastructure namespace (`Framework\\`, `Shared\\`) holding pure infrastructure **MAY** be used from anywhere.",
+          "rule": "There is no shared kernel for domain concepts: a module **MUST** own its own copy of any value object it needs rather than importing another module's. Only a dedicated shared-infrastructure namespace (`Framework\\`, `Shared\\`) holding pure infrastructure **MAY** be used from anywhere. One exception: a value object in the signature of a consumer-owned interface, in the class that implements it and in the tests ISO-018 allows (ISO-001).",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
             "pure infrastructure in the shared `Shared\\` namespace"
@@ -167,9 +167,9 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A module's tests **MUST NOT** import another module's classes, except what ISO-001 allows the class under test (a published event class) and, when a production class of the module implements a consumer-owned interface, what ISO-001 allows that class: the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums, also when the interface names them. They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads; the limit on models and enums does not apply to that. Every other cross-module import from a module's own tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).",
+          "rule": "A module's tests **MUST NOT** import another module's classes, except a published event class that a listener of the module handles and, when a production class of the module implements a consumer-owned interface, what ISO-001 allows that class: the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums, also when the interface names them. They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads; the limit on models and enums does not apply to that. Every other cross-module import from a module's own tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).",
           "allowed_in": [
-            "what ISO-001 allows the class under test: a published event class",
+            "a published event class that a listener of the module handles",
             "when a production class of the module implements a consumer-owned interface, what ISO-001 allows that class: the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums",
             "another module's factory and the model type its methods return"
           ],
@@ -182,7 +182,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads the imports of a module's test classes: what ISO-001 allows the class under test (a published event class), what ISO-001 allows a production class of the module that implements the interface (the interface, the types in its signature and the exceptions it declares with `@throws`, no models or enums) and another module's factory with the model type its methods return are allowed, every other class of another module is a violation. The compiled Deptrac check of ISO-001 does not make this distinction.",
+              "coverage": "Reads the imports of a module's test classes: a published event class that a listener of the module handles, what ISO-001 allows a production class of the module that implements the interface (the interface, the types in its signature and the exceptions it declares with `@throws`, no models or enums) and another module's factory with the model type its methods return are allowed, every other class of another module is a violation. The compiled Deptrac check of ISO-001 does not make this distinction.",
               "status": "draft"
             }
           ],
@@ -212,7 +212,7 @@
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. It cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
+              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. The check cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
               "status": "verified"
             }
           ],

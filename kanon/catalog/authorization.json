@@ -73,7 +73,7 @@
           ],
           "allowed_in": [
             "query handlers for genuinely public, ownerless data",
-            "an endpoint with no session actor whose lookup goes through a link with a verified signature or a token from a secure random source"
+            "an endpoint with no session actor whose lookup goes through a link with a verified signature or a token from a secure random source; a link that opens private data also expires or is revocable"
           ],
           "detect": {
             "paths": [
