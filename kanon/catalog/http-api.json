@@ -217,7 +217,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads **MAY** live outside it.",
+          "rule": "State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads, and endpoints reached through a signed or token link that meets AUTH-002, **MAY** live outside it.",
           "allowed_in": [
             "genuinely public reads"
           ],

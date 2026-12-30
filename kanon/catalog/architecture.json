@@ -60,7 +60,7 @@
           "family": "architecture",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A module **MUST** be named after the business capability in the domain's own language, not after a technical role.",
+          "rule": "A module **MUST** be named after the business capability in the domain's own language, not after a technical role. One exception: an application surface (a panel or a set of routes for a different group of users than the customer app, such as staff; see AUTH-007) **MAY** be named after itself (`Backoffice`, `Admin`).",
           "detect": {
             "paths": [
               "**/*ServiceProvider.php"

@@ -33,9 +33,7 @@ This file owns what the rules accept and how input reaches the handler.
 
 ## Public vs authenticated
 
-- State-changing routes and owned-data routes **MUST** sit inside an auth middleware
-  group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely
-  public reads **MAY** live outside it.
+- State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads, and endpoints reached through a signed or token link that meets AUTH-002, **MAY** live outside it.
 - Abuse-prone endpoints (login, signup, email resend, password reset) **MUST**
   carry a `throttle:` limiter.
 - Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`)

@@ -17,7 +17,7 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 
 ## Public vs authenticated
 
-- `HTTP-006` State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads **MAY** live outside it.
+- `HTTP-006` State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads, and endpoints reached through a signed or token link that meets AUTH-002, **MAY** live outside it.
 - `HTTP-007` Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** carry a `throttle:` limiter.
 - `HTTP-008` Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`) referencing a typed constant, never a magic string (see `authorization.md`).
 - `HTTP-034` A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.

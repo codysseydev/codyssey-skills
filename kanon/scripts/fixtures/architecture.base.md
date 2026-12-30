@@ -15,8 +15,7 @@ not re-derive those families' per-line findings.
   capability (`App\Subscriptions`, `App\Orders`, `App\Billing`), not into
   framework-type folders (`app/Services`, `app/Repositories`, `app/Actions` as a
   global dumping ground).
-- A module **MUST** be named after the business capability in the domain's own
-  language, not after a technical role.
+- A module **MUST** be named after the business capability in the domain's own language, not after a technical role. One exception: an application surface (a panel or a set of routes for a different group of users than the customer app, such as staff; see AUTH-007) **MAY** be named after itself (`Backoffice`, `Admin`).
 - Read-only contexts (reporting projections, CMS query layers, analytics) **MUST
   NOT** contain write commands or emit domain events. State changes belong to the
   owning context; a reporting context reacts to its events and answers queries.

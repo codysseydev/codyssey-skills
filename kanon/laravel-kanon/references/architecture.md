@@ -9,7 +9,7 @@ Lane boundaries: this family audits the slice as a unit (completeness, co-locati
 ## Modules are bounded contexts
 
 - `ARCH-001` Domain code **MUST** be organized into modules, one namespace per business capability (`App\Subscriptions`, `App\Orders`, `App\Billing`), not into framework-type folders (`app/Services`, `app/Repositories`, `app/Actions` as a global dumping ground).
-- `ARCH-002` A module **MUST** be named after the business capability in the domain's own language, not after a technical role.
+- `ARCH-002` A module **MUST** be named after the business capability in the domain's own language, not after a technical role. One exception: an application surface (a panel or a set of routes for a different group of users than the customer app, such as staff; see AUTH-007) **MAY** be named after itself (`Backoffice`, `Admin`).
 - `ARCH-003` Read-only contexts (reporting projections, CMS query layers, analytics) **MUST NOT** contain write commands or emit domain events. State changes belong to the owning context; a reporting context reacts to its events and answers queries.
 - `ARCH-004` A project **SHOULD** keep a domain glossary (ubiquitous language table) in its docs; a slice that introduces a new context **SHOULD** add its key terms there.
 
