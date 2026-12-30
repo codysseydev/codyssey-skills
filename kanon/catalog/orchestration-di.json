@@ -302,7 +302,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Regular classes **MUST** use constructor injection; queued jobs **MUST** use method injection on `handle()`.",
+          "rule": "Regular classes **MUST** use constructor injection; queued jobs **MUST** use method injection on `handle()`. A queued listener takes its services in the constructor, and a queued notification takes none there (ORCH-039).",
           "detect": {
             "signals": [
               "= app(",
@@ -769,7 +769,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Validation **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`.",
+          "rule": "Validation of HTTP input **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`. Input that does not come from an HTTP request (console arguments and options, rows read from an imported file) **MUST** be validated with an injected validator factory and array-syntax rules, in the command class or a small rules class.",
           "detect": {
             "paths": [
               "**/Requests/**"
@@ -1171,7 +1171,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Queued notifications and queued listeners **MUST** follow the queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models.",
+          "rule": "Queued notifications and queued listeners **MUST** follow these queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models. The method injection of ORCH-009 is not one of them. A queued listener takes its services in the constructor: the worker builds it from the container, and its `handle()` receives only the event. A queued notification **MUST NOT** take services in its constructor, because the notification object itself is serialized into the queue payload.",
           "detect": {
             "signals": [
               "implements ShouldQueue",

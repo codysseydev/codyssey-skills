@@ -50,8 +50,7 @@ jobs, application services, middleware.
   - `app()`, `resolve()`, `collect()`: production classes **MUST NOT** call them.
     `app()` and `resolve()` are the Laravel form of the no-service-location rule in
     `php-core.md`.
-- Regular classes **MUST** use constructor injection; queued jobs **MUST** use method
-  injection on `handle()`.
+- Regular classes **MUST** use constructor injection; queued jobs **MUST** use method injection on `handle()`. A queued listener takes its services in the constructor, and a queued notification takes none there (ORCH-039).
 - Facades and helpers **MAY** be used in: blade views, route files, migrations,
   service providers, factories, and tests. Filament pages and widgets have their own
   sanctioned `App::make(Dispatcher::class)` exception (see `filament.md`).
@@ -108,10 +107,7 @@ jobs, application services, middleware.
   status, never a bare array.
 - Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render
   themselves (see `models-domain.md`).
-- Validation **MUST** live in Form Request classes with array-syntax rules
-  (`['required', 'string']`), never inline `$request->validate([...])` and never
-  string-pipe rules. Every Form Request **MUST** define both `authorize()` and
-  `rules()`.
+- Validation of HTTP input **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`. Input that does not come from an HTTP request (console arguments and options, rows read from an imported file) **MUST** be validated with an injected validator factory and array-syntax rules, in the command class or a small rules class.
 - A command or query object **MUST NOT** carry an Eloquent model; it carries
   ids, scalars and value objects.
 - All pipes of one bus **MUST** be registered in a single `pipeThrough()` call,
@@ -155,10 +151,7 @@ jobs, application services, middleware.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small
   DTO with the values the job needs. Same rule as events (see `models-domain.md`):
   a serialized model goes stale and drags its loaded state into the queue payload.
-- Queued notifications and queued listeners **MUST** follow the queued-job rules: the
-  queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which
-  Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when
-  they reach an external system, and they carry ids instead of models.
+- Queued notifications and queued listeners **MUST** follow these queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models. The method injection of ORCH-009 is not one of them. A queued listener takes its services in the constructor: the worker builds it from the container, and its `handle()` receives only the event. A queued notification **MUST NOT** take services in its constructor, because the notification object itself is serialized into the queue payload.
 - A queued job **MUST** fail at once on a domain failure a retry cannot fix (the
   `FailOnException` job middleware) and let infrastructure errors propagate so
   the queue retries.

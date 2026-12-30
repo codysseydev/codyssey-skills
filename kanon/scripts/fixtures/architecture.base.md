@@ -34,6 +34,7 @@ not re-derive those families' per-line findings.
     tests, the command's entry in the module's `Bus::map([...])` (ARCH-009), and a
     past-tense domain event when state changes. It has no controller, request,
     resource or named route; that they are missing is not a violation.
+  - Batch command (a console command that dispatches another slice's command once per row, ARCH-017): the console command and its tests. It needs no command or handler of its own; that they are missing is not a violation.
   - Read slice: `{Action}Query` (when parameterized), `{Action}QueryHandler`,
     `{Action}Controller`, `{Action}Resource`, a named route, tests. A fixed-criteria
     listing **MAY** omit the query object.
@@ -48,9 +49,7 @@ not re-derive those families' per-line findings.
   enums, and its exceptions (`Subscription/` holds `Subscription.php`,
   `SubscriptionFactory.php`, `SubscriptionStatus.php`,
   `SubscriptionAlreadyCancelledException.php`).
-- A console command **MUST** live in the slice folder of the capability it triggers
-  and **MUST** be registered by that capability's module, not left in
-  `app/Console/Commands`.
+- A console command **MUST** live in the slice folder of the capability it triggers and **MUST** be registered by that capability's module, not left in `app/Console/Commands`. A batch command that dispatches another slice's command once per row is its own capability: it lives in its own folder, in the module that owns the batch, and that module registers it. A console command that triggers one action once stays in that action's folder.
 - The namespace **MUST** mirror the directory path exactly.
 - Every command/query **MUST** be wired to its handler explicitly (`Bus::map([...])`
   in the module's service provider), never by convention-based discovery.
