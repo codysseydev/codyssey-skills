@@ -71,10 +71,10 @@
       "one_auditor_up_to_files": 5,
       "auditors": [
         ["symfony-isolation", "symfony-di"],
-        ["symfony-http-api", "symfony-authorization"],
+        ["symfony-controllers", "symfony-http-api", "symfony-authorization"],
         ["symfony-persistence", "symfony-performance", "symfony-domain"],
         ["symfony-messenger", "symfony-console", "symfony-integrations"],
-        ["symfony-testing", "symfony-controllers"]
+        ["symfony-testing"]
       ]
     }
   }

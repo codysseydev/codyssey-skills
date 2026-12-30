@@ -69,10 +69,10 @@ The rows say which family a file belongs to. They do not say who reads it: the 1
 | Auditor | Families |
 |---|---|
 | Group 1 | `symfony-isolation`, `symfony-di` |
-| Group 2 | `symfony-http-api`, `symfony-authorization` |
+| Group 2 | `symfony-controllers`, `symfony-http-api`, `symfony-authorization` |
 | Group 3 | `symfony-persistence`, `symfony-performance`, `symfony-domain` |
 | Group 4 | `symfony-messenger`, `symfony-console`, `symfony-integrations` |
-| Group 5 | `symfony-testing`, `symfony-controllers` |
+| Group 5 | `symfony-testing` |
 
 An auditor gets every file of all its families and checks each file against all of them, also against a family that the file was not routed to. It gets no rules of a family that no file was routed to, and that family is not in `--families`: it was not audited. Core, PHP core, Reliability, a runtime family and the database rules keep an auditor each. The groups and the 5 are the `groups` entry of `kanon-codebase-audit/references/family-routes.json`, which the codebase audit reads; a test keeps the two equal.
 
