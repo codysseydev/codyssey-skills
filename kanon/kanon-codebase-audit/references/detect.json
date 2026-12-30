@@ -2945,11 +2945,7 @@
       "family": "orchestration-di",
       "keyword": "MUST",
       "signals": [
-        "<?php\n\nnamespace Database\\",
-        "<?php\n\nnamespace App\\Http\\",
-        "<?php\n\nnamespace App\\Jobs;",
-        "<?php\n\nnamespace App\\Listeners;",
-        "<?php\n\nnamespace App\\Models;",
+        "<?php\n\nnamespace ",
         "<?php\n\nuse Illuminate\\Support\\Facades\\Route;"
       ]
     },

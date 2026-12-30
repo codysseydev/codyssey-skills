@@ -357,14 +357,40 @@ function vendorPattern(vendors) {
   return new RegExp(`(?<![${char}])\\\\${vendor}|\\buse${gap}+(?:(?:function|const)${gap}+)?(?:[${char}]+(?:${gap}+as${gap}+[${char}]+)?${gap}*,${gap}*){0,500}${vendor}`);
 }
 
-// An entry of the routes file is a list of globs, used only when a rule of the family has no detect data, or an object
-// `{ "always": true, "paths": [...], "signals": [...], "vendors": [...] }`, which routes next to the detect data of the
+// An entry of the routes file is a list of globs, used only when a rule of the family has no detect data, or an object.
+// The object `{ "paths": [...], "namespace_not_in": ["App", ...], "requires_package": "vendor/name" }` is such a list with
+// two more conditions, and needs one of them. A `.php` file also goes to the family when the first segment of its
+// `namespace` is not in `namespace_not_in`. With `requires_package` the family is dropped before routing when a
+// composer.json or composer.lock of the repository exists and none of them lists the package (`packageGates`).
+// The object `{ "always": true, "paths": [...], "signals": [...], "vendors": [...] }` routes next to the detect data of the
 // rules: a file goes to the family when a glob matches its path, its text holds a signal or its code names a class or
 // function of a vendor (`vendorPattern`). The three lists are optional, but one must be there.
+const isRouteObject = (entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry) && !('always' in entry) && ('namespace_not_in' in entry || 'requires_package' in entry);
+
+// The entry of a family as { paths, namespace_not_in, requires_package }, or null when it has none or is an always entry.
+function routeEntry(table, family) {
+  const entry = table[family];
+  if (Array.isArray(entry)) return { paths: entry };
+  if (!isRouteObject(entry)) return null;
+  const { paths, namespace_not_in: notIn, requires_package: pkg, ...rest } = entry;
+  const texts = (list) => Array.isArray(list) && list.length > 0 && list.every((item) => typeof item === 'string' && item !== '');
+  if (!texts(paths) || (notIn !== undefined && !(texts(notIn) && notIn.every((name) => /^[A-Za-z_]\w*$/.test(name)))) || (pkg !== undefined && !(typeof pkg === 'string' && /^[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*$/.test(pkg))) || Object.keys(rest).length > 0) {
+    throw new InputError(`the routes file entry of "${family}" must be a list of globs or { "paths": [...], "namespace_not_in": ["<root namespace>", ...], "requires_package": "<vendor/name>" } with one of the last two, or { "always": true, ... }`);
+  }
+  return { paths, namespace_not_in: notIn, requires_package: pkg };
+}
+
+// The first segment of the `namespace` declaration of a PHP file, or null. A declaration is a line that opens with the
+// keyword, after `<?php` or a `declare(...);` on the same line; a block comment is cut out first, so its lines do not count.
+const NAMESPACE_LINE = /^[ \t]*(?:<\?php[ \t]+)?(?:declare[ \t]*\([^)]*\)[ \t]*;[ \t]*)?namespace[ \t]+([A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)(?=[\\;{ \t\r\n]|$)/m;
+export function rootNamespace(text) {
+  return NAMESPACE_LINE.exec(text.replace(/\/\*[\s\S]*?\*\//g, ''))?.[1] ?? null;
+}
+
 function compileAlways(table, families) {
   const always = new Map();
   for (const [family, entry] of Object.entries(table)) {
-    if (!families.has(family) || Array.isArray(entry)) continue;
+    if (!families.has(family) || Array.isArray(entry) || isRouteObject(entry)) continue;
     const { always: flag, paths = [], signals = [], vendors, ...rest } = entry ?? {};
     const texts = (list) => Array.isArray(list) && list.every((item) => typeof item === 'string' && item !== '');
     if (flag !== true || Object.keys(rest).length > 0 || !texts(paths) || !texts(signals) || (vendors !== undefined && !vendorNames(vendors)) || (vendors === undefined && paths.length + signals.length === 0)) {
@@ -375,18 +401,59 @@ function compileAlways(table, families) {
   return always;
 }
 
+// The package names that a composer.json (`require`, `require-dev`) or a composer.lock (`packages`, `packages-dev`) lists, or
+// null when the text is not JSON or has another shape. Composer writes an empty list as [] or null, which count as empty.
+function composerNames(file, text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!isObject(data)) return null;
+  const lock = path.posix.basename(file) === 'composer.lock';
+  const names = new Set();
+  for (const key of lock ? ['packages', 'packages-dev'] : ['require', 'require-dev']) {
+    const section = data[key];
+    if (section === undefined || section === null || (Array.isArray(section) && section.length === 0 && !lock)) continue;
+    if (lock) {
+      if (!Array.isArray(section) || !section.every((item) => isObject(item) && typeof item.name === 'string')) return null;
+      for (const item of section) names.add(item.name);
+    } else {
+      if (!isObject(section)) return null;
+      for (const name of Object.keys(section)) names.add(name);
+    }
+  }
+  return names;
+}
+
+// The families of `families` that have a `requires_package` and whose package no composer.json or composer.lock of the tree
+// lists, as { family, package, checked }. A tree with no such file, or with a file that cannot be read as one, skips nothing.
+function packageGates(repo, all, table, families) {
+  const gated = [...families].map((family) => [family, routeEntry(table, family)?.requires_package]).filter(([, pkg]) => pkg !== undefined);
+  if (gated.length === 0) return [];
+  const files = all.filter((f) => ['composer.json', 'composer.lock'].includes(path.posix.basename(f.path)) && !f.path.split('/').some((segment) => SKIP_SEGMENTS.includes(segment)));
+  if (files.length === 0) return [];
+  const blobs = readBlobs(repo, files);
+  const listed = files.map((f) => composerNames(f.path, blobs.get(f.sha).toString('utf8')));
+  if (listed.some((names) => names === null)) return [];
+  return gated.filter(([, pkg]) => !listed.some((names) => names.has(pkg))).map(([family, pkg]) => ({ family, package: pkg, checked: files.map((f) => f.path) }));
+}
+
 // appFolder is set only on Next.js, where the globs also follow `src/app/` when the app keeps its App Router folder there.
 function compileFallbacks(routes, framework, noDetect, families, appFolder = null) {
   const table = routesTable(routes, framework);
   const fallbacks = new Map();
   for (const family of FRAMEWORK_FAMILIES[framework]) {
-    if (families.has(family) && noDetect.has(family) && Array.isArray(table[family])) {
-      fallbacks.set(family, APP_ROUTER.routeGlobs(table[family], appFolder).map(globToRegExp));
+    const entry = families.has(family) ? routeEntry(table, family) : null;
+    if (entry !== null && noDetect.has(family)) {
+      fallbacks.set(family, { globs: APP_ROUTER.routeGlobs(entry.paths, appFolder).map(globToRegExp), notIn: entry.namespace_not_in ?? null });
     }
   }
   // Runtime families have their own table, `runtime`, keyed by family: they belong to no framework list.
   for (const [family, globs] of Object.entries(routes?.runtime ?? {})) {
-    if (families.has(family) && noDetect.has(family) && Array.isArray(globs)) fallbacks.set(family, globs.map(globToRegExp));
+    if (families.has(family) && noDetect.has(family) && Array.isArray(globs)) fallbacks.set(family, { globs: globs.map(globToRegExp), notIn: null });
   }
   return fallbacks;
 }
@@ -513,8 +580,10 @@ function routeFile(file, text, rules, fallbacks, anchored = false, always = new 
     count += signalCount;
     if (count > 0) hits[rule.id] = count;
   }
-  for (const [family, globs] of fallbacks) {
-    if (globs.some((re) => (anchored ? re.test(file) : matchesGlob(re, file)))) add(family, 'family fallback');
+  let root;
+  const rootOf = () => (root === undefined ? (root = file.endsWith('.php') ? rootNamespace(text) : null) : root);
+  for (const [family, { globs, notIn }] of fallbacks) {
+    if (globs.some((re) => (anchored ? re.test(file) : matchesGlob(re, file))) || (notIn !== null && rootOf() !== null && !notIn.includes(rootOf()))) add(family, 'family fallback');
   }
   for (const [family, { globs, needles, vendor }] of always) {
     if (globs.some((re) => matchesGlob(re, file))) add(family, ALWAYS_PATH);
@@ -615,7 +684,8 @@ export function plan(args) {
     const always = nextjs ? new Map() : compileAlways(routesTable(routes, args.framework), families);
     return { ...compiled, always, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families, appRouter?.folder) };
   };
-  let compiled = nextjs ? null : compile(new Set([...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies, ...databaseFamilies]));
+  const familySet = new Set([...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies, ...databaseFamilies]);
+  let compiled = nextjs ? null : compile(familySet);
   // The key adds the files that a path routes to a family of the engine, wherever they are. A signal in the text of a file
   // that is out of scope adds nothing: every text about SQL would count.
   const databasePaths = [...databaseGlobs, ...(compiled?.rules ?? []).filter((rule) => databaseFamilies.includes(rule.family)).flatMap((rule) => rule.globs)];
@@ -636,6 +706,10 @@ export function plan(args) {
   const blobs = readBlobs(repo, [...candidates, ...(nextjs ? nextjsInputs(all) : [])]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
+  // A family with a `requires_package` that the composer files do not list is dropped, so its signals and fallback stop too.
+  // The composer files are read apart from the candidates: they do not change the scope or the cut.
+  const skippedFamilies = nextjs ? [] : packageGates(repo, all, routesTable(routes, args.framework), familySet);
+  if (skippedFamilies.length > 0) compiled = compile(new Set([...familySet].filter((family) => !skippedFamilies.some((skipped) => skipped.family === family))));
   const { rules, unmatchable, noDetect, dead, fallbacks, always } = compiled;
   // The key adds server and container files to the scope. Such a file is ranked only when a family of the declared
   // runtime routes it: a file no family reads would take a place from a PHP file that one does.
@@ -689,6 +763,7 @@ export function plan(args) {
     ...(nextjs ? { nextjs: { stack: detected.stack, detections: detected.detections, app_router: appRouter } } : {}),
     unmatchable,
     dead_detect: dead,
+    ...(skippedFamilies.length === 0 ? {} : { skipped_families: skippedFamilies }),
     ...(always.size === 0 ? {} : { always_families: [...always.keys()].sort() }),
     fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
     families,
@@ -758,6 +833,11 @@ export function renderCoverage(coverage) {
     out.push('', `Database: ${coverage.database}, from the file given with --kanon-yml. Small tables: ${small}.`);
     if (coverage.database_audited) out.push('', `Files that a path routes to a family of ${coverage.database} (migrations, .sql files, repositories, queries, database settings) are ranked with the rest, also outside the folders that are always in scope. "${ALWAYS_PATH}" next to such a family below means that the file is of one of these kinds.`);
     else out.push('', `No file was routed to a family of ${coverage.database}, so its rules were not audited. Either no hotspot matches them, or the skill of ${coverage.database} is not installed or holds no active rule.`);
+  }
+
+  const skippedFamilies = coverage.skipped_families ?? []; // a coverage.json of an older version has none
+  if (skippedFamilies.length > 0) {
+    out.push('', `Skipped by package: ${skippedFamilies.map(({ family, package: pkg, checked }) => `${family} (${nameSpan(pkg)} is in none of ${checked.map(nameSpan).join(', ')})`).join('; ')}. No file was routed to ${skippedFamilies.length === 1 ? 'it' : 'them'}.`);
   }
 
   if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
