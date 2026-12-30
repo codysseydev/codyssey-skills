@@ -269,6 +269,10 @@ class ServerTest(ProductCase):
         self.assertEqual(seen, [('127.0.0.1', 8765)])
 
     def test_ctrl_c_stops_quietly(self):
+        # A shell starts `cmd &` jobs with SIGINT ignored and exec keeps that, so Python would
+        # never install its KeyboardInterrupt handler in the server. A Python handler is reset to
+        # the default on exec, so install one here.
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
         port, _ = self.start(self.product())
         self.assertEqual(self.get(port, '/')[0], 200)
         self.proc.send_signal(signal.SIGINT)
