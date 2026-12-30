@@ -9,7 +9,7 @@ rule.
 - Authorization **MUST** derive from the authenticated principal, never from request
   input. A handler that trusts a `user_id`, `team_id`, or `role` from the request
   body is broken.
-- Every endpoint touching owned data **MUST** scope its lookup by the actor (IDOR protection: stopping one user from reading another's record by changing an id). "Fetch by id, then check" is not scoping; the gate lives in the lookup itself. One exception: an endpoint with no session actor **MAY** look a record up through a link when the server verifies the link's signature, or finds the record by a token from a secure random source. The record's own public id (ULID, UUID) is not such a token, though a signed link may contain it. The link gives access only to what it was issued for, and it stands in for the actor of AUTH-001 and AUTH-003.
+- Every endpoint touching owned data **MUST** scope its lookup by the actor (IDOR protection: stopping one user from reading another's record by changing an id). "Fetch by id, then check" is not scoping; the gate lives in the lookup itself. One exception: an endpoint with no session actor **MAY** look a record up through a link when the server verifies the link's signature, or finds the record by a token from a secure random source. The record's own public id (ULID, UUID) is not such a token, though a signed link may contain it. The link gives access only to what it was issued for, and it stands in for the actor of AUTH-001 and AUTH-003. A link that opens private data **MUST** expire or be revocable; a link that opens none and does one harmless thing, such as unsubscribing from a mailing list, is exempt from that.
 
 ## Ownership gates live in model lookups
 

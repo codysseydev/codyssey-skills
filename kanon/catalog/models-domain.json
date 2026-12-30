@@ -440,7 +440,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)`, `Post::create([...])` or named finder on the model (`Team::findByIdForMemberOrFail($teamId, $userId)`, AUTH-003) is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.",
+          "rule": "Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, `Post::first()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::find($id)`, `Post::findOrFail($id)`, `Post::create([...])` or named finder on the model (`Team::findByIdForMemberOrFail($teamId, $userId)`, AUTH-003) is not a violation; a null check after `find()` in the caller is still banned by MD-030. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.",
           "applies_to": [
             "production classes"
           ],
@@ -450,7 +450,8 @@
               "DB::",
               "::where(",
               "::with(",
-              "::all()"
+              "::all()",
+              "::first()"
             ]
           },
           "checks": [
@@ -461,13 +462,13 @@
             },
             {
               "tool": "grep",
-              "coverage": "Flags a static call on a model class that builds a query: `::where(`, `::with(` and `::all()`. `::query()`, `::findOrFail(`, `::create(` and named finders on the model are allowed. Static scopes and other builder calls are found by review. A hit is read, because a grep cannot tell a model from another class.",
+              "coverage": "Flags a static call on a model class that builds a query: `::where(`, `::with(`, `::all()` and `::first()`. `::query()`, `::find(`, `::findOrFail(`, `::create(` and named finders on the model are allowed. Static scopes and other builder calls are found by review. A hit is read, because a grep cannot tell a model from another class.",
               "status": "draft"
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class ListUnsentInvoicesQueryHandler\n{\n    public function __invoke(ListUnsentInvoicesQuery $query): array\n    {\n        return Invoice::with('lines')->whereNull('sent_at')->get()->all();\n    }\n}",
-            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
+            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class ListUnsentInvoicesQueryHandler\n{\n    public function __invoke(ListUnsentInvoicesQuery $query): array\n    {\n        return Invoice::with('lines')->whereNull('sent_at')->get()->all();\n    }\n}\n\nfinal readonly class GetOldestInvoiceQueryHandler\n{\n    public function __invoke(GetOldestInvoiceQuery $query): ?Invoice\n    {\n        return Invoice::first();\n    }\n}",
+            "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class GetOldestInvoiceQueryHandler\n{\n    public function __invoke(GetOldestInvoiceQuery $query): ?Invoice\n    {\n        return Invoice::query()->oldest()->first();\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-specification-pattern"

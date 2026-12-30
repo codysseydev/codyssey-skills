@@ -51,7 +51,7 @@ Rules of engagement:
 - Stay in your lane: doctrine violations only. Not correctness bugs, not style
   preferences no rule states. Read only your assigned files; do not hunt for
   violations elsewhere. A source file with no test is in the testing auditor's lane:
-  for such a finding, cite the source file and the first line of its class.
+  for such a finding, cite the source file and the line with the name of its class.
 - A project-level absence is a rule broken by something the project lacks, for
   example a CI step that no workflow and no composer script runs. For an absence
   finding only, read the root composer.json and every file under .github/workflows/
@@ -62,8 +62,8 @@ Rules of engagement:
 - One line per occurrence. An occurrence is the smallest piece of code that breaks the
   rule: a statement, a call or a declaration (a route line, a config key, a column),
   else the closure, method or class, else the file. Its line is the line where that
-  piece starts. For a class or a method that is the line with its `class` or `function`
-  keyword, not an attribute or a comment above it. A chain of calls over several lines
+  piece starts. For a class or a method that is the line with its name (an anonymous
+  class: the line with its `class` keyword), not an attribute or a comment above it. A chain of calls over several lines
   is one statement: cite the line where it starts. For a whole file it is the first line
   that has text. Two calls in one method that each break a rule are two occurrences. For
   example, in a Laravel app a file with three Pest closures is three TEST-001 lines, one
