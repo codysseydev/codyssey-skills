@@ -327,6 +327,100 @@ class LiveReadTest(ProductCase):
         b['versions'].pop(i)
         self.save(folder, st)
 
+    def shifted(self, folder, n):
+        """n published cards recorded 48 lower than generated, as after an earlier journey change. Returns ids and the old content."""
+        st = self.state(folder)
+        pub = self.board(st)['published']
+        ids = [self.pick(folder, k) for k in range(n)]
+        old = {}
+        for i in ids:
+            old[i] = {**pub[i], 'y': pub[i]['y'] + 48}
+            pub[i] = old[i]
+        self.save(folder, st)
+        return ids, old
+
+    def test_changed_card_with_unknown_version_is_not_written_or_recorded_until_read(self):
+        folder = self.synced()
+        (i, j), old = self.shifted(folder, 2)
+        st = self.state(folder)
+        self.board(st)['versions'].pop(i)  # i has no known version, j keeps its own
+        self.save(folder, st)
+        blind_out, blind = self.plan(folder)
+        self.assertEqual([w['doc_id'] for w in self.writes(blind) if w['op'] == 'update'], [j])
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        self.assertEqual(after['published'][i], old[i])
+        self.assertNotIn(i, after['versions'])
+        self.assertEqual(blind['unknown_version'], [i])
+        self.assertIn(i, blind_out)
+        self.assertIn('version is unknown', blind_out)
+        self.assertNotIn('deleted on the board', blind_out)
+        self.assertNotEqual(after['published'][j], old[j])
+        self.assertIn(j, after['versions'])
+        self.assertNotIn(i, after.get('kept', {}))
+        self.read_live(folder, {f'elements/{i}': flat(old[i], 7)})
+        _, plan = self.plan(folder)
+        self.assertEqual(plan['conflicts'], [])
+        self.assertEqual(plan.get('unknown_version', []), [])
+        (w,) = [w for w in self.writes(plan) if w['doc_id'] == i]
+        self.assertEqual((w['op'], w['if_version']), ('update', 7))
+        self.assertEqual(self.sent(w), {'y': plan['elements'][i]['y']})
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        self.assertEqual(after['published'][i], plan['elements'][i])
+        self.assertEqual(after['versions'][i], 8)
+        self.assertNotIn(i, after.get('kept', {}))
+
+    def edit_journey(self, folder, old, new):
+        path = os.path.join(folder, 'j01.py')
+        with open(path, encoding='utf-8') as f:
+            src = f.read()
+        self.assertIn(old, src)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(src.replace(old, new, 1))
+
+    def test_unknown_version_card_changed_again_is_updated_not_conflicted(self):
+        folder = self.synced()
+        v1 = dict(self.board(self.state(folder))['published'])
+        line = "'Then the repair is recorded as booked',"
+        self.edit_journey(folder, line, line + "\n            'And the workshop is told',")
+        _, plan = self.plan(folder)
+        changed = sorted(i for i in v1 if plan['elements'].get(i) not in (None, v1[i]))
+        self.assertGreaterEqual(len(changed), 2, changed)  # the ids stay, the cards change
+        x = changed[0]
+        st = self.state(folder)
+        self.board(st)['versions'].pop(x)
+        self.save(folder, st)
+        _, plan = self.plan(folder)
+        self.assertNotIn(x, [w['doc_id'] for w in self.writes(plan)])
+        self.commit(folder)
+        self.edit_journey(folder, "'And the workshop is told',", "'And the workshop is told',\n            'And a receipt is sent',")
+        after = self.board(self.state(folder))
+        docs = {x: flat(v1[x], 7)}  # the board still holds the first version of x
+        docs.update({i: flat(after['published'][i], after['versions'][i]) for i in changed[1:]})
+        self.read_live(folder, {f'elements/{i}': d for i, d in docs.items()})
+        _, plan = self.plan(folder)
+        self.assertEqual(plan['conflicts'], [])
+        (w,) = [w for w in self.writes(plan) if w['doc_id'] == x]
+        self.assertEqual((w['op'], w['if_version']), ('update', 7))
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        self.assertEqual(after['published'][x], plan['elements'][x])
+        self.assertEqual(after['versions'][x], 8)
+        self.assertNotIn(x, after.get('kept', {}))
+
+    def test_card_deleted_on_the_board_is_left_deleted_and_recorded(self):
+        folder = self.synced()
+        (i,), old = self.shifted(folder, 1)
+        self.read_live(folder, {'board/meta': wrapped('meta', {'title': 't', 'order': self.board(self.state(folder))['order']}, 4)})
+        out, plan = self.plan(folder)
+        self.assertNotIn(i, [w['doc_id'] for w in self.writes(plan)])
+        self.assertIn('1 deleted on the board and left deleted', out)
+        self.commit(folder)
+        self.assertNotEqual(self.board(self.state(folder))['published'][i], old[i])
+        _, plan = self.plan(folder)  # no live read now
+        self.assertNotIn(i, [w['doc_id'] for w in self.writes(plan)])
+
     def test_kept_card_changed_in_the_journey_is_reported_not_written(self):
         folder = self.synced()
         i = self.pick(folder)
