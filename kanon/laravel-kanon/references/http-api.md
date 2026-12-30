@@ -14,12 +14,14 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 - `HTTP-004` Route parameters **MUST** be plain ids, or the token of a link that meets AUTH-002, resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
 - `HTTP-031` Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the controller's typed parameter.
 - `HTTP-005` Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`; route files only apply them by name, they do not define them.
+  - Duplicate of: `ORCH-037`
 
 ## Public vs authenticated
 
 - `HTTP-006` State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads, and endpoints reached through a signed or token link that meets AUTH-002, **MAY** live outside it.
 - `HTTP-007` Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** carry a `throttle:` limiter.
 - `HTTP-008` Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`) referencing a typed constant, never a magic string (see `authorization.md`).
+  - Duplicate of: `AUTH-006`
 - `HTTP-034` A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.
 
 ## Form Request input

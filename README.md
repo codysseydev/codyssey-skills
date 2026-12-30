@@ -149,7 +149,10 @@ generated from them and say so on line 1. Do not edit them by hand.
   leaves deprecated entries out of the reference, and the check fails when an ID that
   exists on `origin/main` is gone.
 - `duplicate_of` on an entry names the rule it repeats. The check fails when that ID
-  does not exist.
+  does not exist, or when the rule it names has a `duplicate_of` of its own. The
+  generator writes it into the reference as a "Duplicate of: `<ID>`" sub-bullet under
+  the rule, and `findings.mjs` drops the twin when its target is a finding on the same
+  file and line.
 - `provenance` on an entry is an array of `{ url, quote, package }` objects: the
   primary-source page, a short exact quote that backs the rule, and the Composer
   package and version floor the rule needs (`php 8.2+` for language claims). It stays

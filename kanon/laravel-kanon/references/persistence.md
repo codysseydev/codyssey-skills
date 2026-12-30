@@ -22,6 +22,7 @@ Applies to: migrations, model factories, config files, service providers, schedu
 ## Config
 
 - `PERS-007` `env()` **MUST** appear only in config files; nowhere else in the codebase.
+  - Duplicate of: `INT-011`
 - `PERS-008` Descriptive header comment blocks in config files **MAY** exist (they are not what-narration).
 
 ## Providers
@@ -29,6 +30,7 @@ Applies to: migrations, model factories, config files, service providers, schedu
 - The module service provider owns all wiring: `Bus::map([...])` for command/query handlers, explicit `Event::listen($event, $listener)` per listener, singleton bindings for connectors/gateways, `Schedule::job(...)`/`Schedule::command(...)` for scheduled tasks.
 - `PERS-009` Event auto-discovery and `$listen` arrays **MUST NOT** be used; every listener registration is explicit and greppable.
 - `PERS-010` Facades and helpers **MAY** be used in providers.
+  - Duplicate of: `ORCH-010`
 - `PERS-011` The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. A module that has polymorphic models **MUST** register their morph map entries in its own service provider (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
 
 ## Shape

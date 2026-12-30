@@ -11,6 +11,7 @@ Lane boundaries: exception types, the not-found carve-out and the lookup-method 
 - `MD-001` Casts **MUST** be declared via the `casts()` method, never the `$casts` property.
 - `MD-002` Models **MUST NOT** declare `$fillable` or `$guarded`. `Model::unguard()` is called globally; input validation lives in Form Requests at the boundary.
 - `MD-003` Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.
+  - Duplicate of: `PERS-011`
 - `MD-004` Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - `MD-005` A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc generic.
 - `MD-039` A model that lives outside `App\Models` and has a factory **MUST** wire it explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
@@ -50,6 +51,7 @@ Lane boundaries: exception types, the not-found carve-out and the lookup-method 
 ## DTOs and value objects
 
 - `MD-024` **MUST** be `final readonly` with constructor property promotion and explicit types.
+  - Duplicate of: `ORCH-012`
 - `MD-025` Values with format rules (email, money, date ranges) **SHOULD** be value objects validated once in their constructor, not strings re-checked in each method.
 - `MD-026` Invariants across related fields (check-in before check-out) **MUST** be enforced in a value object's constructor, not only in Form Request rules. Why: Form Requests never run for imports, jobs or console input. The field rule itself still stays in the Form Request (see `http-api.md`).
 - `MD-035` Money **MUST** be stored and computed as integer minor units, rounded explicitly in PHP before the write; a float **MUST NOT** reach a money column.

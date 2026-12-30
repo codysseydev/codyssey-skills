@@ -32,6 +32,7 @@ rule.
   under this split; **do not** move ownership checks into Form Requests.
 - Every Form Request still **MUST** define `authorize()` explicitly (even when it
   returns `true`) alongside `rules()`.
+  - Duplicate of: `ORCH-025`
 
 ## Capabilities and guards
 

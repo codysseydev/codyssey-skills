@@ -62,7 +62,16 @@ Rules of engagement:
   touch (except: a diff that changes behavior with no test IS in the testing
   auditor's lane even though the missing file is untouched). For such a finding, cite
   the changed source file and its first changed line.
-- One line per occurrence. Do not consolidate repeats; the report does that.
+- One line per occurrence. An occurrence is one place where the rule is broken (a
+  closure, a method or a class), and its line is the line of that place. For example,
+  in a Laravel app a file with three Pest closures is three TEST-001 lines, one at each
+  closure, and no TEST-003 line: a closure has no method name, so TEST-003 leaves it to
+  TEST-001. A class with two `#[Test]` methods that have bad names is two TEST-003
+  lines, one at each method. Do not consolidate repeats; the report does that. A rule
+  broken by something that is missing has one place, the line this list names for it.
+- A rule with a "Duplicate of: `<ID>`" line in your rule file repeats the rule that ID
+  names. Report it like any other rule: that rule may belong to another auditor, and
+  the script removes the double.
 - Respect the reference file's own lane notes ("owned by X, do not re-audit"):
   a rule another family owns is not yours to flag.
 - If your assigned files are clean, return exactly one line,
@@ -81,6 +90,7 @@ An optional block of text placed before the rule file in the auditor's prompt, f
 - Severity, keyword and family come from the reference the ID sits in, never from the auditor: a MUST or MUST NOT rule is high, a SHOULD or SHOULD NOT rule is med (low with a `justification`), a MAY rule is low.
 - The one auditor input that picks among a rule's keywords is the optional `keyword`. The script accepts it only when it is one of the bold keywords of that rule's line, and otherwise drops the line and lists it under Dropped with the reason. Without it the first bold keyword is used.
 - A justification counts only in a code comment at the line or in the PR description, for every framework. The Next.js orchestrator passes the PR description to every auditor when a PR is audited.
-- One record per occurrence keeps per-module counts honest. The markdown report merges repeats of one ID with the same `why`, `fix` and `justification` into one line.
+- One record per place where the rule is broken keeps per-module counts honest, and keeps the counts of two audit runs comparable: a closure is one place, and a file of closures is not. The markdown report merges repeats of one ID with the same `why`, `fix` and `justification` into one line.
+- A rule that has a "Duplicate of: `<ID>`" line in its reference is a twin of the rule that ID names. The auditors report both like any other rule. `findings.mjs` reads the line, and drops the twin only when its target is itself a finding at the same file and line; it lists the twin under Dropped and names the target. A twin reported alone stays a finding.
 - An ID that is in no reference, or in a family outside the framework's set, is dropped and listed in the report under Dropped.
 - A clean auditor sends the one clean line because the subagent hand-back rejects an empty message. The script skips it. A clean line and a finding line for the same family from one auditor, a malformed clean line, or a clean line for a family not in `--families` stops the run (exit 2). When the file does not say which auditor sent which lines, the script takes them all as one auditor's.
