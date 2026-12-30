@@ -16,7 +16,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile } from './audit-prompt.mjs';
-import { changesOf, commitOf, isBinary, markedSince, refuseFilters, textAt } from './changes.mjs';
+import { changesOf, commitOf, isBinary, markedSince, refuseFilters, startOf, textAt } from './changes.mjs';
 import { DATABASES, DATABASE_FRAMEWORKS, loadedFamilies, nameSpan, parseKanonYml, parseRules, proseText } from './findings.mjs';
 
 // ---- routes --------------------------------------------------------------------------------
@@ -71,7 +71,7 @@ export function loadDatabase({ framework, repo, base, kanonYml }) {
 }
 
 // The result for the changed files that were routed; plan.json of a Node run holds it as it is. `isRun` is false when a
-// Node plan has no package to audit, so that there is no report a finding could go to.
+// Node plan has no package for this auditor, so that there is no report a finding could go to.
 export function databaseResult({ engine, smallTables, state, families, references }, files, isRun = true) {
   const outcome = state !== 'ready' ? state : !isRun ? 'no run' : files.length === 0 ? 'no file routed' : 'planned';
   return { engine, small_tables: smallTables, state: outcome, families, files, references: state === 'not installed' ? null : references };
@@ -182,7 +182,7 @@ function parseArgs(argv) {
 const NEVER_AUDITED = /^(?:vendor|\.claude\/worktrees)\/|(?:^|\/)node_modules\//;
 
 // Which files go to the auditor. changes.mjs names the generated files of a PHP change in the report, so no note repeats it.
-async function resultFor({ database, framework, repo, head, change }) {
+async function resultFor({ database, framework, repo, base, head, change }) {
   const { listed, changed, read, readBase, isLink } = change;
   if (framework !== 'node') {
     const files = changed.filter((file) => !NEVER_AUDITED.test(file) && database.reads(file) && markedSince(file, read, readBase) !== 'before').sort();
@@ -191,7 +191,7 @@ async function resultFor({ database, framework, repo, head, change }) {
   // The packages of a Node repository decide which files count. Loaded here, because node-packages.mjs imports this file.
   const { planAudit } = await import('./node-packages.mjs');
   const files = (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file));
-  const plan = planAudit({ files, changed, read, readBase, links: listed.filter(isLink), scope: '', database });
+  const plan = planAudit({ files, changed, read, readBase, listBase: () => treeFiles(repo, startOf(repo, base, head)), links: listed.filter(isLink), scope: '', database });
   return { result: plan.database, noNodeRules: filesWithoutNodeRules(plan) };
 }
 
@@ -231,7 +231,7 @@ async function run(argv) {
   if (database.state === 'ready') {
     if (head === null) refuseFilters(repo);
     const change = changesOf(repo, base, head);
-    const routed = await resultFor({ database, framework, repo, head, change });
+    const routed = await resultFor({ database, framework, repo, base, head, change });
     result = routed.result;
     if (result.state === 'no file routed') notes.push(idleNote(result.families));
     const links = change.listed.filter((file) => change.isLink(file) && database.reads(file)).sort();

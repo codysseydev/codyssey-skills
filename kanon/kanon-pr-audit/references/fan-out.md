@@ -240,7 +240,7 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 
 ## Node
 
-A repo with no root `composer.json` and at least one package that is a Node backend or TypeScript code. `scripts/node-packages.mjs` (SKILL.md step 2) does the scope, the routing and the prompts, so nothing here is matched or copied by hand. This section says what it decides.
+A repo with no root `composer.json` and at least one package that is a Node backend or TypeScript code, or that was one before the change when only the database auditor runs (see below). `scripts/node-packages.mjs` (SKILL.md step 2) does the scope, the routing and the prompts, so nothing here is matched or copied by hand. This section says what it decides.
 
 ### Packages
 
@@ -258,6 +258,8 @@ Each changed file belongs to the nearest folder above it that has a `package.jso
 | anything else | not audited | nothing |
 
 The table leaves out the database auditor. When the plan starts one (see [Conditional families](#conditional-families)), a file under a migrations folder or a `.sql` file goes to it whatever the kind of its package, also a kind that gets nothing above, and also from an output folder (see [Routes](#routes)).
+
+The kinds come from the head, so a change could end the Node run by what it makes of its packages, for example with an `index.html` beside a small backend. For the database auditor alone the script then also reads the packages where the diff starts: when one was a Node backend or TypeScript only, the auditor still runs for the files it gets by the kinds at the head. The other families follow the head.
 
 The signs of a Node backend, each named in the header when it decides:
 

@@ -17,8 +17,9 @@
 //
 // With a `database` key in .ai/kanon.yml at the base (or in the file of --kanon-yml), a Node run also plans the database
 // auditor of database-plan.mjs. It gets a migration or a `.sql` file whatever the kind of its package, also from an output
-// folder, and its other files from the packages that the Node run audits and from outside every package. A Vue or Nuxt run
-// ignores the key.
+// folder, and its other files from the packages that the Node run audits and from outside every package. When the change
+// leaves no Node or TypeScript package, one that was there where the diff starts still counts for this auditor, and the run
+// then has no other. A Vue or Nuxt run ignores the key.
 //
 // Writes <out>/plan.json and one <out>/prompts/<family>.md per family, and prints the packages and the --families and
 // --note arguments for findings.mjs. <out> is a folder outside the repository. The rule files are read from the skill
@@ -30,7 +31,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
-import { changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters } from './changes.mjs';
+import { changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters, startOf } from './changes.mjs';
 import { databaseResult, describe as describeDatabase, filesWithoutNodeRules, idleNote, loadDatabase, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, parseRules, proseText, readTrialFolder } from './findings.mjs';
 
@@ -289,12 +290,8 @@ const UNREAD_WHY = {
 const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other: 'not audited', vue: 'Vue app', nuxt: 'Nuxt app' };
 const OLD_KIND = { vue: 'vue2', nuxt: 'nuxt3' };
 
-// `files` is every file of the tree, `changed` the changed ones, `read(file)` a file's text at the audited head and
-// `readBase(file)` its text where the diff starts, '' when it is not there.
-// `missing` are the skills of NODE_SKILLS that are not installed. Left out of `changed`: `links`, the symbolic links,
-// `submodules`, and `notText`, the names that are not UTF-8. `database` is what loadDatabase returned, null without the key.
-export function planAudit({ files, changed, read, readBase, forced = [], scope, missing = [], links = [], submodules = [], notText = [], framework = 'node', pack = [], trial = [], database = null }) {
-  const fw = framework;
+// The packages of one tree and what each of them is: `files` is every file of it, `read(file)` a file's text there.
+function packagesOf(files, read) {
   const unreadable = [];
   const manifests = new Map();
   for (const file of files) {
@@ -314,8 +311,17 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
     const dir = ownerOf(file, dirs);
     if (dir !== null) owned.get(dir).push(within(dir, file));
   }
-
   const packages = new Map([...manifests].map(([dir, pkg]) => [dir, { dir, ...classify(pkg, owned.get(dir)), src: owned.get(dir).some((f) => f.startsWith('src/')) }]));
+  return { unreadable, manifests, dirs, owned, packages };
+}
+
+// `files` is every file of the tree, `changed` the changed ones, `read(file)` a file's text at the audited head and
+// `readBase(file)` its text where the diff starts, '' when it is not there. `listBase()` gives every file of the tree there.
+// `missing` are the skills of NODE_SKILLS that are not installed. Left out of `changed`: `links`, the symbolic links,
+// `submodules`, and `notText`, the names that are not UTF-8. `database` is what loadDatabase returned, null without the key.
+export function planAudit({ files, changed, read, readBase, listBase = () => [], forced = [], scope, missing = [], links = [], submodules = [], notText = [], framework = 'node', pack = [], trial = [], database = null }) {
+  const fw = framework;
+  const { unreadable, manifests, dirs, owned, packages } = packagesOf(files, read);
   for (const given of forced) {
     const dir = path.posix.normalize(given).replace(/\/$/, '');
     const found = packages.get(dir);
@@ -381,8 +387,11 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const newlyMarked = [];
   const ignoredMarks = [];
   const output = new Map();
-  // The database auditor belongs to the Node run: without a package that this run audits there is no report for it.
-  const hasDatabaseRun = database !== null && missing.length === 0 && [...packages.values()].some(isNodeRun);
+  // The database auditor belongs to the Node run. The change decides what its packages are at the head, so it could end that
+  // run and leave its own migration unread: for this auditor a package of the tree where the diff starts counts too.
+  const hasNodePackage = [...packages.values()].some(isNodeRun);
+  const lostNodePackage = () => database.state === 'ready' && [...packagesOf(listBase(), readBase).packages.values()].some(isNodeRun);
+  const hasDatabaseRun = database !== null && missing.length === 0 && (hasNodePackage || lostNodePackage());
   const databaseFiles = [];
   const databaseReads = (file) => hasDatabaseRun && database.reads(file);
   const markOf = (file) => (globToRegExp(CODE).test(file) ? markedSince(file, read, readBase) : null);
@@ -482,11 +491,12 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const idle = fw === 'node'
     ? (audited.some((p) => p.kind === 'node') ? NODE_FAMILIES.filter((family) => families[family].length === 0) : [])
     : (audited.length > 0 ? pack.filter((f) => f.hasRules && families[f.family].length === 0).map((f) => f.family) : []);
-  if (hasDatabaseRun && databaseFiles.length === 0) idle.push(...database.families);
+  const isDatabaseRun = hasDatabaseRun && (hasNodePackage || databaseFiles.length > 0);
+  if (isDatabaseRun && databaseFiles.length === 0) idle.push(...database.families);
   for (const family of Object.keys(families)) if (families[family].length === 0) delete families[family];
   const isRun = fw === 'node'
     ? Object.keys(families).length > 0
-      || (!['nextjs', 'next-and-nest'].includes(packages.get('.')?.kind) && [...packages.values()].some(isNodeRun))
+      || (!['nextjs', 'next-and-nest'].includes(packages.get('.')?.kind) && hasNodePackage)
     : audited.length > 0;
 
   const list = (items) => (items.length === 0 ? 'none' : items.join(', '));
@@ -555,7 +565,7 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const gap = (note) => (gapOn && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
   // "Not audited: none" next to a list of files that no Vue or Nuxt run reads would say the opposite.
   const named = notes.some((note) => note.startsWith('Not covered: no Vue or Nuxt run reads'));
-  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(named && note === 'Not audited: none')).map(gap).map(proseText), ...(trial.length > 0 ? { trial: trialFiles } : {}), ...(database === null ? {} : { database: databaseResult(database, databaseFiles, hasDatabaseRun) }) };
+  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(named && note === 'Not audited: none')).map(gap).map(proseText), ...(trial.length > 0 ? { trial: trialFiles } : {}), ...(database === null ? {} : { database: databaseResult(database, databaseFiles, isDatabaseRun) }) };
 }
 
 const GAP_NOTE = /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules|File names that are not UTF-8)/;
@@ -728,6 +738,7 @@ function run(argv) {
   const database = fw === 'node' ? loadDatabase({ framework: fw, repo, base, kanonYml: args['kanon-yml'] }) : null;
   const plan = planAudit({
     files: (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file)), changed, read, readBase, forced: args.node,
+    listBase: () => treeFiles(repo, startOf(repo, base, head)),
     links: listed.filter(isLink).sort(), submodules, notText,
     missing,
     framework: fw,

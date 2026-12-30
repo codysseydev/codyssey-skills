@@ -447,6 +447,13 @@ test('--framework node: a .sql file of every package, another routed file only o
   assert.match(prompt, /^No auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH rules on these files, .*: `apps\/api\/a\.sql`, `apps\/web\/b\.sql`, `c\.sql`\.$/m);
 });
 
+test('--framework node: a change that leaves no Node or TypeScript package keeps the auditor, and one without a database file has no run', () => {
+  const base = { 'package.json': '{"name":"api","dependencies":{"express":"5"}}\n', 'src/main.js': 'x\n', ...key('mysql') };
+  const { prompt } = plannedOf(repoWith(base, { 'index.html': 'x\n', 'migrations/1.sql': 'x\n' }), { framework: 'node' });
+  assert.deepEqual([...prompt.matchAll(/^- `([^`]+)`$/gm)].map((m) => m[1]), ['migrations/1.sql']);
+  assert.match(noPrompt(repoWith(base, { 'index.html': 'x\n' }), { framework: 'node' }).stdout, /^Database auditor \(mysql\): none, this plan has no run$/m);
+});
+
 test('every Node.js rule prefix of the overlap table is one whose auditor the plan looks up', () => {
   // A file that no auditor gets comes back under every prefix that the plan knows.
   const [known] = [...filesWithoutNodeRules({ database: { files: ['a.sql'] }, families: {} }).keys()];
