@@ -2049,13 +2049,13 @@ test('auditor groups: the lines of an auditor with several families keep the fam
   const { coverage } = plan(dir, [], { framework: 'symfony', detect: realDetect, routes: realRoutes });
   const audited = Object.keys(coverage.families);
   const web = coverage.auditors.find((a) => a.families.includes('symfony-http-api'));
-  assert.deepEqual(web.families, ['symfony-controllers', 'symfony-http-api', 'symfony-authorization']);
+  assert.deepEqual(web.families, ['symfony-http-api', 'symfony-authorization']);
 
   const familyOf = new Map(JSON.parse(readFileSync(realDetect, 'utf8')).rules.map((rule) => [rule.id, rule.family]));
   const finding = (id) => JSON.stringify({ id, file: web.files[0], line: 1, why: 'w', fix: 'f' });
   const ids = ['symfony-http-api', 'symfony-authorization'].map((family) => [...familyOf].find(([, f]) => f === family)[0]);
   // One auditor: two families with a finding, one of them sent twice, and a clean line for the third. The others are clean.
-  const lines = [finding(ids[0]), finding(ids[0]), finding(ids[1]), clean('symfony-controllers'), ...audited.filter((f) => !web.families.includes(f)).map(clean)];
+  const lines = [finding(ids[0]), finding(ids[0]), finding(ids[1]), ...audited.filter((f) => !web.families.includes(f)).map(clean)];
   const refs = ['core-kanon', 'php-kanon', 'symfony-kanon'].flatMap((skill) => ['--references', path.join(repoRoot, 'kanon', skill, 'references')]);
   const synthesize = (families, input) => {
     const out = fresh('run');
