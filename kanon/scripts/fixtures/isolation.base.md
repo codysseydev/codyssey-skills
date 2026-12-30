@@ -17,7 +17,7 @@ expensive mistakes to unwind later; every MUST here is critical.
   infrastructure **MAY** be used from anywhere.
 - A dispatched event **MUST NOT** be used to obtain a result from another
   module; when a module needs an answer it asks through an interface it defines.
-- A module's tests **MUST NOT** import another module's classes, except what ISO-001 allows the class under test (a published event class, or the consumer-owned interface it implements together with the types in its signature). They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads. Every other cross-module import from tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).
+- A module's tests **MUST NOT** import another module's classes, except what ISO-001 allows the class under test (a published event class, or the consumer-owned interface it implements together with the types in its signature). They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads. Every other cross-module import from a module's own tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).
 
 ## Cross-module data
 

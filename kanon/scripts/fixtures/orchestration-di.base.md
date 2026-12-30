@@ -90,7 +90,7 @@ jobs, application services, middleware.
 - Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent
   models. A handler with nothing to return **MAY** return `void`. A list of
   same-shaped report rows **MAY** stay a list of arrays.
-- A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass and receives the id of the record the link was verified for.
+- A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by.
 - A handler **MAY** check, start or end a session through a module-owned session
   contract (for example `assertAvailable()`, `start($accountId)`, `end()`),
   implemented by an adapter that holds the guard and the session. It still **MUST

@@ -109,7 +109,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Route parameters **MUST** be plain ids resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.",
+          "rule": "Route parameters **MUST** be plain ids, or the token of a link that meets AUTH-002, resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.",
           "why": "implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent",
           "detect": {
             "paths": [

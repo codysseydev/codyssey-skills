@@ -15,7 +15,7 @@
           "family": "symfony-authorization",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "A message handler **MUST** receive the acting user as a field of its command and **MUST NOT** read `Security` (`symfony/security-bundle` 6.2+) or `TokenStorageInterface` (`symfony/security-core`); the controller takes the actor from the authenticated principal, never from the request body. A use case reached through a signed or token link (SYM-059) has no acting user to pass and receives the id of the record the link was verified for.",
+          "rule": "A message handler **MUST** receive the acting user as a field of its command and **MUST NOT** read `Security` (`symfony/security-bundle` 6.2+) or `TokenStorageInterface` (`symfony/security-core`); the controller takes the actor from the authenticated principal, never from the request body. A use case reached through a signed or token link (SYM-059) has no acting user to pass; it receives what the link carries: the record id from a link with a verified signature, or the token the handler finds the record by.",
           "detect": {
             "signals": [
               "Security",

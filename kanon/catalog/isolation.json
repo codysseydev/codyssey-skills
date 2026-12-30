@@ -26,7 +26,7 @@
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. It cannot tell an import a test is allowed (what ISO-001 allows the class under test, or another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
+              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. It cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
               "status": "verified"
             }
           ],
@@ -166,7 +166,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A module's tests **MUST NOT** import another module's classes, except what ISO-001 allows the class under test (a published event class, or the consumer-owned interface it implements together with the types in its signature). They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads. Every other cross-module import from tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).",
+          "rule": "A module's tests **MUST NOT** import another module's classes, except what ISO-001 allows the class under test (a published event class, or the consumer-owned interface it implements together with the types in its signature). They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads. Every other cross-module import from a module's own tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).",
           "allowed_in": [
             "what ISO-001 allows the class under test: a published event class, or the consumer-owned interface it implements and the types in its signature",
             "another module's factory and the model type its methods return"
@@ -210,7 +210,7 @@
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. It cannot tell an import a test is allowed (what ISO-001 allows the class under test, or another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
+              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. It cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
               "status": "verified"
             }
           ],

@@ -61,7 +61,7 @@ Lane boundaries: this family owns the plain-PHP file shape (`strict_types`, `fin
   slice in a module folder in the target shape; code for it **MUST NOT** be
   added to legacy service classes, fat controllers, or a model that already
   carries unrelated responsibilities (no new feature method on the god model).
-- When the project has modules, the module boundary rules **MUST** be enforced by an automated architecture check that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration. Where the tool cannot tell a test's allowed import from a banned one, test files **MAY** be left out of the check, and review covers their imports.
+- When the project has modules, the module boundary rules **MUST** be enforced by an automated architecture check that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration. Where the tool cannot be configured to tell a test's allowed import from a banned one, test files **MAY** be left out of the check, and review covers their imports.
 - In a codebase being migrated, replacing a legacy route or operation with a new
   slice **SHOULD** sit behind a feature flag that defaults to the legacy path,
   with one class (or route entry) that decides old or new, so that rolling back

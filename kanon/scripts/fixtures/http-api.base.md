@@ -22,9 +22,7 @@ This file owns what the rules accept and how input reaches the handler.
 - Every route **MUST** be named, following `{module}.{resource}.{action}`
   (`commerce.orders.create`). Thin public one-off routes **MAY** use a simple
   single-segment name.
-- Route parameters **MUST** be plain ids resolved inside the query/command handler.
-  Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips
-  the ownership gate, and couples routes to Eloquent.
+- Route parameters **MUST** be plain ids, or the token of a link that meets AUTH-002, resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
 - Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`,
   `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the
   controller's typed parameter.

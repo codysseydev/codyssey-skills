@@ -241,7 +241,7 @@
           "family": "symfony-controllers",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Route parameters **MUST** be plain ids resolved inside the handler, and `#[MapEntity]` (`symfony/doctrine-bridge` 6.2+) or an entity-typed controller argument **MUST NOT** be used.",
+          "rule": "Route parameters **MUST** be plain ids, or the token of a link that meets SYM-059, resolved inside the handler, and `#[MapEntity]` (`symfony/doctrine-bridge` 6.2+) or an entity-typed controller argument **MUST NOT** be used.",
           "detect": {
             "signals": [
               "#[MapEntity]",
