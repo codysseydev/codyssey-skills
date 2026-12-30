@@ -731,6 +731,21 @@ test('database: one auditor takes every routed family of the engine, and the oth
   }
 });
 
+test('database: the context speaks of the families that got files only', () => {
+  const using = databaseInstall({
+    rules: { ...DB_RULES, 'mysql-design': [] },
+    edit: (home) => {
+      const file = path.join(home, 'kanon-pr-audit', 'scripts', 'findings.mjs');
+      const source = readFileSync(file, 'utf8');
+      const line = "mysql: { families: ['mysql-migrations'],";
+      assert.ok(source.includes(line));
+      writeFileSync(file, source.replace(line, "mysql: { families: ['mysql-migrations', 'mysql-design'],"));
+    },
+  });
+  const { text } = databaseContext(databasePlan(databaseRepo(), 'database: mysql\n', { using }).out, using);
+  assert.ok(text.includes('Your rule file is the only rule source.') && text.includes('an id that is not in your rule file.'));
+});
+
 test('database: the context text names the engine, the small tables and the packs of the framework, and speaks of no change', () => {
   const dir = databaseRepo();
   const packs = { laravel: 'those marked Laravel or "all PHP" count', symfony: 'those marked Symfony or "all PHP" count', php: 'only those marked "all PHP" count' };

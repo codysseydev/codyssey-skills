@@ -14,7 +14,7 @@ const of = (files, framework = 'node', available = () => true) => proposal({ fra
 const engineOf = (files, framework) => of(files, framework)?.match(/add "database: (\w+)"/)?.[1] ?? null;
 const compose = (image) => ({ 'compose.yaml': `services:\n  db:\n    image: ${image}\n` });
 const pkg = (dependencies, extra = {}) => JSON.stringify({ dependencies, ...extra });
-const HEAD = 'Database not declared in .ai/kanon.yml.';
+const HEAD = 'Database not declared in the .ai/kanon.yml that this audit reads.';
 
 test('database signals: an image names its engine, in every spelling', () => {
   const images = {
@@ -65,6 +65,7 @@ test('database signals: env files and package.json', () => {
   assert.equal(engineOf({ 'package.json': '{}', 'packages/db/package.json': pkg({ mysql2: '^3' }) }), 'mysql');
   assert.equal(of({ 'package.json': pkg({}, { devDependencies: { pg: '^8', mysql2: '^3' } }) }), null);
   assert.equal(engineOf({ 'apps/api/package.json': pkg({ mysql2: '3' }), 'apps/web/package.json': pkg({ next: '16', pg: '8' }) }), 'mysql');
+  for (const frontend of ['next', 'nuxt']) assert.equal(of({ 'package.json': pkg({ [frontend]: '4', pg: '8' }) }), null, frontend);
   for (const text of ['{', 'null', '{"dependencies":null}', '{"dependencies":"pg"}', '{"dependencies":["pg"]}']) assert.equal(of({ 'package.json': text }), null, text);
   assert.equal(of({ '.env.example': 'DB_CONNECTION=sqlite\nDATABASE_URL=sqlite:///%kernel.project_dir%/var/data.db\n' }), null);
   assert.equal(of({ '.env.example': 'DB_CONNECTION=sqlsrv\nDATABASE_URL=sqlsrv://h/db\n' }), null);
@@ -81,7 +82,12 @@ test('database signals: the text of each note', () => {
 test('database signals: MariaDB in each form blocks mysql, and is a second engine next to postgresql', () => {
   const forms = [
     [compose('mariadb'), 'node'],
-    [compose('bitnami/mariadb:11'), 'node'],
+    ...[
+      'bitnami/mariadb:11', 'bitnami/mariadb-galera:11', 'registry.example.com:5000/acme/mariadb-custom', '"${DB_IMAGE:-mariadb:11}"', '${DB_IMAGE:-mariadb}', '${MARIADB_IMAGE}',
+      '${REGISTRY:-docker.io}/mariadb:11', '${REGISTRY}/bitnami/mariadb-galera:${TAG:-11}',
+    ].map((image) => [compose(image), 'node']),
+    ...['${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/mariadb:11', '$PREFIX/bitnami/mariadb-galera:11'].map((image) => [{ '.gitlab-ci.yml': `test:\n  services:\n    - ${image}\n` }, 'php']),
+    [{ 'packages/db/package.json': pkg({ mariadb: '^3' }) }, 'node'],
     [{ '.env.example': 'DB_CONNECTION=mariadb\n' }, 'laravel'],
     [{ '.env.example': 'DATABASE_URL=mariadb://u@h/db\n' }, 'php'],
     [{ '.env': 'DATABASE_URL="mysql://u@h/db?serverVersion=10.11.2-MariaDB&charset=utf8mb4"\n' }, 'symfony'],
@@ -97,6 +103,9 @@ test('database signals: MariaDB in each form blocks mysql, and is a second engin
     }
     assert.match(of({ ...files, 'package.json': pkg({ pg: '8' }) }, framework), /more than one engine \(.*postgresql: `package\.json`; mariadb: /, name);
   }
+  for (const image of ['mysql:8 # mariadb', '${REGISTRY:-docker.io}/mysql:8', '${DB_IMAGE:-docker.io/mysql}']) assert.equal(engineOf(compose(image)), 'mysql', image);
+  assert.equal(of(compose('acme/app:mariadb-fix')), null, 'a tag is not the name');
+  assert.equal(of({ 'package.json': pkg({}, { devDependencies: { mariadb: '3' } }) }), null);
   assert.equal(engineOf({ '.env.example': 'DATABASE_URL=mysql://u@h/db?serverVersion=8.4 # not MariaDB\n' }), 'mysql');
   assert.equal(of({ 'config/packages/doctrine.yaml': 'server_version: "16" # not mariadb\n# server_version: mariadb-10\n' }), null);
 });
@@ -127,6 +136,14 @@ test('database signals: the Laravel default is weak', () => {
   assert.equal(of({ 'app/config/database.php': config('mysql')['config/database.php'] }, 'laravel'), null);
 });
 
+test('database signals: a PHP comment is not the Laravel default, and a string that looks like one hides nothing', () => {
+  const config = (body) => of({ 'config/database.php': `<?php\nreturn [\n${body}\n];\n` }, 'laravel');
+  const mysql = "'default' => env('DB_CONNECTION', 'mysql'),";
+  const sqlite = "'default' => env('DB_CONNECTION', 'sqlite'),";
+  for (const body of [`${sqlite} // ${mysql}`, `${sqlite} # ${mysql}`, `/*\n${mysql}\n*/\n${sqlite}`, `${sqlite} /* ${mysql} */`, `/* ${mysql}`, `${sqlite} // don't\n// ${mysql}`]) assert.equal(config(body), null, body);
+  for (const body of [`'url' => 'http://x', ${mysql}`, `"a" => "# \\" // x", ${mysql}`, `'a' => 'it\\'s /* x', ${mysql}`, `/* a */ ${mysql} // b`, `// don't\n${mysql}`, `'a' => 1, #[A] ${mysql}`]) assert.match(config(body) ?? '', /point to mysql/, body);
+});
+
 test('database signals: an engine whose skill is not installed is not proposed, and still counts against the other', () => {
   const mysqlOnly = (engine) => engine === 'mysql';
   assert.equal(of(compose('postgres'), 'node', mysqlOnly), null);
@@ -145,10 +162,17 @@ test('database signals: a hostile line costs little time', () => {
     'config/database.php': repeated(`env(${spaces}'DB_CONNECTION'${spaces}x`),
     'package.json': `{"dependencies":{${spaces}}`,
   };
-  for (const framework of ['laravel', 'symfony', 'php', 'node']) {
-    const started = Date.now();
-    of(hostile, framework);
-    assert.ok(Date.now() - started < 500, `${framework} took ${Date.now() - started} ms`);
+  const inputs = [
+    hostile,
+    { 'compose.yaml': repeated(`image: ${'${a'.repeat(600)}`), '.gitlab-ci.yml': 'services:\n' + repeated(`  - ${'${a}'.repeat(450)} x`) },
+    ...["\\'", '\\"', '/*', "'", '#[', '/'].map((part) => ({ 'config/database.php': part.repeat(Math.floor(500000 / part.length)) })),
+  ];
+  for (const files of inputs) {
+    for (const framework of ['laravel', 'symfony', 'php', 'node']) {
+      const started = Date.now();
+      of(files, framework);
+      assert.ok(Date.now() - started < 500, `${framework} took ${Date.now() - started} ms`);
+    }
   }
 });
 
@@ -197,7 +221,7 @@ test('database signals: --head and --worktree agree, for each framework, and not
   for (const framework of ['laravel', 'symfony', 'php', 'node']) {
     const [head, tree] = MODES.map((mode) => run(repo, framework, ...mode));
     assert.equal(head.status, 0, head.stderr);
-    assert.match(head.stdout, /^--note 'Database not declared in \.ai\/kanon\.yml\. Signals point to mysql \(`\.github\/workflows\/ci\.yml`, `a\/compose\.yaml`, `b\/compose\.yaml`\)\./);
+    assert.match(head.stdout, /^--note 'Database not declared in the \.ai\/kanon\.yml that this audit reads\. Signals point to mysql \(`\.github\/workflows\/ci\.yml`, `a\/compose\.yaml`, `b\/compose\.yaml`\)\./);
     assert.equal(tree.stdout, head.stdout, framework);
     for (const mode of MODES) {
       const quiet = run(none, framework, ...mode);

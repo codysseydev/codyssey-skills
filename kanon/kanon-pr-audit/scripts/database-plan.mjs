@@ -48,21 +48,26 @@ function readKeys(repo, base, kanonYml) {
 }
 
 // What the keys ask for, or null without a `database` key. `state` is 'not installed', 'no active rule' or 'ready';
-// `families` are those that hold rules, and `reads(file)` says whether a file is routed to them.
+// `families` are those that hold rules, and `reads(file)` says whether a file is routed to them. `readsAnywhere(file)` is
+// for the files that a Node run routes whatever package they are in: a change can add a package.json beside its migration.
 export function loadDatabase({ framework, repo, base, kanonYml }) {
   const { database: engine, small_tables: smallTables } = readKeys(repo, base, kanonYml);
   if (engine === null) return null;
   const { families: all, skill } = DATABASES[engine];
   const references = path.join(SKILLS, skill, 'references');
   const fileOf = (family) => path.join(references, `${family}.md`);
-  const found = { engine, smallTables, skill, references, families: [], rules: new Map(), reads: () => false };
+  const found = { engine, smallTables, skill, references, families: [], rules: new Map(), reads: () => false, readsAnywhere: () => false };
   if (!all.every((family) => existsSync(fileOf(family)))) return { ...found, state: 'not installed' };
   const withRules = loadedFamilies(parseRules([references]));
   const families = all.filter((family) => withRules.has(family));
   if (families.length === 0) return { ...found, state: 'no active rule' };
   const rules = new Map(families.map((family) => [family, readSkillFile(fileOf(family), skill)]));
-  const globs = [...DATABASE_ROUTES[framework], ...[...rules].flatMap(([family, text]) => frontmatterPaths(text, fileOf(family)))].map(globToRegExp);
-  return { ...found, state: 'ready', families, rules, reads: (file) => globs.some((glob) => glob.test(file)) };
+  const readerOf = (globs) => {
+    const matchers = globs.map(globToRegExp);
+    return (file) => matchers.some((matcher) => matcher.test(file));
+  };
+  const reads = readerOf([...DATABASE_ROUTES[framework], ...[...rules].flatMap(([family, text]) => frontmatterPaths(text, fileOf(family)))]);
+  return { ...found, state: 'ready', families, rules, reads, readsAnywhere: readerOf(MIGRATIONS_AND_SQL) };
 }
 
 // The result for the changed files that were routed; plan.json of a Node run holds it as it is. `isRun` is false when a
@@ -146,7 +151,7 @@ export function describe({ engine, state, files }, out) {
     'not installed': `none, ${skill} is not installed next to kanon-pr-audit`,
     'no active rule': `none, ${skill} holds no active rule yet`,
     'no run': 'none, this plan has no run',
-    'no file routed': 'none, this change touches no migration, SQL, repository, query or database setting',
+    'no file routed': 'none, of the changed files that this run audits none is routed as a migration, SQL, repository, query or database setting',
     planned: `${files.length} file(s), ${promptFile(out)}`,
   }[state];
   return `Database auditor (${engine}): ${why}`;
@@ -190,8 +195,8 @@ async function resultFor({ database, framework, repo, head, change }) {
   return { result: plan.database, noNodeRules: filesWithoutNodeRules(plan) };
 }
 
-// The auditors that check the Node.js rules of the overlap table. A file of a TypeScript package, or outside every package,
-// goes to none of them, so a fault left out for their sake would be lost.
+// The auditors that check the Node.js rules of the overlap table. A file of a package that is no Node backend, or outside
+// every package, goes to none of them, so a fault left out for their sake would be lost.
 const NODE_RULES = { NPERS: 'node-persistence', NREL: 'node-reliability', NSEC: 'node-security', NISO: 'node-isolation', NTEST: 'node-testing' };
 
 // Map of rule prefixes ('NPERS, NREL') -> the routed files that the auditors of those rules do not get.
@@ -208,10 +213,10 @@ async function run(argv) {
   const args = parseArgs(argv);
   const { framework } = args;
   const repo = topLevel(args.repo);
-  const base = commitOf(repo, 'base', args.base);
-  const head = args.worktree ? null : commitOf(repo, 'head', args.head);
   const out = outFolder(args.out, repo);
   removePrompt(out);
+  const base = commitOf(repo, 'base', args.base);
+  const head = args.worktree ? null : commitOf(repo, 'head', args.head);
   const prBody = readPrBody(args['pr-body']);
   const database = loadDatabase({ framework, repo, base, kanonYml: args['kanon-yml'] });
   const source = args['kanon-yml'] === undefined ? `.ai/kanon.yml at ${base}` : nameSpan(args['kanon-yml']);

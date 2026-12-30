@@ -7,7 +7,7 @@
 // Prints one ready argument, `--note '<text>'`, for findings.mjs, or nothing. Exit 0, 2 on bad input. A value read from
 // an env file is never printed, since a DATABASE_URL can hold a password: the text names files and engines only.
 // The signals and what each one proves are in references/database-signals.md.
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { git, quote } from './app-router.mjs';
@@ -33,21 +33,23 @@ function wantedFor(framework) {
 }
 
 // The whole image name: after an optional registry, up to the tag or the digest. A registry is a first part with a dot
-// or a port; `library/` and `docker/library/` are how the official images are spelled on their mirrors.
+// or a port; `library/` and `docker/library/` are how the official images are spelled on their mirrors. MariaDB counts in
+// any part of the name, also in the default of a variable: a miss would propose mysql for it.
 function imageEngine(value) {
+  if (/mariadb/i.test(value.replace(/:[^:/}]*$/, ''))) return 'mariadb';
   let name = value.split('@')[0];
   const slash = name.indexOf('/');
   if (slash !== -1 && /[.:]|^localhost$/.test(name.slice(0, slash))) name = name.slice(slash + 1);
-  name = name.replace(/^(docker\/)?library\//, '').split(':')[0];
+  name = name.replace(/^(docker\/)?library\//, '').split(/[:}]/)[0];
   if (name === 'mysql' || name === 'mysql/mysql-server') return 'mysql';
-  if (name === 'postgres' || name === 'postgis/postgis' || name === 'pgvector/pgvector') return 'postgresql';
-  return name === 'mariadb' || name.endsWith('/mariadb') ? 'mariadb' : null;
+  return name === 'postgres' || name === 'postgis/postgis' || name === 'pgvector/pgvector' ? 'postgresql' : null;
 }
 
-const IMAGE_KEY = /^[ \t]*(?:-[ \t]+)?image:[ \t]+["']?([^\s"',\]}]+)/;
+// `${VAR}` is read whole: its closing brace does not end the value, as the one of a flow mapping does.
+const IMAGE_KEY = /^[ \t]*(?:-[ \t]+)?image:[ \t]+["']?((?:\$\{[^}\s"'$]*\}|[^\s"',\]}])+)/;
 const SERVICES = /^([ \t]*)services:[ \t]*(?:(\[[^\]]*\])[ \t]*)?(?:#.*)?$/;
 // An item of a GitLab `services:` list, `- postgres:17` or `- name: postgres:17`, and `name:` as a later key of an item.
-const SERVICE_ITEM = /^[ \t]*(?:-[ \t]+(?:\{[ \t]*)?(?:name:[ \t]+)?|name:[ \t]+)["']?([^\s"',\]}{]+)["']?[ \t]*(?:[,}#].*)?$/;
+const SERVICE_ITEM = /^[ \t]*(?:-[ \t]+(?:\{[ \t]*)?(?:name:[ \t]+)?|name:[ \t]+)["']?((?:\$\{[^}\s"'$]*\}|[^\s"',\]}{])+)["']?[ \t]*(?:[,}#].*)?$/;
 
 // The image values of a Compose or CI file. A bare list item is an image only under GitLab's `services:`: elsewhere it
 // is a service name (depends_on, Bitbucket) or a step name.
@@ -102,7 +104,7 @@ function envEngines(name, text) {
   return found;
 }
 
-const DRIVERS = { pg: 'postgresql', postgres: 'postgresql', mysql2: 'mysql' };
+const DRIVERS = { pg: 'postgresql', postgres: 'postgresql', mysql2: 'mysql', mariadb: 'mariadb' };
 
 // `dependencies` only: a library has its test driver in devDependencies. A Next.js or Nuxt package is left out, since
 // the key belongs to the backend and a frontend's own store is not that.
@@ -130,10 +132,15 @@ function setsConnection(name, text) {
   return EXAMPLE_ENV.test(path.posix.basename(name)) && codeLines(name, text).some((line) => /^[ \t]*(?:export[ \t]+)?DB_CONNECTION[ \t]*=[ \t]*["']?[^\s"'#]/.test(line));
 }
 
+// Strings are matched with the comments, so that a `//` or `#` inside one starts no comment. What is not closed runs to the
+// end of the file, which keeps the match linear on a hostile file.
+const PHP_STRING_OR_COMMENT = /'(?:[^'\\]|\\[^])*'?|"(?:[^"\\]|\\[^])*"?|\/\*[^]*?(?:\*\/|$)|(?:\/\/|#(?!\[))[^\n]*/g;
+const withoutPhpComments = (text) => text.replace(PHP_STRING_OR_COMMENT, (part) => (/^["']/.test(part) ? part : ' '));
+
 // Laravel's own default is what an untouched file says, so it counts only when nothing else names an engine.
 function defaultEngines(name, text) {
   if (name !== LARAVEL_CONFIG) return [];
-  return codeLines(name, text).flatMap((line) => {
+  return codeLines(name, withoutPhpComments(text)).flatMap((line) => {
     const match = /env\([ \t]*['"]DB_CONNECTION['"][ \t]*,[ \t]*['"](mysql|pgsql)['"]/.exec(line);
     return match === null ? [] : [CONNECTIONS[match[1]]];
   });
@@ -169,7 +176,7 @@ export function proposal({ framework, files, available = installed }) {
     const more = all.length > SHOWN_FILES ? ` and ${all.length - SHOWN_FILES} more` : '';
     return `${all.slice(0, SHOWN_FILES).map(nameSpan).join(', ')}${more}`;
   };
-  const head = 'Database not declared in .ai/kanon.yml.';
+  const head = 'Database not declared in the .ai/kanon.yml that this audit reads.';
   const none = 'this run audits no database rule.';
   const only = weak ? ', the default in that file only' : '';
   const found = ['mysql', 'postgresql', 'mariadb'].filter((engine) => hit.has(engine));
@@ -216,5 +223,5 @@ function main(argv) {
   }
 }
 
-const isMain = import.meta.main ?? (existsSync(process.argv[1] ?? '') && import.meta.url === pathToFileURL(process.argv[1]).href);
+const isMain = import.meta.main ?? (existsSync(process.argv[1] ?? '') && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href);
 if (isMain) process.exitCode = main(process.argv.slice(2));
