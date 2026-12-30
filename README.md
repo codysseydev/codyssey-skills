@@ -199,7 +199,8 @@ After you edit a `SKILL.md`, or rename or remove a file one points to, run `node
   on claude.ai Whiteboard artifacts, generated from journey files kept in the product's
   brain vault. Per product it draws every journey; per feature it extends the journey file
   and syncs the feature's two boards before the plan stop. It ships Python scripts
-  (`check`, `plan`, `commit`) and a sample product to copy.
+  (`check`, `plan`, `commit`), a local preview with a text-fit check (`preview.py`), a sync
+  through the claude-artifacts connector (`sync.py`), and a sample product to copy.
 
 - `bootstrap`: creates a product's brain vault and code repository from templates, and with
   `--frontend nextjs` its Next.js frontend repository. Sets up the event model journey folder

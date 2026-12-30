@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- nothing on this page may leave the machine -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'">
+<link rel="icon" href="data:,">
+<title>Board preview</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;color:#1f2937;background:#fff}
+a{color:#1d4ed8}
+button,select{font:inherit;color:inherit;background:#fff;border:1px solid #9ca3af;border-radius:6px;padding:4px 10px;min-height:32px}
+button{cursor:pointer}
+select{max-width:min(100%,360px)}
+:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+h1{font-size:22px;margin:0}
+h2{font-size:16px;margin:24px 0 8px}
+.page{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+.muted{color:#6b7280}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:6px 12px 6px 0;border-bottom:1px solid #e5e7eb}
+pre{white-space:pre-wrap;background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:12px}
+textarea{width:100%;height:200px}
+
+body.board{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 12px;border-bottom:1px solid #d1d5db}
+.bar h1{font-size:16px}
+.bar .zoom{display:flex;align-items:center;gap:4px;margin-left:auto}
+.bar output{min-width:4.5em;text-align:center}
+.note{margin:0;padding:3px 12px;font-size:12px;color:#6b7280;border-bottom:1px solid #e5e7eb}
+#view{position:relative;flex:1;min-height:0;overflow:hidden;overflow:clip;background:#f3f4f6;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#view.dragging{cursor:grabbing}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;--z:1}
+#stage>*{position:absolute}
+
+/* one set of text rules for the drawn card and the measured one */
+.txt{font-family:var(--font);line-height:var(--lh);overflow-wrap:var(--wrap);color:#1f2937;text-align:center}
+.txt.left{text-align:left}
+.txt b{font-weight:var(--bold)}
+.txt .ln,.txt li{min-height:calc(var(--lh) * 1em)}
+.txt ul{margin:0;padding:0 0 0 var(--indent)}
+.card{display:flex;flex-direction:column;justify-content:center;border:2px solid;padding:0 calc(var(--inset) - 2px)}
+.card>.txt{flex:none;width:100%}
+.card.rounded{border-radius:12px}
+.card.misfit{outline:3px solid #dc2626;outline-offset:3px}
+.free{text-align:left}
+.section{border:1.5px solid #cbd5e1;border-radius:12px;background:#fff}
+.section>span{position:absolute;left:0;bottom:100%;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#4b5563;
+  font-family:var(--font);font-weight:var(--bold);font-size:calc(var(--label-size) / var(--z));height:calc(var(--label) / var(--z));line-height:calc(var(--label) / var(--z))}
+.linkcard{display:flex;flex-direction:column;justify-content:center;padding:0 12px;border:1px solid #9ca3af;border-radius:8px;background:#fff;text-decoration:none;overflow:hidden}
+.linkcard *{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.linkcard span{font-size:12px;color:#6b7280}
+.unknown{border:2px dashed #9ca3af;background:#e5e7eb;color:#4b5563;padding:6px}
+svg{overflow:visible;pointer-events:none}
+#measure{position:absolute;left:-100000px;top:0;visibility:hidden}
+#measure>.txt{position:absolute}
+</style>
+</head>
+<body>
+<main id="app"><p class="page">Loading the boards.</p></main>
+<script>
+'use strict';
+const M = {
+  sizes: {small: 14, body: 16, large: 28, title: 48}, // published by the whiteboard's own documentation
+  lineHeight: 1.35,   // published: the figure its documentation gives to estimate with
+  link: {w: 320, h: 56}, // published: link card size
+  label: 28,          // published: a section title is one line, 28 above its box
+  labelSize: 16,      // not published, our assumption: size of the section title on screen
+  font: 'ui-sans-serif, system-ui, sans-serif', // not published, our assumption
+  inset: 12,          // not published, our assumption: each side, with the 2px stroke (the engine's model.PAD)
+  wrap: 'break-word', // not published, our assumption
+  bold: 600,          // not published, our assumption
+  indent: '1.25em',   // not published, our assumption: room for a list marker
+};
+const OWN = "This is our own drawing of the board data. claude.ai's font, padding and wrapping are not published, so the real board may differ slightly.";
+const GENERATED = 'It draws what the journey files generate, not what people changed on the real board.';
+const TOLERANCE = 0.5;
+const SVG = 'http://www.w3.org/2000/svg';
+
+const css = document.documentElement.style;
+for (const [name, value] of Object.entries({'--font': M.font, '--lh': M.lineHeight, '--wrap': M.wrap, '--bold': M.bold, '--indent': M.indent,
+    '--inset': M.inset + 'px', '--label': M.label + 'px', '--label-size': M.labelSize + 'px'})) css.setProperty(name, value);
+
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+  node.append(...kids.filter(k => k !== null && k !== undefined));
+  return node;
+}
+
+function place(node, x, y, w, hh) {
+  node.style.left = x + 'px';
+  node.style.top = y + 'px';
+  if (w !== undefined) node.style.width = w + 'px';
+  if (hh !== undefined) node.style.height = hh + 'px';
+  return node;
+}
+
+// ---------- markup: **bold**, [label](href), line breaks, "- " lists. An unmatched marker stays literal. ----------
+const linkable = href => /^(https?:\/\/|\/(?!\/)|#)/i.test(href);
+
+function inline(parent, text) {
+  const token = /\*\*(.+?)\*\*|\[([^\]]+)\]\(([^()\s]+)\)/g;
+  let done = 0, m;
+  while ((m = token.exec(text))) {
+    if (m[3] !== undefined && !linkable(m[3])) continue;
+    parent.append(text.slice(done, m.index));
+    const node = m[1] !== undefined ? h('b') : h('a', {href: m[3], draggable: 'false'});
+    const at = token.lastIndex;
+    inline(node, m[1] !== undefined ? m[1] : m[2]);
+    token.lastIndex = at;
+    parent.append(node);
+    done = at;
+  }
+  parent.append(text.slice(done));
+}
+
+function textNode(text, size) {
+  const root = h('div', {class: 'txt'});
+  root.style.fontSize = (M.sizes[size] || M.sizes.body) + 'px';
+  let list = null;
+  for (const line of String(text || '').split('\n')) {
+    const item = line.startsWith('- ');
+    if (item && !list) root.append(list = h('ul'));
+    if (!item) list = null;
+    const node = item ? h('li') : h('div', {class: 'ln'});
+    inline(node, item ? line.slice(2) : line);
+    (item ? list : root).append(node);
+  }
+  return root;
+}
+
+function cardText(el) {
+  const node = textNode(el.text, el.size);
+  if (el.textAlign === 'left') node.classList.add('left');
+  return node;
+}
+
+// ---------- the fit check ----------
+function measureAll(els, wrap) {
+  const host = h('div', {id: 'measure', 'aria-hidden': 'true'});
+  if (wrap) host.style.setProperty('--wrap', wrap);
+  const nodes = els.map(el => {
+    const node = cardText(el);
+    node.style.width = Math.max(0, el.w - 2 * M.inset) + 'px';
+    host.append(node);
+    return node;
+  });
+  document.body.append(host); // all writes first, then all reads: one layout for the whole batch
+  const range = document.createRange();
+  const result = nodes.map((node, i) => {
+    const box = node.getBoundingClientRect();
+    range.selectNodeContents(node);
+    let wide = 0;
+    for (const r of range.getClientRects()) wide = Math.max(wide, r.right - box.right, box.left - r.left);
+    const need = box.height, have = els[i].h - 2 * M.inset;
+    return {need, have, over: need - have > TOLERANCE ? need - have : 0, wide: wide > TOLERANCE ? wide : 0};
+  });
+  host.remove();
+  return result;
+}
+
+const misfit = f => f.over > 0 || f.wide > 0;
+const hasText = el => el.type === 'shape' && String(el.text || '').trim() !== '';
+
+function plain(text) {
+  return String(text).replace(/\[([^\]]+)\]\([^()\s]+\)/g, '$1').replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/^- /gm, '').replace(/\s+/g, ' ').trim();
+}
+
+// ---------- index ----------
+const journeyOf = board => board.key === '00' ? '00' : board.key.slice(3);
+
+function renderIndex(data, app) {
+  const groups = new Map();
+  for (const b of data.boards) {
+    if (!groups.has(journeyOf(b))) groups.set(journeyOf(b), []);
+    groups.get(journeyOf(b)).push(b);
+  }
+  const page = h('div', {class: 'page'}, h('h1', null, data.product + ' boards'), h('p', {class: 'muted'}, GENERATED),
+    h('p', null, h('a', {href: '/fit'}, 'Check which cards do not fit'),
+      data.page ? ' · ' : null, data.page ? h('a', {href: '/page'}, 'Open the page') : null));
+  for (const [key, boards] of groups) {
+    const label = key === '00' ? 'Legend and modules' : boards[0].title.split(' · ').slice(1).join(' · ');
+    const rows = boards.map(b => h('tr', null, h('td', null, h('a', {href: '/board/' + b.key}, b.title)),
+      h('td', {class: 'muted'}, b.elements.length + ' elements')));
+    page.append(h('h2', null, key + ' · ' + label), h('div', {class: 'tablewrap'}, h('table', null, h('tbody', null, ...rows))));
+  }
+  app.replaceChildren(page);
+}
+
+// ---------- board ----------
+function drawArrow(el) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('width', '1');
+  svg.setAttribute('height', '1');
+  const colour = el.color || '#7d7a90', pts = el.points;
+  const line = document.createElementNS(SVG, 'polyline');
+  line.setAttribute('points', pts.map(p => p.join(',')).join(' '));
+  line.setAttribute('fill', 'none');
+  line.setAttribute('stroke', colour);
+  line.setAttribute('stroke-width', '2');
+  if (el.dash) line.setAttribute('stroke-dasharray', '6 5');
+  svg.append(line);
+  const tip = pts[pts.length - 1];
+  const from = pts.slice(0, -1).reverse().find(p => Math.hypot(tip[0] - p[0], tip[1] - p[1]) > 0.5);
+  if (from && el.head !== 'none') {
+    const d = Math.hypot(tip[0] - from[0], tip[1] - from[1]), ux = (tip[0] - from[0]) / d, uy = (tip[1] - from[1]) / d;
+    const bx = tip[0] - 10 * ux, by = tip[1] - 10 * uy;
+    const head = document.createElementNS(SVG, 'polygon');
+    head.setAttribute('points', [tip, [bx - 5 * uy, by + 5 * ux], [bx + 5 * uy, by - 5 * ux]].map(p => p.join(',')).join(' '));
+    head.setAttribute('fill', colour);
+    svg.append(head);
+  }
+  return place(svg, 0, 0);
+}
+
+function draw(el) {
+  if (el.type === 'container') {
+    const node = h('div', {class: 'section'}, h('span', null, el.text || ''));
+    return place(node, el.x, el.y, el.w, el.h);
+  }
+  if (el.type === 'shape') {
+    const node = h('div', {class: 'card ' + (el.kind === 'rounded' ? 'rounded' : 'rect'), id: el.id}, cardText(el));
+    node.style.background = el.hollow ? '#fff' : el.color;
+    node.style.borderColor = el.stroke;
+    return place(node, el.x, el.y, el.w, el.h);
+  }
+  if (el.type === 'text') {
+    const node = textNode(el.text, el.size);
+    node.classList.add('free');
+    if (el.color) node.style.color = el.color;
+    return place(node, el.x, el.y, el.wrap);
+  }
+  if (el.type === 'link') {
+    const node = h('a', {class: 'linkcard', href: linkable(el.href) ? el.href : '#', draggable: 'false'},
+      h('strong', null, el.title || el.href), h('span', null, el.href));
+    return place(node, el.x, el.y, M.link.w, M.link.h);
+  }
+  if (el.type === 'image') return place(h('img', {src: el.src, alt: 'image', draggable: 'false'}), el.x, el.y, el.w, el.h);
+  if (el.type === 'arrow') return drawArrow(el);
+  return place(h('div', {class: 'unknown'}, String(el.type)), el.x || 0, el.y || 0, el.w || 160, el.h || 60);
+}
+
+function renderBoard(data, app, key) {
+  const board = data.boards.find(b => b.key === key);
+  if (!board) {
+    app.replaceChildren(h('div', {class: 'page'}, h('h1', null, 'No such board: ' + key), h('p', null, h('a', {href: '/'}, 'All boards'))));
+    return;
+  }
+  document.title = board.title;
+  document.body.classList.add('board');
+  const other = key === '00' ? null : data.boards.find(b => b.key === (key.startsWith('em-') ? 'es-' : 'em-') + key.slice(3));
+  const stage = h('div', {id: 'stage'});
+  const view = h('div', {id: 'view', tabindex: '0', role: 'region', 'aria-label': 'Board canvas. Arrow keys pan, plus and minus zoom.'}, stage);
+  const percent = h('output', {'aria-live': 'polite'});
+  const button = (label, name, run) => {
+    const node = h('button', {type: 'button', 'aria-label': name}, label);
+    node.addEventListener('click', run);
+    return node;
+  };
+  const select = h('select', {id: 'slice'}, h('option', {value: ''}, 'choose'),
+    ...board.slices.map(s => h('option', {value: s.n}, s.name)));
+  app.style.display = 'contents';
+  app.replaceChildren(
+    h('header', {class: 'bar'}, h('a', {href: '/'}, 'All boards'), h('h1', null, board.title),
+      other ? h('a', {href: '/board/' + other.key}, other.title) : null,
+      board.slices.length ? h('label', {for: 'slice'}, 'Jump to slice ', select) : null,
+      h('span', {class: 'zoom'}, button('−', 'Zoom out', () => zoomBy(1 / 1.25)), percent, button('+', 'Zoom in', () => zoomBy(1.25)),
+        button('Fit', 'Fit the whole board', () => fit()), button('100%', 'Zoom to 100%', () => zoomTo(1)))),
+    h('p', {class: 'note'}, OWN + ' ' + GENERATED),
+    view);
+
+  const nodes = board.elements.map(draw);
+  stage.append(...nodes);
+  const cards = board.elements.map((el, i) => ({el, node: nodes[i]})).filter(c => hasText(c.el));
+  measureAll(cards.map(c => c.el)).forEach((f, i) => { if (misfit(f)) cards[i].node.classList.add('misfit'); });
+
+  const bounds = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+  const include = (x, y) => {
+    bounds.left = Math.min(bounds.left, x);
+    bounds.top = Math.min(bounds.top, y);
+    bounds.right = Math.max(bounds.right, x);
+    bounds.bottom = Math.max(bounds.bottom, y);
+  };
+  board.elements.forEach((el, i) => {
+    if (el.type === 'arrow') { el.points.forEach(p => include(p[0], p[1])); return; }
+    include(el.x || 0, (el.y || 0) - (el.type === 'container' ? M.label : 0));
+    include((el.x || 0) + nodes[i].offsetWidth, (el.y || 0) + nodes[i].offsetHeight);
+  });
+  if (!board.elements.length) { include(0, 0); include(800, 600); }
+
+  let z = 1, tx = 0, ty = 0;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  function apply() {
+    stage.style.transform = `translate(${tx}px,${ty}px) scale(${z})`;
+    stage.style.setProperty('--z', z);
+    percent.textContent = Math.round(z * 100) + '%';
+  }
+  // zoom keeping the board point under (px, py), in canvas pixels, where it is
+  function zoomTo(next, px = view.clientWidth / 2, py = view.clientHeight / 2) {
+    next = clamp(next, 0.02, 4);
+    tx = px - (px - tx) * next / z;
+    ty = py - (py - ty) * next / z;
+    z = next;
+    apply();
+  }
+  function zoomBy(factor, px, py) { zoomTo(z * factor, px, py); }
+  function pan(dx, dy) { tx += dx; ty += dy; apply(); }
+  function home() {
+    z = 0.8;
+    tx = 16 - bounds.left * z;
+    ty = 16 - bounds.top * z;
+    apply();
+  }
+  function fit() {
+    const w = bounds.right - bounds.left, hh = bounds.bottom - bounds.top;
+    z = clamp(Math.min((view.clientWidth - 32) / w, (view.clientHeight - 32) / hh), 0.02, 4);
+    tx = (view.clientWidth - w * z) / 2 - bounds.left * z;
+    ty = (view.clientHeight - hh * z) / 2 - bounds.top * z;
+    apply();
+  }
+  // #S7 puts that slice at the top left; #<element id> centres that card
+  function jump() {
+    const hash = decodeURIComponent(location.hash.slice(1));
+    const s = board.slices.find(x => x.n === hash);
+    select.value = s ? s.n : '';
+    if (s) {
+      z = clamp(Math.max(view.clientWidth / (s.w + 32), view.clientHeight / (s.h + 32)), 0.6, 1);
+      tx = 16 - (s.x - 8) * z;
+      ty = 16 + M.label - (s.y + 30) * z; // the section box starts 30 below the slice, its title above it
+      apply();
+      return true;
+    }
+    const el = board.elements.find(x => x.id === hash && x.w !== undefined);
+    if (el) {
+      z = 1;
+      tx = view.clientWidth / 2 - (el.x + el.w / 2);
+      ty = view.clientHeight / 2 - (el.y + el.h / 2);
+      apply();
+      return true;
+    }
+    return false;
+  }
+  select.addEventListener('change', () => {
+    if (!select.value) return;
+    history.replaceState(null, '', '#' + select.value);
+    jump();
+  });
+  window.addEventListener('hashchange', jump);
+
+  view.addEventListener('wheel', e => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;
+    const at = view.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoomBy(Math.exp(-clamp(e.deltaY * unit, -50, 50) * 0.01), e.clientX - at.left, e.clientY - at.top);
+    else if (e.shiftKey && !e.deltaX) pan(-e.deltaY * unit, 0);
+    else pan(-e.deltaX * unit, -e.deltaY * unit);
+  }, {passive: false});
+
+  const pointers = new Map();
+  let dragged = false, start = null;
+  view.addEventListener('pointerdown', e => {
+    if (e.button > 1) return;
+    pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pointers.size === 1) { dragged = false; start = {x: e.clientX, y: e.clientY}; }
+  });
+  window.addEventListener('pointermove', e => {
+    const was = pointers.get(e.pointerId);
+    if (!was) return;
+    if (!e.buttons) { release(e); return; } // a context menu can swallow the pointerup
+    const now = {x: e.clientX, y: e.clientY};
+    if (!dragged && pointers.size === 1) {
+      if (Math.hypot(now.x - start.x, now.y - start.y) < 4) return; // still a click
+      dragged = true;
+      view.classList.add('dragging');
+    }
+    if (pointers.size === 2) {
+      dragged = true;
+      const still = [...pointers].find(([id]) => id !== e.pointerId)[1];
+      const before = Math.hypot(was.x - still.x, was.y - still.y), after = Math.hypot(now.x - still.x, now.y - still.y);
+      const at = view.getBoundingClientRect();
+      pan((now.x - was.x) / 2, (now.y - was.y) / 2);
+      if (before && after) zoomBy(after / before, (now.x + still.x) / 2 - at.left, (now.y + still.y) / 2 - at.top);
+    } else if (pointers.size === 1) {
+      pan(now.x - was.x, now.y - was.y);
+    }
+    pointers.set(e.pointerId, now);
+  });
+  const release = e => {
+    pointers.delete(e.pointerId);
+    if (!pointers.size) view.classList.remove('dragging');
+  };
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+  view.addEventListener('click', e => {
+    if (dragged && e.detail) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+
+  // Safari reports a trackpad pinch as gesture events; touch pinches arrive as pointers above
+  let pinch = 1;
+  view.addEventListener('gesturestart', e => { e.preventDefault(); pinch = 1; });
+  view.addEventListener('gesturechange', e => {
+    e.preventDefault();
+    const at = view.getBoundingClientRect();
+    if (!pointers.size) zoomBy(e.scale / pinch, e.clientX - at.left, e.clientY - at.top);
+    pinch = e.scale;
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const act = {'+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(1 / 1.25), '0': () => zoomTo(1),
+      ArrowLeft: () => pan(80, 0), ArrowRight: () => pan(-80, 0), ArrowUp: () => pan(0, 80), ArrowDown: () => pan(0, -80)}[e.key];
+    if (act) { e.preventDefault(); act(); }
+  });
+  // tabbing to a link that is off screen brings it into view
+  view.addEventListener('focusin', e => {
+    if (e.target === view || !e.target.matches(':focus-visible')) return;
+    const r = e.target.getBoundingClientRect(), v = view.getBoundingClientRect();
+    if (r.left < v.left || r.right > v.right || r.top < v.top || r.bottom > v.bottom) pan(v.left + 40 - r.left, v.top + 40 - r.top);
+  });
+
+  if (!jump()) home();
+}
+
+// ---------- fit check page ----------
+function renderFit(data, app) {
+  document.title = 'Fit check: ' + data.product;
+  const cards = [];
+  for (const board of data.boards) {
+    for (const el of board.elements) if (hasText(el)) cards.push({board, el});
+  }
+  const fits = measureAll(cards.map(c => c.el));
+  const unbroken = measureAll(cards.map(c => c.el), 'normal'); // as if long words are not broken
+  const round = v => Math.round(v * 10) / 10;
+  const over = [], fine = [], longWords = [];
+  cards.forEach(({board, el}, i) => {
+    const f = fits[i];
+    const row = {board: board.key, slice: el.slice, words: plain(el.text).slice(0, 60), id: el.id,
+      link: '/board/' + board.key + '#' + el.id};
+    if (unbroken[i].wide && !f.wide) longWords.push({...row, wide: round(unbroken[i].wide)});
+    // cut: the text is taller or wider than the box inside its 2px stroke; else it only runs into the margin
+    if (misfit(f)) over.push({...row, over: round(f.over), wide: round(f.wide), cut: f.need > el.h - 4 + TOLERANCE || f.wide > M.inset - 2 + TOLERANCE});
+    else fine.push({...row, left: round(Math.max(0, f.have - f.need))});
+  });
+  const tightest = fine.sort((a, b) => a.left - b.left).slice(0, 10);
+  longWords.sort((a, b) => b.wide - a.wide);
+  window.fitResult = {measured: cards.length, boards: data.boards.length, over, longWords, tightest};
+
+  const table = (heads, rows) => h('div', {class: 'tablewrap'}, h('table', null,
+    h('thead', null, h('tr', null, ...heads.map(t => h('th', {scope: 'col'}, t)))),
+    h('tbody', null, ...rows.map(cells => h('tr', null, ...cells.map(c => h('td', null, c)))))));
+  const where = r => h('a', {href: r.link}, r.board);
+  const by = r => [r.over ? 'over by ' + r.over + ' px' : null, r.wide ? 'sideways by ' + r.wide + ' px' : null].filter(Boolean).join(', ');
+  const status = h('span', {role: 'status'});
+  const copy = h('button', {type: 'button'}, 'Copy as JSON');
+  copy.addEventListener('click', async () => {
+    const json = JSON.stringify(window.fitResult, null, 1);
+    try {
+      await navigator.clipboard.writeText(json);
+      status.textContent = ' Copied.';
+    } catch (error) {
+      const box = h('textarea', {'aria-label': 'Fit result as JSON', readonly: ''});
+      box.value = json;
+      status.replaceChildren(' The browser refused the clipboard. Copy it from here.', box);
+      box.select();
+    }
+  });
+  app.replaceChildren(h('div', {class: 'page'}, h('p', null, h('a', {href: '/'}, 'All boards')), h('h1', null, 'Fit check'),
+    h('p', null, OWN), h('p', null, GENERATED),
+    h('p', null, `Measured ${cards.length} cards on ${data.boards.length} boards with the font stack ${M.font}.`),
+    h('p', null, copy, status),
+    h('h2', null, over.length ? `${over.length} ${over.length === 1 ? 'card does' : 'cards do'} not fit` : `All ${cards.length} cards fit.`),
+    over.length ? table(['Board', 'Slice', 'First words', 'By', 'What happens'],
+      over.map(r => [where(r), r.slice, r.words, by(r), r.cut ? 'cut' : 'runs into the margin'])) : null,
+    longWords.length ? h('h2', null, `Words wider than their card (${longWords.length})`) : null,
+    longWords.length ? h('p', null, 'Our drawing breaks these words over two lines; if claude.ai does not, they stick out of the text area by this much, so check these on the real board.') : null,
+    longWords.length ? table(['Board', 'Slice', 'First words', 'By'],
+      longWords.map(r => [where(r), r.slice, r.words, r.wide + ' px'])) : null,
+    tightest.length ? h('h2', null, 'Tightest cards that do fit') : null,
+    tightest.length ? table(['Board', 'Slice', 'First words', 'Left'],
+      tightest.map(r => [where(r), r.slice, r.words, r.left + ' px'])) : null));
+}
+
+// ---------- boot ----------
+async function main() {
+  const app = document.getElementById('app');
+  try {
+    const response = await fetch('/data.json');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    await document.fonts.ready; // a late font would change every measure
+    const path = location.pathname;
+    if (path === '/fit') renderFit(data, app);
+    else if (path.startsWith('/board/')) renderBoard(data, app, path.slice('/board/'.length));
+    else renderIndex(data, app);
+  } catch (error) {
+    app.replaceChildren(h('div', {class: 'page'}, h('h1', null, 'The boards could not be loaded'), h('pre', {role: 'alert'}, String(error.message || error))));
+  }
+}
+main();
+</script>
+</body>
+</html>

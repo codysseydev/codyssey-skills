@@ -84,6 +84,7 @@ const KNOWN_TOKENS = {
   'event-model': {
     'examples/sample-product/': file('factory/event-model/examples/sample-product'),
     'wb_state.json': file('factory/event-model/examples/sample-product/wb_state.json'),
+    'web.py': 'a script of the product',
   },
   'factory-onboard': {
     'scripts/lib/sizeBudget.ts': 'a file of the onboarded project',
