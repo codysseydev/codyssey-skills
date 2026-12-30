@@ -48,7 +48,7 @@ Easy to get wrong against older docs; flag when violated:
 
 ## Tests
 
-- `FIL-015` Filament tests drive pages with `Livewire::test(...)`, call `Filament::setCurrentPanel(...)` in `setUp()`, and view-page tests **MUST** assert the displayed fields, not just that the page renders. General test rules are owned by `testing.md`.
+- `FIL-015` View-page tests **MUST** assert the displayed fields, not just that the page renders. By convention, Filament tests drive pages with `Livewire::test(...)`. `Filament::setCurrentPanel(...)` is needed only when the page under test belongs to a panel that is not the default one. General test rules are owned by `testing.md`.
 
 ## What is NOT a violation
 
