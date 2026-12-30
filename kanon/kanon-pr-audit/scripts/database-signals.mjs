@@ -192,7 +192,7 @@ export function proposal({ framework, files, available = installed }) {
     return `${head} Signals point to more than one engine (${found.map((e) => `${e}: ${cite(e)}`).join('; ')}${only}); the repo cannot tell the engine, and ${none}`;
   }
   if (hit.has('mariadb')) return `${head} MariaDB found (${cite('mariadb')}); no engine value covers it, so mysql is not proposed, and ${none}`;
-  if (hit.has(MYSQL_OR_MARIADB)) return `${head} A driver for both MySQL and MariaDB found (${cite(MYSQL_OR_MARIADB)}) and no image of either; the repo cannot tell the server, so mysql is not proposed, and ${none}`;
+  if (hit.has(MYSQL_OR_MARIADB)) return `${head} A driver for both MySQL and MariaDB found (${cite(MYSQL_OR_MARIADB)}), and no image that the script recognises names the server, so mysql is not proposed, and ${none}`;
   const [engine] = found;
   if (!available(engine)) return null;
   const certainty = weak ? ' This is only the default of that file.' : '';

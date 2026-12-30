@@ -626,6 +626,14 @@ test('database: a file outside the scope that a path routes to the engine is ran
   }
 });
 
+test('database: the database routes match without regard to case, the paths of a rule do not', () => {
+  const dir = databaseRepo({ 'composer.json': '{}\n', 'db/1.SQL': DDL, 'MIGRATIONS/2.txt': DDL, 'OPS/DDL/users.txt': DDL });
+  for (const framework of DB_FRAMEWORKS) {
+    assert.deepEqual(databasePlan(dir, 'database: mysql\n', { framework }).coverage.families['mysql-migrations'], ['MIGRATIONS/2.txt', 'db/1.SQL'], framework);
+    assert.deepEqual(pathsOf(databasePlan(dir, null, { framework }).coverage), ['composer.json'], framework);
+  }
+});
+
 test('database: without an active rule or without the skill the candidates are the same, and nothing is planned', () => {
   const dir = databaseRepo();
   // detect.json comes with this skill, so it can hold rules of an engine whose skill is not installed.

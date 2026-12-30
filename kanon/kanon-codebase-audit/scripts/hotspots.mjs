@@ -608,7 +608,8 @@ export function plan(args) {
   const runtimeFamilies = runtime === null ? [] : RUNTIMES[runtime].families;
   const database = databaseOf(args);
   const databaseFamilies = database?.families ?? [];
-  const databaseGlobs = databaseFamilies.length === 0 ? [] : DATABASE_PLAN.DATABASE_ROUTES[args.framework].map(globToRegExp);
+  // Without regard to case, as loadDatabase matches them for the PR audit.
+  const databaseGlobs = databaseFamilies.length === 0 ? [] : DATABASE_PLAN.DATABASE_ROUTES[args.framework].map((glob) => new RegExp(globToRegExp(glob).source, 'si'));
   const compile = (families) => {
     const compiled = compileRules(detect, families);
     const always = nextjs ? new Map() : compileAlways(routesTable(routes, args.framework), families);

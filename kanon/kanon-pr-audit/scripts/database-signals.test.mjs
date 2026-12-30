@@ -118,11 +118,12 @@ test('database signals: MariaDB in each form blocks mysql, and is a second engin
 
 test('database signals: the npm driver mariadb speaks to both servers, so only an image next to it names one', () => {
   const driver = { 'packages/db/package.json': pkg({ mariadb: '^3' }) };
-  const both = `${HEAD} A driver for both MySQL and MariaDB found (\`packages/db/package.json\`) and no image of either; the repo cannot tell the server, so mysql is not proposed, and this run audits no database rule.`;
-  for (const extra of [{}, { 'package.json': pkg({ mysql2: '3' }) }, { '.env.example': 'DATABASE_URL=mysql://u@h/db\n' }]) assert.equal(of({ ...driver, ...extra }), both);
+  const both = `${HEAD} A driver for both MySQL and MariaDB found (\`packages/db/package.json\`), and no image that the script recognises names the server, so mysql is not proposed, and this run audits no database rule.`;
+  for (const extra of [{}, { 'package.json': pkg({ mysql2: '3' }) }, { '.env.example': 'DATABASE_URL=mysql://u@h/db\n' }, compose('bitnami/mysql:8')]) assert.equal(of({ ...driver, ...extra }), both);
   for (const files of [compose('mysql:8'), { '.github/workflows/ci.yml': 'image: mysql/mysql-server:8.0\n' }]) assert.equal(engineOf({ ...driver, ...files }), 'mysql');
   assert.match(of({ ...driver, ...compose('mariadb:11') }), /MariaDB found \(`compose\.yaml`\);/);
   assert.match(of({ ...driver, 'package.json': pkg({ pg: '8' }) }), /more than one engine \(postgresql: `package\.json`; mysql or mariadb: `packages\/db\/package\.json`\)/);
+  assert.match(of({ ...compose('mariadb'), 'package.json': pkg({ pg: '8', mariadb: '3' }) }), /more than one engine \(postgresql: `package\.json`; mariadb: `compose\.yaml`\)/);
   assert.match(of({ ...driver, ...compose('mysql'), 'package.json': pkg({ pg: '8' }) }), /more than one engine \(mysql: `compose\.yaml`; postgresql: `package\.json`\)/);
 });
 
