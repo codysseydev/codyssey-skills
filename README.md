@@ -383,15 +383,20 @@ node playbooks/scripts/install.mjs --source . --project <dir> --stack symfony
 ```
 
 The stack comes from the project: `laravel/framework` or `symfony/framework-bundle` in the
-`require` of `composer.json`, or `next` in the `dependencies`, `devDependencies` or
-`optionalDependencies` of `package.json`. When the script finds none, or more than one, it stops
-and asks for `--stack laravel|symfony|nextjs`, which also overrides what it would detect.
+`require` of `composer.json`, or `next` or `vue` in the `dependencies`, `devDependencies` or
+`optionalDependencies` of `package.json`. `peerDependencies` do not count. `vue` counts only
+without `next` and `nuxt`, and not when its range is plainly below 3 (Vue 2). A VitePress site
+that lists `vue` counts. A Nuxt app matches no stack. When the script finds none, or more than
+one, it stops and asks for `--stack laravel|symfony|nextjs|vue`, which also overrides what it
+would detect. A Laravel or Symfony app that lists Vue in `package.json`, such as one built with
+Inertia, therefore needs `--stack`.
 
 | Stack | Folders it installs |
 |---|---|
 | `laravel` | `laravel-kanon`, `kanon-pr-audit`, `core-kanon`, `php-kanon` |
 | `symfony` | `symfony-kanon`, `kanon-pr-audit`, `core-kanon`, `php-kanon` |
 | `nextjs` | `nextjs-kanon`, `kanon-pr-audit`, `nextjs-kanon-audit`, `core-kanon` |
+| `vue` | `vue-kanon`, `kanon-pr-audit`, `core-kanon`, `typescript-kanon` |
 
 [`playbooks/scripts/stack-sets.json`](playbooks/scripts/stack-sets.json) is the one list of these
 sets, read by the install script, and the stack templates are to read it too. `--project` reads it

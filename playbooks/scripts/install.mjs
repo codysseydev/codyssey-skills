@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] [--kanon-only]
-//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> [--stack laravel|symfony|nextjs]
+//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> [--stack laravel|symfony|nextjs|vue]
 //   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> --standards-discovery
 //
 // Without --ref it runs `git fetch -q origin` in the checkout and installs origin/main. With
@@ -356,14 +356,50 @@ function readManifest(path) {
   }
 }
 
-// The one stack the project's manifests show. The package.json rule is step 2 of kanon/kanon-pr-audit/SKILL.md.
+// True when one alternative of a range, between `||`, has a highest major below 3.
+function endsBelow3(alternative) {
+  // An operator and its version can be apart (`>= 2`): join them before the range is split into tokens.
+  const text = alternative.trim().replace(/(<=|>=|<|>|\^|~|=)\s+/g, '$1');
+  const hyphen = /^v?\d+(?:\.[\dx*]+)*\s+-\s+v?(\d+)/.exec(text);
+  if (hyphen) return Number(hyphen[1]) < 3;
+  let below = false;
+  for (const token of text.split(/\s+/).filter(Boolean)) {
+    if (/^(?:\*|x|latest)$/i.test(token)) continue;
+    const found = /^(<=|<|>=|>|\^|~|=)?v?(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?/.exec(token);
+    if (!found) return false;
+    const [, operator, major, minor, patch] = found;
+    if (operator === '>=' || operator === '>') continue;
+    // `<3.0.0` stops at major 2, `<3.5.0` still allows 3.
+    const highest = operator === '<' && !(Number(minor) > 0 || Number(patch) > 0) ? major - 1 : Number(major);
+    if (highest < 3) below = true;
+  }
+  return below;
+}
+
+// True only when the whole range can be read and is below 3. A value such as `catalog:`, `latest` or a git URL is false.
+// The range is read as highestMajor in kanon/kanon-pr-audit/scripts/node-packages.mjs reads it, `npm:<name>@` and
+// `workspace:` prefixes included. It is not imported: the installed copy of this script has no kanon/ beside it.
+// A parity test compares the two range by range.
+export function isVue2(range) {
+  if (typeof range !== 'string') return false;
+  const bare = range.trim().replace(/^npm:(?:@[^/@]+\/)?[^@]+@/, '').replace(/^workspace:/, '');
+  return bare.split('||').every(endsBelow3);
+}
+
+// The one stack the project's manifests show. The `next` rule is step 2 of kanon/kanon-pr-audit/SKILL.md, and the `vue`
+// rule is the Detection table of kanon/vue-kanon/SKILL.md. A Nuxt app matches no stack.
 function detectStack(project, stacks) {
   const composer = readManifest(join(project, 'composer.json'))?.require ?? {};
   const pkg = readManifest(join(project, 'package.json'));
   const found = [];
   if (Object.hasOwn(composer, 'laravel/framework')) found.push('laravel');
   if (Object.hasOwn(composer, 'symfony/framework-bundle')) found.push('symfony');
-  if (['dependencies', 'devDependencies', 'optionalDependencies'].some((key) => Object.hasOwn(pkg?.[key] ?? {}, 'next'))) found.push('nextjs');
+  // The values package.json gives a name. peerDependencies never count.
+  const listed = (name) => ['dependencies', 'devDependencies', 'optionalDependencies']
+    .filter((key) => Object.hasOwn(pkg?.[key] ?? {}, name))
+    .map((key) => pkg[key][name]);
+  if (listed('next').length) found.push('nextjs');
+  else if (!listed('nuxt').length && listed('vue').some((range) => !isVue2(range))) found.push('vue');
   if (found.length === 1) return found[0];
   const what = found.length ? `found ${found.join(' and ')}` : 'no stack found';
   throw new UsageError(`${what} in ${project}; pass --stack ${Object.keys(stacks).join('|')}`);
