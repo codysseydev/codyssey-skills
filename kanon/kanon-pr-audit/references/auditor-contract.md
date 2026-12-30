@@ -1,6 +1,6 @@
 # Auditor contract
 
-Give this to every auditor subagent verbatim, in this prompt order: the changed-file list, the base and head shas, this contract, the framework-context block (when the framework has one, see below), then the rule file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that.
+Give this to every auditor subagent verbatim, in this prompt order: the changed-file list, the base and head shas, this contract, the framework-context block (when the auditor has one, see below), then the rule file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that.
 
 ```
 You are auditing code changes against ONE family of a fixed doctrine (the Kanon).
@@ -73,7 +73,7 @@ Rules of engagement:
 
 ## Framework-context block
 
-An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list. For Node, `scripts/node-packages.mjs` writes the block: the packages, what their paths start from and, for the lower layers, the rules a Node backend changes. The database auditor has one on Laravel, Symfony, plain PHP and Node, which `scripts/database-plan.mjs` or `scripts/node-packages.mjs` writes: the engine, the small tables and the overlap with existing rules.
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. On Laravel, Symfony and plain PHP only the database auditor gets a block in this place, which `scripts/database-plan.mjs` writes: the engine, the small tables and the overlap with existing rules. The other auditors get none. The Next.js section of `fan-out.md` fills it for every Next.js auditor with the stack facts, the "Not applied (condition)" ids and the clash list. For Node, `scripts/node-packages.mjs` writes the block: the packages, what their paths start from and, for the lower layers, the rules a Node backend changes. It also writes the block of the database auditor there.
 
 ## Why the lines look like this
 

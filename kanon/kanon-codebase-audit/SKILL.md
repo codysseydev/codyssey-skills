@@ -15,7 +15,7 @@ description: >-
 
 # Kanon codebase audit
 
-Audit a whole repository against the Kanon, the fixed doctrine in the `references/` folders of `core-kanon`, `php-kanon`, `laravel-kanon`, `symfony-kanon` and `nextjs-kanon`. It is the whole-repo sibling of `kanon-pr-audit` and reuses its modes, auditor routing, `findings.mjs` and report. Every finding cites a rule ID.
+Audit a whole repository against the Kanon, the fixed doctrine in the `references/` folders of `core-kanon`, `php-kanon`, `laravel-kanon`, `symfony-kanon` and `nextjs-kanon`, and of `mysql-kanon` or `postgresql-kanon` when a PHP project declares its database (step 3). It is the whole-repo sibling of `kanon-pr-audit` and reuses its modes, auditor routing, `findings.mjs` and report. Every finding cites a rule ID.
 
 Reading every file is too slow and too noisy, so the audit reads by churn: the files changed most in the last 12 months are the hotspots, and a hotspot gets a deep read by each family auditor whose rules could apply to it. Other files get a cheap pre-filter from each rule's `detect` data (`paths` globs and `signals` substrings). A pre-filtered file is listed with the rule IDs that matched and is marked "pre-filtered, not verified": no auditor reads it. The Coverage section of the report says exactly what was read, what was only pre-filtered and what was skipped, so a clean report is never read as "the repo is clean".
 
