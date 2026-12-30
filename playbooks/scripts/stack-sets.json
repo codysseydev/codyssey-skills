@@ -3,7 +3,8 @@
   "stacks": {
     "laravel": { "skills": ["laravel-kanon", "kanon-pr-audit"], "siblings": ["core-kanon", "php-kanon"] },
     "symfony": { "skills": ["symfony-kanon", "kanon-pr-audit"], "siblings": ["core-kanon", "php-kanon"] },
-    "nextjs": { "skills": ["nextjs-kanon", "kanon-pr-audit", "nextjs-kanon-audit"], "siblings": ["core-kanon"] }
+    "nextjs": { "skills": ["nextjs-kanon", "kanon-pr-audit", "nextjs-kanon-audit"], "siblings": ["core-kanon"] },
+    "vue": { "skills": ["vue-kanon", "kanon-pr-audit"], "siblings": ["core-kanon", "typescript-kanon"] }
   },
   "standardsDiscovery": {
     "skills": ["standards-discovery"],
