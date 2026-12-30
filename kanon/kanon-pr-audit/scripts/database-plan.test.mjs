@@ -12,15 +12,16 @@ import { DATABASES, DATABASE_FRAMEWORKS, FRAMEWORK_FAMILIES } from './findings.m
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kanon = path.join(here, '..', '..');
-const gitconfig = path.join(kanon, '..', 'tests', 'gitconfig');
+// No background git maintenance in the test repositories, see tests/gitconfig.
+process.env.GIT_CONFIG_GLOBAL = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
+process.env.GIT_CONFIG_SYSTEM = '/dev/null';
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'database-plan-test-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 let counter = 0;
 
 const git = (dir, args) => {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_SYSTEM: '/dev/null' };
-  const result = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env, encoding: 'utf8' });
+  const result = spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8' });
   assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
   return result.stdout.trim();
 };

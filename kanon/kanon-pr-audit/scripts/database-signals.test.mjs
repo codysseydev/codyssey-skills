@@ -9,6 +9,10 @@ import { proposal } from './database-signals.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// No background git maintenance in the test repositories, see tests/gitconfig.
+process.env.GIT_CONFIG_GLOBAL = path.join(here, '..', '..', '..', 'tests', 'gitconfig');
+process.env.GIT_CONFIG_SYSTEM = '/dev/null';
+
 // What a proposal says is checked with both engines counted as installed, unless a test says otherwise.
 const of = (files, framework = 'node', available = () => true) => proposal({ framework, files: new Map(Object.entries(files)), available });
 const engineOf = (files, framework) => of(files, framework)?.match(/add "database: (\w+)"/)?.[1] ?? null;
