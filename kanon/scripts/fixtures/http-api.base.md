@@ -45,11 +45,8 @@ This file owns what the rules accept and how input reaches the handler.
 
 ## Form Request input
 
-- Each write action **MUST** have its own Form Request; a request **MUST NOT**
-  branch on `isMethod()` to serve several actions.
-- Every field the handler reads **MUST** be `required`, or `required` plus
-  `nullable`, or given an explicit default in the Form Request; `sometimes`
-  **MUST NOT** be used for a field the handler reads.
+- Each write action that reads request input **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions. Request input means the body, the query string and uploaded files, not route parameters or the signed-in user, so a write action that reads none of it (`DELETE /threads/{id}`) needs no Form Request.
+- Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request (an accessor on the request that returns a literal fallback: `''`, `false` or an explicit `null`; an accessor that returns the raw input with no fallback, such as `$this->get('note')`, is not a default); `sometimes` **MUST NOT** be used for a field the handler reads.
 - A partial-update Form Request **MAY** use `sometimes` when the handler receives a
   changes object whose `null` means "not sent".
 - Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422

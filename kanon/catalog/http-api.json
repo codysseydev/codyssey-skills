@@ -323,7 +323,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Each write action **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions.",
+          "rule": "Each write action that reads request input **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions. Request input means the body, the query string and uploaded files, not route parameters or the signed-in user, so a write action that reads none of it (`DELETE /threads/{id}`) needs no Form Request.",
           "detect": {
             "signals": [
               "isMethod()"
@@ -356,13 +356,16 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request; `sometimes` **MUST NOT** be used for a field the handler reads.",
+          "rule": "Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request (an accessor on the request that returns a literal fallback: `''`, `false` or an explicit `null`; an accessor that returns the raw input with no fallback, such as `$this->get('note')`, is not a default); `sometimes` **MUST NOT** be used for a field the handler reads.",
           "detect": {
             "signals": [
               "required",
               "nullable",
               "sometimes"
             ]
+          },
+          "examples": {
+            "good": "namespace App\\Billing\\CreateInvoice;\n\nuse Illuminate\\Foundation\\Http\\FormRequest;\n\nfinal class CreateInvoiceRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return [\n            'number' => ['required', 'string'],\n            'note' => ['nullable', 'string'],\n        ];\n    }\n\n    public function note(): string\n    {\n        return $this->input('note') ?? '';\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",

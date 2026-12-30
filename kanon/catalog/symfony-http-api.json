@@ -211,7 +211,7 @@
           "family": "symfony-http-api",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Each write action **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
+          "rule": "Each write action that reads request input **MUST** have its own `*Request` DTO, and a `*Request` **MUST NOT** serve several actions. Request input means the body, the query string and uploaded files, not route parameters or the signed-in user, so a write action that reads none of it needs no `*Request`. Input that a Symfony security authenticator (`json_login`, `form_login` or a custom authenticator, `symfony/security-bundle`) reads before any controller runs is outside this rule; the firewall config is the contract.",
           "detect": {
             "paths": [
               "**/*Request.php"
