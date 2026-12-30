@@ -9,16 +9,10 @@ them).
   the application **MUST** extend the project's `Tests\TestCase`. Pest **MUST NOT**
   be used; a Pest-style `it(...)`/`test(...)` closure is a violation, not a
   preference.
-- Tests of pure domain code (value objects, model methods with no query, rules on
-  plain values) **SHOULD** live in a Unit suite and extend
-  `PHPUnit\Framework\TestCase`, so they run without booting the framework or the
-  database.
-- Test method names **MUST** be descriptive with the `it_` prefix, stating the
-  behavior (`it_signs_up_a_member_successfully`,
-  `it_returns_404_when_course_not_found`), never generic (`test_course`).
+- Tests of pure domain code (value objects, model methods that read no cast, accessor, relation or factory, rules on plain values) **SHOULD** live in a Unit suite and extend `PHPUnit\Framework\TestCase`, so they run without booting the framework or the database.
+- The names of `#[Test]` methods **MUST** be descriptive with the `it_` prefix, stating the behavior (`it_signs_up_a_member_successfully`, `it_returns_404_when_course_not_found`), never generic (`test_course`). A Pest closure has no method name; it is reported under TEST-001 only.
 - Tests touching the database **MUST** use `RefreshDatabase`. It runs each test in one transaction, and a second connection never sees rows that are not committed. So there is one exception: a test that needs a second real connection or process (two requests that race for one row, a lock held by another session, a browser test) may use `DatabaseTruncation` or `DatabaseMigrations` instead, on a file or server database. In-memory SQLite does not count, because a second connection cannot see it. A test that one connection can run stays with `RefreshDatabase`. On PostgreSQL a duplicate key aborts that one transaction, and every later query of the test fails (SQLSTATE 25P02). So code under test that catches the duplicate (an import, an endpoint that answers 409) has a `DB::transaction()` around its insert (PHP-059). Only when the exception reaches the test does the test put one around the call.
-- Test data **MUST** come from factories and factory states; manual
-  `Model::create([...])` where a factory state exists is a violation.
+- Where a factory exists, test data **MUST** come from it and its states; manual `Model::create([...])` where a factory state exists is a violation. Factories stay required (PERS-006); only a package's model may have none.
 - Tests **MAY** use facades and helpers freely. When invoking a job's `handle()`
   directly with injected dependencies, use `$this->app->call([$job, 'handle'])`.
 - A test that asserts on a time-dependent value **MUST** freeze or fake the clock
@@ -42,10 +36,7 @@ them).
    plus `assertDispatched(...)` including assertions on the event's properties.
 6. Side effects **MUST** be asserted: `Mail::assertQueued`, `Bus::assertDispatched`,
    `Notification::assertSentTo`.
-7. Every business-rule exception **MUST** have a test triggering it, asserted once
-   at the lowest layer that enforces the rule (the model or handler test). Each
-   slice **MUST** also have one thin HTTP test asserting the status and message its
-   exceptions map to; feature tests do not re-assert the business rule itself.
+7. Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself, except where the HTTP contract itself is the rule (HTTP-034: the same status and body for a taken and a new email).
 8. Every authenticated endpoint **MUST** have a test asserting 401 when
    unauthenticated; every owned-resource endpoint **MUST** have a test asserting
    the failure when a non-owner tries it.

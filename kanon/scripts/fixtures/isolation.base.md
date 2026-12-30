@@ -6,12 +6,7 @@ expensive mistakes to unwind later; every MUST here is critical.
 
 ## Module isolation
 
-- A module **MUST NOT** import another module's classes: no models, enums, events,
-  commands, handlers, services, or value objects across bounded contexts. Two
-  exceptions, matching SYM-101 and SYM-102: a listener and the provider that
-  registers it **MAY** import another module's published event class, and a
-  provider module **MAY** import the consumer-owned interface it implements
-  together with the types in its signature.
+- A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Three exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature, and a module's tests **MAY** import another module's factory and the model type its methods return, to seed the rows their own module reads (ISO-018).
 - Cross-module collaboration **MUST** go through an explicit contract (interface) or
   a domain event, never direct imports or new-ing up another module's classes.
 - The consumer **MUST** define the contract; the provider implements it. An
@@ -23,9 +18,7 @@ expensive mistakes to unwind later; every MUST here is critical.
   infrastructure **MAY** be used from anywhere.
 - A dispatched event **MUST NOT** be used to obtain a result from another
   module; when a module needs an answer it asks through an interface it defines.
-- A test in a module's `Tests/` folder **MUST NOT** import another module's
-  classes; a test that runs two modules together **MUST** live in the root
-  `tests/Feature/` folder.
+- A module's tests **MUST NOT** import another module's classes. One exception: they **MAY** import another module's factory and the model type its methods return, to seed the rows their own module reads. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).
 
 ## Cross-module data
 

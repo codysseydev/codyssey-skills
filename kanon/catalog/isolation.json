@@ -15,17 +15,18 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Two exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, and a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature.",
+          "rule": "A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Three exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature, and a module's tests **MAY** import another module's factory and the model type its methods return, to seed the rows their own module reads (ISO-018).",
           "allowed_in": [
             "pure infrastructure in the shared `Framework\\` namespace",
             "pure infrastructure in the shared `Shared\\` namespace",
             "a listener and the provider that registers it: another module's published event class",
-            "a provider module: the consumer-owned interface it implements and the types in its signature"
+            "a provider module: the consumer-owned interface it implements and the types in its signature",
+            "in a module's tests: another module's factory and the model type its methods return"
           ],
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings.",
+              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. It cannot tell the import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
               "status": "verified"
             }
           ],
@@ -165,16 +166,20 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A test in a module's `Tests/` folder **MUST NOT** import another module's classes; a test that runs two modules together **MUST** live in the root `tests/Feature/` folder.",
+          "rule": "A module's tests **MUST NOT** import another module's classes. One exception: they **MAY** import another module's factory and the model type its methods return, to seed the rows their own module reads. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).",
+          "allowed_in": [
+            "another module's factory and the model type its methods return"
+          ],
           "detect": {
             "paths": [
-              "**/Tests/**"
+              "**/Tests/**",
+              "**/*Test.php"
             ]
           },
           "checks": [
             {
               "tool": "review",
-              "coverage": "Deptrac or PHPArkitect: include module Tests namespaces in the module layer so the module import rule applies to them",
+              "coverage": "Deptrac or PHPArkitect: include a module's test classes in the module layer so the module import rule applies to them, and allow test classes, and only them, to import another module's factory and the model type its methods return",
               "status": "draft"
             }
           ],
@@ -204,7 +209,7 @@
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered.",
+              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. It cannot tell the import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
               "status": "verified"
             }
           ],

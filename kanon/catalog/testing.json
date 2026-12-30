@@ -51,11 +51,11 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "Tests of pure domain code (value objects, model methods with no query, rules on plain values) **SHOULD** live in a Unit suite and extend `PHPUnit\\Framework\\TestCase`, so they run without booting the framework or the database.",
+          "rule": "Tests of pure domain code (value objects, model methods that read no cast, accessor, relation or factory, rules on plain values) **SHOULD** live in a Unit suite and extend `PHPUnit\\Framework\\TestCase`, so they run without booting the framework or the database.",
           "why": "they run without booting the framework or the database",
           "applies_to": [
             "value objects",
-            "model methods with no query",
+            "model methods that read no cast, accessor, relation or factory",
             "rules on plain values"
           ],
           "detect": {
@@ -78,7 +78,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Test method names **MUST** be descriptive with the `it_` prefix, stating the behavior (`it_signs_up_a_member_successfully`, `it_returns_404_when_course_not_found`), never generic (`test_course`).",
+          "rule": "The names of `#[Test]` methods **MUST** be descriptive with the `it_` prefix, stating the behavior (`it_signs_up_a_member_successfully`, `it_returns_404_when_course_not_found`), never generic (`test_course`). A Pest closure has no method name; it is reported under TEST-001 only.",
           "detect": {
             "signals": [
               "it_signs_up_a_member_successfully",
@@ -165,7 +165,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Test data **MUST** come from factories and factory states; manual `Model::create([...])` where a factory state exists is a violation.",
+          "rule": "Where a factory exists, test data **MUST** come from it and its states; manual `Model::create([...])` where a factory state exists is a violation. Factories stay required (PERS-006); only a package's model may have none.",
           "detect": {
             "signals": [
               "::create(["
@@ -408,7 +408,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself.",
+          "rule": "Every business-rule exception **MUST** have a test triggering it, asserted once at the lowest layer that enforces the rule (the model or handler test). Each slice **MUST** also have one thin HTTP test asserting the status and message its exceptions map to; feature tests do not re-assert the business rule itself, except where the HTTP contract itself is the rule (HTTP-034: the same status and body for a taken and a new email).",
           "detect": {
             "signals": [
               "expectException(",
