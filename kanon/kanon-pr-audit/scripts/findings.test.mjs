@@ -2629,3 +2629,177 @@ test('database: the table agrees with both schemas and no family joins a framewo
     }
   }
 });
+
+// ---- twin rules (#576) ----------------------------------------------------------------------
+
+const twin = (id, file = 'app/X.php', line = 12, extra = {}) => ({ id, file, line, why: 'w', fix: 'f', ...extra });
+const twinRun = (input, over = {}) => buildFindings({ framework: 'laravel', rules, overlay: null, lines: input, base: 'b', head: 'h', modeSource: 's', ...over });
+const TWIN_DROP = { id: 'ORCH-006', file: 'app/X.php', line: 12, reason: 'ORCH-006 is a duplicate of MD-030, reported at app/X.php:12. Twin why: w' };
+
+test('twins: a twin and its target on one line are one finding, the target, and one dropped entry naming both', () => {
+  const result = twinRun([twin('ORCH-006'), twin('MD-030')]);
+  assert.deepEqual(result.findings.map((f) => f.id), ['MD-030']);
+  assert.deepEqual(result.dropped, [TWIN_DROP]);
+  assert.deepEqual(validate(schema(), result), []);
+});
+
+test('twins: the input order does not matter', () => {
+  const result = twinRun([twin('MD-030'), twin('ORCH-006')]);
+  assert.deepEqual(result.findings.map((f) => f.id), ['MD-030']);
+  assert.deepEqual(result.dropped, [TWIN_DROP]);
+});
+
+test('twins: a twin reported alone stays a finding', () => {
+  const result = twinRun([twin('ORCH-006')]);
+  assert.deepEqual(result.findings.map((f) => f.id), ['ORCH-006']);
+  assert.deepEqual(result.dropped, []);
+});
+
+test('twins: a twin and its target on different lines or in different files both stay', () => {
+  for (const other of [twin('MD-030', 'app/X.php', 13), twin('MD-030', 'app/A.php', 12)]) {
+    const result = twinRun([twin('ORCH-006'), other]);
+    assert.deepEqual(result.findings.map((f) => f.id), ['ORCH-006', 'MD-030']);
+    assert.deepEqual(result.dropped, []);
+  }
+});
+
+test('twins: a target that is not a finding leaves the twin: bad keyword, unknown ID, unaudited family', () => {
+  const badKeyword = twinRun([twin('ORCH-006'), twin('MD-030', 'app/X.php', 12, { keyword: 'SHOULD' })]);
+  assert.deepEqual(badKeyword.findings.map((f) => f.id), ['ORCH-006']);
+  assert.equal(badKeyword.dropped.length, 1);
+  assert.equal(badKeyword.dropped[0].id, 'MD-030');
+  const withTarget = (change) => {
+    const map = new Map(rules);
+    change(map);
+    return twinRun([twin('ORCH-006'), twin('MD-030')], { rules: map });
+  };
+  const unknown = withTarget((map) => map.delete('MD-030'));
+  assert.deepEqual(unknown.findings.map((f) => f.id), ['ORCH-006']);
+  const unaudited = withTarget((map) => map.set('MD-030', { ...rules.get('MD-030'), family: 'not-a-family' }));
+  assert.deepEqual(unaudited.findings.map((f) => f.id), ['ORCH-006']);
+  assert.match(unaudited.dropped[0].reason, /not part of a laravel audit/);
+});
+
+test('twins: a target on a blank line takes its twin down with it, because both cite that line', () => {
+  const readFileLines = () => ({ lines: ['x', '', 'y'] });
+  const result = twinRun([twin('ORCH-006', 'app/X.php', 2), twin('MD-030', 'app/X.php', 2)], { readFileLines });
+  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.dropped.map((d) => d.reason), ['cited line 2 is blank', 'cited line 2 is blank']);
+});
+
+test('twins: two IDs that are not twins on one line are two findings', () => {
+  const result = twinRun([twin('ORCH-008'), twin('ORCH-005')]);
+  assert.deepEqual(result.findings.map((f) => f.id), ['ORCH-008', 'ORCH-005']);
+  assert.deepEqual(result.dropped, []);
+});
+
+test('twins: the same twin ID twice on a line is still the old duplicate, and the target still drops it once', () => {
+  const result = twinRun([twin('ORCH-006'), twin('ORCH-006'), twin('MD-030')]);
+  assert.deepEqual(result.findings.map((f) => f.id), ['MD-030']);
+  assert.deepEqual(result.dropped.map((d) => d.reason), ['duplicate of ORCH-006 at app/X.php:12', TWIN_DROP.reason]);
+});
+
+const softened = (id) => parseKanonYml(`mode: project-first\noverlay:\n  - id: ${id}\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n`);
+const softenedBoth = parseKanonYml('mode: project-first\noverlay:\n  - id: MD-030\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n  - id: ORCH-006\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n');
+const kindsOf = (overlay, input = [twin('ORCH-006'), twin('MD-030')]) => twinRun(input, { overlay }).findings.map((f) => [f.id, f.kind]);
+
+test('twins: project-first, an overlay entry on the target alone keeps both: the twin a finding, the target a suggestion', () => {
+  assert.deepEqual(kindsOf(softened('MD-030')), [['ORCH-006', 'finding'], ['MD-030', 'suggestion']]);
+  assert.deepEqual(twinRun([twin('ORCH-006'), twin('MD-030')], { overlay: softened('MD-030') }).dropped, []);
+});
+
+test('twins: project-first, an overlay entry on the twin alone drops the twin and the target stays a finding', () => {
+  const result = twinRun([twin('ORCH-006'), twin('MD-030')], { overlay: softened('ORCH-006') });
+  assert.deepEqual(result.findings.map((f) => [f.id, f.kind]), [['MD-030', 'finding']]);
+  assert.deepEqual(result.dropped, [TWIN_DROP]);
+});
+
+test('twins: project-first, an overlay entry on both keeps both as suggestions', () => {
+  assert.deepEqual(kindsOf(softenedBoth), [['ORCH-006', 'suggestion'], ['MD-030', 'suggestion']]);
+});
+
+test('twins: a target of lower severity than the twin keeps both, one of higher severity drops the twin', () => {
+  const pair = (twinKeyword, targetKeyword) => twinRun([twin('MD-024', 'app/X.php', 12, twinKeyword), twin('ORCH-012', 'app/X.php', 12, targetKeyword)]);
+  const low = pair({}, { keyword: 'MAY' });
+  assert.deepEqual(low.findings.map((f) => [f.id, f.severity]), [['MD-024', 'high'], ['ORCH-012', 'low']]);
+  assert.deepEqual(low.dropped, []);
+  const same = pair({}, {});
+  assert.deepEqual(same.findings.map((f) => f.id), ['ORCH-012']);
+  assert.equal(same.dropped[0].reason, 'MD-024 is a duplicate of ORCH-012, reported at app/X.php:12. Twin why: w');
+  const higher = twinRun([twin('ORCH-006', 'app/X.php', 12, { keyword: 'MAY' }), twin('MD-030')]);
+  assert.deepEqual(higher.findings.map((f) => [f.id, f.severity]), [['MD-030', 'high']]);
+  assert.equal(higher.dropped[0].id, 'ORCH-006');
+});
+
+test('twins: a trial run drops a twin under the same condition', () => {
+  const result = twinRun([twin('ORCH-006'), twin('MD-030')], { trialFamilies: ['orchestration-di', 'models-domain'] });
+  assert.deepEqual(result.findings.map((f) => f.id), ['MD-030']);
+  assert.deepEqual(result.dropped, [TWIN_DROP]);
+});
+
+test('twins: parseRules reads every duplicate_of the references render, and they equal the catalog', () => {
+  const all = parseRules([coreRefs, phpRefs, laravelRefs, symfonyRefs, ...nextRefDirs]);
+  const dir = path.join(repoRoot, 'kanon', 'catalog');
+  const expected = new Map();
+  for (const name of readdirSync(dir).filter((n) => n.endsWith('.json') && n !== 'schema.json' && n !== 'families.json')) {
+    for (const section of JSON.parse(readFileSync(path.join(dir, name), 'utf8')).sections) {
+      for (const entry of section.entries) if (entry.status === 'active' && entry.duplicate_of !== undefined) expected.set(entry.id, entry.duplicate_of);
+    }
+  }
+  assert.ok(expected.size >= 11, `${expected.size} twins`);
+  const read = new Map([...all].filter(([, rule]) => rule.duplicate_of !== undefined).map(([id, rule]) => [id, rule.duplicate_of]));
+  assert.deepEqual(read, expected);
+});
+
+test('twins: a Duplicate of sub-bullet belongs to the last rule line read, also one skipped as seen; other nested items do not match', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-refs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'a.md'), '- `TEST-001` **MUST** a.\n  - Duplicate of: `TEST-009`\n- `TEST-002` **MUST** b.\n');
+  writeFileSync(path.join(dir, 'b.md'), [
+    '- `TEST-002` **MUST** b again.',
+    '  - Duplicate of: `TEST-005`',
+    '1. `TEST-003` **MUST** c.',
+    '   - Duplicate of the cache: `TEST-001`',
+    '   - See Duplicate of: `TEST-001`',
+    '   - Duplicate of: `TEST-001` and more',
+    '- `TEST-004` **MUST** d.',
+    '',
+    '  | table |',
+    '',
+    '  - Duplicate of: `TEST-001`',
+    '',
+  ].join('\n'));
+  const parsed = parseRules([dir]);
+  assert.equal(parsed.get('TEST-001').duplicate_of, 'TEST-009');
+  assert.equal(parsed.get('TEST-002').duplicate_of, undefined);
+  assert.equal(parsed.get('TEST-003').duplicate_of, undefined);
+  assert.equal(parsed.get('TEST-004').duplicate_of, 'TEST-001');
+});
+
+test('twins: the dropped reason names twin, target and place, then the twin why on one line, and the report escapes it', () => {
+  const why = 'Wider than the target:\n  the whole\tfile\u202e';
+  const result = twinRun([twin('ORCH-006', 'app/X.php', 12, { why }), twin('MD-030')]);
+  assert.equal(result.dropped[0].reason, 'ORCH-006 is a duplicate of MD-030, reported at app/X.php:12. Twin why: Wider than the target: the whole file\u202e');
+  assert.deepEqual(validate(schema(), result), []);
+  const report = renderReport(result, null);
+  assert.match(report, /- ORCH-006 `app\/X\.php:12` - ORCH-006 is a duplicate of MD-030, reported at app\/X\.php:12\. Twin why: Wider than the target: the whole file\\u202e$/m);
+  assert.doesNotMatch(report, /\u202e/);
+});
+
+test('twins: a CRLF reference keeps its duplicate_of', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-refs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'a.md'), '- `TEST-001` **MUST** a.\r\n  - Duplicate of: `TEST-009`\r\n- `TEST-002` **MUST** b.\r\n');
+  const parsed = parseRules([dir]);
+  assert.equal(parsed.get('TEST-001').duplicate_of, 'TEST-009');
+  assert.equal(parsed.get('TEST-002').duplicate_of, undefined);
+});
+
+test('twins: a heading or a paragraph between a rule and a Duplicate of line ends the rule', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-refs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'a.md'), '- `TEST-001` **MUST** a.\n\n## Heading\n\n  - Duplicate of: `TEST-009`\n- `TEST-002` **MUST** b.\n\nA paragraph.\n  - Duplicate of: `TEST-009`\n');
+  const parsed = parseRules([dir]);
+  assert.equal(parsed.get('TEST-001').duplicate_of, undefined);
+  assert.equal(parsed.get('TEST-002').duplicate_of, undefined);
+});

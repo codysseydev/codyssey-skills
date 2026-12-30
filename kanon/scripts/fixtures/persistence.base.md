@@ -26,6 +26,7 @@ tasks.
 ## Config
 
 - `env()` **MUST** appear only in config files; nowhere else in the codebase.
+  - Duplicate of: `INT-011`
 - Descriptive header comment blocks in config files **MAY** exist (they are not
   what-narration).
 
@@ -38,6 +39,7 @@ tasks.
 - Event auto-discovery and `$listen` arrays **MUST NOT** be used; every listener
   registration is explicit and greppable.
 - Facades and helpers **MAY** be used in providers.
+  - Duplicate of: `ORCH-010`
 - The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. A module that has polymorphic models **MUST** register their morph map entries in its own service provider (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
 
 ## Shape

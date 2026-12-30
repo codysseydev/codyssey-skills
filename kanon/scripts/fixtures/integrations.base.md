@@ -62,6 +62,7 @@ kind, decoded external payloads, classes that consume config values.
 
 - Calls to external systems **MUST** run in queued jobs, never synchronously inside
   a request-cycle handler (see `orchestration-di.md`).
+  - Duplicate of: `ORCH-029`
 - Outbound effects triggered by domain changes **MUST** hang off domain events via
   listeners, so the integration can be replayed, retried, or removed without
   touching domain code.

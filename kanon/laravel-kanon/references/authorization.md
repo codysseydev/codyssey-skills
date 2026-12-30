@@ -20,6 +20,7 @@ Applies to: owned-resource handlers, capability-gated routes, guards, Form Reque
 
 - Authentication is route middleware (`auth:sanctum`, `verified`). Authorization is the domain gate above. A Form Request `authorize()` returning `true` is correct under this split; **do not** move ownership checks into Form Requests.
 - `AUTH-005` Every Form Request still **MUST** define `authorize()` explicitly (even when it returns `true`) alongside `rules()`.
+  - Duplicate of: `ORCH-025`
 
 ## Capabilities and guards
 

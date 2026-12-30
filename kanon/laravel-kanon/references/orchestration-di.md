@@ -19,6 +19,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 
 - `ORCH-005` Condition-plus-action **MUST** live on the model: `$sub->recoverIfPastDue()`, never `if ($sub->isPastDue()) { $sub->activate(); }` in a handler.
 - `ORCH-006` Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain "find by id or 404" on the module's own models **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are for genuine domain errors.
+  - Duplicate of: `MD-030`
 - `ORCH-007` Comparisons **SHOULD** hide behind intention-revealing methods on the owning object (`$achievement->isEarnedAtLevel($level)`, `$a->isHigherThan($b)`), not raw attribute comparisons in an orchestrator. A primitive validity guard on a single scalar **MAY** stay inline.
 
 ## Dependency injection: no facades, no helpers
@@ -58,6 +59,7 @@ Applies to: controllers, command/query handlers, console commands, event listene
 - `ORCH-022` A controller **MUST NOT** call or inject another controller; shared work **MUST** move into a handler both call.
 - `ORCH-023` Controllers **MUST** return an API Resource or `JsonResponse` with an explicit status, never a bare array.
 - `ORCH-024` Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render themselves (see `models-domain.md`).
+  - Duplicate of: `MD-029`
 - `ORCH-025` Validation of HTTP input **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`. Input that does not come from an HTTP request (console arguments and options, rows read from an imported file) **MUST** be validated with an injected validator factory and array-syntax rules, in the console command class or a small rules class.
 - `ORCH-043` A command or query object **MUST NOT** carry an Eloquent model; it carries ids, scalars and value objects.
 - `ORCH-044` All pipes of one bus **MUST** be registered in a single `pipeThrough()` call, because each call replaces the list.

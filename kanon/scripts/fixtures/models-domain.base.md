@@ -16,6 +16,7 @@ Query-shape performance rules
 - Models **MUST NOT** declare `$fillable` or `$guarded`. `Model::unguard()` is called
   globally; input validation lives in Form Requests at the boundary.
 - Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.
+  - Duplicate of: `PERS-011`
 - Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc
   generic.
@@ -95,6 +96,7 @@ Query-shape performance rules
 
 - **MUST** be `final readonly` with constructor property promotion and explicit
   types.
+  - Duplicate of: `ORCH-012`
 - Values with format rules (email, money, date ranges) **SHOULD** be value objects
   validated once in their constructor, not strings re-checked in each method.
 - Invariants across related fields (check-in before check-out) **MUST** be enforced

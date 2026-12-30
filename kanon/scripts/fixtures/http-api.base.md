@@ -28,6 +28,7 @@ This file owns what the rules accept and how input reaches the handler.
   controller's typed parameter.
 - Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`;
   route files only apply them by name, they do not define them.
+  - Duplicate of: `ORCH-037`
 
 ## Public vs authenticated
 
@@ -36,6 +37,7 @@ This file owns what the rules accept and how input reaches the handler.
   carry a `throttle:` limiter.
 - Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`)
   referencing a typed constant, never a magic string (see `authorization.md`).
+  - Duplicate of: `AUTH-006`
 - A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a
   taken and a new email get the same status and body.
 
