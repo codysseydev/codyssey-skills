@@ -2395,6 +2395,7 @@
       "signals": [
         "Model::query()",
         "DB::",
+        "ConnectionInterface",
         "::where(",
         "::with(",
         "::all()",
