@@ -30,6 +30,8 @@ is treated like an element people added. When the journey later changes it, plan
 commit refuses a board whose read looks wrong (at least 5 compared cards differ and more than half of them
 do) and that has conflicts, unless --accept-conflicts says a person checked them. release moves kept cards
 back into the published ones; the next plan of that board needs a live read, which finds each card's version.
+A changed card whose version is unknown is not written without a live read: plan names it, commit keeps its old
+record, and reading the board and planning again sends it.
 The doc files go to the product's out_dir (default .wb, gitignored); file paths in the plans are absolute, because
 ArtifactData resolves a relative file_path against the calling session's working directory.
 """
@@ -267,6 +269,7 @@ def plan(keys):
         d = os.path.join(OUT, key)
         os.makedirs(os.path.join(d, 'docs'), exist_ok=True)
         writes, skipped, conflicts, applied, kept_changed = [], [], [], {}, []
+        unknown_version = []  # changed in the journey, but no version known and no live read to find it
         kept = b.get('kept', {})  # handed over to people after a conflict: never written again
         released = b.get('released', [])  # taken back from kept: their version is unknown until a live read
         if released and not live:
@@ -319,8 +322,11 @@ def plan(keys):
                     continue
             if h(pub[i]) == h(el):
                 continue
-            if ldoc is None and (live or i not in vers):
+            if ldoc is None and live:
                 skipped.append(i)  # the fresh read shows a person deleted it: leave it deleted
+                continue
+            if ldoc is None and i not in vers:
+                unknown_version.append(i)  # nothing says it was deleted: do not write it, do not record it
                 continue
             if ldoc is not None and not same(body(ldoc), pub[i]):
                 if same(body(ldoc), el):
@@ -380,7 +386,7 @@ def plan(keys):
         if missing:
             raise SystemExit(f'{key}: no version known for {missing[:5]}; read the board into .wb/{key}/live first')
         out = {'url': b['url'], 'batches': batches, 'elements': els, 'order': final_order, 'conflicts': conflicts, 'applied': applied,
-               'kept_changed': kept_changed, 'drift': drift}
+               'kept_changed': kept_changed, 'drift': drift, 'unknown_version': unknown_version}
         if released:
             out['released_checked'] = sorted(released)
         if mw is None and live.get(os.path.join('board', 'meta')) is not None and version_of(meta) is not None:
@@ -388,11 +394,16 @@ def plan(keys):
         if drift_suspect(drift):
             print(f"{key}: warning: {drift['differing']} of {drift['compared']} cards differ from the last sync, most often in "
                   f"field '{top_field(drift)}'; check the live read's file shape (fields body() should strip) before sending or committing")
+        if unknown_version:
+            shown = ', '.join(unknown_version[:5]) + (f' and {len(unknown_version) - 5} more' if len(unknown_version) > 5 else '')
+            print(f'{key}: {len(unknown_version)} cards ({shown}): their version is unknown. They changed in the journey but were '
+                  f'not written. Read the board into .wb/{key}/live and plan again.')
         json.dump(out, open(os.path.join(d, 'plan.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{key}: {len(els)} elements, {len(writes)} writes in {len(batches)} batches'
               + (f', {len(conflicts)} conflicts' if conflicts else '')
               + (f', {len(kept_changed)} kept cards changed in the journey' if kept_changed else '')
               + (f', {len(skipped)} deleted on the board and left deleted' if skipped else '')
+              + (f', {len(unknown_version)} not written, version unknown' if unknown_version else '')
               + (f', {len(grown)} boxes may be drawn larger than planned' if grown else ''))
 
 
@@ -427,6 +438,12 @@ def commit(args):
         for i, v in p.get('applied', {}).items():
             vers[i] = v
         pub = dict(p['elements'])
+        # A card a person deleted keeps the new record: its version is still known, so the old one would
+        # make the next blind plan update a document that no longer exists. An unknown-version card was
+        # not written, so it keeps the old record and the next plan sees the change again.
+        unknown = p.get('unknown_version', [])
+        for i in unknown:
+            pub[i] = b['published'][i]
         kept = b.setdefault('kept', {})
         for c in p.get('conflicts', []):  # hand the card over to people: it is no longer generated
             i = c['id']
@@ -444,7 +461,7 @@ def commit(args):
         if 'meta_version' in p and not any(w['collection'] == 'board' for batch in p['batches'] for w in batch):
             vers['meta'] = p['meta_version']
         shutil.rmtree(os.path.join(OUT, key, 'live'), ignore_errors=True)  # a board read is stale once the board changed
-        print(f'{key}: recorded {len(p["elements"])} elements as published')
+        print(f'{key}: recorded {len(p["elements"]) - len(unknown)} elements as published')
     json.dump(st, open(STATE, 'w'), ensure_ascii=False, separators=(',', ':'), sort_keys=True)
 
 
