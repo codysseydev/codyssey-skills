@@ -395,7 +395,7 @@ def plan(keys):
         cur = body(meta).get('order', []) if meta is not None else []
         new_ids = [i for i in order if i not in pub and i not in cur and i not in kept]
         final_order = order
-        if meta is None:  # a board that was never committed: the first fill, nobody else has drawn on it
+        if meta is None:  # a board that was never committed: the first fill
             mdata = {'v': 1, 'title': title, 'order': final_order}
             mw = {'op': 'set', 'collection': 'board', 'doc_id': 'meta', 'file_path': write_doc('meta', mdata)}
         elif new_ids or removed:
