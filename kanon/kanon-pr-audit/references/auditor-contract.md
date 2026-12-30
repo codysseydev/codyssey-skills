@@ -65,8 +65,8 @@ Rules of engagement:
 - One line per occurrence. An occurrence is the smallest piece of code that breaks the
   rule: a statement, a call or a declaration (a route line, a config key, a column),
   else the closure, method or class, else the file. Its line is the line where that
-  piece starts. For a class or a method that is the line with its `class` or `function`
-  keyword, not an attribute or a comment above it. A chain of calls over several lines
+  piece starts. For a class or a method that is the line with its name, not an
+  attribute or a comment above it. A chain of calls over several lines
   is one statement: cite the line where it starts. For a whole file it is the first line
   that has text. A piece or a file that starts on a line the diff did not touch is cited
   at its first changed line. When the diff only deleted lines from it, cite the line
