@@ -944,8 +944,10 @@ const SETS_FILE = join(dirname(SCRIPT), 'stack-sets.json');
 const LARAVEL_SET = ['core-kanon', 'kanon-pr-audit', 'laravel-kanon', 'php-kanon'];
 const SYMFONY_SET = ['core-kanon', 'kanon-pr-audit', 'php-kanon', 'symfony-kanon'];
 const NEXTJS_SET = ['core-kanon', 'kanon-pr-audit', 'nextjs-kanon', 'nextjs-kanon-audit'];
+const VUE_SET = ['core-kanon', 'kanon-pr-audit', 'typescript-kanon', 'vue-kanon'];
 const LARAVEL_JSON = JSON.stringify({ require: { 'laravel/framework': '^12.0' } });
 const NEXT_JSON = JSON.stringify({ dependencies: { next: '16.0.0' } });
+const VUE_JSON = JSON.stringify({ dependencies: { vue: '^3.5.0' } });
 const LEFT_OUT = [
   'kanon-pr-audit/scripts/findings.test.mjs',
   'kanon-pr-audit/scripts/fixtures/plain-php/composer.json',
@@ -1015,13 +1017,104 @@ test('--project detects symfony from composer.json and nextjs from any of the th
   }
 });
 
+// Values of `vue` in package.json that count as Vue 3, and those that are Vue 2.
+const VUE_RANGES = ['catalog:', 'catalog:vue3', 'latest', '*', 'workspace:*', 'npm:@vue/compat@^3.5.0', 'github:vuejs/core',
+  'git+https://github.com/vuejs/core.git#v2.7.0', '>=2', '>= 2.7', '^2 || ^3', '2 - 3', '<3.5.0', '<=3', '20.0.0', ''];
+const VUE_2_RANGES = ['2.7.16', '^2.7.0', '~2', '2', '2.x', 'v2.7.0', '=2.7.16', '2.7.0-beta.1', '^2.6 || ^2.7', '2.0 - 2.7', '<3', '<3.0.0',
+  '<= 2.7', '>=2 <3', '>= 2.6.0 < 3.0.0', 'npm:vue@^2.7', 'workspace:^2.7', '2.7.16-beta+build', '^2.7.16 <3.0.0', '<3.0.0-beta',
+  '^2.7.0 <=2.7.16'];
+
+// These two tests compare how one range is read. They do not say that the installer and the audit pick the same kind for
+// every package.json: `vue` in both peerDependencies and devDependencies is an app here and a library there.
+const auditSaysVue2 = async () => {
+  const { classify } = await import('../../kanon/kanon-pr-audit/scripts/node-packages.mjs');
+  return (range) => classify({ dependencies: { vue: range } }, []).kind === 'vue2';
+};
+
+test('the installer and kanon-pr-audit agree on which vue ranges are Vue 2', async () => {
+  const audit = await auditSaysVue2();
+  // The last two are not strings, which a hand-written package.json can hold.
+  for (const range of [...VUE_RANGES, ...VUE_2_RANGES, 2, null]) {
+    assert.equal(installer.isVue2(range), audit(range), JSON.stringify(range));
+  }
+});
+
+test('the installer and kanon-pr-audit agree on generated one-part and two-part vue ranges', async () => {
+  const audit = await auditSaysVue2();
+  const operators = ['', '^', '~', '=', '<', '<=', '>', '>=', '< ', '>= '];
+  const versions = ['1', '2', '2.x', 'v2.7.16-beta+build', '3', '3.0.0-beta', '3.0.1', '3.1', '*', 'latest', 'next'];
+  const singles = operators.flatMap((operator) => versions.map((version) => operator + version));
+  const pairs = singles.flatMap((left) => singles.flatMap((right) => [' ', ' || ', ' - '].map((join) => left + join + right)));
+  const differ = [...singles, ...pairs].filter((range) => installer.isVue2(range) !== audit(range));
+  assert.deepEqual(differ.slice(0, 10), [], `${differ.length} ranges differ`);
+});
+
+test('--project detects vue from any of the three dependency keys, VitePress sites included', () => {
+  const f = projectFixture();
+  const cases = [
+    { dependencies: { vue: '^3.5.0' } },
+    { devDependencies: { vue: '^3.5.0' } },
+    { optionalDependencies: { vue: '^3.5.0' } },
+    { dependencies: { vue: '^3.5.0', vitepress: '^1.0.0' } },
+    // The audit calls this one a library. The installer follows the Detection table of vue-kanon.
+    { peerDependencies: { vue: '^3.5.0' }, devDependencies: { vue: '^3.5.0' } },
+    // One key that allows Vue 3 is enough, whatever another says.
+    { dependencies: { vue: 'catalog:' }, devDependencies: { vue: '^2.7.0' } },
+    // Only a range that is plainly below 3 is Vue 2. Everything else counts.
+    ...VUE_RANGES.map((vue) => ({ dependencies: { vue } })),
+  ];
+  for (const pkg of cases) {
+    const dir = projectDir(f, { 'package.json': JSON.stringify(pkg) });
+    const { code, out, stderr } = runProject(f, dir);
+    assert.equal(code, 0, `${JSON.stringify(pkg)}: ${stderr}`);
+    assert.equal(out.stack, 'vue', JSON.stringify(pkg));
+    assert.deepEqual(folders(dir), VUE_SET);
+  }
+});
+
+test('--project does not take a Vue 2 range, a peer-only vue or a Nuxt app for a vue app', () => {
+  const f = projectFixture();
+  const cases = [
+    ...VUE_2_RANGES.map((vue) => ({ dependencies: { vue } })),
+    { devDependencies: { vue: '^2.7.0' } },
+    { peerDependencies: { vue: '^3.5.0' } },
+    { dependencies: { nuxt: '^4.0.0', vue: '^3.5.0' } },
+    { dependencies: { vue: '^3.5.0' }, devDependencies: { nuxt: '^4.0.0' } },
+  ];
+  for (const pkg of cases) {
+    const dir = projectDir(f, { 'package.json': JSON.stringify(pkg) });
+    const { code, stderr } = runProject(f, dir);
+    assert.equal(code, 2, `${JSON.stringify(pkg)}: ${stderr}`);
+    assert.match(stderr, /no stack found/);
+    assert.ok(!existsSync(join(dir, '.claude')), stderr);
+  }
+});
+
+test('--project takes next over vue, a PHP framework over a Vue 2 frontend, and --stack over both', () => {
+  const f = projectFixture();
+  const cases = [
+    [{ 'package.json': JSON.stringify({ dependencies: { next: '16', vue: '^3.5.0' } }) }, [], NEXTJS_SET],
+    [{ 'composer.json': LARAVEL_JSON, 'package.json': JSON.stringify({ dependencies: { vue: '^2.7.0' } }) }, [], LARAVEL_SET],
+    [{ 'composer.json': LARAVEL_JSON, 'package.json': VUE_JSON }, ['--stack', 'laravel'], LARAVEL_SET],
+    [{ 'composer.json': LARAVEL_JSON }, ['--stack', 'vue'], VUE_SET],
+  ];
+  for (const [files, args, set] of cases) {
+    const dir = projectDir(f, files);
+    const { code, stderr } = runProject(f, dir, ...args);
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(folders(dir), set);
+  }
+});
+
 test('--project with no stack, two stacks or a broken manifest is a usage error that writes nothing', () => {
   const f = projectFixture();
   const cases = [
-    [{}, /no stack found.*--stack laravel\|symfony\|nextjs/],
+    [{}, /no stack found.*--stack laravel\|symfony\|nextjs\|vue/],
     [{ 'composer.json': 'null', 'package.json': '{}' }, /no stack found/],
     [{ 'package.json': JSON.stringify({ peerDependencies: { next: '1' } }) }, /no stack found/],
     [{ 'composer.json': LARAVEL_JSON, 'package.json': NEXT_JSON }, /laravel and nextjs.*--stack/],
+    [{ 'composer.json': LARAVEL_JSON, 'package.json': VUE_JSON }, /laravel and vue.*--stack/],
+    [{ 'composer.json': JSON.stringify({ require: { 'symfony/framework-bundle': '*' } }), 'package.json': VUE_JSON }, /symfony and vue.*--stack/],
     [{ 'composer.json': JSON.stringify({ require: { 'laravel/framework': '1', 'symfony/framework-bundle': '1' } }) }, /laravel and symfony.*--stack/],
     [{ 'composer.json': '{nope' }, /composer\.json is not valid JSON/],
     [{ 'composer.json': LARAVEL_JSON, 'package.json': '{nope' }, /package\.json is not valid JSON/],
@@ -1049,7 +1142,7 @@ test('--project flag usage errors exit 2 and write nothing', () => {
     [['--project', join(dir, 'composer.json')], /not a directory/],
     [['--project'], /--project needs a value/],
     [['--project', ''], /--project needs a value/],
-    [['--project', dir, '--stack', 'constructor'], /unknown stack: constructor \(known: laravel, symfony, nextjs\)/],
+    [['--project', dir, '--stack', 'constructor'], /unknown stack: constructor \(known: laravel, symfony, nextjs, vue\)/],
   ];
   for (const [args, message] of cases) {
     const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD', ...args);
@@ -1249,6 +1342,7 @@ const AUDIT_REFERENCES = {
   laravel: ['core-kanon/references', 'php-kanon/references', 'laravel-kanon/references'],
   symfony: ['core-kanon/references', 'php-kanon/references', 'symfony-kanon/references'],
   nextjs: ['core-kanon/references', 'nextjs-kanon/references', 'nextjs-kanon/references/add-ons', 'nextjs-kanon/references/overlays'],
+  vue: ['core-kanon/references', 'typescript-kanon/references', 'vue-kanon/references'],
 };
 
 test('the audit script runs from each installed set of this repo', () => {
