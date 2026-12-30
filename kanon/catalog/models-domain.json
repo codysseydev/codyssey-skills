@@ -80,7 +80,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`.",
+          "rule": "Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.",
           "why": "prevents lazy loading, silently discarded attributes, and missing-attribute access",
           "applies_to": [
             "app service provider"

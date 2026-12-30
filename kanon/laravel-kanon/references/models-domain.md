@@ -10,7 +10,7 @@ Lane boundaries: exception types, the not-found carve-out and the lookup-method 
 
 - `MD-001` Casts **MUST** be declared via the `casts()` method, never the `$casts` property.
 - `MD-002` Models **MUST NOT** declare `$fillable` or `$guarded`. `Model::unguard()` is called globally; input validation lives in Form Requests at the boundary.
-- `MD-003` Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`.
+- `MD-003` Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.
 - `MD-004` Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - `MD-005` A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc generic.
 - `MD-039` A model that lives outside `App\Models` **MUST** wire its factory explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
