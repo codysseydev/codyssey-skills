@@ -409,6 +409,96 @@ class LiveReadTest(ProductCase):
         self.assertEqual(after['versions'][x], 8)
         self.assertNotIn(x, after.get('kept', {}))
 
+    def retired(self, folder, version=None):
+        """A card that is recorded as published and in the order but no longer generated. Returns its id and record."""
+        fake = 'g0000000001'
+        st = self.state(folder)
+        b = self.board(st)
+        old = {**b['published'][self.pick(folder)], 'text': 'Retired card'}
+        b['published'][fake] = old
+        b['order'] = b['order'] + [fake]
+        if version is not None:
+            b['versions'][fake] = version
+        self.save(folder, st)
+        return fake, old
+
+    def commit_output(self, folder):
+        r = wb(folder, 'commit', self.KEY)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def test_retired_card_with_unknown_version_is_not_dropped_or_deleted_until_read(self):
+        folder = self.synced()
+        fake, old = self.retired(folder)
+        out, plan = self.plan(folder)
+        printed = self.commit_output(folder)
+        after = self.board(self.state(folder))
+        self.assertEqual(after['published'].get(fake), old)
+        self.assertIn(fake, after['order'])
+        self.assertEqual(plan['unknown_version'], [fake])
+        self.assertIn(fake, out)
+        self.assertIn('version is unknown', out)
+        self.assertNotIn(fake, [w['doc_id'] for w in self.writes(plan)])
+        self.assertNotIn('deleted on the board', out)
+        self.assertIn(f'recorded {len(plan["elements"])} elements as published', printed)
+        order = after['order']
+        self.read_live(folder, {
+            f'elements/{fake}': flat(old, 7),
+            'board/meta': wrapped('meta', {'title': 't', 'order': order}, 4),
+        })
+        _, plan = self.plan(folder)
+        (w,) = [w for w in self.writes(plan) if w['doc_id'] == fake]
+        self.assertEqual((w['op'], w['if_version']), ('delete', 7))
+        self.assertEqual(plan['unknown_version'], [])
+        self.assertEqual(plan['conflicts'], [])
+        self.assertNotIn(fake, self.sent(self.meta_write(plan))['order'])
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        for part in (after['published'], after['versions'], after.get('kept', {})):
+            self.assertNotIn(fake, part)
+        self.assertNotIn(fake, after['order'])
+
+    def test_retired_card_stays_in_the_order_when_the_board_doc_is_also_unknown(self):
+        folder = self.synced()
+        fake, old = self.retired(folder)
+        st = self.state(folder)
+        self.board(st)['versions'] = {}
+        self.save(folder, st)
+        _, plan = self.plan(folder)
+        generated = list(plan['elements'])
+        sent = self.sent(self.meta_write(plan))['order']
+        self.assertEqual(sent.count(fake), 1)
+        self.assertTrue(set(generated) <= set(sent))
+        self.commit(folder)
+        order = self.board(self.state(folder))['order']
+        self.assertEqual(order.count(fake), 1)
+        self.assertTrue(set(generated) <= set(order))
+
+    def test_retired_card_with_known_version_is_deleted_without_a_read(self):
+        folder = self.synced()
+        fake, _ = self.retired(folder, version=3)
+        _, plan = self.plan(folder)
+        (w,) = [w for w in self.writes(plan) if w['doc_id'] == fake]
+        self.assertEqual((w['op'], w['if_version']), ('delete', 3))
+        self.assertEqual(plan['unknown_version'], [])
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        self.assertNotIn(fake, after['published'])
+        self.assertNotIn(fake, after['order'])
+
+    def test_retired_card_missing_from_a_fresh_read_is_dropped_without_a_write(self):
+        folder = self.synced()
+        fake, _ = self.retired(folder)
+        order = self.board(self.state(folder))['order']
+        self.read_live(folder, {'board/meta': wrapped('meta', {'title': 't', 'order': order}, 4)})
+        _, plan = self.plan(folder)
+        self.assertNotIn(fake, [w['doc_id'] for w in self.writes(plan)])
+        self.assertEqual(plan['unknown_version'], [])
+        self.commit(folder)
+        after = self.board(self.state(folder))
+        self.assertNotIn(fake, after['published'])
+        self.assertNotIn(fake, after['order'])
+
     def test_card_deleted_on_the_board_is_left_deleted_and_recorded(self):
         folder = self.synced()
         (i,), old = self.shifted(folder, 1)
