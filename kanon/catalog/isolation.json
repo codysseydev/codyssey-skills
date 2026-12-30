@@ -51,7 +51,7 @@
           "family": "isolation",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never through an import or a `new` of another module's class that ISO-001 does not allow.",
+          "rule": "In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never through an import or a `new` of another module's class that ISO-001 does not allow; only the module that owns a published event creates it in production code.",
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-form-requests",

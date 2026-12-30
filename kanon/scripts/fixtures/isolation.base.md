@@ -7,7 +7,7 @@ expensive mistakes to unwind later; every MUST here is critical.
 ## Module isolation
 
 - A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Three exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class; the class that implements a consumer-owned interface **MAY** import the interface, the types in its signature and the exceptions it declares with `@throws`, but not another module's models or enums, also when the interface names them, and the service provider that binds it **MAY** import the interface; and a module's tests **MAY** import a published event class that a listener of the module handles, and what the second exception allows a class of the module that implements the interface, plus another module's factory and the model type its methods return, to seed the rows their own module reads (ISO-018). The limit on models and enums does not apply to that factory exception.
-- In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never through an import or a `new` of another module's class that ISO-001 does not allow.
+- In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never through an import or a `new` of another module's class that ISO-001 does not allow; only the module that owns a published event creates it in production code.
 - The consumer **MUST** define the contract; the provider implements it. An
   interface lives in the module that needs the capability, not the one that
   fulfills it.
