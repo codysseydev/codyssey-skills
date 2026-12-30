@@ -1015,7 +1015,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A stateful field that could grow past two states **MUST** be a status enum, not a boolean flag: `status` (`PENDING`/`CONFIRMED`/`CANCELLED`), never a new `$isActive`-style flag.",
+          "rule": "A stateful field that could grow past two states **MUST** be a status enum, not a boolean flag: `status` or the domain's own word for it (`PENDING`/`CONFIRMED`/`CANCELLED`), never a new `$isActive`-style flag.",
           "detect": {
             "signals": [
               "is_active",

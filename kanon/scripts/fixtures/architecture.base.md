@@ -44,10 +44,7 @@ not re-derive those families' per-line findings.
 - Slice pieces **MUST** be co-located in that one folder. Code **MUST NOT** be
   scattered across type-named folders (`Controllers/`, `Requests/`, `Resources/`,
   `Enums/`, `Events/`, `Listeners/` inside a module).
-- Entity concept folders: a model **MUST** live in a folder with its factory, its
-  enums, and its exceptions (`Subscription/` holds `Subscription.php`,
-  `SubscriptionFactory.php`, `SubscriptionStatus.php`,
-  `SubscriptionAlreadyCancelledException.php`).
+- Entity concept folders: a model **MUST** live in a folder with its factory (when PERS-006 requires one), its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).
 - A console command **MUST** live in the slice folder of the capability it triggers and **MUST** be registered by that capability's module, not left in `app/Console/Commands`. A batch command that dispatches another slice's command once per row is its own capability: it lives in its own folder, in the module that owns the batch, and that module registers it. A console command that triggers one action once stays in that action's folder.
 - The namespace **MUST** mirror the directory path exactly.
 - Every command/query **MUST** be wired to its handler explicitly (`Bus::map([...])`

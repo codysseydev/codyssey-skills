@@ -260,7 +260,8 @@
           "keyword": "MUST",
           "rule": "State-changing and owned-data routes **MUST** require authentication through `access_control` (`symfony/security-bundle`) or `#[IsGranted('IS_AUTHENTICATED_FULLY')]` (`symfony/security-http` 6.2+); only genuinely public reads, and endpoints reached through a signed or token link that meets SYM-059, **MAY** use `PUBLIC_ACCESS` (`symfony/security-core`).",
           "allowed_in": [
-            "genuinely public reads (`PUBLIC_ACCESS`)"
+            "genuinely public reads (`PUBLIC_ACCESS`)",
+            "endpoints reached through a signed or token link that meets SYM-059 (`PUBLIC_ACCESS`)"
           ],
           "detect": {
             "paths": [

@@ -156,7 +156,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A model that lives outside `App\\Models` **MUST** wire its factory explicitly and the factory **MUST** name its model; the default `App\\Models` name guess **MUST NOT** be relied on.",
+          "rule": "A model that lives outside `App\\Models` and has a factory **MUST** wire it explicitly and the factory **MUST** name its model; the default `App\\Models` name guess **MUST NOT** be relied on.",
           "detect": {
             "signals": [
               "HasFactory",

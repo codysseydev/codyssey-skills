@@ -247,7 +247,7 @@
           "family": "architecture",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Entity concept folders: a model **MUST** live in a folder with its factory, its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).",
+          "rule": "Entity concept folders: a model **MUST** live in a folder with its factory (when PERS-006 requires one), its enums, and its exceptions (`Subscription/` holds `Subscription.php`, `SubscriptionFactory.php`, `SubscriptionStatus.php`, `SubscriptionAlreadyCancelledException.php`).",
           "detect": {
             "paths": [
               "**/Models/**",

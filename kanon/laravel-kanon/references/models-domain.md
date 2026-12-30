@@ -13,7 +13,7 @@ Lane boundaries: exception types, the not-found carve-out and the lookup-method 
 - `MD-003` Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.
 - `MD-004` Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - `MD-005` A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc generic.
-- `MD-039` A model that lives outside `App\Models` **MUST** wire its factory explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
+- `MD-039` A model that lives outside `App\Models` and has a factory **MUST** wire it explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
 - `MD-006` Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds simple domain methods, finders, invariants, and state transitions; logic spanning multiple aggregates **MUST** live in a handler instead.
 - `MD-037` A model method **MAY** take a module-owned contract as a parameter when its rule needs another module's answer (`$office->remove($activeReservations)`), so the rule stays on the model and the handler has no branch.
 - `MD-007` A transaction **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener reacting to a domain event. This holds alongside the rule above: the handler coordinates, and the second aggregate changes in a listener.

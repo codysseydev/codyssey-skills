@@ -19,9 +19,7 @@ Query-shape performance rules
 - Relationship methods **MUST** carry return types (`: HasMany`, `: BelongsTo`).
 - A model using `HasFactory` **MUST** carry the `@use HasFactory<XFactory>` PHPDoc
   generic.
-- A model that lives outside `App\Models` **MUST** wire its factory explicitly and the
-  factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be
-  relied on.
+- A model that lives outside `App\Models` and has a factory **MUST** wire it explicitly and the factory **MUST** name its model; the default `App\Models` name guess **MUST NOT** be relied on.
 - Business logic **MUST** live in model methods (Tell, Don't Ask). A model holds
   simple domain methods, finders, invariants, and state transitions; logic spanning
   multiple aggregates **MUST** live in a handler instead.

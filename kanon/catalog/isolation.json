@@ -179,7 +179,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Deptrac or PHPArkitect: include a module's test classes in the module layer so the module import rule applies to them, and allow test classes, and only them, to import another module's factory and the model type its methods return",
+              "coverage": "Reads the imports of a module's test classes: another module's factory and the model type its methods return are allowed, every other class of another module is a violation. The compiled Deptrac check of ISO-001 does not make this distinction.",
               "status": "draft"
             }
           ],

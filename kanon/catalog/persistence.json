@@ -331,7 +331,6 @@
           "rule": "The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. Each module's service provider **MUST** register the morph map entries of its own models (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.",
           "detect": {
             "paths": [
-              "**/AppServiceProvider.php",
               "**/*ServiceProvider.php"
             ],
             "signals": [
