@@ -35,7 +35,7 @@ export const SCHEMA_PATH = path.join(HERE, '..', 'references', 'findings.schema.
 const BOLD_KEYWORDS = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/g;
 const RULE_LINE = /^(?:- |\d+\. )`([A-Z]+-[0-9]{3})`/;
 // The sub-bullet catalog.mjs writes under a rule that has `duplicate_of`: this rule repeats the one it names.
-const DUPLICATE_LINE = /^\s+- Duplicate of: `([A-Z]+-[0-9]{3})`$/;
+const DUPLICATE_LINE = /^\s+- Duplicate of: `([A-Z]+-[0-9]{3})`\r?$/;
 
 // 'core' is the language-agnostic layer (kanon/core-kanon/references/core.md): the active catalog entries of scope
 // language-agnostic, rendered as a view by kanon/scripts/catalog.mjs. Every framework requires it.
@@ -706,14 +706,15 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
   // same file and line, is in `findings`, is still a finding (not a suggestion after project-first) and has at least the
   // twin's severity. In every other case both stay: a drop must not lower the kind or the severity of the place. The
   // trial path has no overlay, so its targets are findings, and its kind and severity are rewritten afterwards.
-  // No target has a duplicate_of of its own (catalog.mjs check), so no two entries drop each other.
+  // No target has a duplicate_of of its own (catalog.mjs check), so no two entries drop each other. The reason names the
+  // twin, the target and the place, then the twin's `why` on one line: the twin may say more than its target does.
   const RANK = { low: 0, med: 1, high: 2 };
   const byPlace = new Map(findings.map((f) => [`${f.id}\u0000${f.file}\u0000${f.line}`, f]));
   const kept = findings.filter((f) => {
     const target = rules.get(f.id)?.duplicate_of;
     const found = target === undefined ? undefined : byPlace.get(`${target}\u0000${f.file}\u0000${f.line}`);
     if (found === undefined || found.kind !== 'finding' || RANK[found.severity] < RANK[f.severity]) return true;
-    dropped.push({ id: f.id, file: f.file, line: f.line, reason: `${f.id} is a duplicate of ${target}, reported at ${f.file}:${f.line}` });
+    dropped.push({ id: f.id, file: f.file, line: f.line, reason: `${f.id} is a duplicate of ${target}, reported at ${f.file}:${f.line}. Twin why: ${flat(f.why)}` });
     return false;
   });
   return {

@@ -1149,7 +1149,9 @@ test('duplicate_of naming an ID that is not in the catalog fails and names the f
   writeJson(root, ORCH_JSON, cat);
   const r = run(root, 'check');
   assert.equal(r.status, 1, r.out);
-  // The reference is not checked against a catalog that fails: its Duplicate of line is a second, expected problem.
+  // The reference is checked too, and the catalog now holds a duplicate_of that its Duplicate of line lacks: a second line.
+  assert.equal(r.lines.length, 2, r.out);
+  assert.ok(r.lines[1].startsWith(ORCH_REF), r.out);
   const mine = r.lines.filter((l) => l.startsWith(ORCH_JSON));
   assert.equal(mine.length, 1, r.out);
   assert.ok(mine[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
@@ -1164,7 +1166,9 @@ test('duplicate_of naming the entry itself fails', (t) => {
   writeJson(root, ORCH_JSON, cat);
   const r = run(root, 'check');
   assert.equal(r.status, 1, r.out);
-  // The reference is not checked against a catalog that fails: its Duplicate of line is a second, expected problem.
+  // The reference is checked too, and the catalog now holds a duplicate_of that its Duplicate of line lacks: a second line.
+  assert.equal(r.lines.length, 2, r.out);
+  assert.ok(r.lines[1].startsWith(ORCH_REF), r.out);
   const mine = r.lines.filter((l) => l.startsWith(ORCH_JSON));
   assert.equal(mine.length, 1, r.out);
   assert.ok(mine[0].startsWith(`${ORCH_JSON}: sections[${s}].entries[${e}] (ORCH-005)`), r.out);
