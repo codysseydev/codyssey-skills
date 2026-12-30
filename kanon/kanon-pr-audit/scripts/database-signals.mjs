@@ -36,8 +36,10 @@ function wantedFor(framework) {
 // or a port; `library/` and `docker/library/` are how the official images are spelled on their mirrors. MariaDB counts in
 // any part of the name, also in the default of a variable: a miss would propose mysql for it.
 function imageEngine(value) {
-  if (/mariadb/i.test(value.replace(/:[^:/}]*$/, ''))) return 'mariadb';
   let name = value.split('@')[0];
+  // A tag starts at a `:` after the last slash. The `:` of `${VAR:-default}` starts none.
+  const last = name.lastIndexOf('/') + 1;
+  if (/mariadb/i.test(name.slice(0, last) + name.slice(last).replace(/:(?![-=?+]).*$/, ''))) return 'mariadb';
   const slash = name.indexOf('/');
   if (slash !== -1 && /[.:]|^localhost$/.test(name.slice(0, slash))) name = name.slice(slash + 1);
   name = name.replace(/^(docker\/)?library\//, '').split(/[:}]/)[0];
@@ -104,7 +106,9 @@ function envEngines(name, text) {
   return found;
 }
 
-const DRIVERS = { pg: 'postgresql', postgres: 'postgresql', mysql2: 'mysql', mariadb: 'mariadb' };
+// The npm driver `mariadb` speaks to both servers, so it names neither.
+const MYSQL_OR_MARIADB = 'mysql or mariadb';
+const DRIVERS = { pg: 'postgresql', postgres: 'postgresql', mysql2: 'mysql', mariadb: MYSQL_OR_MARIADB };
 
 // `dependencies` only: a library has its test driver in devDependencies. A Next.js or Nuxt package is left out, since
 // the key belongs to the backend and a frontend's own store is not that.
@@ -119,9 +123,11 @@ function driverEngines(text) {
   return Object.keys(DRIVERS).filter((driver) => Object.hasOwn(dependencies, driver)).map((driver) => DRIVERS[driver]);
 }
 
+const holdsImages = (name) => CI.test(name) || COMPOSE.test(path.posix.basename(name));
+
 function strongEngines(name, text) {
   const base = path.posix.basename(name);
-  if (CI.test(name) || COMPOSE.test(base)) return images(name, text).map(imageEngine).filter(Boolean);
+  if (holdsImages(name)) return images(name, text).map(imageEngine).filter(Boolean);
   if (base === 'package.json') return driverEngines(text);
   if (DOCTRINE.test(name)) return codeLines(name, text).some((line) => /^[ \t]*server_version:.*mariadb/i.test(line.split(' #')[0])) ? ['mariadb'] : [];
   return EXAMPLE_ENV.test(base) || SYMFONY_ENV.test(base) ? envEngines(name, text) : [];
@@ -170,6 +176,8 @@ export function proposal({ framework, files, available = installed }) {
   const weak = hit.size === 0 && !paths.some((name) => setsConnection(name, files.get(name)));
   if (weak) hit = collect(defaultEngines);
   if (hit.size === 0) return null;
+  // An image names the server, which the driver for both leaves open.
+  if (hit.has('mariadb') || [...(hit.get('mysql') ?? [])].some(holdsImages)) hit.delete(MYSQL_OR_MARIADB);
 
   const cite = (engine) => {
     const all = [...hit.get(engine)];
@@ -179,11 +187,12 @@ export function proposal({ framework, files, available = installed }) {
   const head = 'Database not declared in the .ai/kanon.yml that this audit reads.';
   const none = 'this run audits no database rule.';
   const only = weak ? ', the default in that file only' : '';
-  const found = ['mysql', 'postgresql', 'mariadb'].filter((engine) => hit.has(engine));
+  const found = ['mysql', 'postgresql', 'mariadb', MYSQL_OR_MARIADB].filter((engine) => hit.has(engine));
   if (hit.has('postgresql') && found.length > 1) {
     return `${head} Signals point to more than one engine (${found.map((e) => `${e}: ${cite(e)}`).join('; ')}${only}); the repo cannot tell the engine, and ${none}`;
   }
   if (hit.has('mariadb')) return `${head} MariaDB found (${cite('mariadb')}); no engine value covers it, so mysql is not proposed, and ${none}`;
+  if (hit.has(MYSQL_OR_MARIADB)) return `${head} A driver for both MySQL and MariaDB found (${cite(MYSQL_OR_MARIADB)}) and no image of either; the repo cannot tell the server, so mysql is not proposed, and ${none}`;
   const [engine] = found;
   if (!available(engine)) return null;
   const certainty = weak ? ' This is only the default of that file.' : '';

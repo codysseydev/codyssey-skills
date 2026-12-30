@@ -7,8 +7,8 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { globToRegExp } from './audit-prompt.mjs';
-import { DATABASE_ROUTES, contextText } from './database-plan.mjs';
-import { DATABASES, DATABASE_FRAMEWORKS } from './findings.mjs';
+import { DATABASE_ROUTES, contextText, filesWithoutNodeRules } from './database-plan.mjs';
+import { DATABASES, DATABASE_FRAMEWORKS, FRAMEWORK_FAMILIES } from './findings.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kanon = path.join(here, '..', '..');
@@ -314,17 +314,30 @@ test('routes: what each framework sends to the auditor, and what it leaves alone
     node: ['src/modules/orders/persistence/order.ts', 'src/persistence/db.ts', 'migrations/1.ts', 'prisma/schema.prisma', 'drizzle.config.ts', 'ormconfig.json', 'src/data-source.ts', 'knexfile.js', 'src/order.repository.ts', 'src/config/config.ts'],
   };
   const no = {
-    laravel: ['app/Http/Controllers/OrderController.php', 'config/app.php', 'app/Providers/AppServiceProvider.php', 'Database/MIGRATIONS/a.php', 'README.md'],
+    laravel: ['app/Http/Controllers/OrderController.php', 'config/app.php', 'app/Providers/AppServiceProvider.php', 'README.md'],
     symfony: ['config/packages/security.yaml', 'src/Orders/OrderController.php'],
     php: ['src/Order.php', 'config/app.php'],
     node: ['src/modules/orders/place-order/place-order.handler.ts', 'package.json', 'src/main.ts'],
   };
   for (const framework of DATABASE_FRAMEWORKS) {
     for (const file of [...all, ...yes[framework]]) assert.ok(reads(framework, file), `${framework} ${file}`);
-    for (const file of [...no[framework], 'a.SQL', '.env.testing']) assert.ok(!reads(framework, file), `${framework} ${file}`);
+    for (const file of [...no[framework], '.env.testing']) assert.ok(!reads(framework, file), `${framework} ${file}`);
   }
   // The glob reader of kanon-codebase-audit takes braces as they are written.
   for (const framework of ['laravel', 'symfony', 'php']) assert.ok(DATABASE_ROUTES[framework].every((glob) => !/[{}]/.test(glob)), framework);
+});
+
+test('routes: the case of a name keeps no file from the auditor', () => {
+  const files = ['db/1.SQL', 'db/MIGRATIONS/1.ts', 'docker/MY.CNF'];
+  for (const framework of DATABASE_FRAMEWORKS) {
+    const change = Object.fromEntries(files.map((file) => [file, 'x\n']));
+    const { prompt } = plannedOf(repoWith({ ...projectOf(framework), ...key('mysql') }, change), { framework });
+    assert.deepEqual([...prompt.matchAll(/^- `([^`]+)`$/gm)].map((m) => m[1]), files, framework);
+  }
+  // In a package of any kind, where only a migration and a .sql file count.
+  const vue = { 'web/package.json': '{"dependencies":{"vue":"^3"}}\n' };
+  const { prompt } = plannedOf(repoWith({ ...PACKAGE, ...vue, ...key('mysql') }, { 'web/1.SQL': 'x\n', 'web/MIGRATIONS/1.js': 'x\n', 'web/MY.CNF': 'x\n' }), { framework: 'node' });
+  assert.deepEqual([...prompt.matchAll(/^- `([^`]+)`$/gm)].map((m) => m[1]), ['web/1.SQL', 'web/MIGRATIONS/1.js']);
 });
 
 test('routes: the paths of a rule file that holds rules join the table', () => {
@@ -430,7 +443,26 @@ test('--framework node: a .sql file of every package, another routed file only o
   const repo = repoWith({ ...files, ...key('mysql') }, { 'apps/api/a.sql': 'x\n', 'apps/web/b.sql': 'x\n', 'c.sql': 'x\n', 'apps/api/src/order.repository.ts': 'x\n', 'apps/web/src/order.repository.ts': 'x\n' });
   const { prompt } = plannedOf(repo, { framework: 'node' });
   assert.deepEqual([...prompt.matchAll(/^- `([^`]+)`$/gm)].map((m) => m[1]), ['apps/api/a.sql', 'apps/api/src/order.repository.ts', 'apps/web/b.sql', 'c.sql']);
-  assert.match(prompt, /^No auditor checks the NPERS, NREL, NSEC, NISO, NTEST rules on these files, .*: `apps\/api\/a\.sql`, `apps\/web\/b\.sql`, `c\.sql`\.$/m);
+  assert.match(prompt, /^No auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH rules on these files, .*: `apps\/api\/a\.sql`, `apps\/web\/b\.sql`, `c\.sql`\.$/m);
+});
+
+test('every Node.js rule prefix of the overlap table is one whose auditor the plan looks up', () => {
+  // A file that no auditor gets comes back under every prefix that the plan knows.
+  const [known] = [...filesWithoutNodeRules({ database: { files: ['a.sql'] }, families: {} }).keys()];
+  for (const { skill } of Object.values(DATABASES)) {
+    const table = readFileSync(path.join(kanon, skill, 'SKILL.md'), 'utf8').split('\n## Overlap with existing rules\n')[1].split('\n## ')[0];
+    const named = new Set([...table.matchAll(/\b(N[A-Z]+)-\d+/g)].map((m) => m[1]));
+    named.delete('NESTPERS'); // the audits check no NestJS rule
+    assert.ok(named.size > 0, skill);
+    assert.deepEqual([...named].filter((prefix) => !known.split(', ').includes(prefix)), [], skill);
+  }
+  // Each prefix belongs to the auditor whose rule file holds its rules.
+  for (const prefix of known.split(', ')) {
+    const family = FRAMEWORK_FAMILIES.node.find((name) => existsSync(path.join(kanon, 'node-kanon', 'references', `${name}.md`))
+      && new RegExp(`^- \`${prefix}-`, 'm').test(readFileSync(path.join(kanon, 'node-kanon', 'references', `${name}.md`), 'utf8')));
+    const [rest] = [...filesWithoutNodeRules({ database: { files: ['a.sql'] }, families: { [family]: ['a.sql'] } }).keys()];
+    assert.deepEqual(rest.split(', '), known.split(', ').filter((other) => other !== prefix), prefix);
+  }
 });
 
 // ---- the skill text ------------------------------------------------------------------------

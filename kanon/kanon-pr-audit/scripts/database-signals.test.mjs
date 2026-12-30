@@ -87,7 +87,6 @@ test('database signals: MariaDB in each form blocks mysql, and is a second engin
       '${REGISTRY:-docker.io}/mariadb:11', '${REGISTRY}/bitnami/mariadb-galera:${TAG:-11}',
     ].map((image) => [compose(image), 'node']),
     ...['${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/mariadb:11', '$PREFIX/bitnami/mariadb-galera:11'].map((image) => [{ '.gitlab-ci.yml': `test:\n  services:\n    - ${image}\n` }, 'php']),
-    [{ 'packages/db/package.json': pkg({ mariadb: '^3' }) }, 'node'],
     [{ '.env.example': 'DB_CONNECTION=mariadb\n' }, 'laravel'],
     [{ '.env.example': 'DATABASE_URL=mariadb://u@h/db\n' }, 'php'],
     [{ '.env': 'DATABASE_URL="mysql://u@h/db?serverVersion=10.11.2-MariaDB&charset=utf8mb4"\n' }, 'symfony'],
@@ -104,10 +103,23 @@ test('database signals: MariaDB in each form blocks mysql, and is a second engin
     assert.match(of({ ...files, 'package.json': pkg({ pg: '8' }) }, framework), /more than one engine \(.*postgresql: `package\.json`; mariadb: /, name);
   }
   for (const image of ['mysql:8 # mariadb', '${REGISTRY:-docker.io}/mysql:8', '${DB_IMAGE:-docker.io/mysql}']) assert.equal(engineOf(compose(image)), 'mysql', image);
-  assert.equal(of(compose('acme/app:mariadb-fix')), null, 'a tag is not the name');
+  for (const image of ['acme/app:mariadb-fix', 'acme/tool:mariadb@sha256:ab', '${A:-acme/tool:1-mariadb}', '${A:-acme/tool:mariadb@sha256:ab}', 'acme/tool:${TAG:-1-mariadb}', 'registry.example.com:5000/tool:mariadb', 'tool:mariadb']) {
+    assert.equal(of(compose(image)), null, `a tag is not the name: ${image}`);
+  }
+  for (const image of ['mariadb:11@sha256:ab', '${DB_IMAGE:-mariadb:11@sha256:ab}', '${DB_IMAGE-mariadb:11}', '${DB_IMAGE:-registry.example.com:5000/mariadb:11}']) assert.match(of(compose(image)), /MariaDB found/, image);
   assert.equal(of({ 'package.json': pkg({}, { devDependencies: { mariadb: '3' } }) }), null);
   assert.equal(engineOf({ '.env.example': 'DATABASE_URL=mysql://u@h/db?serverVersion=8.4 # not MariaDB\n' }), 'mysql');
   assert.equal(of({ 'config/packages/doctrine.yaml': 'server_version: "16" # not mariadb\n# server_version: mariadb-10\n' }), null);
+});
+
+test('database signals: the npm driver mariadb speaks to both servers, so only an image next to it names one', () => {
+  const driver = { 'packages/db/package.json': pkg({ mariadb: '^3' }) };
+  const both = `${HEAD} A driver for both MySQL and MariaDB found (\`packages/db/package.json\`) and no image of either; the repo cannot tell the server, so mysql is not proposed, and this run audits no database rule.`;
+  for (const extra of [{}, { 'package.json': pkg({ mysql2: '3' }) }, { '.env.example': 'DATABASE_URL=mysql://u@h/db\n' }]) assert.equal(of({ ...driver, ...extra }), both);
+  for (const files of [compose('mysql:8'), { '.github/workflows/ci.yml': 'image: mysql/mysql-server:8.0\n' }]) assert.equal(engineOf({ ...driver, ...files }), 'mysql');
+  assert.match(of({ ...driver, ...compose('mariadb:11') }), /MariaDB found \(`compose\.yaml`\);/);
+  assert.match(of({ ...driver, 'package.json': pkg({ pg: '8' }) }), /more than one engine \(postgresql: `package\.json`; mysql or mariadb: `packages\/db\/package\.json`\)/);
+  assert.match(of({ ...driver, ...compose('mysql'), 'package.json': pkg({ pg: '8' }) }), /more than one engine \(mysql: `compose\.yaml`; postgresql: `package\.json`\)/);
 });
 
 test('database signals: the stock Symfony .env proposes postgresql', () => {

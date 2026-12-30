@@ -49,7 +49,8 @@ function readKeys(repo, base, kanonYml) {
 
 // What the keys ask for, or null without a `database` key. `state` is 'not installed', 'no active rule' or 'ready';
 // `families` are those that hold rules, and `reads(file)` says whether a file is routed to them. `readsAnywhere(file)` is
-// for the files that a Node run routes whatever package they are in: a change can add a package.json beside its migration.
+// for the files that a Node run routes whatever package or output folder they are in: a change can add a package.json beside
+// its migration.
 export function loadDatabase({ framework, repo, base, kanonYml }) {
   const { database: engine, small_tables: smallTables } = readKeys(repo, base, kanonYml);
   if (engine === null) return null;
@@ -62,12 +63,11 @@ export function loadDatabase({ framework, repo, base, kanonYml }) {
   const families = all.filter((family) => withRules.has(family));
   if (families.length === 0) return { ...found, state: 'no active rule' };
   const rules = new Map(families.map((family) => [family, readSkillFile(fileOf(family), skill)]));
-  const readerOf = (globs) => {
-    const matchers = globs.map(globToRegExp);
-    return (file) => matchers.some((matcher) => matcher.test(file));
-  };
-  const reads = readerOf([...DATABASE_ROUTES[framework], ...[...rules].flatMap(([family, text]) => frontmatterPaths(text, fileOf(family)))]);
-  return { ...found, state: 'ready', families, rules, reads, readsAnywhere: readerOf(MIGRATIONS_AND_SQL) };
+  const readerOf = (matchers) => (file) => matchers.some((matcher) => matcher.test(file));
+  // Without regard to case: a migration tool runs `1.SQL` and, on some file systems, reads `MIGRATIONS/`.
+  const routes = (globs) => globs.map(globToRegExp).map((matcher) => new RegExp(matcher.source, `${matcher.flags}i`));
+  const rulePaths = [...rules].flatMap(([family, text]) => frontmatterPaths(text, fileOf(family))).map(globToRegExp);
+  return { ...found, state: 'ready', families, rules, reads: readerOf([...routes(DATABASE_ROUTES[framework]), ...rulePaths]), readsAnywhere: readerOf(routes(MIGRATIONS_AND_SQL)) };
 }
 
 // The result for the changed files that were routed; plan.json of a Node run holds it as it is. `isRun` is false when a
@@ -197,7 +197,9 @@ async function resultFor({ database, framework, repo, head, change }) {
 
 // The auditors that check the Node.js rules of the overlap table. A file of a package that is no Node backend, or outside
 // every package, goes to none of them, so a fault left out for their sake would be lost.
-const NODE_RULES = { NPERS: 'node-persistence', NREL: 'node-reliability', NSEC: 'node-security', NISO: 'node-isolation', NTEST: 'node-testing' };
+const NODE_RULES = {
+  NPERS: 'node-persistence', NREL: 'node-reliability', NSEC: 'node-security', NISO: 'node-isolation', NTEST: 'node-testing', NHTTP: 'node-http', NARCH: 'node-architecture',
+};
 
 // Map of rule prefixes ('NPERS, NREL') -> the routed files that the auditors of those rules do not get.
 export function filesWithoutNodeRules({ database, families }) {

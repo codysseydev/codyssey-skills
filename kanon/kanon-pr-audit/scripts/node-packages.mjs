@@ -16,8 +16,9 @@
 // that a changed file reaches gets a prompt in <out>/trial-prompts, for a trial auditor. The rest of the plan is the same.
 //
 // With a `database` key in .ai/kanon.yml at the base (or in the file of --kanon-yml), a Node run also plans the database
-// auditor of database-plan.mjs. It gets a migration or a `.sql` file whatever the kind of its package, and its other files
-// from the packages that the Node run audits and from outside every package. A Vue or Nuxt run ignores the key.
+// auditor of database-plan.mjs. It gets a migration or a `.sql` file whatever the kind of its package, also from an output
+// folder, and its other files from the packages that the Node run audits and from outside every package. A Vue or Nuxt run
+// ignores the key.
 //
 // Writes <out>/plan.json and one <out>/prompts/<family>.md per family, and prints the packages and the --families and
 // --note arguments for findings.mjs. <out> is a folder outside the repository. The rule files are read from the skill
@@ -370,6 +371,10 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
   const vueInLibraries = [];
   const matchers = new Map();
   const touched = new Map();
+  const touch = (dir, file) => {
+    if (!touched.has(dir)) touched.set(dir, []);
+    touched.get(dir).push(file);
+  };
   const outside = [];
   const unreviewed = [];
   const generated = [];
@@ -401,10 +406,12 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
       continue;
     }
     const dir = ownerOf(file, dirs);
+    // The whole path, since a package.json can also sit in the migrations folder itself.
+    const readAnywhere = hasDatabaseRun && database.readsAnywhere(file);
     if (dir === null) {
       if (fw !== 'node') outsideCode.push(file);
-      else if (!databaseReads(file) || OUTPUT_FOLDERS.test(file)) outside.push(file);
-      else giveToDatabase(file);
+      else if (readAnywhere || (databaseReads(file) && !OUTPUT_FOLDERS.test(file))) giveToDatabase(file);
+      else outside.push(file);
       continue;
     }
     const found = packages.get(dir);
@@ -416,19 +423,20 @@ export function planAudit({ files, changed, read, readBase, forced = [], scope, 
       continue;
     }
     const inPackage = within(dir, file);
-    if (OUTPUT_FOLDERS.test(inPackage)) {
+    const inOutput = OUTPUT_FOLDERS.test(inPackage);
+    // Before the skip below: a package.json that the change adds above `build/migrations/` makes `build/` an output folder.
+    if (readAnywhere && (inOutput || !isNodeRun(found))) {
+      giveToDatabase(file);
+      // `touched` holds what the notes call not audited or left to the Next.js run, and this file is in the scope of that run too.
+      if (besideNext && dir === '.' && !inOutput) touch(dir, file);
+      continue;
+    }
+    if (inOutput) {
       const folder = file.slice(0, file.length - inPackage.length + inPackage.indexOf('/') + 1);
       output.set(folder, (output.get(folder) ?? 0) + 1);
       continue;
     }
-    // The whole path, since a package.json can also sit in the migrations folder itself.
-    const readAnywhere = hasDatabaseRun && database.readsAnywhere(file);
-    if (readAnywhere && !isNodeRun(found)) {
-      giveToDatabase(file); // not in `touched`, whose files the notes call not audited or left to the Next.js run
-      continue;
-    }
-    if (!touched.has(dir)) touched.set(dir, []);
-    touched.get(dir).push(file);
+    touch(dir, file);
     if (whyNot(found) !== null) continue;
     const marked = markOf(file);
     if (marked === 'before') {
