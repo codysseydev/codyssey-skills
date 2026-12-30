@@ -78,8 +78,23 @@ small_tables:
   - currencies
 ```
 
-A table that the same change creates does not exist in production yet, so it is not
-large.
+A listed table is free from the rules about how a change copies or blocks the table: a
+new column that copies the table, a concurrent index build, a CHECK or a foreign key, a
+required column, a unique constraint or a primary key, and a column type change. A table
+with a few rows is copied or locked for a moment only. The other rules do not depend on
+the size and still apply: the lock limit and its attempts, a rename or removal over
+several releases, a migration that already ran, and the drop before a repeated concurrent
+build. The rule about existing rows has its own exception for a small reference table.
+The rule for a foreign key is lifted only when both of its tables are listed, because it
+blocks writes to both.
+
+A table that a migration of the same release creates is not a live table, so its indexes,
+CHECKs and keys are fine. A foreign key from it to a live table still waits for a lock on
+that table, so the rule about lock limits applies.
+
+The rules judge the statements that run when a migration goes forward, `up()` in Laravel
+and Doctrine, and not `down()`. So no rule here covers a rollback on production, which
+can still block a table or remove data.
 
 ## How to apply while writing
 
@@ -96,27 +111,27 @@ engines and are the same in `mysql-kanon` and `postgresql-kanon`.
 ## Overlap with existing rules
 
 Some rules of the framework packs are about the same subject. When a framework rule and a
-rule of this skill say the same thing, the finding goes under the framework's id, so that
-one fault gives one finding. Only the rules of the project's own packs count. The Node.js
-rules hold in a NestJS project too.
+rule of this skill say the same thing, the finding goes under the framework's id, unless
+the table says otherwise, so that one fault gives one finding. Only the rules of the
+project's own packs count. The Node.js rules hold in a NestJS project too.
 
 The third column is the part that is reported under the existing id. The last column is
 what the existing rules leave open. A fault there is reported under a rule of this skill,
-once one covers it. In a plain PHP project only PHP-059 and REL-001 count, so every other
-row is open there as a whole.
+once an active rule covers it. In a plain PHP project only PHP-059 and REL-001 count, so
+every other row is open there as a whole.
 
 | Subject | Existing rules | Reported under the existing id | Left open |
 |---|---|---|---|
-| Undoing a migration | PERS-001 (Laravel), SYM-080 (Symfony) | a migration with neither a `down()` that reverses it nor a note that it cannot be undone; in Symfony the note goes with `throwIrreversibleMigrationException()` | what the migration does to the table while it runs |
-| Changing a migration that is merged | NPERS-011 (Node.js) | changed statements, a renamed or deleted file, a repair in production with a `down` step | the same fault in a PHP project |
-| A new required column | PERS-012 (Laravel), NPERS-012 (Node.js) | PERS-012: on a table with rows, a required column added in one step, unless it has a constant default that is right for those rows. NPERS-012: the same for a column without a default | locks, the size of the backfill's batches, how the column is made required; in a Symfony or plain PHP project the whole subject |
-| Renaming or removing a column | NPERS-012 (Node.js) | a rename or removal in one deploy | the same fault in a PHP project; locks |
-| How a schema change reaches the database | NPERS-010 (Node.js), NESTPERS-007 (NestJS) | a change without a committed migration file, schema sync that is on; in NestJS also a migration that is not a deploy step of its own or has no statement limit of its own | the same faults in a PHP project; a limit on the wait for a lock |
-| Tables of another module | PERS-004, ISO-005, ISO-006, ISO-007 (Laravel), SYM-073, SYM-074, SYM-103 (Symfony), NPERS-013, NISO-004 (Node.js) | a foreign key to a table of another module, a query that writes rows of such a table; in Laravel and Node.js any migration that changes such a table, in Symfony one that adds a column to it; in Laravel also a reference column of another type than the key it points to; in Laravel and Symfony also a direct read of such a table that is not an id-based query on the injected connection that the rule names, which in Symfony belongs in a repository or a read-model query; in Node.js also a query that reads or joins such a table | in Symfony, any other change of such a table; how a foreign key inside one module is added to a live table |
-| Uniqueness | PHP-059 (all PHP), HTTP-028 (Laravel), SYM-056 (Symfony), NREL-012, NPERS-002 (Node.js) | PHP-059: uniqueness without a unique index, a duplicate-key error that is not translated. HTTP-028 and SYM-056: a webhook that is processed without a check of its idempotency key against a tracking record first, or whose outcome is not recorded. NREL-012: a key for repeated work that is not inserted under a unique constraint in the transaction of the change. NPERS-002: a duplicate-key error that the code acts on and that is not turned into a domain error in `persistence/` | in Node.js, any other uniqueness without a unique index; how the unique index is added to a live table |
+| Undoing a migration | PERS-001 (Laravel), SYM-080 (Symfony) | a migration with neither a `down()` that reverses it nor a note that it cannot be undone; in Symfony the note goes with `throwIrreversibleMigrationException()` | what the migration does to the table when it goes forward. The rules of this skill do not judge `down()`, so a rollback on production can still block a table or remove data, and no rule covers that |
+| Changing a migration that is merged | NPERS-011 (Node.js) | changed statements, a renamed or deleted file, a repair in production with a `down` step | the same fault in a PHP project; in Node.js, a changed migration that is not merged but ran in a shared environment |
+| A new required column | PERS-012 (Laravel), NPERS-012 (Node.js) | PERS-012: on a table with rows, a required column added in one step, unless it has a constant default that is right for those rows. NPERS-012: the same for a column without a default | locks, a backfill that runs inside the schema migration, the size of its batches, how the column is made required; a new column that copies the table, through its default, as an identity or as a stored generated column, on a required column too, which is then not reported under PERS-012. On a table listed in `small_tables` such a column is no finding, neither here nor under PERS-012; in a Symfony or plain PHP project the whole subject |
+| Renaming or removing a column | NPERS-012 (Node.js) | a rename or removal in one deploy | the same fault in a PHP project; locks; a column type that is changed in place, and how the old and the new column are kept equal and compared |
+| How a schema change reaches the database | NPERS-010 (Node.js), NESTPERS-007 (NestJS) | a change without a committed migration file, schema sync that is on; in NestJS also a migration that is not a deploy step of its own or has no statement limit of its own | the same faults in a PHP project; a limit on the wait for a lock, and how often a migration that the limit stopped is tried again. In Node.js the attempts and the pause of such a migration are not reported under NREL-009 |
+| Tables of another module | PERS-004, ISO-005, ISO-006, ISO-007 (Laravel), SYM-073, SYM-074, SYM-103 (Symfony), NPERS-013, NISO-004 (Node.js) | a foreign key to a table of another module, a query that writes rows of such a table; in Laravel and Node.js any migration that changes such a table, in Symfony one that adds a column to it; in Laravel also a reference column of another type than the key it points to; in Laravel and Symfony also a direct read of such a table that is not an id-based query on the injected connection that the rule names, which in Symfony belongs in a repository or a read-model query; in Node.js also a query that reads or joins such a table | in Symfony, any other change of such a table; how a foreign key inside one module is added to a live table; several changes to the tables of one module in one migration. A foreign key to a table of another module is one finding, under the existing id, also when it is added in a way that blocks the table |
+| Uniqueness | PHP-059 (all PHP), HTTP-028 (Laravel), SYM-056 (Symfony), NREL-012, NPERS-002 (Node.js) | PHP-059: uniqueness without a unique index, a duplicate-key error that is not translated. HTTP-028 and SYM-056: a webhook that is processed without a check of its idempotency key against a tracking record first, or whose outcome is not recorded. NREL-012: a key for repeated work that is not inserted under a unique constraint in the transaction of the change. NPERS-002: a duplicate-key error that the code acts on and that is not turned into a domain error in `persistence/` | in Node.js, any other uniqueness without a unique index; how the unique index or the unique constraint is added to a live table |
 | Going on after a duplicate key | PHP-059, REL-001 (all PHP), TEST-004 (Laravel), NREL-012, NREL-014 (Node.js) | PHP-059, REL-001 and TEST-004: on PostgreSQL, code that catches a duplicate key inside a transaction without a savepoint or a transaction of its own, also in a batch import or a test. NREL-012, for an idempotency key only: on PostgreSQL an insert that fails on a key that exists and has no `ON CONFLICT DO NOTHING`; on MySQL `INSERT IGNORE`, a catch of any error but 1062, or a key insert that is not the first statement of its transaction. NREL-014: on PostgreSQL, a batch that goes on after a failed row without a transaction or a savepoint for each row | in Node.js, a duplicate key that is neither an idempotency key nor a row of a batch; any other failed statement in a transaction |
 | Status columns | PERS-003, MD-019 (Laravel), SYM-082 (Symfony) | a lifecycle state that is a boolean flag or not a string column, a status column without an index | the same faults in Node.js; every other index; how an index is built on a live table |
-| Primary keys and public ids | PERS-005, MD-014 (Laravel), SYM-079 (Symfony) | an id that can be counted through in a URL or an API payload; in Laravel also a primary key of a new table that does not fit the project's public ids | in Node.js, an id that can be counted through; the column type that stores the id, except that ISO-005 (Laravel) sets the type of a reference to another module |
+| Primary keys and public ids | PERS-005, MD-014 (Laravel), SYM-079 (Symfony) | an id that can be counted through in a URL or an API payload; in Laravel also a primary key of a new table that does not fit the project's public ids | how a primary key is added to a live table; in Node.js, an id that can be counted through; the column type that stores the id, except that ISO-005 (Laravel) sets the type of a reference to another module |
 | Money columns | MD-035, MD-041 (Laravel) | an amount that is not stored as an integer in minor units, a float that reaches a money column, an amount without a currency column beside it | the same faults in Symfony and Node.js |
 | Scope of a transaction | MD-007, MD-036, MD-038 (Laravel), SYM-002, SYM-027, SYM-065 (Symfony), NPERS-007, NPERS-008, NREL-009, NREL-010 (Node.js), NESTPERS-006 (NestJS) | several writes without one transaction, a transaction opened in the wrong place; in Laravel and Symfony also a handler that saves more than one aggregate; in Node.js also a query on another connection, a retry without a maximum, a growing delay and jitter, a retry after a failure that cannot pass, and a retry of a write that is not idempotent and carries no idempotency key that the receiver honours | the isolation level, row locks, deadlocks; in a PHP project how a transaction is retried, in Node.js which other database errors can pass: NREL-010 already says that a timeout or a lost connection can and that a domain error cannot |
 | Work next to a transaction | MD-042, ORCH-042, ORCH-029 (Laravel), SYM-022, SYM-091 (Symfony), NPERS-009, NARCH-010 (Node.js) | an event that is published before the commit; in Laravel also a queued listener that runs before it; in Laravel and Symfony also an HTTP call or heavy work that a controller or handler does itself and not in a job or an asynchronous handler; in Node.js any call to another module, HTTP or queue call or event inside the transaction, except the insert of an outbox or job row in the same database, and an event that anything but the handler or the outbox process publishes | in Laravel and Symfony, an HTTP call inside a transaction that a job or an asynchronous handler opens, and a job or message, other than an event, that is queued inside a transaction |
@@ -130,7 +145,10 @@ row is open there as a whole.
 
 ## Status
 
-The rule file is generated from the catalog and holds its scope and section headings only.
-No rule is active yet, so neither `kanon-pr-audit` nor `kanon-codebase-audit` starts a
-database auditor, with or without the `database` key. A rule shows in the file once its
-entry in the catalog is `active`.
+The catalog holds the first rules as candidates: five for both engines in
+`kanon/catalog/sql-migrations.json` and six for PostgreSQL in
+`kanon/catalog/postgresql-migrations.json`. A candidate is on trial and is not a rule
+yet. The rule file is generated from the catalog and holds its scope and section headings
+only, because it shows active rules only. No rule is active yet, so neither `kanon-pr-audit`
+nor `kanon-codebase-audit` starts a database auditor, with or without the `database` key. A
+rule shows in the file once its entry in the catalog is `active`.

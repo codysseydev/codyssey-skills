@@ -66,11 +66,11 @@ Five folders, five different jobs:
   stages. `kanon-pr-audit` does not audit Go yet.
 - `mysql-kanon`: the rules for a MySQL 8.4 or 9.7 database, for use next to the skill of the
   backend framework. It can be loaded alone with `/mysql-kanon`. Its rule file
-  (`mysql-migrations.md`) is generated from the catalog and holds scope and headings only until
-  #564 adds the first rules. Its `SKILL.md` lists the existing rules on the same subjects and says
-  under which ID a finding is reported. A project names its engine with `database: mysql` in
-  `.ai/kanon.yml`. `kanon-pr-audit` and `kanon-codebase-audit` start no database auditor until a
-  rule is active.
+  (`mysql-migrations.md`) is generated from the catalog and holds scope and headings only: the
+  first rules (#564) are candidates, and the file shows active rules only. Its `SKILL.md` lists
+  the existing rules on the same subjects and says under which ID a finding is reported. A project
+  names its engine with `database: mysql` in `.ai/kanon.yml`. `kanon-pr-audit` and
+  `kanon-codebase-audit` start no database auditor until a rule is active.
 - `postgresql-kanon`: the same for PostgreSQL 17 to 19, with `postgresql-migrations.md`,
   `/postgresql-kanon` and `database: postgresql`. The rules that hold for both engines are written
   once, in `kanon/catalog/sql-migrations.json`, and generated into both rule files.
@@ -441,7 +441,8 @@ node playbooks/scripts/install.mjs --source . --project <client brain folder> --
 
 The copy carries a snapshot of the Kanon in `standards-discovery/kanon/`: the rule catalog and
 the reference files that the catalog's paths point at, except those of `vue-kanon`,
-`nuxt-kanon`, `go-kanon`, `mysql-kanon` and `postgresql-kanon`, which hold no rule yet. The skill refuses a Kanon folder inside the
+`nuxt-kanon`, `go-kanon`, `mysql-kanon` and `postgresql-kanon`, which hold no active rule
+yet. The skill refuses a Kanon folder inside the
 repo it reads or inside its work folder, so install it in the client's brain folder (your notes for
 that client), not in the client repo and not in the work folder.
 

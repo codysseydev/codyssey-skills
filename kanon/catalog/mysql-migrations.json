@@ -3,7 +3,8 @@
   "title": "MySQL migrations",
   "intro": [
     "Schema changes on a MySQL database that is in use: how the server runs an `ALTER TABLE`, how many changes one migration holds, and how constraints and column types change. For MySQL 8.4 and 9.7. A rule that holds for one of them only says so.",
-    "A live table is a table that exists in production. It counts as large, unless the project lists it under `small_tables` in `.ai/kanon.yml`.",
+    "A live table is a table that exists in production before the release. It counts as large, unless the project lists it under `small_tables` in `.ai/kanon.yml`. A table that a migration of the same release creates is not a live table, so its indexes, CHECKs and keys are fine. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies. A listed table is free from the rules about how a change copies or blocks the table: a new column that copies it, `ALGORITHM` and `LOCK`, a CHECK or a foreign key, and a column type change. Every other rule still applies to it. The rule for a foreign key is lifted only when both of its tables are listed, because it blocks writes to both.",
+    "The rules judge the statements that run when a migration goes forward, `up()` in Laravel and Doctrine, and not `down()`. So no rule here covers a rollback on production, which can still block a table or remove data.",
     "Severity: each entry holds one keyword in bold. **MUST** and **MUST NOT** are absolute, and only a rule that prevents data loss, a data leak or a stopped live table has one. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the search, linter or review step for a rule, where one exists."
   ],
   "paths": [
@@ -19,25 +20,221 @@
       "heading": "How the server runs a table change",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "MYSQL-001",
+          "family": "mysql-migrations",
+          "scope": "mysql",
+          "keyword": "MUST",
+          "title": "A table or index change names how the server runs it.",
+          "rule": "Every `ALTER TABLE`, `CREATE INDEX` and `DROP INDEX` on a live table names how MySQL runs it. An `ALTER TABLE` names `ALGORITHM=INSTANT` or `LOCK=NONE`. `INSTANT` stands alone, because MySQL refuses it together with `LOCK=NONE`. A `CREATE INDEX` or a `DROP INDEX` names `LOCK=NONE`. `ALGORITHM=INPLACE` may stand next to `LOCK=NONE`, but it is not enough alone. `ALGORITHM=COPY` is forbidden. A FULLTEXT index is added with an online copy tool such as gh-ost or pt-online-schema-change. **MUST**.",
+          "from": "new",
+          "why": "without these clauses MySQL picks a slower way when the fast one is not possible, and says nothing. With them it refuses a change that it cannot run that way. A type change without them copied the table, and writes waited 12.0 s on 8.4. With `LOCK=NONE` MySQL 8.4 and 9.7 refused a type change at once with error 1846, with and without `ALGORITHM=INPLACE`. Two faults blocked writes in our runs: `ALGORITHM=COPY`, and a FULLTEXT index without `LOCK=NONE`. `LOCK=NONE` makes MySQL refuse that index, so an online copy tool is left. We did not test one. A plain build of an ordinary index is a finding too, but it copied nothing and did not block writes on 8.4 and 9.7. `LOCK=NONE` prevents blocking, not a rebuild of the table. We did not test it alone on a table that takes no more `INSTANT` changes. The clauses do not shorten the wait for the table lock. A table takes 64 `INSTANT` column changes on 8.4 and 255 on 9.7. After that MySQL refuses the next one with error 4092 until the table is rebuilt. In Laravel, `->instant()` on a column and `->lock('none')` write the clauses, and from version 13 also `->inplace()` on an index. `dropIndex()` writes none, so it needs raw SQL. A copying default, a CHECK, a foreign key or a copying type change goes only under the rule for that change. We did not test managed MySQL services.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "ALTER TABLE",
+              "alter table",
+              "CREATE INDEX",
+              "CREATE UNIQUE INDEX",
+              "CREATE FULLTEXT INDEX",
+              "DROP INDEX",
+              "create index",
+              "drop index",
+              "->dropIndex(",
+              "ALGORITHM=",
+              "LOCK=",
+              "Schema::table(",
+              "->index(",
+              "->fullText(",
+              "->change()",
+              "addSql("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "a search that ignores case, in the SQL that the migrations produce, for `ALTER TABLE` without `ALGORITHM=INSTANT` or `LOCK=NONE`, for `CREATE INDEX` and `DROP INDEX` without `LOCK=NONE`, and for `ALGORITHM=COPY`. The migration file does not show that SQL when a schema builder writes it: print it with `php artisan migrate --pretend`, or read the generated Doctrine migration.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Builds the index in place, but blocks writes until it is done.\nALTER TABLE orders ADD FULLTEXT INDEX orders_note_fulltext (note), ALGORITHM=INPLACE;\n\n-- The same fault: nothing tells MySQL to refuse a build that blocks writes.\nCREATE FULLTEXT INDEX orders_note_fulltext ON orders (note);\n",
+            "good": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Alternatives, each in its own migration. Each runs next to reads and writes, or fails at once.\nALTER TABLE orders ADD INDEX orders_created_at (created_at), ALGORITHM=INPLACE, LOCK=NONE;\n\n-- LOCK=NONE alone is enough.\nALTER TABLE orders ADD INDEX orders_created_at (created_at), LOCK=NONE;\n\n-- CREATE INDEX and DROP INDEX take the clauses without commas.\nCREATE INDEX orders_created_at ON orders (created_at) ALGORITHM=INPLACE LOCK=NONE;\nDROP INDEX orders_created_at ON orders ALGORITHM=INPLACE LOCK=NONE;\n\n-- INSTANT stands alone.\nALTER TABLE orders ADD COLUMN paid_at DATETIME NULL, ALGORITHM=INSTANT;\n"
+          },
+          "sources": [
+            "MySQL 8.4 manual, ALTER TABLE Statement https://dev.mysql.com/doc/refman/8.4/en/alter-table.html",
+            "MySQL 8.4 manual, Online DDL Operations https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "One change per migration",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "MYSQL-002",
+          "family": "mysql-migrations",
+          "scope": "mysql",
+          "keyword": "SHOULD",
+          "title": "A migration makes one schema change.",
+          "rule": "A MySQL migration makes one schema change. One `ALTER TABLE` statement is one change, also when it has several clauses. Creating a table together with its indexes and CHECKs is one change. A foreign key to a live table goes into its own migration, or into the `CREATE TABLE` statement itself. A foreign key to a table that the same release creates is no finding. **SHOULD**.",
+          "from": "new",
+          "why": "MySQL commits each schema statement on its own. When a second statement failed on 8.4 and 9.7, the column from the first stayed, also after `ROLLBACK`, and the next run stopped at it with error 1060. When one `ALTER TABLE` with two clauses failed, neither was applied. Laravel sends the foreign key of a new table as a second statement. When that one hit the lock limit, the table stayed without its key. Every further run then fails with error 1050, until somebody drops the empty table.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "Schema::table(",
+              "Schema::create(",
+              "->constrained(",
+              "->foreign(",
+              "foreignId(",
+              "FOREIGN KEY",
+              "addForeignKeyConstraint(",
+              "ALTER TABLE",
+              "CREATE TABLE",
+              "addSql("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer counts the schema statements that a migration produces. One `Schema::table()` call can produce several. Inside `Schema::create()` the reviewer looks for `->constrained()` and `->foreign()`, also after `foreignId()`: each sends the key as a statement of its own. `foreignId()` alone adds no key.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- One migration. The second statement fails when two orders have the same reference, and `paid_at` stays.\nALTER TABLE orders ADD COLUMN paid_at DATETIME NULL, ALGORITHM=INSTANT;\nALTER TABLE orders ADD UNIQUE INDEX orders_reference_unique (reference), ALGORITHM=INPLACE, LOCK=NONE;\n\n-- One migration, as Laravel sends `Schema::create()` with `->constrained()`. `customers` is live.\nCREATE TABLE invoices (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, customer_id BIGINT UNSIGNED NOT NULL);\nALTER TABLE invoices ADD CONSTRAINT invoices_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES customers (id);\n",
+            "good": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Migration 1\nALTER TABLE orders ADD COLUMN paid_at DATETIME NULL, ALGORITHM=INSTANT;\n-- Migration 2\nALTER TABLE orders ADD UNIQUE INDEX orders_reference_unique (reference), ALGORITHM=INPLACE, LOCK=NONE;\n\n-- Or one migration with one statement: when it fails, neither clause is applied.\nALTER TABLE orders\n  ADD COLUMN paid_at DATETIME NULL,\n  ADD UNIQUE INDEX orders_reference_unique (reference),\n  ALGORITHM=INPLACE, LOCK=NONE;\n\n-- A new table with a foreign key to the live table `customers`. Migration 1\nCREATE TABLE invoices (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, customer_id BIGINT UNSIGNED NOT NULL);\n-- Migration 2. `invoices` is new in this release, so the key needs no clauses.\nALTER TABLE invoices ADD CONSTRAINT invoices_customer_id_foreign FOREIGN KEY (customer_id) REFERENCES customers (id);\n\n-- Or one migration with the key in the statement that creates the table.\nCREATE TABLE invoices (\n  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  customer_id BIGINT UNSIGNED NOT NULL,\n  CONSTRAINT invoices_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id)\n);\n"
+          },
+          "sources": [
+            "MySQL 8.4 manual, Atomic Data Definition Statement Support https://dev.mysql.com/doc/refman/8.4/en/atomic-ddl.html"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Checks and foreign keys",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "MYSQL-003",
+          "family": "mysql-migrations",
+          "scope": "mysql",
+          "keyword": "MUST NOT",
+          "title": "A CHECK or a foreign key does not copy a live table.",
+          "rule": "A CHECK or a foreign key **MUST NOT** be added to a live table by a table copy. No enforced CHECK is added to a live table: the application validates the value. When the database has to enforce it, an online copy tool such as gh-ost or pt-online-schema-change adds the CHECK. A foreign key is added with `foreign_key_checks = 0` and `LOCK=NONE`. After that a query finds the rows without a parent, and those rows are repaired. A CHECK or a foreign key on a table that the same release creates is fine here.",
+          "from": "new",
+          "why": "an enforced CHECK copied the table and blocked writes for 6.5 s on 8.4 and 9.8 s on 9.7. We found no way to add one without a copy: `NOT ENFORCED` is instant but lets wrong values in, and `ENFORCED` later copied the table too. A plain `ADD FOREIGN KEY` copied the table and blocked writes to both tables for 8.1 s and 17.8 s. With `foreign_key_checks = 0` writes waited at most 0.15 s and 0.03 s, but MySQL then does not check the rows that exist. A row that pointed to a missing customer stayed under a key that looks valid. New wrong rows are refused with error 1452. The statement also waits for a lock on the parent table. The manual says `LOCK=NONE` is not permitted with `ON DELETE CASCADE` or `ON DELETE SET NULL`, but 8.4 and 9.7 accepted it. gh-ost does not support tables with foreign keys or triggers. pt-online-schema-change refuses a table that a foreign key points to, unless `--alter-foreign-keys-method` is set. We did not test these tools. This rule reports the whole fault, also without `ALGORITHM`.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "ADD CONSTRAINT",
+              "CHECK (",
+              "FOREIGN KEY",
+              "foreign_key_checks",
+              "->foreign(",
+              "->constrained(",
+              "addForeignKeyConstraint(",
+              "ENFORCED"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads each CHECK and foreign key that a migration adds to a live table. For a foreign key the reviewer looks for `foreign_key_checks = 0`, the query for rows without a parent and the repair.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Copies the table.\nALTER TABLE orders ADD CONSTRAINT orders_quantity_positive CHECK (quantity > 0);\n\n-- Copies the table and blocks writes to `customers` too.\nALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id);\n",
+            "good": "-- The application validates that the quantity is more than 0. The foreign key is added without a copy:\nSET SESSION lock_wait_timeout = 10;\nSET SESSION foreign_key_checks = 0;\nALTER TABLE orders ADD CONSTRAINT orders_customer_fk FOREIGN KEY (customer_id) REFERENCES customers (id), ALGORITHM=INPLACE, LOCK=NONE;\n-- Set it back also when the statement fails, or use a new connection.\nSET SESSION foreign_key_checks = 1;\n\n-- After the migration: find the rows without a parent.\nSELECT orders.id, orders.customer_id FROM orders LEFT JOIN customers ON customers.id = orders.customer_id\nWHERE customers.id IS NULL AND orders.customer_id IS NOT NULL;\n-- Repair each of them. Which parent is right depends on the data.\nUPDATE orders SET customer_id = @customer_id WHERE id = @id;\n"
+          },
+          "sources": [
+            "MySQL 8.4 manual, Online DDL Operations https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html",
+            "MySQL 8.4 manual, FOREIGN KEY Constraints https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html",
+            "MySQL 8.4 manual, CHECK Constraints https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html",
+            "MySQL 8.4 manual, Online DDL Limitations https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-limitations.html",
+            "gh-ost, Requirements and limitations https://github.com/github/gh-ost/blob/master/doc/requirements-and-limitations.md",
+            "Percona Toolkit, pt-online-schema-change https://docs.percona.com/percona-toolkit/pt-online-schema-change.html"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Column type changes",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "MYSQL-004",
+          "family": "mysql-migrations",
+          "scope": "mysql",
+          "keyword": "MUST",
+          "title": "A type change that copies the table uses a new column.",
+          "rule": "A type change that copies a live table is made with a new column or with an online copy tool such as gh-ost or pt-online-schema-change. With a new column, the application first writes both columns. A job then fills the existing rows in batches, and starts only when no old version of the application writes any more. Before the application switches to the new column, a query compares both columns and the rows that differ are repaired. The switch takes two releases. The first reads the new column and still writes both. The next writes only the new column, and goes out only when no version that reads the old column runs any more. **MUST**.",
+          "from": "new",
+          "why": "MySQL makes most type changes by a copy that blocks writes, 8.7 s for `INT` to `BIGINT` on 8.4. A shorter `VARCHAR` copied too. A longer one copies only when its limit grows from below 256 bytes to 256 or more: in `utf8mb4`, `VARCHAR(63)` to `(64)` copied, and `(255)` to `(256)` did not. A new last `ENUM` member did not. When an old version writes only the old column, the fill skips a row that already has a new value, which stays wrong. MySQL runs the assignments of an `UPDATE` from left to right: set the column that the release reads, then copy it. Once a release writes only the new column, a version that reads the old one shows wrong numbers without an error. Its next update overwrites the correct value. The first release of the switch still worked beside it, except for values too large for the old type (error 1264). An index, a CHECK or a foreign key on the old column is built on the new one before the drop. gh-ost does not support tables with foreign keys or triggers. We did not test such a column, a rollback, replication or the online copy tools. This rule reports the whole fault, also without `ALGORITHM`.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "->change()",
+              "MODIFY ",
+              "CHANGE ",
+              "changeColumn(",
+              "ALTER TABLE"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads each type change of a live column and decides whether it copies. `ALGORITHM=INPLACE, LOCK=NONE` on a test server answers that: MySQL refuses a change that copies with error 1846. For a new column the reviewer looks for the writes to both columns, the start of the fill, the comparison and the release that reads the new column and still writes both.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Each of these copies the table. `carrier` was VARCHAR(63).\nALTER TABLE orders MODIFY quantity BIGINT NOT NULL;\nALTER TABLE orders MODIFY carrier VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL;\n",
+            "good": "-- 1. Migration\nSET SESSION lock_wait_timeout = 10;\nALTER TABLE orders ADD COLUMN quantity_big BIGINT NULL, ALGORITHM=INSTANT;\n\n-- 2. The application writes both columns, in an INSERT too. `quantity` comes first, because MySQL assigns from left to right.\nUPDATE orders SET quantity = quantity + 1, quantity_big = quantity WHERE id = @id;\n\n-- 3. Job, once no old version of the application writes: repeated for every next 10000 ids\nUPDATE orders SET quantity_big = quantity WHERE id BETWEEN 1 AND 10000 AND quantity_big IS NULL;\n\n-- 4. Compare. The switch waits until no row differs.\nSELECT COUNT(*) AS rows_that_differ, COALESCE(SUM(quantity_big IS NULL), 0) AS of_which_null FROM orders WHERE NOT (quantity_big <=> quantity);\n\n-- 5. Repair, when rows differ: repeated for every next 10000 ids, then compare again.\n--    Never run it once release B writes: it copies old values.\nUPDATE orders SET quantity_big = quantity WHERE id BETWEEN 1 AND 10000 AND NOT (quantity_big <=> quantity);\n\n-- 6. Release A reads the new column and still writes both. `quantity_big` now comes first.\nUPDATE orders SET quantity_big = quantity_big + 1, quantity = quantity_big WHERE id = @id;\n\n-- 7. Migration, once every server runs release A: the old column gets a default, so that an INSERT may leave it out.\n--    The 0 is a placeholder, not a real value.\nSET SESSION lock_wait_timeout = 10;\nALTER TABLE orders ALTER COLUMN quantity SET DEFAULT 0, ALGORITHM=INSTANT;\n\n-- 8. Release B reads and writes only the new column.\n--    From its first write on, going back to a release that reads the old column is not safe: that column now holds\n--    0 or an old value. Going back to release A stays possible until step 10, except for values too large for the old type.\nUPDATE orders SET quantity_big = quantity_big + 1 WHERE id = @id;\n\n-- 9. Migration, once every server runs release B: the new column becomes required, as the old one was.\nSET SESSION lock_wait_timeout = 10;\nALTER TABLE orders MODIFY quantity_big BIGINT NOT NULL, ALGORITHM=INPLACE, LOCK=NONE;\n\n-- 10. Migration of a later release: drop the old column.\nSET SESSION lock_wait_timeout = 10;\nALTER TABLE orders DROP COLUMN quantity, ALGORITHM=INSTANT;\n"
+          },
+          "sources": [
+            "MySQL 8.4 manual, Online DDL Operations https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html",
+            "MySQL 8.4 manual, UPDATE Statement https://dev.mysql.com/doc/refman/8.4/en/update.html",
+            "gh-ost, Requirements and limitations https://github.com/github/gh-ost/blob/master/doc/requirements-and-limitations.md",
+            "Percona Toolkit, pt-online-schema-change https://docs.percona.com/percona-toolkit/pt-online-schema-change.html"
+          ],
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
