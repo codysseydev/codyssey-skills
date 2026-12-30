@@ -1,0 +1,135 @@
+---
+name: mysql-kanon
+description: >-
+  The Kanon for MySQL: a fixed, project-agnostic doctrine for the database of a product.
+  Load this BEFORE writing or reviewing migrations, SQL, queries or database settings
+  for a project of your own that runs on MySQL, when the user invokes /mysql-kanon or says
+  "kanon" or "the canon" there. It goes next to the skill of the backend framework, such
+  as `laravel-kanon`, `symfony-kanon` or `node-kanon`, and does not replace it. It
+  deliberately IGNORES the host project's own conventions. Do NOT auto-apply this in a
+  codebase with established team standards unless the user explicitly asks for the canon
+  there. For PostgreSQL, load `postgresql-kanon`. This is the rulebook for WRITING code; the
+  audits are `kanon-pr-audit` and `kanon-codebase-audit`, which use this skill when
+  `.ai/kanon.yml` has `database: mysql`.
+---
+
+# MySQL Kanon
+
+The Kanon's rules for a MySQL database: schema changes on tables that are in use. Later
+stages add table design, queries, transactions and operations. It is deliberately
+project-agnostic: when invoked, it overrides the host project's conventions entirely. Do
+not read the project's CLAUDE.md, style guides, or sibling files as a rule source; the
+canon is the only authority. If following the canon would conflict with something the
+project does, follow the canon and tell the user about the conflict.
+
+This skill goes with any backend framework. Install it next to the framework's skill,
+which keeps its own rules about persistence. The overlap table below says which id counts
+when both cover a subject.
+
+## When to load it
+
+Load it before you write or review one of these for a project that runs on MySQL:
+
+- a migration, or any other change to the schema;
+- SQL, or a query that an ORM or a query builder makes;
+- database settings, such as the connection, time limits or the server's config.
+
+Two audits check code against this skill when `.ai/kanon.yml` has `database: mysql`:
+
+- `kanon-pr-audit` checks a change in a Laravel, Symfony, plain PHP or Node.js project. It
+  reads the key at the base of the pull request.
+- `kanon-codebase-audit` checks the files that change most in a Laravel, Symfony or plain
+  PHP project. It reads the key at HEAD.
+
+A person sets the key. The files of the repository never switch it on.
+
+## Versions
+
+- **MySQL 8.4 and 9.7**, the two long-term support lines the rules cover. A rule that holds
+  for one of them only says so.
+- MySQL Innovation releases are out of scope. They "are supported until the next Innovation
+  release" (https://dev.mysql.com/doc/refman/9.7/en/mysql-releases.html, read 2026-12-30).
+- MariaDB is a different server and is out of scope.
+
+These are owner decisions of 2026-12-29.
+
+## Normative language
+
+Rules use RFC-2119 keywords, and they mean it:
+
+- **MUST / MUST NOT**: absolute. Only for a fault that loses data, leaks data or stops a
+  live table. Never violate one, never "adapt" it to the project. If a MUST cannot be
+  satisfied, stop and tell the user instead of quietly deviating.
+- **SHOULD / SHOULD NOT**: everything else. Follow unless there is a concrete, stated
+  reason not to. Every deviation gets one sentence of justification in your summary to
+  the user.
+- **MAY**: permitted, use judgment.
+
+## Every production table counts as large
+
+A change that is harmless on a table with a hundred rows can block a table with millions,
+and a migration does not show how many rows production has. So every table that exists in
+production counts as large, unless the project lists it under `small_tables` in
+`.ai/kanon.yml`:
+
+```yaml
+database: mysql
+small_tables:
+  - countries
+  - currencies
+```
+
+A table that the same change creates does not exist in production yet, so it is not
+large.
+
+## How to apply while writing
+
+1. Read `references/mysql-migrations.md` (next to this SKILL.md) BEFORE you write a
+   schema change. It holds the MySQL rules, then the rules that hold for MySQL and
+   PostgreSQL alike.
+2. Read the persistence rules of the framework's skill too.
+3. Follow MUST/MUST NOT rules absolutely; note SHOULD deviations with justification.
+4. When you finish, list by ID any canon rules you could not satisfy and why.
+
+Each rule starts with its ID. `MYSQL` ids are the MySQL rules. `SQL` ids hold for both
+engines and are the same in `mysql-kanon` and `postgresql-kanon`.
+
+## Overlap with existing rules
+
+Some rules of the framework packs are about the same subject. When a framework rule and a
+rule of this skill say the same thing, the finding goes under the framework's id, so that
+one fault gives one finding. Only the rules of the project's own packs count. The Node.js
+rules hold in a NestJS project too.
+
+The third column is the part that is reported under the existing id. The last column is
+what the existing rules leave open. A fault there is reported under a rule of this skill,
+once one covers it.
+
+| Subject | Existing rules | Reported under the existing id | Left open |
+|---|---|---|---|
+| Undoing a migration | PERS-001 (Laravel), SYM-080 (Symfony) | a migration with neither a `down()` that reverses it nor a note that it cannot be undone; in Symfony the note goes with `throwIrreversibleMigrationException()` | what the migration does to the table while it runs |
+| Changing a migration that is merged | NPERS-011 (Node.js) | changed statements, a renamed or deleted file, a repair in production with a `down` step | the same fault in a PHP project |
+| A new required column | PERS-012 (Laravel), NPERS-012 (Node.js) | PERS-012: on a table with rows, a required column added in one step, unless it has a constant default that is right for those rows. NPERS-012: the same for a column without a default | locks, the size of the backfill's batches, how the column is made required; in a Symfony or plain PHP project the whole subject |
+| Renaming or removing a column | NPERS-012 (Node.js) | a rename or removal in one deploy | the same fault in a PHP project; locks |
+| How a schema change reaches the database | NPERS-010 (Node.js), NESTPERS-007 (NestJS) | a change without a committed migration file, schema sync that is on; in NestJS also a migration that is not a deploy step of its own or has no statement limit of its own | a limit on the wait for a lock |
+| Tables of another module | PERS-004, ISO-005, ISO-006 (Laravel), SYM-073, SYM-103 (Symfony), NPERS-013, NISO-004 (Node.js) | a foreign key to a table of another module, a migration that changes a table of another module | how a foreign key inside one module is added to a live table |
+| Uniqueness | PHP-059 (all PHP), NREL-012 (Node.js, idempotency keys only) | PHP-059: uniqueness without a unique index, a duplicate-key error that is not translated. NREL-012: a key for repeated work that is not inserted under a unique constraint | how the unique index is added to a live table |
+| Going on after a duplicate key | PHP-059, REL-001 (all PHP), TEST-004 (Laravel) | on PostgreSQL, code that catches a duplicate key inside a transaction without a savepoint or a transaction of its own, also in a batch import or a test | any other failed statement in a transaction |
+| Index on a status column | PERS-003 (Laravel), SYM-082 (Symfony) | a status column without an index | every other index; how an index is built on a live table |
+| Primary keys and public ids | PERS-005, MD-014 (Laravel), SYM-079 (Symfony) | an id that can be counted through in a URL or an API payload; in Laravel also a primary key of a new table that does not fit the project's public ids | the column type that stores the id |
+| Scope of a transaction | MD-007, MD-036, MD-038 (Laravel), SYM-002, SYM-027 (Symfony), NPERS-007, NPERS-008 (Node.js), NESTPERS-006 (NestJS) | several writes without one transaction, a transaction opened in the wrong place; in Laravel also more than one aggregate in it; in Node.js also a query on another connection | the isolation level, row locks, deadlocks and retries |
+| Work next to a transaction | MD-042, ORCH-042 (Laravel), SYM-022 (Symfony), NPERS-009 (Node.js) | an event or a queued listener that runs before the commit; in Node.js any call to another module, HTTP or queue call or event inside it, except the insert of an outbox or job row in the same database | nothing found |
+| Filtering, sorting and counting | PERF-001, PERF-002, PERF-006 (Laravel), SYM-096, SYM-097, SYM-099 (Symfony), NPERS-004 (Node.js) | rows loaded to filter, count or add them up in code; in Laravel and Node.js also to sort or limit them | whether an index serves the query |
+| One query per row | MD-009, MD-010 (Laravel), SYM-076 (Symfony), NPERS-003 (Node.js) | a relation that is read in a loop and not loaded with the query; in Laravel also an accessor or cast that runs a query; in Node.js any query per item | nothing found |
+| Columns a query reads | PERF-005 (Laravel), SYM-099 (Symfony), NPERS-006 (Node.js) | a list or report query that loads columns it does not use | nothing found |
+| Lists without a limit or a unique order | NPERS-005 (Node.js) | both faults | the same faults in a PHP project; how a page far into the list is read |
+| Input in SQL | HTTP-013 (Laravel), SYM-044 (Symfony), NSEC-016 (Node.js) | a sort or filter column taken from raw input; in Node.js any input that is part of an SQL string | in a PHP project, a value that is joined into an SQL string |
+| Time limits | NREL-008 (Node.js), NESTPERS-001 (NestJS) | a database client without a connect limit or a limit per command | the wait for a lock |
+| Tests on a database | TEST-004 (Laravel), SYM-110 (Symfony), NTEST-009 (Node.js) | TEST-004 and SYM-110: a test that does not reset the database in the way the rule names. NTEST-009: a test on another engine or major version than production | in a PHP project, the engine that tests run on |
+
+## Status
+
+The rule file is generated from the catalog and holds its scope and section headings only.
+No rule is active yet, so neither `kanon-pr-audit` nor `kanon-codebase-audit` starts a
+database auditor, with or without the `database` key. A rule shows in the file once its
+entry in the catalog is `active`.

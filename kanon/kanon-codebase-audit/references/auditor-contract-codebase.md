@@ -1,6 +1,6 @@
 # Auditor contract for a whole-codebase audit
 
-`node <skill>/scripts/hotspots.mjs contract --framework <framework> --out <file>` writes the contract below for the framework of the audit. On Laravel, Symfony and plain PHP it is the text as it stands here; on Next.js `package.json` takes the place of `composer.json`, because that is where such an app keeps its scripts. Give what it wrote to every auditor subagent verbatim, in this prompt order: the assigned-file list, `<repo>` (the repository top-level path), the head sha, this contract, the framework-context block (when the framework has one, see below), then the rule file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
+`node <skill>/scripts/hotspots.mjs contract --framework <framework> --out <file>` writes the contract below for the framework of the audit. On Laravel, Symfony and plain PHP it is the text as it stands here; on Next.js `package.json` takes the place of `composer.json`, because that is where such an app keeps its scripts. Give what it wrote to every auditor subagent verbatim, in this prompt order: the assigned-file list, `<repo>` (the repository top-level path), the head sha, this contract, the context block (when the auditor has one, see below), then the rule file. The auditor is mode-agnostic: it never reads the project's conventions, never reads `.ai/kanon.yml`, and never decides whether a violation is a finding or a suggestion. The synthesis script does that. This is the variant of `kanon-pr-audit`'s `auditor-contract.md` for whole files at one commit: there is no diff.
 
 ```
 You are auditing whole files at one git commit (HEAD) against ONE family of a fixed
@@ -70,7 +70,7 @@ Rules of engagement:
 
 ## Framework-context block
 
-An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. Laravel, Symfony and plain PHP pass none, so their prompts have no such block. For Next.js the orchestrator fills it for every auditor, from `coverage.json` `nextjs.stack` and `nextjs.app_router` and the "Not applied (condition)" list of `SKILL.md` step 5, and takes the clash list from the "## Clash list" table of `nextjs-kanon`'s `SKILL.md`:
+An optional block of text placed before the rule file in the auditor's prompt, for context the rule file does not carry. It is context, not a rule source: the rule file stays the only rule source. On Laravel, Symfony and plain PHP only the database auditor gets a block in this place: the text that `node <skill>/scripts/hotspots.mjs context --coverage <coverage.json> --out <file>` writes, verbatim. The other auditors get none. For Next.js the orchestrator fills it for every auditor, from `coverage.json` `nextjs.stack` and `nextjs.app_router` and the "Not applied (condition)" list of `SKILL.md` step 5, and takes the clash list from the "## Clash list" table of `nextjs-kanon`'s `SKILL.md`:
 
 ```
 Framework context (Next.js). This block is context only. Your rule file is the only

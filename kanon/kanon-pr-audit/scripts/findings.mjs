@@ -81,6 +81,21 @@ export const RUNTIMES = {
 };
 const RUNTIME_FAMILY_NAMES = new Set(Object.values(RUNTIMES).flatMap((r) => r.families));
 
+// The database axis, declared by the `database` key in the same way. Its table is its own because a runtime belongs to
+// one framework and a database goes with any backend framework. Shared rules (`SQL-...`) are written into the reference
+// file of each engine, so one ID stands in the files of both.
+export const DATABASES = {
+  mysql: { families: ['mysql-migrations'], skill: 'mysql-kanon' },
+  postgresql: { families: ['postgresql-migrations'], skill: 'postgresql-kanon' },
+};
+export const DATABASE_FRAMEWORKS = ['laravel', 'symfony', 'php', 'node'];
+const DATABASE_FAMILY_NAMES = new Set(Object.values(DATABASES).flatMap((d) => d.families));
+// The names of `small_tables` go into an auditor's prompt, so nothing but a table name, with or without its schema, passes.
+const TABLE_NAME = /^[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)?$/;
+
+// The database a run checks: the key, on a backend framework only.
+const databaseOf = (overlay, framework) => (DATABASE_FRAMEWORKS.includes(framework) ? (overlay?.database ?? null) : null);
+
 // What each framework's --references folders are, for the message that names a missing family.
 const REFERENCE_HINT = {
   laravel: 'core-kanon and php-kanon always, plus laravel-kanon for Laravel',
@@ -233,11 +248,14 @@ export function validateFindingsFile(file, schemaPath = SCHEMA_PATH) {
 // Returns Map id -> { family, keyword | null, keywords }. Family is the reference file name without .md.
 // `keywords` holds every bold keyword of the rule line in order; `keyword` is the first, or null when there is none.
 // index.md is skipped: it describes a pack, and its example of an entry (`TS-001` in typescript-kanon) is not a rule.
-export function parseRules(dirs) {
+// The first file that holds an ID wins. `skip` names families whose files are not read, so that a shared rule is not
+// filed under an engine the run does not check.
+export function parseRules(dirs, skip = new Set()) {
   const rules = new Map();
   for (const dir of dirs) {
     for (const name of readdirSync(dir).filter((n) => n.endsWith('.md') && n !== 'index.md').sort()) {
       const family = name.slice(0, -3);
+      if (skip.has(family)) continue;
       for (const line of readFileSync(path.join(dir, name), 'utf8').split('\n')) {
         const m = RULE_LINE.exec(line);
         if (m === null || rules.has(m[1])) continue;
@@ -299,10 +317,10 @@ function scalar(raw, n) {
   return text;
 }
 
-// Returns { mode: string | null, ai_policy: 'required' | null, runtime: string | null, overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
+// Returns { mode: string | null, ai_policy: 'required' | null, runtime: string | null, database: string | null, small_tables: string[], overlay: [{ id, effect, rule?, evidence? }] }. Throws on anything outside the subset.
 // ai_policy marks a client repo for the AI policy check (check-policy.py); the audit ignores it.
 export function parseKanonYml(text) {
-  const out = { mode: null, ai_policy: null, runtime: null, overlay: [] };
+  const out = { mode: null, ai_policy: null, runtime: null, database: null, small_tables: [], overlay: [] };
   const seenTop = new Set();
   const ids = new Map();
   const starts = [];
@@ -366,12 +384,27 @@ export function parseKanonYml(text) {
         if (!Object.hasOwn(RUNTIMES, v)) fail(`runtime must be one of ${Object.keys(RUNTIMES).join(', ')} (got ${JSON.stringify(v)})`);
         out.runtime = v;
         top = null;
+      } else if (key === 'database') {
+        if (value === '') fail('database needs a value');
+        const v = scalar(value, n);
+        if (!Object.hasOwn(DATABASES, v)) fail(`database must be one of ${Object.keys(DATABASES).join(', ')} (got ${JSON.stringify(v)})`);
+        out.database = v;
+        top = null;
+      } else if (key === 'small_tables') {
+        if (value !== '') fail('small_tables is a list');
+        top = 'small_tables';
       } else if (key === 'overlay') {
         if (value !== '') fail('overlay is a list');
         top = 'overlay';
       } else {
         fail(`unknown top-level key "${key}"`);
       }
+    } else if (top === 'small_tables' && (m = /^ {2}- (.*)$/u.exec(line))) {
+      if (/^[a-z_]+:(?: .*)?$/u.test(m[1])) fail('a small_tables item is a table name, not key: value');
+      const name = scalar(m[1], n);
+      if (!TABLE_NAME.test(name)) fail(`not a table name: ${JSON.stringify(name)}`);
+      if (out.small_tables.includes(name)) fail(`small_tables names ${name} twice`);
+      out.small_tables.push(name);
     } else if (top === 'overlay' && (m = /^ {2}- ([a-z_]+):(?: (.*))?$/u.exec(line))) {
       item = {};
       out.overlay.push(item);
@@ -394,6 +427,7 @@ export function parseKanonYml(text) {
     ids.set(entry.id, at);
   }
   if (seenTop.has('overlay') && out.overlay.length === 0) throw new Error('.ai/kanon.yml: overlay has no items');
+  if (seenTop.has('small_tables') && out.small_tables.length === 0) throw new Error('.ai/kanon.yml: small_tables has no items');
   return out;
 }
 
@@ -598,11 +632,13 @@ function lineProblem(readFileLines, file, line) {
 
 // Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
 // `readFileLines`, when given, is checked last: a finding on a blank line or past the end of its file is dropped.
-export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines, runtimeSource, trialFamilies = null }) {
+export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines, runtimeSource, databaseSource, trialFamilies = null }) {
   const mode = overlay?.mode ?? 'canon-first';
   const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
   const runtime = overlay?.runtime ?? null;
-  const inScope = new Set(trialFamilies ?? [...FRAMEWORK_FAMILIES[framework], ...(runtime === null ? [] : RUNTIMES[runtime].families)]);
+  const database = databaseOf(overlay, framework);
+  const smallTables = overlay?.small_tables ?? [];
+  const inScope = new Set(trialFamilies ?? [...FRAMEWORK_FAMILIES[framework], ...(runtime === null ? [] : RUNTIMES[runtime].families), ...(database === null ? [] : DATABASES[database].families)]);
   const findings = [];
   const dropped = [];
   const seen = new Set();
@@ -651,7 +687,17 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
     }
   }
   return {
-    run: { mode, mode_source: modeSource, framework, ...(runtime === null ? {} : { runtime, runtime_source: runtimeSource ?? modeSource }), families_audited: families, base, head, notes },
+    run: {
+      mode,
+      mode_source: modeSource,
+      framework,
+      ...(runtime === null ? {} : { runtime, runtime_source: runtimeSource ?? modeSource }),
+      ...(database === null ? {} : { database, database_source: databaseSource ?? modeSource, ...(smallTables.length === 0 ? {} : { small_tables: smallTables }) }),
+      families_audited: families,
+      base,
+      head,
+      notes,
+    },
     findings,
     dropped,
   };
@@ -814,7 +860,9 @@ export function renderReport(result, overlay = null, shown = undefined, silent =
   const suggestions = result.findings.filter((f) => f.kind === 'suggestion');
   const out = [`## Kanon audit - ${proseText(run.base)}...${proseText(run.head)}`, ''];
   const runtimeText = run.runtime === undefined ? '' : ` Runtime: ${run.runtime} (${proseText(run.runtime_source)}).`;
-  const intro = `Mode: ${run.mode} (${proseText(run.mode_source)}). Framework: ${run.framework}.${runtimeText}`;
+  const smallText = run.small_tables === undefined ? '' : ` Small tables: ${run.small_tables.map(nameSpan).join(', ')}.`;
+  const databaseText = run.database === undefined ? '' : ` Database: ${run.database} (${proseText(run.database_source)}).${smallText}`;
+  const intro = `Mode: ${run.mode} (${proseText(run.mode_source)}). Framework: ${run.framework}.${runtimeText}${databaseText}`;
   out.push(
     run.mode === 'canon-first'
       ? `${intro} Canon-only review: the project's own conventions were not used as an excuse.`
@@ -918,8 +966,8 @@ function parseArgs(argv) {
   args.familyList = [];
   if (args.families !== 'none') {
     for (const name of args.families.split(',').map((s) => s.trim())) {
-      // A runtime family passes here; run() checks it against the runtime of .ai/kanon.yml.
-      if (!known.includes(name) && !RUNTIME_FAMILY_NAMES.has(name)) throw new Error(`--families: "${name}" is not a ${args.framework} family (one of ${known.join(', ')}, or none)`);
+      // A runtime or database family passes here; run() checks it against the keys of .ai/kanon.yml.
+      if (!known.includes(name) && !RUNTIME_FAMILY_NAMES.has(name) && !DATABASE_FAMILY_NAMES.has(name)) throw new Error(`--families: "${name}" is not a ${args.framework} family (one of ${known.join(', ')}, or none)`);
       if (!args.familyList.includes(name)) args.familyList.push(name);
     }
   }
@@ -1038,7 +1086,22 @@ function run(argv, options) {
     args = parseArgs(argv);
     if (args['shown-lines'] !== undefined) shown = readShownLines(args['shown-lines']);
     else if (args.worktree || args.base !== args.head) shown = null;
-    const rules = parseRules(args.references);
+    // The overlay is read before the rules: its `database` key says which engine's files to read. What is wrong with it
+    // is reported after what is wrong with the references.
+    let text;
+    let overlayError = null;
+    if (args['kanon-yml'] !== undefined) {
+      try {
+        if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
+        text = readFileSync(args['kanon-yml'], 'utf8');
+        overlay = parseKanonYml(text);
+      } catch (error) {
+        overlayError = error;
+      }
+    }
+    const database = databaseOf(overlay, args.framework);
+    const engine = database === null ? [] : DATABASES[database].families;
+    const rules = parseRules(args.references, new Set([...DATABASE_FAMILY_NAMES].filter((f) => !engine.includes(f))));
     const have = loadedFamilies(rules);
     const missing = FRAMEWORK_FAMILIES[args.framework].filter((f) => !have.has(f));
     if (missing.length > 0) {
@@ -1046,11 +1109,10 @@ function run(argv, options) {
     }
     let modeSource = `default: no .ai/kanon.yml at ${args.base}`;
     let runtimeSource;
+    let databaseSource;
     const notes = [...args.notes];
-    if (args['kanon-yml'] !== undefined) {
-      if (!existsSync(args['kanon-yml'])) throw new Error(`--kanon-yml file does not exist: ${args['kanon-yml']}`);
-      const text = readFileSync(args['kanon-yml'], 'utf8');
-      overlay = parseKanonYml(text);
+    if (overlayError !== null) throw overlayError;
+    if (overlay !== null) {
       const from = args['kanon-yml-from'] ?? `.ai/kanon.yml at ${args.base}`;
       modeSource =
         text.trim() === ''
@@ -1071,6 +1133,24 @@ function run(argv, options) {
         }
         runtimeSource = from;
       }
+      if (database !== null) {
+        const wanted = DATABASES[database];
+        // Whether a skill is installed is a question about its file, not about rules: an engine can hold none yet.
+        const lacking = wanted.families.filter((f) => !args.references.some((dir) => existsSync(path.join(dir, `${f}.md`))));
+        const asked = wanted.families.filter((f) => args.familyList.includes(f));
+        if (asked.some((f) => lacking.includes(f))) {
+          throw new Error(`${from} sets database ${database}, but the --references folders hold no rules for ${lacking.join(', ')}: pass the references folder of ${wanted.skill}`);
+        }
+        const empty = asked.filter((f) => !have.has(f));
+        if (empty.length > 0) {
+          throw new Error(`${from} sets database ${database}, but ${empty.join(', ')} holds no active rule yet: leave it out of --families`);
+        }
+        if (lacking.length > 0) notes.push(`database ${database} is set in ${from}, but the rules of ${wanted.skill} are not installed: no database rule was checked`);
+        if (lacking.length < wanted.families.length && !wanted.families.some((f) => have.has(f))) {
+          notes.push(`database ${database} is set in ${from}, but ${wanted.skill} holds no active rule yet: no database rule was checked`);
+        }
+        databaseSource = from;
+      }
       for (const entry of overlay.overlay) {
         if (!rules.has(entry.id)) notes.push(`overlay entry ${entry.id} names no rule in the references`);
       }
@@ -1078,6 +1158,14 @@ function run(argv, options) {
     for (const name of args.familyList.filter((f) => RUNTIME_FAMILY_NAMES.has(f))) {
       if (overlay?.runtime == null || !RUNTIMES[overlay.runtime].families.includes(name)) {
         throw new Error(`--families: "${name}" is a runtime family: it is audited only when .ai/kanon.yml sets its runtime (${overlay?.runtime ?? 'no runtime key was read'})`);
+      }
+    }
+    for (const name of args.familyList.filter((f) => DATABASE_FAMILY_NAMES.has(f))) {
+      if (!DATABASE_FRAMEWORKS.includes(args.framework)) {
+        throw new Error(`--families: "${name}" is a database family, and a ${args.framework} audit reads no database rule`);
+      }
+      if (database === null || !DATABASES[database].families.includes(name)) {
+        throw new Error(`--families: "${name}" is a database family: it is audited only when .ai/kanon.yml sets its database (${database ?? 'no database key was read'})`);
       }
     }
     const { lines, auditors, silent: unanswered } = readAnswers(readFileSync(args.input, 'utf8'), args.input, args.familyList, rules, '--families');
@@ -1106,6 +1194,7 @@ function run(argv, options) {
       families: args.familyList,
       notes,
       runtimeSource,
+      databaseSource,
     });
     // The report can be posted, so it names the file of the trial answers and not its folder.
     if (trial !== null) result.trial = buildTrial({ ...trial, framework: args.framework, families: args.trialList, file: path.basename(args['trial-input']), base: args.base, head: args.head, readFileLines });

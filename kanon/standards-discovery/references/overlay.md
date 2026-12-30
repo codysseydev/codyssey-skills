@@ -22,6 +22,15 @@ overlay:
       - CLAUDE.md:7
 ```
 
+The file may also hold `database: mysql` or `database: postgresql`, which switches the database rules of that engine on in the audits of a Laravel, Symfony, plain PHP or Node project, and `small_tables:`, a list of the tables those rules may treat as small. Every other table that exists in production counts as large. A person sets both keys; no file of the repository switches `database` on, and this skill writes neither. `place-overlay.py place` keeps those the committed overlay already has when the new overlay has none, as it does for `runtime`. The audits read the keys at the base of a pull request, so a pull request that adds one is audited without it.
+
+```yaml
+database: postgresql
+small_tables:
+  - plans
+  - public.roles
+```
+
 ## Naming a Kanon rule
 
 One entry names one Kanon rule by its catalog ID, for example `ORCH-011` or `TEST-003`. The ID must exist in `kanon/catalog/<family>.json`. Two entries for the same ID fail.
@@ -47,6 +56,7 @@ A convention the Kanon has no rule for is not an overlay entry. It gets a `proje
 The file is read by a strict subset parser, and by other YAML readers in the client's tools. The subset gives every reader the same values.
 
 - `mode:` and `overlay:` sit at column 0, `mode:` once. `overlay:` has at least one item: YAML readers take a bare `overlay:` as null, not as an empty list. Items are `  - key: value`, keys `    key: value`, list items `      - value`. Spaces only, no tabs. Full-line `#` comments are fine.
+- `small_tables:` is a plain list: nothing after the key, at least one item, each `  - name`. A name is letters, digits, `_` and `$`, with an optional schema prefix (`public.roles`), and stands once. Quote a name that starts with a digit, holds a `$` or is one of the words below, such as `'2fa_codes'` or `'on'`.
 - A value is a plain word with no spaces, no `: ` and no ` #`, or a single-quoted string (`''` for a quote, backslashes literal), or a double-quoted string whose only escapes are `\"` and `\\`. Other escapes differ between YAML versions, so use a single-quoted string.
 - Lines end with `\n` (or `\r\n`). U+0085, U+2028, U+2029 and a lone carriage return are refused anywhere, comments included: some YAML readers break lines on them and others do not. So is any character outside YAML's printable set (control characters such as NUL, form feed or DEL).
 - Quote `off`, `on`, `yes`, `no`, `true`, `false`, `y`, `n`, `null` and `~`. Some YAML readers turn a plain `off` into a boolean. The parser stops on the plain form and names the line.

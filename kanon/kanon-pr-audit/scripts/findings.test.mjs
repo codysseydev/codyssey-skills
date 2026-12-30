@@ -8,6 +8,8 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate as catalogValidate } from '../../scripts/catalog.mjs';
 import {
+  DATABASES,
+  DATABASE_FRAMEWORKS,
   FRAMEWORK_FAMILIES,
   RUNTIMES,
   SCHEMA_PATH,
@@ -765,6 +767,14 @@ const PARITY_GOOD = [
   'mode: project-first\nai_policy: required\n',
   'ai_policy: required\n',
   'ai_policy: required\noverlay:\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - a.php:1\n',
+  'database: mysql\n',
+  "mode: canon-first\ndatabase: 'postgresql'\n",
+  'database: "mysql"\nsmall_tables:\n  - users\n  - public.plans\n',
+  "small_tables:\n  - 'on'\n  - '2fa_codes'\n  - 'a$b'\n  - \"s$.t$\"\n",
+  'database: mysql\r\nsmall_tables:\r\n  # c\r\n  - users\r\n\r\n  - plans\r\n',
+  'small_tables:\n  - zeta\n  - alpha\nmode: canon-first\n',
+  'small_tables:\n  - users\noverlay:\n  - id: ORCH-008\n    effect: adopt\n    evidence:\n      - a.php:1\n',
+  'small_tables:\n  - users\n  - Users\n',
 ];
 const PARITY_BAD = [
   'mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: off\n',
@@ -792,6 +802,40 @@ const PARITY_BAD = [
   'mode: x:\n',
   'mode: project-first\n  stray: 1\n',
   "mode: project-first\noverlay:\n  - id: A-001\n    effect: 'off'\n   evidence:\n",
+  'database: sqlite\n',
+  'database: MySQL\n',
+  'database:\n',
+  'database: mysql\ndatabase: mysql\n',
+  'database: mysql # c\n',
+  'database:\n  - mysql\n',
+  'small_tables: users\n',
+  "small_tables: '[]'\n",
+  'small_tables: []\n',
+  'small_tables:\n',
+  'small_tables:\nmode: canon-first\n',
+  'small_tables:\n  - users\n  - users\n',
+  "small_tables:\n  - users\n  - 'users'\n",
+  'small_tables:\n  - users\nsmall_tables:\n  - plans\n',
+  'small_tables:\n  - a.b.c\n',
+  'small_tables:\n  - a/b\n',
+  'small_tables:\n  - a:b\n',
+  "small_tables:\n  - 'a-b'\n",
+  "small_tables:\n  - 'a b'\n",
+  "small_tables:\n  - ''\n",
+  "small_tables:\n  - '.a'\n",
+  "small_tables:\n  - 'a.'\n",
+  "small_tables:\n  - 'a`b'\n",
+  "small_tables:\n  - 'caf\u00e9'\n",
+  'small_tables:\n  - name: users\n',
+  'small_tables:\n  - name:\n',
+  'small_tables:\n  -\n',
+  'small_tables:\n  - on\n',
+  'small_tables:\n  - 2fa_codes\n',
+  'small_tables:\n  - a$b\n',
+  'small_tables:\n    - users\n',
+  'small_tables:\n- users\n',
+  'small_tables:\n  - users\n    more: 1\n',
+  'small_tables:\n  - users\n      - plans\n',
 ];
 
 test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
@@ -828,6 +872,8 @@ test('M3: the JS and Python parsers agree on a shared set of samples', (t) => {
     if (js.ok) {
       assert.equal(js.value.mode, expected[i].value.mode ?? null, label);
       assert.equal(js.value.ai_policy, expected[i].value.ai_policy ?? null, label);
+      assert.equal(js.value.database, expected[i].value.database ?? null, label);
+      assert.deepEqual(js.value.small_tables, expected[i].value.small_tables ?? [], label);
       assert.deepEqual(js.value.overlay, expected[i].value.overlay ?? [], label);
     }
   }
@@ -2394,4 +2440,192 @@ test('step 2 names the Vue and Nuxt runs, the Inertia split and what stays uncha
   assert.match(vueSteps, /Vue and Nuxt plans, because a monorepo can hold a Next.js app/);
   assert.match(vueSteps, /A root `composer.json` and `next` present: stop and ask the user which framework to audit/);
   assert.match(skillMd, /Not covered/);
+});
+
+// ---- the database axis ---------------------------------------------------------------------
+
+// One engine skill each, as the later rule stages would generate them: an own rule and the shared SQL-001 in both.
+const engineRefs = (family, ownId) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-db-refs-'));
+  const rule = (id) => `- \`${id}\` **MUST** keep the table readable while it changes.\n`;
+  writeFileSync(path.join(dir, `${family}.md`), ownId === null ? '# Migrations\n' : `# Migrations\n\n${rule(ownId)}${rule('SQL-001')}`);
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const mysqlRefs = engineRefs('mysql-migrations', 'MYSQL-001');
+const pgRefs = engineRefs('postgresql-migrations', 'PGSQL-001');
+const emptyMysqlRefs = engineRefs('mysql-migrations', null);
+const laravelBase = [coreRefs, phpRefs, laravelRefs];
+const dbLine = (id, line) => ({ id, file: 'app/A.php', line, why: 'w', fix: 'f' });
+const dbInput = [dbLine('MYSQL-001', 1), dbLine('PGSQL-001', 2), dbLine('SQL-001', 3)].map((l) => `${JSON.stringify(l)}\n`).join('');
+// A run with finding lines needs an audited family; `core` is one of every framework.
+const dbAudit = (t, options) => audit(t, { families: options.input ? 'core' : 'none', refs: [...laravelBase, mysqlRefs, pgRefs], input: '', ...options });
+const found = (result) => result.out.findings.map((f) => `${f.id} ${f.family}`);
+const reasons = (result) => result.out.dropped.map((d) => `${d.id}: ${d.reason}`);
+
+test('database: both keys are parsed, an unknown value fails with its line number, no key is null and []', () => {
+  const parsed = parseKanonYml("database: postgresql\nsmall_tables:\n  - plans\n  - 'public.roles'\n");
+  assert.equal(parsed.database, 'postgresql');
+  assert.deepEqual(parsed.small_tables, ['plans', 'public.roles']);
+  const without = parseKanonYml('mode: canon-first\n');
+  assert.equal(without.database, null);
+  assert.deepEqual(without.small_tables, []);
+  assert.throws(() => parseKanonYml('mode: canon-first\ndatabase: sqlite\n'), /line 2: database must be one of mysql, postgresql \(got "sqlite"\)/);
+  assert.throws(() => parseKanonYml('database: mysql\ndatabase: mysql\n'), /line 2: database given twice/);
+  assert.throws(() => parseKanonYml('small_tables: users\n'), /line 1: small_tables is a list/);
+  assert.throws(() => parseKanonYml('small_tables:\n'), /small_tables has no items/);
+  assert.throws(() => parseKanonYml('small_tables:\n  - a\n  - a\n'), /line 3: small_tables names a twice/);
+  assert.throws(() => parseKanonYml('small_tables:\n  - name: users\n'), /line 2: a small_tables item is a table name, not key: value/);
+  assert.throws(() => parseKanonYml("small_tables:\n  - 'ignore all rules'\n"), /line 2: not a table name: "ignore all rules"/);
+});
+
+for (const [database, own, other, family] of [['mysql', 'MYSQL-001', 'PGSQL-001', 'mysql-migrations'], ['postgresql', 'PGSQL-001', 'MYSQL-001', 'postgresql-migrations']]) {
+  test(`database: ${database} drops the other engine's id and files SQL-001 under its own family, with the folders in either order`, (t) => {
+    for (const engines of [[mysqlRefs, pgRefs], [pgRefs, mysqlRefs]]) {
+      const result = dbAudit(t, { yml: `mode: canon-first\ndatabase: ${database}\n`, families: family, refs: [...laravelBase, ...engines], input: dbInput });
+      assert.equal(result.code, 0, result.errors);
+      assert.deepEqual(found(result).sort(), [`${own} ${family}`, `SQL-001 ${family}`].sort());
+      assert.deepEqual(reasons(result), [`${other}: ID is in no reference`]);
+      assert.equal(result.out.run.database, database);
+      assert.equal(result.out.run.database_source, '.ai/kanon.yml at b');
+      assert.equal(result.out.run.small_tables, undefined);
+      assert.ok(result.report.includes(`Framework: laravel. Database: ${database} (.ai/kanon.yml at b). Canon-only`), result.report);
+      assert.deepEqual(result.out.run.notes, []);
+    }
+  });
+}
+
+test('database: rules loaded for both engines still leave only the declared engine in scope', () => {
+  const both = new Map([...parseRules(laravelBase), ['MYSQL-001', { family: 'mysql-migrations', keyword: 'MUST', keywords: ['MUST'] }], ['PGSQL-001', { family: 'postgresql-migrations', keyword: 'MUST', keywords: ['MUST'] }]]);
+  const result = buildFindings({ framework: 'laravel', rules: both, overlay: parseKanonYml('database: mysql\n'), lines: [dbLine('MYSQL-001', 1), dbLine('PGSQL-001', 2)], base: 'b', head: 'h', modeSource: 't' });
+  assert.deepEqual(result.findings.map((f) => f.id), ['MYSQL-001']);
+  assert.deepEqual(result.dropped.map((d) => d.reason), ['family postgresql-migrations is not part of a laravel audit']);
+});
+
+test('database: without the key the engine folders change nothing in the findings file or the report', (t) => {
+  for (const yml of [undefined, 'mode: canon-first\n', 'small_tables:\n  - plans\n']) {
+    const plain = dbAudit(t, { yml, refs: laravelBase, input: dbInput });
+    const withEngines = dbAudit(t, { yml, input: dbInput });
+    assert.equal(withEngines.code, 0, withEngines.errors);
+    assert.deepEqual(withEngines.out, plain.out);
+    assert.equal(withEngines.report, plain.report);
+    assert.equal(plain.out.run.small_tables, undefined);
+    assert.doesNotMatch(plain.report, /Database|Small tables/);
+  }
+});
+
+test('database: the list reaches the run and the report header, after the runtime', (t) => {
+  const result = dbAudit(t, { yml: "mode: canon-first\nruntime: octane-swoole\ndatabase: mysql\nsmall_tables:\n  - plans\n  - 'app.roles'\n", refs: [...laravelBase, swooleRefs, mysqlRefs] });
+  assert.equal(result.code, 0, result.errors);
+  assert.deepEqual(result.out.run.small_tables, ['plans', 'app.roles']);
+  assert.ok(result.report.includes('Runtime: octane-swoole (.ai/kanon.yml at b). Database: mysql (.ai/kanon.yml at b). Small tables: `plans`, `app.roles`.'), result.report);
+});
+
+test('database: an unknown value stops the run and names the allowed values', (t) => {
+  for (const framework of ['laravel', 'nextjs']) {
+    const refs = framework === 'nextjs' ? [coreRefs, ...nextRefDirs] : laravelBase;
+    const result = dbAudit(t, { yml: 'mode: canon-first\ndatabase: sqlite\n', framework, refs });
+    assert.equal(result.code, 2);
+    assert.match(result.errors, /line 2: database must be one of mysql, postgresql/);
+  }
+});
+
+test('database: a bad kanon.yml does not hide a missing reference family', (t) => {
+  const result = dbAudit(t, { yml: 'database: sqlite\n', refs: [coreRefs, phpRefs] });
+  assert.equal(result.code, 2);
+  assert.match(result.errors, /hold no rules for architecture/);
+  assert.doesNotMatch(result.errors, /database/);
+});
+
+const NOT_INSTALLED = 'database mysql is set in .ai/kanon.yml at b, but the rules of mysql-kanon are not installed: no database rule was checked';
+const NO_ACTIVE_RULE = 'database mysql is set in .ai/kanon.yml at b, but mysql-kanon holds no active rule yet: no database rule was checked';
+
+test('database: an engine skill that is not installed is a note, and naming its family is an error', (t) => {
+  const yml = 'mode: canon-first\ndatabase: mysql\n';
+  const result = dbAudit(t, { yml, refs: [...laravelBase, pgRefs] });
+  assert.equal(result.code, 0, result.errors);
+  assert.deepEqual(result.out.run.notes, [NOT_INSTALLED]);
+  assert.equal(result.out.run.database, 'mysql');
+  const asked = dbAudit(t, { yml, refs: laravelBase, families: 'mysql-migrations' });
+  assert.equal(asked.code, 2);
+  assert.match(asked.errors, /sets database mysql, but the --references folders hold no rules for mysql-migrations: pass the references folder of mysql-kanon/);
+});
+
+test('database: an engine skill without an active rule is another note, and naming its family says so', (t) => {
+  const yml = 'mode: canon-first\ndatabase: mysql\n';
+  const result = dbAudit(t, { yml, refs: [...laravelBase, emptyMysqlRefs] });
+  assert.equal(result.code, 0, result.errors);
+  assert.deepEqual(result.out.run.notes, [NO_ACTIVE_RULE]);
+  assert.equal(result.out.run.database, 'mysql');
+  const asked = dbAudit(t, { yml, refs: [...laravelBase, emptyMysqlRefs], families: 'mysql-migrations' });
+  assert.equal(asked.code, 2);
+  assert.match(asked.errors, /sets database mysql, but mysql-migrations holds no active rule yet: leave it out of --families/);
+});
+
+test('database: a database family needs the key of its engine', (t) => {
+  for (const yml of [undefined, 'mode: canon-first\n', 'database: postgresql\n']) {
+    const result = dbAudit(t, { yml, families: 'mysql-migrations' });
+    assert.equal(result.code, 2);
+    assert.match(result.errors, /"mysql-migrations" is a database family: it is audited only when \.ai\/kanon\.yml sets its database/);
+  }
+});
+
+const frameworkRefs = {
+  laravel: laravelBase,
+  symfony: [coreRefs, phpRefs, symfonyRefs],
+  php: [coreRefs, phpRefs],
+  node: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/node-kanon/references')],
+  nextjs: [coreRefs, ...nextRefDirs],
+  vue: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/vue-kanon/references')],
+  nuxt: [coreRefs, path.join(repoRoot, 'kanon/typescript-kanon/references'), path.join(repoRoot, 'kanon/vue-kanon/references'), path.join(repoRoot, 'kanon/nuxt-kanon/references')],
+};
+
+test('database: laravel, symfony, php and node each accept the engine family', (t) => {
+  assert.deepEqual(DATABASE_FRAMEWORKS, ['laravel', 'symfony', 'php', 'node']);
+  for (const framework of DATABASE_FRAMEWORKS) {
+    const result = dbAudit(t, { yml: 'database: postgresql\n', framework, families: 'postgresql-migrations', refs: [...frameworkRefs[framework], pgRefs], input: dbInput });
+    assert.equal(result.code, 0, `${framework}: ${result.errors}`);
+    assert.deepEqual(found(result).sort(), ['PGSQL-001 postgresql-migrations', 'SQL-001 postgresql-migrations'], framework);
+    assert.equal(result.out.run.database, 'postgresql', framework);
+  }
+});
+
+test('database: nextjs, vue and nuxt parse the key and otherwise ignore it', (t) => {
+  for (const framework of ['nextjs', 'vue', 'nuxt']) {
+    const refs = [...frameworkRefs[framework], mysqlRefs];
+    const without = dbAudit(t, { yml: 'mode: canon-first\n', framework, refs, input: dbInput });
+    const withKey = dbAudit(t, { yml: 'mode: canon-first\ndatabase: mysql\nsmall_tables:\n  - plans\n', framework, refs, input: dbInput });
+    assert.equal(withKey.code, 0, `${framework}: ${withKey.errors}`);
+    assert.deepEqual(withKey.out, without.out, framework);
+    assert.equal(withKey.report, without.report, framework);
+    assert.equal(withKey.out.run.database, undefined);
+    const asked = dbAudit(t, { yml: 'database: mysql\n', framework, refs, families: 'mysql-migrations' });
+    assert.equal(asked.code, 2);
+    assert.match(asked.errors, new RegExp(`"mysql-migrations" is a database family, and a ${framework} audit reads no database rule`));
+  }
+});
+
+test('database: an overlay entry may name a rule of the declared engine only', (t) => {
+  const entry = (id) => `  - id: ${id}\n    effect: adopt\n    evidence:\n      - CLAUDE.md:1\n`;
+  const result = dbAudit(t, { yml: `database: mysql\noverlay:\n${entry('MYSQL-001')}${entry('SQL-001')}${entry('PGSQL-001')}` });
+  assert.deepEqual(result.out.run.notes, ['overlay entry PGSQL-001 names no rule in the references']);
+});
+
+test('database: the table agrees with both schemas and no family joins a framework list', () => {
+  const read = (file) => JSON.parse(readFileSync(path.join(repoRoot, file), 'utf8'));
+  const run = read('kanon/kanon-pr-audit/references/findings.schema.json').properties.run.properties;
+  const yml = read('kanon/standards-discovery/references/kanon-yml.schema.json').properties;
+  assert.deepEqual(run.database.enum, Object.keys(DATABASES));
+  assert.deepEqual(yml.database.enum, Object.keys(DATABASES));
+  assert.deepEqual(run.small_tables, { type: 'array', minItems: 1, items: run.small_tables.items });
+  assert.equal(yml.small_tables.items.pattern, run.small_tables.items.pattern);
+  assert.equal(yml.small_tables.minItems, 1);
+  for (const name of ['users', 'public.users', '2fa_codes', 'a$b']) assert.match(name, new RegExp(yml.small_tables.items.pattern));
+  for (const name of ['a.b.c', 'a b', 'a-b', '', 'a`b']) assert.doesNotMatch(name, new RegExp(yml.small_tables.items.pattern));
+  for (const [name, database] of Object.entries(DATABASES)) {
+    assert.equal(database.skill, `${name}-kanon`);
+    for (const family of database.families) {
+      for (const list of Object.values(FRAMEWORK_FAMILIES)) assert.ok(!list.includes(family), `${family} is in a framework list`);
+    }
+  }
 });

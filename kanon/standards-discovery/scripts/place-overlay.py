@@ -122,40 +122,55 @@ def in_the_way_at(repo, sha, files):
     return None
 
 
-def kept_runtime(repo, read_at, work_bytes):
-    """(line to append, None), or (None, reason to stop).
+# The keys a person sets and discovery never writes, in the order they are written back.
+OWNER_KEYS = ("runtime", "database", "small_tables")
 
-    Discovery never writes the `runtime` key (the owner sets it), so a rerun must not delete the one the committed
-    overlay at read_at holds. Both files are read with the overlay checker's own parser, so a quoted value counts.
+
+def kept_keys(repo, read_at, work_bytes):
+    """(lines to append, None), or (None, reason to stop).
+
+    Discovery never writes the owner's keys, so a rerun must not delete those the committed overlay at read_at holds.
+    Both files are read with the overlay checker's own parser, so a quoted value counts.
     """
     overlay = _sibling("check-overlay.py")
     try:
-        if overlay.parse_kanon_yml(work_bytes.decode("utf-8", "replace")).get("runtime") is not None:
-            return b"", None
+        work = overlay.parse_kanon_yml(work_bytes.decode("utf-8", "replace"))
     except ValueError:
         return b"", None  # the overlay check has already refused a work file it cannot read
+    missing = [key for key in OWNER_KEYS if work.get(key) is None]
+    if not missing:
+        return b"", None
     shown = git(repo, "cat-file", "blob", f"{read_at}:{OVERLAY}", check=False)
     if shown.returncode != 0:
         return b"", None
     try:
-        value = overlay.parse_kanon_yml(shown.stdout.decode("utf-8", "replace")).get("runtime")
+        committed = overlay.parse_kanon_yml(shown.stdout.decode("utf-8", "replace"))
     except ValueError as error:
-        if not re.search(rb"^runtime", shown.stdout, re.M):
-            return b"", None  # an unreadable file with no runtime line loses nothing: place it as main does
-        return None, f"the committed {OVERLAY} at {read_at[:7]} cannot be read, so its runtime key cannot be kept: {error}"
-    if not value:
-        return b"", None
-    if value not in overlay.RUNTIMES:
-        return None, f"the committed {OVERLAY} at {read_at[:7]} has runtime {value!r}, which is not a runtime value; fix it before a rerun"
-    return b"runtime: " + value.encode() + b"\n", None
+        held = [key for key in missing if re.search(rb"^" + key.encode(), shown.stdout, re.M)]
+        if not held:
+            return b"", None  # an unreadable file with none of these lines loses nothing: place it as main does
+        return None, f"the committed {OVERLAY} at {read_at[:7]} cannot be read, so its {' and '.join(held)} cannot be kept: {error}"
+    lines = []
+    for key in missing:
+        value = committed.get(key)
+        if not value:
+            continue
+        if key == "runtime" and value not in overlay.RUNTIMES:
+            return None, f"the committed {OVERLAY} at {read_at[:7]} has runtime {value!r}, which is not a runtime value; fix it before a rerun"
+        if key == "small_tables":
+            # Quoted, because a name such as on, 2fa_codes or a$b cannot stand bare; a table name holds no quote.
+            lines += ["small_tables:"] + [f"  - '{name}'" for name in value]
+        else:
+            lines.append(f"{key}: {value}")
+    return "".join(line + "\n" for line in lines).encode(), None
 
 
 def placed_bytes(repo, read_at, rel, src):
     data = read_bytes(src)
     if rel != OVERLAY:
         return data
-    line, _ = kept_runtime(repo, read_at, data)
-    return data + (b"" if not line or data.endswith(b"\n") or not data else b"\n") + line
+    lines, _ = kept_keys(repo, read_at, data)
+    return data + (b"" if not lines or data.endswith(b"\n") or not data else b"\n") + (lines or b"")
 
 
 def place_on_branch(repo, work, branch, subject, read_at):
@@ -177,7 +192,7 @@ def place_on_branch(repo, work, branch, subject, read_at):
     blocked = in_the_way_at(repo, read_at, files)
     if blocked:
         return stop(reason=blocked)
-    _, unreadable = kept_runtime(repo, read_at, read_bytes(files[0][1]))
+    _, unreadable = kept_keys(repo, read_at, read_bytes(files[0][1]))
     if unreadable:
         return stop(reason=unreadable)
     with tempfile.TemporaryDirectory(prefix="standards-discovery-") as scratch:

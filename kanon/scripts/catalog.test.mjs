@@ -852,7 +852,7 @@ test('why is a substring of rule (criterion 3)', () => {
 
 test('paths: referenced files exist and orchestration keeps its path (criterion 4)', () => {
   const families = readJson(repoRoot, 'kanon/catalog/families.json');
-  assert.equal(families.length, 68);
+  assert.equal(families.length, 71);
   const orch = families.find((f) => f.family === 'orchestration-di');
   assert.equal(orch.reference, ORCH_REF);
   assert.equal(orch.prefix, 'ORCH');
@@ -870,9 +870,11 @@ test('paths: referenced files exist and orchestration keeps its path (criterion 
     'kanon/nextjs-kanon/references/overlays',
     'kanon/vue-kanon/references',
     'kanon/nuxt-kanon/references',
+    'kanon/mysql-kanon/references',
+    'kanon/postgresql-kanon/references',
   ];
   const named = new Set();
-  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon', 'vue-kanon', 'go-kanon', 'nuxt-kanon']) {
+  for (const skill of ['laravel-kanon', 'laravel-kanon-audit', 'kanon-pr-audit', 'kanon-codebase-audit', 'symfony-kanon', 'php-kanon', 'nextjs-kanon', 'core-kanon', 'vue-kanon', 'go-kanon', 'nuxt-kanon', 'mysql-kanon', 'postgresql-kanon']) {
     const text = read(repoRoot, `kanon/${skill}/SKILL.md`);
     for (const m of text.matchAll(/`(?:\.\.\/core-kanon\/)?(?:references\/)?(?:add-ons\/|overlays\/)?([a-z][a-z0-9-]*)\.md`/g)) named.add(m[1]);
   }
@@ -1031,7 +1033,7 @@ test('families.json view rows: a row has a prefix or a view, never both; the vie
   }
 });
 
-test('families.json: only the symfony-* families may share a prefix, and an ID stays unique across their files', (t) => {
+test('families.json: the symfony-* families share a prefix and other families do not, and an ID stays unique across their files', (t) => {
   const withRows = (rows) => {
     const root = makeRoot(t);
     writeJson(root, 'kanon/catalog/families.json', [...readJson(root, 'kanon/catalog/families.json'), ...rows]);
@@ -1587,4 +1589,88 @@ test('shared family: bad rows are named (include of a non-shared family, shared 
 
 test('the php-runtime scope is in the schema', () => {
   assert.ok(readJson(repoRoot, 'kanon/catalog/schema.json').$defs.entry.properties.scope.enum.includes('php-runtime'));
+});
+
+// ---- the database families: sql-migrations is shared by the two engine families --------------
+
+const DB_FAMILIES = ['sql-migrations', 'mysql-migrations', 'postgresql-migrations'];
+const MYSQL_REF = 'kanon/mysql-kanon/references/mysql-migrations.md';
+const PGSQL_REF = 'kanon/postgresql-kanon/references/postgresql-migrations.md';
+
+const sqlEntry = (id, family, status = 'active') => ({ id, family, scope: 'sql', keyword: 'MUST', rule: 'A planted rule **MUST** show.', why: 'A planted reason.', status });
+
+test('database families: an active SQL entry in the real catalog appears once in each engine reference and in no other', (t) => {
+  const root = makeRoot(t);
+  const file = 'kanon/catalog/sql-migrations.json';
+  const catalog = readJson(root, file);
+  catalog.sections[0].entries.push(sqlEntry('SQL-001', 'sql-migrations'));
+  writeJson(root, file, catalog);
+  const gen = run(root, 'generate');
+  assert.equal(gen.status, 0, gen.out);
+
+  const found = readJson(root, 'kanon/catalog/families.json')
+    .filter((row) => row.reference !== undefined)
+    .flatMap((row) => idsIn(read(root, row.reference)).filter((id) => id === 'SQL-001').map(() => row.reference));
+  assert.deepEqual(found.sort(), [MYSQL_REF, PGSQL_REF]);
+  for (const ref of [MYSQL_REF, PGSQL_REF]) assert.match(read(root, ref), /^  - Why: A planted reason\.$/m, ref);
+  assert.deepEqual(
+    readJson(root, DETECT).rules.filter((r) => r.id === 'SQL-001').map((r) => r.family),
+    ['mysql-migrations', 'postgresql-migrations']
+  );
+  const checked = run(root, 'check');
+  assert.equal(checked.status, 0, checked.out);
+});
+
+test('database families: no entry is active and the generated files hold no rule line', () => {
+  for (const family of DB_FAMILIES) {
+    const entries = readJson(repoRoot, `kanon/catalog/${family}.json`).sections.flatMap((s) => s.entries);
+    assert.deepEqual(entries.filter((e) => e.status === 'active').map((e) => e.id), [], family);
+  }
+  for (const ref of [MYSQL_REF, PGSQL_REF]) assert.deepEqual(idsIn(read(repoRoot, ref)), [], ref);
+});
+
+test('database families: SQL, MYSQL and PGSQL may be shared by families with the matching name, and by no other', (t) => {
+  const withFamily = (row) => {
+    const root = makeRoot(t);
+    const rows = readJson(root, 'kanon/catalog/families.json');
+    writeJson(root, 'kanon/catalog/families.json', [...rows, row]);
+    writeJson(root, `kanon/catalog/${row.family}.json`, {
+      family: row.family,
+      title: 'Later family',
+      intro: [],
+      sections: [{ heading: 'Rules', intro: [], list: 'bullet', entries: [sqlEntry(`${row.prefix}-900`, row.family)] }],
+    });
+    return root;
+  };
+  const shared = (family, prefix) => ({ family, prefix, shared: true });
+  const engine = (family, prefix) => ({ family, prefix, reference: `kanon/zz/references/${family}.md`, include: ['sql-migrations'] });
+
+  for (const row of [shared('sql-queries', 'SQL'), engine('mysql-queries', 'MYSQL'), engine('postgresql-queries', 'PGSQL')]) {
+    const root = withFamily(row);
+    const gen = run(root, 'generate');
+    assert.equal(gen.status, 0, gen.out);
+    const ok = run(root, 'check');
+    assert.equal(ok.status, 0, ok.out);
+  }
+  for (const row of [shared('queries', 'SQL'), shared('mysql-queries', 'SQL'), engine('sql-queries', 'MYSQL'), engine('pgsql-queries', 'PGSQL')]) {
+    const refused = run(withFamily(row), 'check');
+    assert.equal(refused.status, 1, row.family);
+    assert.ok(refused.lines.some((l) => l.includes(`duplicate prefix "${row.prefix}"`)), refused.out);
+  }
+});
+
+test('mysql-kanon and postgresql-kanon carry the same overlap table, and every ID in it is a rule of a reference file', () => {
+  const overlap = (skill) => read(repoRoot, `kanon/${skill}/SKILL.md`).match(/^## Overlap with existing rules\n[\s\S]*?(?=^## )/m)?.[0];
+  const table = overlap('mysql-kanon');
+  assert.ok(table, 'mysql-kanon has the section');
+  assert.equal(overlap('postgresql-kanon'), table);
+
+  const named = new Set(table.match(/\b[A-Z]+-\d{3}\b/g));
+  assert.ok(named.size > 0);
+  const known = new Set();
+  for (const skill of ['php-kanon', 'laravel-kanon', 'symfony-kanon', 'node-kanon', 'nestjs-kanon']) {
+    const dir = `kanon/${skill}/references`;
+    for (const name of readdirSync(path.join(repoRoot, dir))) if (name.endsWith('.md')) idsIn(read(repoRoot, `${dir}/${name}`)).forEach((id) => known.add(id));
+  }
+  assert.deepEqual([...named].filter((id) => !known.has(id)), []);
 });

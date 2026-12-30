@@ -1,0 +1,40 @@
+{
+  "family": "sql-migrations",
+  "title": "Migrations on either engine",
+  "intro": [
+    "Schema changes that need the same care on MySQL and on PostgreSQL: how long a migration waits for a lock, how a name goes away, and what happens to the rows that exist."
+  ],
+  "render_notes": true,
+  "sections": [
+    {
+      "heading": "Lock limits and retries",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Renames and removals",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Changes to existing rows",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "Migrations that already ran",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    },
+    {
+      "heading": "New columns with a default",
+      "intro": [],
+      "list": "bullet",
+      "entries": []
+    }
+  ]
+}

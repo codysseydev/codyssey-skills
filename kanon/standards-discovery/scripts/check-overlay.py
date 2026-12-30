@@ -75,6 +75,15 @@ RUNTIMES = {
     "laravel-frankenphp-classic": ("laravel", "laravel-frankenphp-classic"),
     "symfony-frankenphp-classic": ("symfony", "symfony-frankenphp-classic"),
 }
+# Mirrors DATABASES and, for the frameworks discovery knows, DATABASE_FRAMEWORKS in findings.mjs. A database family
+# applies only to a project whose .ai/kanon.yml sets its database; it is in none of the framework sets above.
+DATABASES = {
+    "mysql": {"families": ["mysql-migrations"], "skill": "mysql-kanon"},
+    "postgresql": {"families": ["postgresql-migrations"], "skill": "postgresql-kanon"},
+}
+DATABASE_FRAMEWORKS = ("laravel", "symfony", "php")
+# The names of `small_tables` go into an auditor's prompt. Used with fullmatch: `$` would let a trailing newline pass.
+TABLE_NAME = re.compile(r"[A-Za-z0-9_$]+(\.[A-Za-z0-9_$]+)?")
 HEADER = ["Convention", "Evidence", "Source", "Kanon rule", "Effect"]
 NO_CONVENTION = "Read, no convention"
 OVERLAY = ".ai/kanon.yml"
@@ -136,7 +145,8 @@ def parse_kanon_yml(text):
     """The file as a dict. Raises ValueError with the line number on anything outside the subset.
 
     The subset: `key: value` at column 0, `  - key: value` list items, `    key: value` item keys,
-    `      - value` list items under an item key, and full-line # comments.
+    `      - value` list items under an item key, `  - name` items under `small_tables:`, and full-line # comments.
+    The values of `database` and `small_tables` are checked here, as findings.mjs checks them when it reads the file.
     """
     out = {}
     top = item = sub = None
@@ -159,12 +169,29 @@ def parse_kanon_yml(text):
             if key in out:
                 raise ValueError(f"line {number}: {key} given twice")
             item = sub = None
+            if key == "small_tables" and value:
+                raise ValueError(f"line {number}: small_tables is a list")
+            if key == "database" and not value:
+                raise ValueError(f"line {number}: database needs a value")
             if value:
                 out[key] = _scalar(value, number)
                 top = None
+                if key == "database" and out[key] not in DATABASES:
+                    raise ValueError(f"line {number}: database must be one of {', '.join(DATABASES)} (got {json.dumps(out[key])})")
             else:
                 out[key] = []
                 top = key
+            continue
+        name = re.fullmatch(r"  - (.*)", line) if top == "small_tables" else None
+        if name:
+            if re.fullmatch(r"[a-z_]+:(?: .*)?", name.group(1)):
+                raise ValueError(f"line {number}: a small_tables item is a table name, not key: value")
+            table = _scalar(name.group(1), number)
+            if not TABLE_NAME.fullmatch(table):
+                raise ValueError(f"line {number}: not a table name: {json.dumps(table)}")
+            if table in out[top]:
+                raise ValueError(f"line {number}: small_tables names {table} twice")
+            out[top].append(table)
             continue
         start = re.fullmatch(r"  - ([a-z_]+):(?: (.*))?", line)
         if start and top:
@@ -189,6 +216,8 @@ def parse_kanon_yml(text):
             sub = None
         else:
             item[key] = sub = []
+    if out.get("small_tables") == []:
+        raise ValueError("small_tables has no items")
     return out
 
 
@@ -366,28 +395,33 @@ def nextjs_applicable(repo, sha):
     return found
 
 
-def framework_families(kanon, framework, applicable=None, runtime=None):
+def framework_families(kanon, framework, applicable=None, runtime=None, database=None):
     """The Kanon families that apply to a framework: the files its Kanon skill reads.
 
     For nextjs, applicable is the add-on and overlay families whose detection matched (see nextjs_applicable);
-    None counts every one of them as matched. runtime is the `runtime` key of the overlay: its family joins the set
-    when the runtime belongs to this framework and the family has a row in families.json.
+    None counts every one of them as matched. runtime and database are those keys of the overlay: their families join
+    the set when the runtime belongs to this framework, or the framework has database rules, and the family has a row in
+    families.json.
     """
     names = {family["family"] for family in kanon["families"]}
+    own = set()
     if isinstance(runtime, str) and runtime in RUNTIMES and RUNTIMES[runtime][0] == framework:
-        own = {RUNTIMES[runtime][1]}
-        # The shared families a runtime family includes hold rules the runtime's reference carries too.
-        shared = {name for row in kanon["families"] if row["family"] in own for name in row.get("include", [])}
-        return framework_families(kanon, framework, applicable) | (names & (own | shared))
+        own.add(RUNTIMES[runtime][1])
+    if isinstance(database, str) and database in DATABASES and framework in DATABASE_FRAMEWORKS:
+        own.update(DATABASES[database]["families"])
+    # The shared families these include hold rules their references carry too.
+    shared = {name for row in kanon["families"] if row["family"] in own for name in row.get("include", [])}
     if framework == "nextjs":
         conditional = NEXTJS_CONDITIONAL if applicable is None else NEXTJS_CONDITIONAL & set(applicable)
-        return names & (set(NEXTJS_CORE) | conditional)
-    return names & set({"symfony": SYMFONY_FAMILIES, "php": PHP_FAMILIES}.get(framework, LARAVEL_FAMILIES))
+        base = set(NEXTJS_CORE) | conditional
+    else:
+        base = set({"symfony": SYMFONY_FAMILIES, "php": PHP_FAMILIES}.get(framework, LARAVEL_FAMILIES))
+    return names & (base | own | shared)
 
 
-def silent_set(kanon, framework, touched, applicable=None, runtime=None):
+def silent_set(kanon, framework, touched, applicable=None, runtime=None, database=None):
     """The families `Silent on` must list: the framework's families with no overlay entry."""
-    return framework_families(kanon, framework, applicable, runtime) - set(touched)
+    return framework_families(kanon, framework, applicable, runtime, database) - set(touched)
 
 
 # ---------- the report ----------
@@ -806,6 +840,7 @@ def check_work(work, repo, kanon_root):
     if framework and runtime in RUNTIMES and RUNTIMES[runtime][0] != framework:
         add(f"{OVERLAY} runtime", f"{runtime} is a {RUNTIMES[runtime][0]} runtime, but the report says Framework: {framework}")
         runtime = None
+    database = parsed.get("database") if parsed is not None else None
     applicable = None
     if framework == "nextjs" and sha:
         try:
@@ -818,7 +853,7 @@ def check_work(work, repo, kanon_root):
         if problem:
             add(where, problem)
             continue
-        if framework and family not in framework_families(kanon, framework, applicable, runtime):
+        if framework and family not in framework_families(kanon, framework, applicable, runtime, database):
             if framework == "nextjs" and family in NEXTJS_CONDITIONAL:
                 add(where, f"{rule_label(key)}: {family} is a Next.js add-on or overlay whose detection does not match the project at Read at, so it does not apply")
             else:
@@ -941,7 +976,7 @@ def check_work(work, repo, kanon_root):
 
     # Silent on
     if report["framework"] in FRAMEWORKS:
-        want, have = silent_set(kanon, report["framework"], touched, applicable, runtime), set(report["silent"])
+        want, have = silent_set(kanon, report["framework"], touched, applicable, runtime, database), set(report["silent"])
         if want - have:
             add("Silent on", "missing: " + ", ".join(sorted(want - have)))
         if have - want:

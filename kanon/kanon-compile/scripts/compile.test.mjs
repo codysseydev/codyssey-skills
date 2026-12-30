@@ -2069,7 +2069,7 @@ const fakeOxlint = ({ files, cwd }) => oxReport(files.flatMap((file) => {
 
 test('Next.js stack: its families are the ones the catalog points at a nextjs-kanon reference', () => {
   const families = JSON.parse(readFileSync(path.join(repoRoot, 'kanon', 'catalog', 'families.json'), 'utf8'));
-  const nextjs = families.filter((f) => f.reference.startsWith('kanon/nextjs-kanon/')).map((f) => f.family).sort();
+  const nextjs = families.filter((f) => f.reference?.startsWith('kanon/nextjs-kanon/')).map((f) => f.family).sort();
   assert.deepEqual([...STACKS.nextjs.families].sort(), nextjs);
   assert.deepEqual(STACKS.nextjs.scopes, ['nextjs', 'language-agnostic']);
   for (const stack of ['laravel', 'symfony', 'php']) {

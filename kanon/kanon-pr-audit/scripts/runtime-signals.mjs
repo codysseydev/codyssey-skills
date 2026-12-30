@@ -48,8 +48,8 @@ function composerNames(files) {
 }
 
 // { files: Map path -> text, names: Set of every path } at a commit or in the working tree. Both skip the same folders
-// and large files, so the two modes agree.
-function readRepo({ repo, head, worktree }) {
+// and large files, so the two modes agree. `wanted` picks the paths whose text is read (database-signals.mjs passes its own).
+export function readRepo({ repo, head, worktree }, wanted = isCandidate) {
   topLevel(repo); // --repo on a subfolder would list only that folder (or read its files as the root), so both modes refuse it
   const names = new Set();
   const files = new Map();
@@ -62,7 +62,7 @@ function readRepo({ repo, head, worktree }) {
         if (entry.isDirectory()) walk(abs, relPath);
         else if (entry.isFile()) {
           names.add(relPath);
-          if (isCandidate(relPath) && lstatSync(abs).size <= READ_LIMIT) files.set(relPath, readFileSync(abs, 'utf8'));
+          if (wanted(relPath) && lstatSync(abs).size <= READ_LIMIT) files.set(relPath, readFileSync(abs, 'utf8'));
         }
       }
     };
@@ -74,7 +74,7 @@ function readRepo({ repo, head, worktree }) {
   for (const name of listing.split('\0').filter(Boolean)) {
     if (skipped(name)) continue;
     names.add(name);
-    if (isCandidate(name)) {
+    if (wanted(name)) {
       const { text } = blobText(repo, `${head}:${name}`, { limit: READ_LIMIT });
       if (text !== undefined) files.set(name, text);
     }
@@ -84,7 +84,7 @@ function readRepo({ repo, head, worktree }) {
 
 // The lines of a file that are not comments and not too long. PHP comments start with //, # or a block comment.
 const COMMENT = { php: /^[ \t]*(\/\/|#|\*|\/\*)/, other: /^[ \t]*#/ };
-function codeLines(name, text) {
+export function codeLines(name, text) {
   const comment = name.endsWith('.php') ? COMMENT.php : COMMENT.other;
   return text.split('\n').filter((line) => line.length <= LINE_LIMIT && !comment.test(line));
 }
