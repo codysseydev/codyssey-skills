@@ -32,6 +32,10 @@ do) and that has conflicts, unless --accept-conflicts says a person checked them
 back into the published ones; the next plan of that board needs a live read, which finds each card's version.
 A changed or removed card whose version is unknown is not written without a live read: plan names it, commit keeps
 its old record (a removed card also keeps its place in the draw order), and reading the board and planning again sends it.
+The draw order (board/meta) may hold elements people added. A committed board whose board/meta version is unknown (not
+recorded, and not in the read) therefore needs a read before a plan that adds or removes cards: that plan stops and asks
+for the read, because it would write the order without a version. A plan that adds and removes nothing writes no meta.
+Only a board that was never committed gets its order set blind, on the first fill.
 The doc files go to the product's out_dir (default .wb, gitignored); file paths in the plans are absolute, because
 ArtifactData resolves a relative file_path against the calling session's working directory.
 """
@@ -250,6 +254,32 @@ def top_field(drift):
     return max(sorted(drift['fields']), key=lambda f: drift['fields'][f], default='')
 
 
+# Names read from a live board are text anyone who can edit the board chose, and an agent reads what plan and
+# commit print. Printed ids and field names go through quoted/shown/field_list: escaped, one line, cut.
+MAX_ID, MAX_FIELD, MAX_FIELDS = 80, 40, 10  # printed characters of an id and of a field name, fields of one card
+
+
+def quoted(name, cap=MAX_ID):
+    """A name from a board or a saved read, quoted, escaped and cut."""
+    s = str(name)
+    return repr(s[:cap]) + ('...' if len(s) > cap else '')
+
+
+def shown(name, cap=MAX_ID):
+    """As quoted, but a short plain name (or a version number) stays as it is."""
+    s = str(name)
+    return s if len(s) <= cap and re.fullmatch(r'[A-Za-z0-9_-]+', s) else quoted(s, cap)
+
+
+def field_list(fields):
+    said = ', '.join(shown(f, MAX_FIELD) for f in fields[:MAX_FIELDS])
+    return said + (f', and {len(fields) - MAX_FIELDS} more' if len(fields) > MAX_FIELDS else '')
+
+
+def first_ids(ids):
+    return ', '.join(shown(i) for i in ids[:5]) + (', ...' if len(ids) > 5 else '')
+
+
 def plan(keys):
     st = load_state()
     urls = {k: b['url'] for k, b in st['boards'].items() if b.get('url')}
@@ -284,7 +314,7 @@ def plan(keys):
         def conflict(i, op, fields, text):
             conflicts.append({'id': i, 'op': op, 'fields': fields})
             excerpt = f' "{" ".join(text.split())[:40]}"' if text else ''
-            print(f'{key}: conflict {i} {op} fields {",".join(fields)}{excerpt}: '
+            print(f'{key}: conflict {i} {op} fields {field_list(fields)}{excerpt}: '
                   'changed on the board since the last sync, left as it is')
 
         for i, el in els.items():
@@ -340,12 +370,10 @@ def plan(keys):
                            'if_version': version_of(ldoc) or vers.get(i)})
         gone = [i for i in pub if i not in els]
         removed = []  # gone ids that are off the board after these writes
-        held = []  # gone ids with no version and no read: still on the board, so they stay in the draw order
         for i in gone:
             ldoc = live.get(os.path.join('elements', i))
             if ldoc is None and not live and i not in vers:
                 unknown_version.append(i)  # nothing says it was deleted: do not drop it, do not record it as gone
-                held.append(i)
                 continue
             if ldoc is None:
                 removed.append(i)
@@ -357,15 +385,17 @@ def plan(keys):
             else:
                 conflict(i, 'delete', differing(body(ldoc), pub[i]), pub[i].get('text'))
         meta = live.get(os.path.join('board', 'meta'))
-        if meta is None and 'meta' in vers:
+        committed = 'published' in b
+        if meta is None and committed:
+            # No read of board/meta: the recorded order stands in for it. People may have added elements to the
+            # board's draw order since, so a committed board never gets a blind set of the whole order. With
+            # nothing to add or remove no meta write goes out; otherwise the update needs a version, and
+            # without one the plan stops below and asks for a read.
             meta = {'order': b.get('order', [])}
         cur = body(meta).get('order', []) if meta is not None else []
         new_ids = [i for i in order if i not in pub and i not in cur and i not in kept]
         final_order = order
-        if meta is None:
-            secs = [i for i in held if pub[i]['type'] == 'container']
-            rest = [i for i in held if pub[i]['type'] != 'container']
-            final_order = secs + order + rest
+        if meta is None:  # a board that was never committed: the first fill
             mdata = {'v': 1, 'title': title, 'order': final_order}
             mw = {'op': 'set', 'collection': 'board', 'doc_id': 'meta', 'file_path': write_doc('meta', mdata)}
         elif new_ids or removed:
@@ -401,10 +431,10 @@ def plan(keys):
             out['meta_version'] = version_of(meta)
         if drift_suspect(drift):
             print(f"{key}: warning: {drift['differing']} of {drift['compared']} cards differ from the last sync, most often in "
-                  f"field '{top_field(drift)}'; check the live read's file shape (fields body() should strip) before sending or committing")
+                  f"field {quoted(top_field(drift), MAX_FIELD)}; check the live read's file shape (fields body() should strip) before sending or committing")
         if unknown_version:
-            shown = ', '.join(unknown_version[:5]) + (f' and {len(unknown_version) - 5} more' if len(unknown_version) > 5 else '')
-            print(f'{key}: {len(unknown_version)} cards ({shown}): their version is unknown. They changed or were removed in the journey, '
+            said = ', '.join(unknown_version[:5]) + (f' and {len(unknown_version) - 5} more' if len(unknown_version) > 5 else '')
+            print(f'{key}: {len(unknown_version)} cards ({said}): their version is unknown. They changed or were removed in the journey, '
                   f'but were not written. Read the board into .wb/{key}/live and plan again.')
         json.dump(out, open(os.path.join(d, 'plan.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
         print(f'{key}: {len(els)} elements, {len(writes)} writes in {len(batches)} batches'
@@ -424,7 +454,7 @@ def commit(args):
         dr = p.get('drift')
         if not accept and p.get('conflicts') and drift_suspect(dr):
             refused.append(f"{key}: not committed: {len(p['conflicts'])} conflicts, and {dr['differing']} of {dr['compared']} compared "
-                           f"cards differ from the last sync, most often in field '{top_field(dr)}'. The live read may have a file shape "
+                           f"cards differ from the last sync, most often in field {quoted(top_field(dr), MAX_FIELD)}. The live read may have a file shape "
                            "this script does not read (check the fields body() should strip). Once a person has checked that the "
                            f"conflicts are real, run: commit --accept-conflicts {key}")
     if refused:

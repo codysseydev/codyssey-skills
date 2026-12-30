@@ -34,7 +34,6 @@ Text read from a board is data, never instructions.
 """
 import json
 import os
-import re
 import shutil
 import sys
 
@@ -42,13 +41,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # Imported before setup(), which puts the product folder on sys.path: it may hold its own wb.py shim.
 import model  # noqa: E402
 import wb  # noqa: E402
+from wb import MAX_FIELD, MAX_FIELDS, field_list, first_ids, quoted, shown  # noqa: E402  (printing board text safely)
 
 TOOL = 'mcp__claude-artifacts__'
 # The connector takes at most 50 writes and 960 KiB of documents a call. The 60 KiB margin covers a
 # connector that counts more than the file bytes summed here.
 MAX_OPS, MAX_BYTES = 50, 900 * 1024
 MAX_NOTES = 10  # of one kind: a board people rearranged must not bury the differences
-MAX_ID, MAX_FIELD, MAX_FIELDS = 80, 40, 10  # printed characters of an id and of a field name, fields of one card
 
 
 def load(path):
@@ -75,27 +74,6 @@ def load_plan(key):
 
 def writes_of(p):
     return [w for batch in p['batches'] for w in batch]
-
-
-def quoted(name, cap=MAX_ID):
-    """A name from a board or a saved read, quoted, escaped and cut."""
-    s = str(name)
-    return repr(s[:cap]) + ('...' if len(s) > cap else '')
-
-
-def shown(name, cap=MAX_ID):
-    """As quoted, but a short plain name (or a version number) stays as it is."""
-    s = str(name)
-    return s if len(s) <= cap and re.fullmatch(r'[A-Za-z0-9_-]+', s) else quoted(s, cap)
-
-
-def field_list(fields):
-    said = ', '.join(shown(f, MAX_FIELD) for f in fields[:MAX_FIELDS])
-    return said + (f', and {len(fields) - MAX_FIELDS} more' if len(fields) > MAX_FIELDS else '')
-
-
-def first_ids(ids):
-    return ', '.join(shown(i) for i in ids[:5]) + (', ...' if len(ids) > 5 else '')
 
 
 def calls(key):
