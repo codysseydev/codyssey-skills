@@ -29,7 +29,7 @@ Applies to: migrations, model factories, config files, service providers, schedu
 - The module service provider owns all wiring: `Bus::map([...])` for command/query handlers, explicit `Event::listen($event, $listener)` per listener, singleton bindings for connectors/gateways, `Schedule::job(...)`/`Schedule::command(...)` for scheduled tasks.
 - `PERS-009` Event auto-discovery and `$listen` arrays **MUST NOT** be used; every listener registration is explicit and greppable.
 - `PERS-010` Facades and helpers **MAY** be used in providers.
-- `PERS-011` The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. Each module's service provider **MUST** register the morph map entries of its own models (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
+- `PERS-011` The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. A module that has polymorphic models **MUST** register their morph map entries in its own service provider (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
 
 ## Shape
 

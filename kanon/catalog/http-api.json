@@ -357,7 +357,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request (an accessor on the request that returns a literal fallback: `''`, `false` or an explicit `null`; an accessor that returns the raw input with no fallback, such as `$this->get('note')`, is not a default); `sometimes` **MUST NOT** be used for a field the handler reads.",
+          "rule": "Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request (an accessor on the request that returns a literal fallback, such as `''`, `false`, `25` or an explicit `null`; an accessor that returns the raw input with no fallback, such as `$this->get('note')`, is not a default); `sometimes` **MUST NOT** be used for a field the handler reads.",
           "detect": {
             "signals": [
               "required",

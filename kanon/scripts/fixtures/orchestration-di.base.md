@@ -90,12 +90,7 @@ jobs, application services, middleware.
 - Handlers **MUST** return typed Result DTOs, never associative arrays or Eloquent
   models. A handler with nothing to return **MAY** return `void`. A list of
   same-shaped report rows **MAY** stay a list of arrays.
-- A handler **MUST** receive the acting user, and the id of any other user or
-  subject the use case writes (a guest id, not the guest model), as a parameter on
-  its command or its `handle()` call; it **MUST NOT** read the authenticated user
-  itself. Queued jobs and console commands have no logged-in user. The controller
-  takes the actor from the authenticated principal, never from request input (see
-  `authorization.md`).
+- A handler **MUST** receive the acting user, and the id of any other user or subject the use case writes (a guest id, not the guest model), as a parameter on its command or its `handle()` call; it **MUST NOT** read the authenticated user itself. Queued jobs and console commands have no logged-in user. The controller takes the actor from the authenticated principal, never from request input (see `authorization.md`). A use case reached through a signed or token link (AUTH-002) has no acting user to pass and receives the id of the record the link was verified for.
 - A handler **MAY** check, start or end a session through a module-owned session
   contract (for example `assertAvailable()`, `start($accountId)`, `end()`),
   implemented by an adapter that holds the guard and the session. It still **MUST
@@ -107,7 +102,7 @@ jobs, application services, middleware.
   status, never a bare array.
 - Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render
   themselves (see `models-domain.md`).
-- Validation of HTTP input **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`. Input that does not come from an HTTP request (console arguments and options, rows read from an imported file) **MUST** be validated with an injected validator factory and array-syntax rules, in the command class or a small rules class.
+- Validation of HTTP input **MUST** live in Form Request classes with array-syntax rules (`['required', 'string']`), never inline `$request->validate([...])` and never string-pipe rules. Every Form Request **MUST** define both `authorize()` and `rules()`. Input that does not come from an HTTP request (console arguments and options, rows read from an imported file) **MUST** be validated with an injected validator factory and array-syntax rules, in the console command class or a small rules class.
 - A command or query object **MUST NOT** carry an Eloquent model; it carries
   ids, scalars and value objects.
 - All pipes of one bus **MUST** be registered in a single `pipeThrough()` call,

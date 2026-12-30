@@ -38,7 +38,7 @@ tasks.
 - Event auto-discovery and `$listen` arrays **MUST NOT** be used; every listener
   registration is explicit and greppable.
 - Facades and helpers **MAY** be used in providers.
-- The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. Each module's service provider **MUST** register the morph map entries of its own models (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
+- The app service provider **MUST** enable strict Eloquent mode and unguard models (`Model::shouldBeStrict()`, `Model::unguard()`), and call `Relation::requireMorphMap()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed. A module that has polymorphic models **MUST** register their morph map entries in its own service provider (`Relation::morphMap([...])` or `Relation::enforceMorphMap([...])`), so the app provider names no module's model.
 
 ## Shape
 

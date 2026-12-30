@@ -440,7 +440,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)` or `Post::create([...])` is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.",
+          "rule": "Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)`, `Post::create([...])` or named finder on the model (`Team::findByIdForMemberOrFail($teamId, $userId)`, AUTH-003) is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.",
           "applies_to": [
             "production classes"
           ],
@@ -461,7 +461,7 @@
             },
             {
               "tool": "grep",
-              "coverage": "Flags a static call on a model class that builds a query: `::where(`, `::with(`, `::all()` and a static scope. `::query()`, `::findOrFail(` and `::create(` are allowed. A hit is read, because a grep cannot tell a model from another class.",
+              "coverage": "Flags a static call on a model class that builds a query: `::where(`, `::with(` and `::all()`. `::query()`, `::findOrFail(`, `::create(` and named finders on the model are allowed. Static scopes and other builder calls are found by review. A hit is read, because a grep cannot tell a model from another class.",
               "status": "draft"
             }
           ],
@@ -747,6 +747,10 @@
               "status == '",
               "status != '"
             ]
+          },
+          "examples": {
+            "bad": "namespace App\\Billing\\IssueReceipt;\n\nfinal readonly class ReceiptEligibility\n{\n    private const PAID = 'paid'; // a copy of a value another module's enum holds\n\n    public function allows(string $orderStatus): bool\n    {\n        return $orderStatus === self::PAID;\n    }\n}",
+            "good": "namespace App\\Billing\\IssueReceipt;\n\nenum OrderStatus: string\n{\n    case PAID = 'paid';\n}\n\nfinal readonly class ReceiptEligibility\n{\n    public function allows(string $orderStatus): bool\n    {\n        return $orderStatus === OrderStatus::PAID->value;\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",

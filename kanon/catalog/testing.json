@@ -165,7 +165,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Where a factory exists, test data **MUST** come from it and its states; manual `Model::create([...])` where a factory state exists is a violation. Factories stay required (PERS-006); only a package's model may have none.",
+          "rule": "Where a factory exists, test data **MUST** come from it and its states; manual `Model::create([...])` where a factory state exists is a violation. Factories stay required (PERS-006); only a package's model, or a subclass PERS-006 exempts, may have none.",
           "detect": {
             "signals": [
               "::create(["
@@ -433,7 +433,7 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every authenticated endpoint **MUST** have a test asserting 401 when unauthenticated; every owned-resource endpoint **MUST** have a test asserting the failure when a non-owner tries it.",
+          "rule": "Every authenticated endpoint **MUST** have a test asserting 401 when unauthenticated; every owned-resource endpoint **MUST** have a test asserting the failure when a non-owner tries it; an endpoint reached through a signed or token link (AUTH-002) has a test with an invalid link instead of the non-owner test.",
           "applies_to": [
             "Every authenticated endpoint",
             "every owned-resource endpoint"

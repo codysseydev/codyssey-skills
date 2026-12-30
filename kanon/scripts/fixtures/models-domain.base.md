@@ -48,7 +48,7 @@ Query-shape performance rules
   load (a `withSum()` or `withCount()` alias); expose that value through a named
   model method, so strict mode guards the missing attribute and the call site shows
   the precondition.
-- Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)` or `Post::create([...])` is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.
+- Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)`, `Post::create([...])` or named finder on the model (`Team::findByIdForMemberOrFail($teamId, $userId)`, AUTH-003) is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.
 - A query rule used by more than one handler **SHOULD** live in one Specification
   (or named scope) object instead of being repeated.
 - Custom traits **MUST NOT** be created; only framework/package traits are allowed

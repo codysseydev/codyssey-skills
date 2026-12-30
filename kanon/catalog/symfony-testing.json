@@ -662,7 +662,7 @@
           "family": "symfony-testing",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every authenticated endpoint **MUST** have a test asserting the unauthenticated response, and every owned-resource endpoint a test asserting failure for a non-owner.",
+          "rule": "Every authenticated endpoint **MUST** have a test asserting the unauthenticated response, and every owned-resource endpoint a test asserting failure for a non-owner; an endpoint reached through a signed or token link (SYM-059) has a test with an invalid link instead of the non-owner test.",
           "detect": {
             "signals": [
               "loginUser(",

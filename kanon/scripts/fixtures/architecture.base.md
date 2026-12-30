@@ -55,10 +55,7 @@ not re-derive those families' per-line findings.
 
 ## Placement
 
-- A slice **MUST** live in the context that owns the capability. If a slice needs to
-  import or instantiate another module's classes to do its job, it is in the wrong
-  place or the collaboration **MUST** become a contract or event (see
-  `isolation.md`).
+- A slice **MUST** live in the context that owns the capability. If the production code of a slice needs to import or instantiate another module's classes to do its job, it is in the wrong place or the collaboration **MUST** become a contract or event (see `isolation.md`).
 - A write command **MUST NOT** be added to a read-only or reporting context.
 
 ## Naming

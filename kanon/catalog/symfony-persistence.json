@@ -101,11 +101,14 @@
           "family": "symfony-persistence",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Cross-module data access that is not materialized under SYM-104 **MUST** be read-only, through an injected `Doctrine\\DBAL\\Connection` (`doctrine/dbal`) inside a repository or read-model query with id-based queries; a module **MUST NOT** insert, update or delete rows in another module's tables.",
+          "rule": "Cross-module data access that is not materialized under SYM-104 **MUST** be read-only, through an injected `Doctrine\\DBAL\\Connection` (`doctrine/dbal`) inside a repository or read-model query with id-based queries; a module **MUST NOT** insert, update or delete rows in another module's tables. A module's tests **MAY** seed another module's rows through that module's factory (SYM-101).",
           "applies_to": [
             "product modules",
             "repositories",
             "read-model queries"
+          ],
+          "allowed_in": [
+            "in a module's tests: seeding another module's rows through that module's factory (SYM-101)"
           ],
           "detect": {
             "signals": [
