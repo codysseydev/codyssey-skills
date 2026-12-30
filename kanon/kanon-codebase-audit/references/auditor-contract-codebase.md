@@ -61,17 +61,19 @@ Rules of engagement:
   no "scripts" key. Report it once.
 - One line per occurrence. An occurrence is the smallest piece of code that breaks the
   rule: a statement, a call or a declaration (a route line, a config key, a column),
-  else the closure, method or class, else the file. Its line is the line
-  where that piece starts; for a whole file it is the
-  first line that has text. Two calls in one method that each break a rule are two
-  occurrences. For example, in a Laravel app a file with three Pest closures is three
-  TEST-001 lines, one at the start of each closure however many statements it holds,
-  and no TEST-003 line: a closure has no method name, so TEST-003 leaves it to
-  TEST-001. A class with two `#[Test]` methods that have bad names is two TEST-003
-  lines, one at each method. Do not consolidate repeats; the report does that. A rule
-  broken by something that is missing has one place: the line this list names for it,
-  or, when it names none, the line where the class, method or route that lacks it
-  starts.
+  else the closure, method or class, else the file. Its line is the line where that
+  piece starts. For a class or a method that is the line with its `class` or `function`
+  keyword, not an attribute or a comment above it. A chain of calls over several lines
+  is one statement: cite the line where it starts. For a whole file it is the first line
+  that has text. Two calls in one method that each break a rule are two occurrences. For
+  example, in a Laravel app a file with three Pest closures is three TEST-001 lines, one
+  at the start of each closure however many statements it holds, and no TEST-003 line: a
+  closure has no method name, so TEST-003 leaves it to TEST-001. A class with two
+  `#[Test]` methods that have bad names is two TEST-003 lines, one at each method. Do
+  not consolidate repeats; the report does that. A rule broken by something that is
+  missing has one place: the line this list names for it, or, when it names none, the
+  line where the smallest piece that lacks it starts (a call, a column, an element, a
+  route, a method or a class).
 - A rule with a "Duplicate of: `<ID>`" line in your rule file repeats the rule that ID
   names. Report it like any other rule, unless a lane note of your rule file gives its
   subject to another family: the lane note wins. That rule may belong to another
