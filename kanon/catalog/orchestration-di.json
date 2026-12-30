@@ -419,11 +419,7 @@
           "rule": "`declare(strict_types=1);` **MUST** open every PHP file. This family owns the file-shape rules for the whole codebase (models, migrations, factories, config, tests included).",
           "detect": {
             "signals": [
-              "<?php\n\nnamespace Database\\",
-              "<?php\n\nnamespace App\\Http\\",
-              "<?php\n\nnamespace App\\Jobs;",
-              "<?php\n\nnamespace App\\Listeners;",
-              "<?php\n\nnamespace App\\Models;",
+              "<?php\n\nnamespace ",
               "<?php\n\nuse Illuminate\\Support\\Facades\\Route;"
             ]
           },

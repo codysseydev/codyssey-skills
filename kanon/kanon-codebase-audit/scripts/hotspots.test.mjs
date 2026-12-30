@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { alwaysAudited } from '../../kanon-pr-audit/scripts/changes.mjs';
 import { PLANTED, REFERENCE } from '../../kanon-pr-audit/scripts/fixtures/symfony-reference/planted.mjs';
-import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore, readBlobs } from './hotspots.mjs';
+import { NEXTJS_CORE_FAMILIES, NEXTJS_DETECTIONS, RUNTIME_FILES, RUNTIME_WORKER_ENTRIES, classifySignal, globToRegExp, inScope, matchesGlob, moduleOf, monthsBefore, readBlobs, rootNamespace } from './hotspots.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(here, 'hotspots.mjs');
@@ -2840,4 +2840,338 @@ test('the skill hands out the contract that the script writes, and names the ski
   // The places are listed in code only.
   assert.match(skill, /`ALWAYS_AUDITED`/);
   assert.doesNotMatch(skill, /each one under `\.github\/workflows\/`/);
+});
+
+// ---- routing gaps (#577) ------------------------------------------------------------------
+const STRICT = 'declare(strict_types=1);\n\n';
+const opened = (body, { strict = false } = {}) => `<?php\n\n${strict ? STRICT : ''}${body}\n`;
+const realPlan = (files, { framework = 'laravel', extra = [] } = {}) => {
+  const dir = initRepo();
+  commit(dir, files, '2025-01-01T12:00:00Z');
+  return plan(dir, ['--top-percent', '100', ...extra], { framework, detect: realDetect, routes: realRoutes });
+};
+const familiesOf577 = (coverage, file) => entry(coverage, file).families.map((f) => f.family);
+
+test('577 item 2: a file in a product namespace without strict_types reaches orchestration-di, one with it does not match ORCH-011', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage } = realPlan({
+    'Shop/Billing/Receipts.php': opened('namespace Shop\\Billing;\n\nfinal class Receipts {}'),
+    'Shop/Billing/Invoices.php': opened('namespace Shop\\Billing;\n\nfinal class Invoices {}', { strict: true }),
+    'routes/web.php': opened("use Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/');"),
+    'routes/api.php': opened("use Illuminate\\Support\\Facades\\Route;\n\nRoute::get('/');", { strict: true }),
+  });
+  const receipts = entry(coverage, 'Shop/Billing/Receipts.php');
+  assert.deepEqual(receipts.families.find((f) => f.family === 'orchestration-di').reasons, ['detect signal ORCH-011']);
+  assert.equal(receipts.hits['ORCH-011'], 1);
+  assert.equal(entry(coverage, 'Shop/Billing/Invoices.php').hits['ORCH-011'], undefined);
+  // The signal that stays: a routes file that opens with the import and has no declare line.
+  assert.equal(entry(coverage, 'routes/web.php').hits['ORCH-011'], 1);
+  assert.equal(entry(coverage, 'routes/api.php').hits['ORCH-011'], undefined);
+});
+
+test('577 item 1: a file in a product namespace folder reaches isolation and architecture, by the family fallback', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage, out } = realPlan({
+    'Shop/Billing/ChargeCard/ChargeCardController.php': opened('namespace Shop\\Billing\\ChargeCard;\n\nuse Shop\\Orders\\Order;\n\nfinal class ChargeCardController {}', { strict: true }),
+  });
+  const file = entry(coverage, 'Shop/Billing/ChargeCard/ChargeCardController.php');
+  for (const family of ['isolation', 'architecture']) {
+    // architecture has rules with detect paths too, so its reasons hold more than the fallback.
+    assert.ok(file.families.find((f) => f.family === family).reasons.includes('family fallback by namespace'), family);
+    assert.ok(!file.families.find((f) => f.family === family).reasons.includes('family fallback'), family);
+    assert.ok(coverage.families[family].includes(file.path));
+    assert.ok(Object.hasOwn(coverage.fallback_families, family));
+  }
+  const md = path.join(path.dirname(out), 'coverage.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  assert.match(readFileSync(md, 'utf8'), /^- `Shop\/Billing\/ChargeCard\/ChargeCardController\.php` .*isolation: routed by family fallback by namespace, not rule detect/m);
+  assert.doesNotMatch(readFileSync(md, 'utf8'), /Shop\\Billing|Shop\\Orders/, 'the namespace itself is not printed');
+});
+
+test('577 item 1: the first namespace segment is compared whole, and only a real declaration counts', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const cases = [
+    ['Billing/Application.php', '<?php\n\nnamespace Application\\Billing;\n', true],
+    ['Billing/AppModules.php', '<?php\n\nnamespace AppModules\\Billing;\n', true],
+    ['Billing/Shop.php', '<?php namespace Shop;\n', true],
+    ['Billing/ShopBraces.php', '<?php\n\nnamespace Shop {\n}\n', true],
+    ['Billing/Declared.php', '<?php\ndeclare(strict_types=1);\n\nnamespace Shop\\Billing;\n', true],
+    ['Billing/DeclaredAbove.php', '<?php declare(strict_types=1); namespace Shop\\Billing;\n', true],
+    ['Billing/Commented.php', '<?php\n/**\n * Shop\n */\nnamespace Shop\\Billing;\n', true],
+    ['Billing/Underscore.php', '<?php\n\nnamespace _Shop\\Billing;\n', true],
+    ['Billing/AppNamespace.php', '<?php\n\nnamespace App\\Billing;\n', false],
+    ['Billing/AppRoot.php', '<?php\n\nnamespace App;\n', false],
+    ['Billing/Seeder.php', '<?php\n\nnamespace Database\\Seeders;\n', false],
+    ['Billing/Spec.php', '<?php\n\nnamespace Tests\\Unit;\n', false],
+    ['Billing/LineComment.php', '<?php\n\n// namespace Shop\\Billing;\nfinal class LineComment {}\n', false],
+    ['Billing/BlockComment.php', '<?php\n\n/*\nnamespace Shop\\Billing;\n*/\nfinal class BlockComment {}\n', false],
+    ['Billing/Relative.php', '<?php\n\nfunction run() { namespace\\foo(); }\n', false],
+    ['Billing/RelativeLine.php', '<?php\n\nnamespace\\foo();\n', false],
+    ['Billing/None.php', '<?php\n\nfinal class None {}\n', false],
+  ];
+  const { coverage } = realPlan(Object.fromEntries(cases.map(([file, text]) => [file, text])));
+  for (const [file, , routed] of cases) {
+    for (const family of ['isolation', 'architecture']) assert.equal(familiesOf577(coverage, file).includes(family), routed, `${file} ${family}`);
+  }
+});
+
+test('577 item 1: a file with no namespace declaration is not routed by it', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage } = realPlan({ 'Billing/Shop.php': '<?php\n\nnamespace Shop;\n', 'composer.json': '{}\n', 'config/shop.php': '<?php\n\nreturn [];\n' });
+  assert.ok(!familiesOf577(coverage, 'config/shop.php').includes('isolation'));
+  assert.ok(familiesOf577(coverage, 'Billing/Shop.php').includes('isolation'));
+});
+
+const FILAMENT_FILES = {
+  'app/Filament/Resources/PostResource.php': opened('namespace App\\Filament\\Resources;\n\nfinal class PostResource {}', { strict: true }),
+  'tests/Feature/CheckoutTest.php': opened('namespace Tests\\Feature;\n\nfinal class CheckoutTest { protected function setUp(): void {} }', { strict: true }),
+};
+const lock = (packages, dev = []) => JSON.stringify({ packages, 'packages-dev': dev });
+const filamentPlan = (extraFiles) => realPlan({ ...FILAMENT_FILES, ...extraFiles });
+const inFilament = (coverage, file) => familiesOf577(coverage, file).includes('filament');
+
+test('577 item 3: the filament family is kept when a composer file lists the package, wherever it is', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const listed = JSON.stringify({ require: { 'filament/filament': '^3.0' } });
+  const absent = JSON.stringify({ require: { 'laravel/framework': '^11.0' } });
+  const cases = {
+    'root composer.json': { 'composer.json': listed },
+    'require-dev': { 'composer.json': JSON.stringify({ 'require-dev': { 'filament/filament': '^3.0' } }) },
+    'root composer.lock only': { 'composer.json': absent, 'composer.lock': lock([{ name: 'filament/filament' }]) },
+    'packages-dev of the lock': { 'composer.json': absent, 'composer.lock': lock([], [{ name: 'filament/filament' }]) },
+    'a subfolder only': { 'admin/composer.json': listed },
+    'a subfolder next to a root file without it': { 'composer.json': absent, 'admin/composer.json': listed },
+    'the lock of a subfolder': { 'composer.json': absent, 'admin/composer.lock': lock([{ name: 'filament/filament' }]) },
+    'no composer file at all': {},
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const { coverage } = filamentPlan(files);
+    assert.ok(inFilament(coverage, 'app/Filament/Resources/PostResource.php'), name);
+    assert.ok(inFilament(coverage, 'tests/Feature/CheckoutTest.php'), `${name}: the setUp() signal still routes`);
+    assert.equal('skipped_families' in coverage, false, name);
+  }
+});
+
+test('577 item 3: unreadable or oddly shaped composer files keep the family, and never throw', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const absent = JSON.stringify({ require: { 'laravel/framework': '^11.0' } });
+  const bad = {
+    'invalid json': { 'composer.json': '{ not json' },
+    'empty file': { 'composer.json': '' },
+    'a list at the top': { 'composer.json': '[]' },
+    'null at the top': { 'composer.json': 'null' },
+    'require as a string': { 'composer.json': '{"require": "filament/filament"}' },
+    'require as a non-empty list': { 'composer.json': '{"require": ["filament/filament"]}' },
+    'lock without a list': { 'composer.json': absent, 'composer.lock': '{"packages": {"filament/filament": {}}}' },
+    'lock entry without a name': { 'composer.json': absent, 'composer.lock': '{"packages": [{"version": "1"}]}' },
+    'lock entry that is not an object': { 'composer.json': absent, 'composer.lock': '{"packages": ["filament/filament"]}' },
+    'one bad file next to a readable one': { 'composer.json': absent, 'admin/composer.json': '{ not json' },
+  };
+  for (const [name, files] of Object.entries(bad)) {
+    const { coverage } = filamentPlan(files);
+    assert.ok(inFilament(coverage, 'tests/Feature/CheckoutTest.php'), name);
+    assert.equal('skipped_families' in coverage, false, name);
+  }
+});
+
+test('577 item 3: composer files that are readable and do not list the package skip the family, and the plan and the Coverage section say so', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const absent = JSON.stringify({ require: { 'laravel/framework': '^11.0' } });
+  const withLock = { 'composer.json': absent, 'composer.lock': lock([{ name: 'laravel/framework' }], null) };
+  const { coverage, out } = filamentPlan(withLock);
+  assert.equal(inFilament(coverage, 'tests/Feature/CheckoutTest.php'), false);
+  assert.equal(inFilament(coverage, 'app/Filament/Resources/PostResource.php'), false);
+  assert.ok(!('filament' in coverage.families));
+  assert.ok(!('filament' in coverage.fallback_families));
+  assert.deepEqual(coverage.skipped_families, [{ family: 'filament', package: 'filament/filament', checked: ['composer.json', 'composer.lock'] }]);
+  const md = path.join(path.dirname(out), 'coverage.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  const text = readFileSync(md, 'utf8');
+  assert.match(text, /^Skipped by package: filament \(`filament\/filament` is not listed in `composer\.json`, `composer\.lock`\)\. No file was routed to it\.$/m);
+  // The same repository with the package: the scope and the cut do not change.
+  const kept = filamentPlan({ 'composer.json': absent, 'composer.lock': lock([{ name: 'filament/filament' }]) }).coverage;
+  for (const key of ['in_scope_count', 'hotspot_count']) assert.equal(coverage[key], kept[key], key);
+  assert.deepEqual(coverage.files.map((f) => f.path), kept.files.map((f) => f.path));
+  assert.ok(!coverage.files.some((f) => f.path.startsWith('composer.lock')));
+});
+
+test('577 item 3: a composer.json under vendor is not read, and a subfolder file is listed with its path', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const absent = JSON.stringify({ require: { 'laravel/framework': '^11.0' } });
+  const { coverage } = filamentPlan({
+    'composer.json': absent,
+    'tools/composer.json': absent,
+    'vendor/filament/filament/composer.json': JSON.stringify({ name: 'filament/filament', require: { 'filament/filament': '*' } }),
+  });
+  assert.deepEqual(coverage.skipped_families[0].checked, ['composer.json', 'tools/composer.json']);
+});
+
+test('577 item 3: a coverage.json from before the key still renders', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage } = filamentPlan({ 'composer.json': '{}\n' });
+  assert.ok(coverage.skipped_families);
+  delete coverage.skipped_families;
+  const file = writeJson('old-coverage.json', coverage);
+  const md = path.join(fresh('md'), 'c.md');
+  assert.equal(cli(['report', '--coverage', file, '--out', md]).status, 0);
+  assert.doesNotMatch(readFileSync(md, 'utf8'), /Skipped by package/);
+});
+
+test('577: a Symfony plan and a plain PHP plan have no package gate', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  for (const framework of ['symfony', 'php']) {
+    const { coverage } = realPlan({ 'composer.json': '{}\n', 'src/Shop/Receipts.php': opened('namespace Shop;\n\nfinal class Receipts {}') }, { framework });
+    assert.equal('skipped_families' in coverage, false, framework);
+    assert.ok(!Object.keys(coverage.families).some((family) => family === 'filament' || family === 'isolation' || family === 'architecture'), framework);
+  }
+});
+
+test('577: a malformed route object exits 2 and names the family', () => {
+  const bads = [
+    { paths: ['**'], namespace_not_in: 'App' },
+    { paths: ['**'], namespace_not_in: [] },
+    { paths: ['**'], namespace_not_in: ['App\\Http'] },
+    { paths: ['**'], namespace_not_in: [''] },
+    { namespace_not_in: ['App'] },
+    { paths: [], requires_package: 'a/b' },
+    { paths: '**', requires_package: 'a/b' },
+    { paths: ['**'], requires_package: 'filament' },
+    { paths: ['**'], requires_package: 'Filament/Filament' },
+    { paths: ['**'], requires_package: ['a/b'] },
+    { paths: ['**'], requires_package: 'a/b', signals: ['x'] },
+    { paths: ['**'], requires_package: 'a/b', always: false },
+  ];
+  for (const bad of bads) {
+    const dir = initRepo();
+    commit(dir, { 'app/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
+    const routes = writeJson('routes-bad-object.json', { laravel: { 'orchestration-di': bad, 'php-core': ['**/*.php'] } });
+    const result = cli(['plan', '--repo', dir, '--framework', 'laravel', '--detect', detectFile, '--routes', routes, '--out', path.join(fresh('out'), 'c.json')]);
+    assert.equal(result.status, 2, `${JSON.stringify(bad)} ${result.stderr}`);
+    assert.match(result.stderr, /orchestration-di/);
+  }
+});
+
+test('577: a route object with a namespace list or a package routes like a list of globs, and a list still works', () => {
+  const dir = initRepo();
+  commit(dir, { 'app/A.php': php('class A {}'), 'Shop/B.php': '<?php\n\nnamespace Shop;\n', 'Other/C.php': '<?php\n\nnamespace App\\Other;\n' }, '2025-01-01T12:00:00Z');
+  const withRoutes = (entry_) => plan(dir, ['--top-percent', '100'], { routes: writeJson('routes-objects.json', { laravel: { 'orchestration-di': entry_, 'php-core': ['**/*.php'] } }) }).coverage.families['orchestration-di'];
+  assert.deepEqual(withRoutes(['app/**']), ['app/A.php']);
+  assert.deepEqual(withRoutes({ paths: ['app/**'], requires_package: 'a/b' }), ['app/A.php']);
+  assert.deepEqual(withRoutes({ paths: ['app/**'], namespace_not_in: ['App'] }), ['Shop/B.php', 'app/A.php']);
+  assert.deepEqual(withRoutes({ paths: ['app/**'], namespace_not_in: ['App', 'Shop'] }), ['app/A.php']);
+});
+
+// ---- review of #577: the namespace scan, the reason text, the messages -------------------------
+test('577 rootNamespace: the prologue is read forward, and only the first statement after declare counts', () => {
+  const cases = [
+    ['<?php\n\nnamespace Shop\\Billing;\n', 'Shop'],
+    ['<?php namespace Shop;', 'Shop'],
+    ['<?php\r\n\r\ndeclare(strict_types=1);\r\n\r\nnamespace Shop\\Billing;\r\n', 'Shop'],
+    ['\uFEFF<?php\nnamespace Shop;\n', 'Shop'],
+    ['#!/usr/bin/env php\n<?php\nnamespace Shop;\n', 'Shop'],
+    ['<?php\n/* Licence\n * text */\n// note\n# note\ndeclare(strict_types=1);\n/* x */ namespace Shop\\Billing;\n', 'Shop'],
+    ['<?php declare(strict_types=1); namespace Shop;', 'Shop'],
+    ['<?php\n\nDECLARE ( strict_types = 1 ) ;\nNamespace Shop;\n', 'Shop'],
+    ['<?php\n\nnamespace Shop {\n}\n', 'Shop'],
+    ['<?PHP\nNAMESPACE Shop;\n', 'Shop'],
+    // The three misreadings of the first version.
+    ['<?php\n\n$text = <<<EOT\nnamespace Foo\\Bar;\nEOT;\n', null],
+    ['<?php\n// see app/*\n\n/* x */\nnamespace Shop;\n', 'Shop'],
+    ['<?php\n\nfinal class A {}\nnamespace Shop;\n', null],
+    // Not a declaration.
+    ['<?php\n\nnamespace\\foo();\n', null],
+    ['<?php\n\n// namespace Shop;\nfinal class A {}\n', null],
+    ['<?php\n\n/* namespace Shop; */\nfinal class A {}\n', null],
+    ['<?php\n\n/* never closed\nnamespace Shop;\n', null],
+    ['<?php\n\ndeclare(strict_types=1\nnamespace Shop;\n', null],
+    ['<?php\n\ndeclare(strict_types=1)\nnamespace Shop;\n', null],
+    ['<?php\n\n#[Attribute]\nnamespace Shop;\n', null],
+    ['namespace Shop;\n', null],
+    ['<html>\n<?php\nnamespace Shop;\n', null],
+    ['', null],
+  ];
+  for (const [text, expected] of cases) assert.equal(rootNamespace(text), expected, JSON.stringify(text.slice(0, 80)));
+  assert.equal(rootNamespace(`<?php\n/* ${'x'.repeat(200_000)} */\nnamespace Shop;\n`), 'Shop');
+  assert.equal(rootNamespace(`<?php\n// ${'x'.repeat(200_000)}\nnamespace Shop;\n`), 'Shop');
+});
+
+test('577 rootNamespace: a file that tries to make the scan slow finishes at once (the bound is generous)', () => {
+  const MB = 3 * 1024 * 1024;
+  const files = {
+    'unclosed comments': `<?php\n${'/* '.repeat(MB / 3)}`,
+    'closed comments': `<?php\n${'/* x */ '.repeat(MB / 8)}`,
+    'unclosed declares': `<?php\n${'declare(x\n'.repeat(MB / 10)}`,
+    'line comments': `<?php\n${'//\n'.repeat(MB / 3)}`,
+    'hash comments': `<?php\n${'#\n'.repeat(MB / 2)}`,
+    'spaces': `<?php\n${' '.repeat(MB)}`,
+    'closed declares': `<?php\n${'declare(x);\n'.repeat(MB / 12)}`,
+    'long name': `<?php\nnamespace ${'a'.repeat(MB)}(`,
+  };
+  for (const [name, text] of Object.entries(files)) {
+    const start = performance.now();
+    rootNamespace(text);
+    const ms = performance.now() - start;
+    assert.ok(ms < 2000, `${name}: ${Math.round(ms)} ms`);
+  }
+  const dir = initRepo();
+  commit(dir, { 'Billing/Slow.php': files['unclosed comments'], 'Billing/Slower.php': files['unclosed declares'] }, '2025-01-01T12:00:00Z');
+  const start = performance.now();
+  realPlan({ 'Billing/Slow.php': files['unclosed comments'], 'Billing/Slower.php': files['unclosed declares'] });
+  assert.ok(performance.now() - start < 20_000);
+});
+
+test('577: the namespace is compared without regard to case, and keywords match in any case', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage } = realPlan({
+    'Billing/Lower.php': '<?php\n\nnamespace app\\Foo;\n',
+    'Billing/LowerDb.php': '<?php\n\nnamespace DATABASE\\Seeders;\n',
+    'Billing/Upper.php': '<?php\n\nNAMESPACE Shop\\Billing;\n',
+    'Billing/Heredoc.php': '<?php\n\n$text = <<<EOT\nnamespace Foo\\Bar;\nEOT;\n',
+  });
+  assert.equal(familiesOf577(coverage, 'Billing/Lower.php').includes('isolation'), false);
+  assert.equal(familiesOf577(coverage, 'Billing/LowerDb.php').includes('isolation'), false);
+  assert.equal(familiesOf577(coverage, 'Billing/Upper.php').includes('isolation'), true);
+  assert.equal(familiesOf577(coverage, 'Billing/Heredoc.php').includes('isolation'), false);
+});
+
+test('577: a file that reaches a family only by its namespace says so, a file that matches a glob keeps the old reason', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage, out } = realPlan({
+    'Shop/Orders/Order.php': opened('namespace Shop\\Orders;\n\nfinal class Order {}', { strict: true }),
+    'app/Shop/Cart.php': opened('namespace Shop\\Cart;\n\nfinal class Cart {}', { strict: true }),
+  });
+  const reasonsOf = (file, family) => entry(coverage, file).families.find((f) => f.family === family).reasons;
+  assert.deepEqual(reasonsOf('Shop/Orders/Order.php', 'isolation'), ['family fallback by namespace']);
+  assert.deepEqual(reasonsOf('app/Shop/Cart.php', 'isolation'), ['family fallback']);
+  const md = path.join(path.dirname(out), 'coverage.md');
+  assert.equal(cli(['report', '--coverage', out, '--out', md]).status, 0);
+  const text = readFileSync(md, 'utf8');
+  assert.match(text, /^- `Shop\/Orders\/Order\.php` .*isolation: routed by family fallback by namespace, not rule detect/m);
+  assert.match(text, /^- `app\/Shop\/Cart\.php` .*isolation: routed by family fallback, not rule detect/m);
+});
+
+test('577: a mistyped key of a route object gets the message of the new keys', () => {
+  for (const bad of [{ paths: ['**'], requires_packge: 'a/b' }, { paths: ['**'], namespace_not_in: ['App'], requires_packge: 'a/b' }, { paths: ['**'] }, { paths: ['**'], namespce_not_in: ['App'] }]) {
+    const dir = initRepo();
+    commit(dir, { 'app/A.php': php('class A {}') }, '2025-01-01T12:00:00Z');
+    const routes = writeJson('routes-typo.json', { laravel: { 'orchestration-di': bad, 'php-core': ['**/*.php'] } });
+    const result = cli(['plan', '--repo', dir, '--framework', 'laravel', '--detect', detectFile, '--routes', routes, '--out', path.join(fresh('out'), 'c.json')]);
+    assert.equal(result.status, 2, JSON.stringify(bad));
+    assert.match(result.stderr, /namespace_not_in/, JSON.stringify(bad));
+    assert.match(result.stderr, /requires_package/, JSON.stringify(bad));
+  }
+});
+
+test('577: a file that is not php is never routed by a namespace line', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage } = realPlan({ 'config/shop.stub': '<?php\n\nnamespace Shop\\Billing;\n', 'config/shop.php': '<?php\n\nnamespace Shop\\Billing;\n' });
+  assert.equal(familiesOf577(coverage, 'config/shop.stub').includes('isolation'), false);
+  assert.equal(familiesOf577(coverage, 'config/shop.php').includes('isolation'), true);
+});
+
+test('577 item 3: an empty "require" written as a list counts as empty, so the family is skipped', (t) => {
+  if (!existsSync(realDetect)) return t.skip('detect.json not generated yet');
+  const { coverage } = filamentPlan({ 'composer.json': '{"require": [], "require-dev": []}' });
+  assert.equal(inFilament(coverage, 'tests/Feature/CheckoutTest.php'), false);
+  assert.deepEqual(coverage.skipped_families.map((s) => s.family), ['filament']);
 });

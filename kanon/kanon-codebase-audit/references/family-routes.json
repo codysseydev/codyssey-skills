@@ -1,12 +1,12 @@
 {
   "laravel": {
     "core": ["**/*.php"],
-    "architecture": ["app/**", "src/**", "modules/**", "Modules/**"],
+    "architecture": { "paths": ["app/**", "src/**", "modules/**", "Modules/**"], "namespace_not_in": ["App", "Database", "Tests"] },
     "authorization": ["**/*Policy.php", "**/Policies/**", "**/*Request.php", "**/*Controller.php"],
-    "filament": ["**/Filament/**"],
+    "filament": { "paths": ["**/Filament/**"], "requires_package": "filament/filament" },
     "http-api": ["routes/**", "**/Middleware/**", "**/*Resource.php", "**/*Request.php", "**/*Webhook*.php"],
     "integrations": ["**/*Gateway.php", "**/*Connector.php", "**/*Client.php", "**/Integrations/**", "config/**"],
-    "isolation": ["app/**", "src/**", "modules/**", "Modules/**"],
+    "isolation": { "paths": ["app/**", "src/**", "modules/**", "Modules/**"], "namespace_not_in": ["App", "Database", "Tests"] },
     "models-domain": ["**/Models/**", "**/*Observer.php", "**/Enums/**", "**/Events/**", "**/DTO/**", "**/*Dto.php", "**/ValueObjects/**", "**/*Specification.php", "**/Exceptions/**", "**/ReadModels/**"],
     "orchestration-di": ["**/*Controller.php", "**/*Handler.php", "**/*Job.php", "**/*Listener.php", "**/Console/Commands/**", "**/Middleware/**", "**/*Service.php"],
     "performance": ["**/*Query.php", "**/*QueryHandler.php", "**/Queries/**", "**/Models/**"],
