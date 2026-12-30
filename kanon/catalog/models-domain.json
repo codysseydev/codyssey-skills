@@ -440,14 +440,17 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and **MUST** eager-load what they iterate.",
+          "rule": "Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)` or `Post::create([...])` is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.",
           "applies_to": [
             "production classes"
           ],
           "detect": {
             "signals": [
               "Model::query()",
-              "DB::"
+              "DB::",
+              "::where(",
+              "::with(",
+              "::all()"
             ]
           },
           "checks": [
@@ -455,10 +458,15 @@
               "tool": "PHPArkitect",
               "coverage": "Report production classes that depend on the `DB` facade.",
               "status": "verified"
+            },
+            {
+              "tool": "grep",
+              "coverage": "Flags a static call on a model class that builds a query: `::where(`, `::with(`, `::all()` and a static scope. `::query()`, `::findOrFail(` and `::create(` are allowed. A hit is read, because a grep cannot tell a model from another class.",
+              "status": "draft"
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
+            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class ListUnsentInvoicesQueryHandler\n{\n    public function __invoke(ListUnsentInvoicesQuery $query): array\n    {\n        return Invoice::with('lines')->whereNull('sent_at')->get()->all();\n    }\n}",
             "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
           },
           "sources": [
@@ -1235,7 +1243,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. Custom exceptions are reserved for genuine domain errors needing a specific status or message.",
+          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup on the module's own models; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are reserved for genuine domain errors needing a specific status or message.",
           "detect": {
             "signals": [
               "findOrFail()",

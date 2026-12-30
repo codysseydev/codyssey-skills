@@ -175,7 +175,7 @@
           "family": "orchestration-di",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. Custom exceptions are for genuine domain errors.",
+          "rule": "Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain \"find by id or 404\" on the module's own models **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are for genuine domain errors.",
           "detect": {
             "signals": [
               "->find($",

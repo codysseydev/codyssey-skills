@@ -27,10 +27,7 @@ jobs, application services, middleware.
 
 - Condition-plus-action **MUST** live on the model: `$sub->recoverIfPastDue()`, never
   `if ($sub->isPastDue()) { $sub->activate(); }` in a handler.
-- Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null
-  check in the caller. A plain "find by id or 404" **MUST** use Eloquent's
-  `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a
-  missing row. Custom exceptions are for genuine domain errors.
+- Lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. A plain "find by id or 404" on the module's own models **MUST** use Eloquent's `findOrFail()`; a bespoke not-found exception **MUST NOT** be invented for a missing row. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are for genuine domain errors.
 - Comparisons **SHOULD** hide behind intention-revealing methods on the owning
   object (`$achievement->isEarnedAtLevel($level)`, `$a->isHigherThan($b)`), not raw
   attribute comparisons in an orchestrator. A primitive validity guard on a single

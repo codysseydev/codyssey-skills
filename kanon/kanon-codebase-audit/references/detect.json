@@ -2393,7 +2393,10 @@
       "keyword": "MUST",
       "signals": [
         "Model::query()",
-        "DB::"
+        "DB::",
+        "::where(",
+        "::with(",
+        "::all()"
       ]
     },
     {

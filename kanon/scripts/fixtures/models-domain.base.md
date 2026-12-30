@@ -52,8 +52,7 @@ Query-shape performance rules
   load (a `withSum()` or `withCount()` alias); expose that value through a named
   model method, so strict mode guards the missing attribute and the call site shows
   the precondition.
-- Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and
-  **MUST** eager-load what they iterate.
+- Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)` or `Post::create([...])` is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.
 - A query rule used by more than one handler **SHOULD** live in one Specification
   (or named scope) object instead of being repeated.
 - Custom traits **MUST NOT** be created; only framework/package traits are allowed
@@ -126,11 +125,7 @@ Query-shape performance rules
 - Each module **MUST** have a base exception with `render(): JsonResponse`; concrete
   domain exceptions extend it and override the status code. Exceptions render
   themselves; controllers never catch them.
-- A custom not-found exception **MUST NOT** be invented for a plain id lookup; use
-  `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups
-  **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the
-  caller. Custom exceptions are reserved for genuine domain errors needing a
-  specific status or message.
+- A custom not-found exception **MUST NOT** be invented for a plain id lookup on the module's own models; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are reserved for genuine domain errors needing a specific status or message.
 - An outcome the caller handles in the same flow (try the next coupon, show a
   price without discount) **SHOULD** be returned as a Result object: a `final
   readonly` result value object (see DTOs and value objects above). A broken rule
