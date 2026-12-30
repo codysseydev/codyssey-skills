@@ -2699,11 +2699,42 @@ test('twins: the same twin ID twice on a line is still the old duplicate, and th
   assert.deepEqual(result.dropped.map((d) => d.reason), ['duplicate of ORCH-006 at app/X.php:12', TWIN_DROP.reason]);
 });
 
-test('twins: in project-first the target decides, whatever its kind: a change entry on the target alone turns the line into a suggestion', () => {
-  const entry = (id) => `mode: project-first\noverlay:\n  - id: ${id}\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n`;
-  const kinds = (id) => twinRun([twin('ORCH-006'), twin('MD-030')], { overlay: parseKanonYml(entry(id)) }).findings.map((f) => [f.id, f.kind]);
-  assert.deepEqual(kinds('MD-030'), [['MD-030', 'suggestion']]);
-  assert.deepEqual(kinds('ORCH-006'), [['MD-030', 'finding']]);
+const softened = (id) => parseKanonYml(`mode: project-first\noverlay:\n  - id: ${id}\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n`);
+const softenedBoth = parseKanonYml('mode: project-first\noverlay:\n  - id: MD-030\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n  - id: ORCH-006\n    effect: change\n    evidence:\n      - CLAUDE.md:1\n');
+const kindsOf = (overlay, input = [twin('ORCH-006'), twin('MD-030')]) => twinRun(input, { overlay }).findings.map((f) => [f.id, f.kind]);
+
+test('twins: project-first, an overlay entry on the target alone keeps both: the twin a finding, the target a suggestion', () => {
+  assert.deepEqual(kindsOf(softened('MD-030')), [['ORCH-006', 'finding'], ['MD-030', 'suggestion']]);
+  assert.deepEqual(twinRun([twin('ORCH-006'), twin('MD-030')], { overlay: softened('MD-030') }).dropped, []);
+});
+
+test('twins: project-first, an overlay entry on the twin alone drops the twin and the target stays a finding', () => {
+  const result = twinRun([twin('ORCH-006'), twin('MD-030')], { overlay: softened('ORCH-006') });
+  assert.deepEqual(result.findings.map((f) => [f.id, f.kind]), [['MD-030', 'finding']]);
+  assert.deepEqual(result.dropped, [TWIN_DROP]);
+});
+
+test('twins: project-first, an overlay entry on both keeps both as suggestions', () => {
+  assert.deepEqual(kindsOf(softenedBoth), [['ORCH-006', 'suggestion'], ['MD-030', 'suggestion']]);
+});
+
+test('twins: a target of lower severity than the twin keeps both, one of higher severity drops the twin', () => {
+  const pair = (twinKeyword, targetKeyword) => twinRun([twin('MD-024', 'app/X.php', 12, twinKeyword), twin('ORCH-012', 'app/X.php', 12, targetKeyword)]);
+  const low = pair({}, { keyword: 'MAY' });
+  assert.deepEqual(low.findings.map((f) => [f.id, f.severity]), [['MD-024', 'high'], ['ORCH-012', 'low']]);
+  assert.deepEqual(low.dropped, []);
+  const same = pair({}, {});
+  assert.deepEqual(same.findings.map((f) => f.id), ['ORCH-012']);
+  assert.equal(same.dropped[0].reason, 'MD-024 is a duplicate of ORCH-012, reported at app/X.php:12');
+  const higher = twinRun([twin('ORCH-006', 'app/X.php', 12, { keyword: 'MAY' }), twin('MD-030')]);
+  assert.deepEqual(higher.findings.map((f) => [f.id, f.severity]), [['MD-030', 'high']]);
+  assert.equal(higher.dropped[0].id, 'ORCH-006');
+});
+
+test('twins: a trial run drops a twin under the same condition', () => {
+  const result = twinRun([twin('ORCH-006'), twin('MD-030')], { trialFamilies: ['orchestration-di', 'models-domain'] });
+  assert.deepEqual(result.findings.map((f) => f.id), ['MD-030']);
+  assert.deepEqual(result.dropped, [TWIN_DROP]);
 });
 
 test('twins: parseRules reads every duplicate_of the references render, and they equal the catalog', () => {

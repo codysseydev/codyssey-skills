@@ -702,12 +702,17 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
       findings.push(finding);
     }
   }
-  // A twin goes after all lines are judged, so the input order does not matter: only a target that stays in `findings`
-  // counts as reported. No target has a duplicate_of of its own (catalog.mjs check), so no two entries drop each other.
-  const reported = new Set(findings.map((f) => `${f.id}\u0000${f.file}\u0000${f.line}`));
+  // A twin goes after all lines are judged, so the input order does not matter. It is dropped only when its target, on the
+  // same file and line, is in `findings`, is still a finding (not a suggestion after project-first) and has at least the
+  // twin's severity. In every other case both stay: a drop must not lower the kind or the severity of the place. The
+  // trial path has no overlay, so its targets are findings, and its kind and severity are rewritten afterwards.
+  // No target has a duplicate_of of its own (catalog.mjs check), so no two entries drop each other.
+  const RANK = { low: 0, med: 1, high: 2 };
+  const byPlace = new Map(findings.map((f) => [`${f.id}\u0000${f.file}\u0000${f.line}`, f]));
   const kept = findings.filter((f) => {
     const target = rules.get(f.id)?.duplicate_of;
-    if (target === undefined || !reported.has(`${target}\u0000${f.file}\u0000${f.line}`)) return true;
+    const found = target === undefined ? undefined : byPlace.get(`${target}\u0000${f.file}\u0000${f.line}`);
+    if (found === undefined || found.kind !== 'finding' || RANK[found.severity] < RANK[f.severity]) return true;
     dropped.push({ id: f.id, file: f.file, line: f.line, reason: `${f.id} is a duplicate of ${target}, reported at ${f.file}:${f.line}` });
     return false;
   });

@@ -152,7 +152,8 @@ generated from them and say so on line 1. Do not edit them by hand.
   does not exist, or when the rule it names has a `duplicate_of` of its own. The
   generator writes it into the reference as a "Duplicate of: `<ID>`" sub-bullet under
   the rule, and `findings.mjs` drops the twin when its target is a finding on the same
-  file and line.
+  file and line that is still a finding after project-first handling and has at
+  least the twin's severity.
 - `provenance` on an entry is an array of `{ url, quote, package }` objects: the
   primary-source page, a short exact quote that backs the rule, and the Composer
   package and version floor the rule needs (`php 8.2+` for language claims). It stays

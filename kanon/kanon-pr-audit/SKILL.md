@@ -33,7 +33,7 @@ Say the mode in the report header so nobody mistakes the audit for a house-style
 - **SHOULD / SHOULD NOT** deviated without a written justification: med. With a quoted justification: low. A justification counts only in a code comment at the line or in the PR description; commit messages do not count.
 - **MAY**: low, advisory.
 
-`scripts/findings.mjs` assigns severity from the reference, not from the auditor. A rule line with several bold keywords (for example "**MUST** for the file; **SHOULD** for the `Suspense` half") gives the severity of the keyword the auditor names in the optional `keyword` field of its line, when it is one of the bold keywords of that line; without the field it is the first bold keyword. Only bold keywords count. A rule with a "Duplicate of: `<ID>`" sub-bullet is a twin of that rule: when both are findings on the same file and line, the script keeps the target and lists the twin under Dropped; a twin reported alone stays a finding.
+`scripts/findings.mjs` assigns severity from the reference, not from the auditor. A rule line with several bold keywords (for example "**MUST** for the file; **SHOULD** for the `Suspense` half") gives the severity of the keyword the auditor names in the optional `keyword` field of its line, when it is one of the bold keywords of that line; without the field it is the first bold keyword. Only bold keywords count. A rule with a "Duplicate of: `<ID>`" sub-bullet is a twin of that rule: the script lists the twin under Dropped only when its target is a finding on the same file and line, still a finding (not a suggestion after project-first) and of at least the twin's severity. Otherwise both stay, and a twin reported alone stays a finding.
 
 ## Workflow
 
