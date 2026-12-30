@@ -11,7 +11,7 @@ from unittest import mock
 
 import fixture_support as fs
 from fixture_support import (
-    MODEL, RECORDS, RECORDS_DISCOVERY, REPO_ROOT, TempDirs, git, put, read, run_json, run_script, snapshot,
+    MODEL, RECORDS, RECORDS_DISCOVERY, REPO_ROOT, TempDirs, git, load_script, put, read, run_json, run_script, snapshot,
 )
 
 ALLOWING = os.path.join(RECORDS, "allowing.md")
@@ -373,6 +373,47 @@ class PlaceUsesPlumbing(Placement):
         code, out, _ = self.place_yes()
         self.assertEqual((code, out["result"]), (0, "placed"), out)
         self.assertEqual(git(self.repo, "show", "sd/probe:.ai/kanon.yml"), read(self.work, ".ai/kanon.yml").strip())
+
+    def test_database_keys_of_the_committed_overlay_survive_a_rerun_with_the_list_in_order(self):
+        self.commit_overlay("mode: canon-first\ndatabase: \"postgresql\"\nsmall_tables:\n  - zeta\n  # c\n  - 'on'\n  - 'a$b'\n  - public.alpha\n")
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        placed = git(self.repo, "show", "sd/probe:.ai/kanon.yml")
+        parsed = load_script("check-overlay.py").parse_kanon_yml(placed)
+        self.assertEqual(parsed["database"], "postgresql")
+        self.assertEqual(parsed["small_tables"], ["zeta", "on", "a$b", "public.alpha"])
+        self.assertNotIn("runtime", parsed)
+        code, again, _ = self.place_yes()
+        self.assertEqual(again["result"], "already-placed", again)
+
+    def test_each_owner_key_is_kept_unless_the_work_overlay_sets_it(self):
+        self.commit_overlay("mode: canon-first\nruntime: octane-swoole\ndatabase: mysql\nsmall_tables:\n  - plans\n")
+        put(self.work, ".ai/kanon.yml", read(self.work, ".ai/kanon.yml").rstrip("\n") + "\nruntime: octane-roadrunner\n")
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        parsed = load_script("check-overlay.py").parse_kanon_yml(git(self.repo, "show", "sd/probe:.ai/kanon.yml"))
+        self.assertEqual((parsed["runtime"], parsed["database"], parsed["small_tables"]), ("octane-roadrunner", "mysql", ["plans"]))
+
+    def test_a_committed_database_key_that_cannot_be_read_stops_and_makes_no_branch(self):
+        for text, key in (
+            ("mode: canon-first\ndatabase: sqlite\n", "database"),
+            ("mode: canon-first\ndatabase: mysql # mine\n", "database"),
+            ("mode: canon-first\nsmall_tables:\n  - a b\n", "small_tables"),
+            ("mode: canon-first\nsmall_tables: [plans]\n", "small_tables"),
+        ):
+            with self.subTest(text=text):
+                self.commit_overlay(text)
+                code, out, _ = self.place_yes()
+                self.assertEqual((code, out["result"]), (1, "stop"), out)
+                self.assertIn(key, out["reason"])
+                self.assertNotEqual(git(self.repo, "branch", "--list", "sd/probe"), "sd/probe")
+
+    def test_an_unreadable_committed_key_stops_without_a_traceback_when_the_branch_exists(self):
+        self.commit_overlay("mode: canon-first\ndatabase: sqlite\n")
+        git(self.repo, "branch", "sd/probe")
+        code, out, err = self.place_yes()
+        self.assertEqual((code, out["result"]), (1, "stop"), out)
+        self.assertNotIn("Traceback", err)
 
     def test_a_symlink_overlay_gets_its_own_message_before_the_runtime_check(self):
         os.makedirs(os.path.join(self.repo, ".ai"), exist_ok=True)

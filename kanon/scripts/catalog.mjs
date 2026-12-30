@@ -17,10 +17,16 @@ import { fileURLToPath } from 'node:url';
 const CATALOG_DIR = 'kanon/catalog';
 const DETECT_FILE = 'kanon/kanon-codebase-audit/references/detect.json';
 const NOT_FAMILY_FILES = new Set(['schema.json', 'families.json']);
-// Prefixes that several rows of families.json may share, with the start of the names of those families: they were one
-// family before a split, and a split keeps the IDs. Every other prefix belongs to one row. An ID is unique across the
-// whole catalog either way.
-const SPLIT_PREFIXES = new Map([['SYM', 'symfony-']]);
+// Prefixes that several rows of families.json may share, with the start of the names of those families. The symfony-*
+// families were one family before a split, and a split keeps the IDs. The database families (sql-*, mysql-*,
+// postgresql-*) share one prefix per engine and one for both engines. Every other prefix belongs to one row. An ID is
+// unique across the whole catalog either way.
+const SPLIT_PREFIXES = new Map([
+  ['SYM', 'symfony-'],
+  ['SQL', 'sql-'],
+  ['MYSQL', 'mysql-'],
+  ['PGSQL', 'postgresql-'],
+]);
 const BOLD_KEYWORD = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/;
 
 // ---- schema validator: only the keywords schema.json uses --------------------------------

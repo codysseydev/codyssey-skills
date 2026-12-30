@@ -7,10 +7,10 @@ Give each auditor these parts. This is the prompt order:
 1. the changed-file list relevant to its family (route by the heuristics below; when unsure whether a file belongs to a family, hand it to every family whose row could plausibly match, a clean file costs one read); write `(changed; do not read it)` behind each `pnpm-lock.yaml` and each image except SVG, and only there: `plan.json` holds the names alone;
 2. the base and head shas, and the instruction to read `<diff> <base>...<head> -- '<file>'` (or `<diff> <base> -- '<file>'` when uncommitted changes are in scope) to see which lines changed, with `<diff>` written out as below. Line numbers in the findings refer to the head version of the file, or the working tree when uncommitted changes are in scope. Add this instruction in the same words, for every framework: Read every assigned file in full before you return a line: the whole file at the head version, or its whole diff when only the changed lines matter to your rules. The output of `grep`, `head` or `tail`, and output that was cut off, do not count as reading. When a command's output is cut off, read the rest in parts (`<command> | sed -n '1,400p'`, then `'401,800p'`, and so on) until you have seen the last line. Files that your list tells you not to read are the only exception.
 3. the contract in `auditor-contract.md`, verbatim;
-4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so their prompts have no such block), and the PR description when the section says to pass it;
+4. when the framework's section below defines a framework-context block, that block (Laravel, Symfony and plain PHP define none, so the prompts you build for them have no such block), and the PR description when the section says to pass it;
 5. the full verbatim text of ONLY its own family's reference file, not the others (read it yourself and inline it in the prompt, so the auditor cites the actual rule, not a paraphrase). The rule file comes last: the contract says it follows the brief. An auditor with several families gets the block of "An auditor with several families" and then the file of each of its families, and of no other.
 
-For `node` a script puts these parts together: see the Node section.
+For `node` a script puts these parts together: see the Node section. For the database auditor `scripts/database-plan.mjs` does it: see [Conditional families](#conditional-families).
 
 `<diff>` stands for this command in the whole file. It reads the name of a file as it is written, shows lines that an attribute or a NUL byte would hide, and starts no program that the repository or a submodule configures. Leave out `--text` only for a file whose extension says that it is an image, a font, an archive, audio or video, never because git calls a file binary.
 
@@ -74,7 +74,7 @@ The rows say which family a file belongs to. They do not say who reads it: the 1
 | Group 4 | `symfony-messenger`, `symfony-console`, `symfony-integrations` |
 | Group 5 | `symfony-testing` |
 
-An auditor gets every file of all its families and checks each file against all of them, also against a family that the file was not routed to. It gets no rules of a family that no file was routed to, and that family is not in `--families`: it was not audited. Core, PHP core, Reliability and a runtime family keep an auditor each. The groups and the 5 are the `groups` entry of `kanon-codebase-audit/references/family-routes.json`, which the codebase audit reads; a test keeps the two equal.
+An auditor gets every file of all its families and checks each file against all of them, also against a family that the file was not routed to. It gets no rules of a family that no file was routed to, and that family is not in `--families`: it was not audited. Core, PHP core, Reliability, a runtime family and the database rules keep an auditor each. The groups and the 5 are the `groups` entry of `kanon-codebase-audit/references/family-routes.json`, which the codebase audit reads; a test keeps the two equal.
 
 The framework-agnostic rules in `php-core.md` and `reliability.md` apply to Symfony code; the `symfony-*.md` files point at them where a Symfony form of a rule exists.
 
@@ -240,7 +240,7 @@ Pass each Next.js header fact to `scripts/findings.mjs` as its own `--note`, one
 
 ## Node
 
-A repo with no root `composer.json` and at least one package that is a Node backend or TypeScript code. `scripts/node-packages.mjs` (SKILL.md step 2) does the scope, the routing and the prompts, so nothing here is matched or copied by hand. This section says what it decides.
+A repo with no root `composer.json` and at least one package that is a Node backend or TypeScript code, or that was one before the change when only the database auditor runs (see below). `scripts/node-packages.mjs` (SKILL.md step 2) does the scope, the routing and the prompts, so nothing here is matched or copied by hand. This section says what it decides.
 
 ### Packages
 
@@ -257,6 +257,10 @@ Each changed file belongs to the nearest folder above it that has a `package.jso
 | holds a TypeScript file | TypeScript only | `core` and the four `ts-*` families |
 | anything else | not audited | nothing |
 
+The table leaves out the database auditor. When the plan starts one (see [Conditional families](#conditional-families)), a file under a migrations folder or a `.sql` file goes to it whatever the kind of its package, also a kind that gets nothing above, and also from an output folder (see [Routes](#routes)).
+
+The kinds come from the head, so a change could end the Node run by what it makes of its packages, for example with an `index.html` beside a small backend. For the database auditor alone the script then also reads the packages where the diff starts: when one was a Node backend or TypeScript only, the auditor still runs for the files it gets by the kinds at the head. The other families follow the head.
+
 The signs of a Node backend, each named in the header when it decides:
 
 - a `start` or `serve` script (`start:prod` too) that runs Node on something that is not a repo script, an example, a demo or a playground;
@@ -271,7 +275,7 @@ The root of a workspace (`workspaces`, or a `pnpm-workspace.yaml`) with a Node b
 
 The globs are read from the package folder, so `src/**` means `apps/api/src/**` for the package `apps/api`. A `node-*` family takes the `paths:` of its rule file. Four of them get more files, because a rule is about files its `paths:` does not name: `node-architecture` and `node-isolation` the guard test, `node-persistence` and `node-testing` every code file under `src/`. `core.md` and the `ts-*.md` files have no `paths:`; their globs are in the script. In a package with no `src/` folder the `src/` globs start at the package folder, for code files.
 
-Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. The report counts the files left out. Deleted files are not routed. With uncommitted changes in scope, a symbolic link and everything below a linked folder is left out and listed as "Symbolic links, skipped", because its target can be outside the repository. In a commit a link is safe: git shows the path it points to. An audit with uncommitted changes stops (exit 2) when the repository's own git configuration defines a filter program other than Git LFS, or an extension of Git LFS, because git would run it to read the working tree: do not change the configuration, and do not commit yourself, because `git add` runs the filter too. Tell the user which filter it is; a user who trusts it commits the changes, and the audit runs with `--head`. Submodules are not looked into: a note names them, in an audit of commits only the changed ones. A file name that is not UTF-8 is named and not audited. An image, font, archive or media file (told by its extension and a NUL byte) is not printed, and a note names it. Every other file is shown as text. In a partial clone (`git clone --filter`) the script stops (exit 2) when contents are missing and prints the `git diff --stat` command that fetches them: run it once, then run the script again. A code file whose comments above the first code say that it is generated is listed as "Generated, skipped" (`isGenerated` in `scripts/changes.mjs` is the one definition for every stack). That holds only when the marker was there before the change. A file that is new, renamed or newly marked is audited, and a note names it, so a change cannot take its own file out of the audit.
+Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `build/` and `coverage/` directly in a package folder. The report counts the files left out. When the plan starts a database auditor, a file under a migrations folder or a `.sql` file in such a `dist/`, `build/` or `coverage/` goes to that auditor alone and is not counted as left out: a change could otherwise add a `package.json` that makes the folder of its own migration an output folder. Deleted files are not routed. With uncommitted changes in scope, a symbolic link and everything below a linked folder is left out and listed as "Symbolic links, skipped", because its target can be outside the repository. In a commit a link is safe: git shows the path it points to. An audit with uncommitted changes stops (exit 2) when the repository's own git configuration defines a filter program other than Git LFS, or an extension of Git LFS, because git would run it to read the working tree: do not change the configuration, and do not commit yourself, because `git add` runs the filter too. Tell the user which filter it is; a user who trusts it commits the changes, and the audit runs with `--head`. Submodules are not looked into: a note names them, in an audit of commits only the changed ones. A file name that is not UTF-8 is named and not audited. An image, font, archive or media file (told by its extension and a NUL byte) is not printed, and a note names it. Every other file is shown as text. In a partial clone (`git clone --filter`) the script stops (exit 2) when contents are missing and prints the `git diff --stat` command that fetches them: run it once, then run the script again. A code file whose comments above the first code say that it is generated is listed as "Generated, skipped" (`isGenerated` in `scripts/changes.mjs` is the one definition for every stack). That holds only when the marker was there before the change. A file that is new, renamed or newly marked is audited, and a note names it, so a change cannot take its own file out of the audit.
 
 | Auditor | Reference | Mostly covers |
 |---|---|---|
@@ -291,7 +295,7 @@ Left out: `node_modules`, `*.tsbuildinfo`, `.claude/worktrees`, and `dist/`, `bu
 
 ### Spawn
 
-The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`: the changed files, the shas, the commands that show each file with its path quoted for the shell, the contract verbatim, the framework context, the PR description when there is one, each line behind a `> `, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 13 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
+The script writes one prompt per family to `<scratch>/node/prompts/<family>.md`, and one for all database families to `database.md` there when the database auditor has files: the changed files, the shas, the commands that show each file with its path quoted for the shell, the contract verbatim, the framework context, the PR description when there is one, each line behind a `> `, and the rule file verbatim. Spawn one auditor per file, all in one message (up to 14 Agent calls), and set no `model`. Do not paste the file into the call. The prompt of the call is:
 
 ```
 Read <scratch>/node/prompts/<family>.md from the first line to the last, in parts if it
@@ -303,7 +307,7 @@ The framework context names the packages the files are in and what their paths s
 
 ### Header notes
 
-When there is a Node run, the last line the script prints holds `--families` and one `--note` per header fact, quoted for the shell. Paste it into the `findings.mjs` call as it is.
+When there is a Node run, the last line the script prints holds `--families`, the `--references` of the database skill when the key is set and the skill is installed, and one `--note` per header fact, quoted for the shell. Paste it into the `findings.mjs` call as it is.
 
 A Next.js app at the root is audited with or without `typescript-kanon` and `node-kanon`. When one of them is not installed there is no Node run, and the last line is one `--note` for the Next.js run. It names the packages whose TypeScript and Node rules were not checked. A `package.json` that cannot be read, a skipped symbolic link and a submodule go into a note of the Next.js run too.
 
@@ -370,6 +374,10 @@ A missing test is reported by the auditor that has `symfony-testing`. When none 
 
 - Filament: skip unless the diff touches Filament code.
 - Reliability: skip unless the diff touches batch or bulk processing.
+- Database: the script decides, never you (SKILL.md, "The database axis"). One auditor takes every family of the engine that holds an active rule. Its prompt is complete: add nothing to it.
+  - The prompt names the tables of `small_tables` and says that every other production table is large.
+  - One fault gives one finding, under the id of the framework's rule when both cover it. The prompt holds the overlap table of the engine skill's `SKILL.md` for that.
+  - `database` is the name of the prompt file and not of a family. In `--transcript` and the `{"auditor": [...]}` line use the family names: `database-plan.mjs` prints them, and a Node run has them in `plan.json` under `database.families`.
 - Skip any other family only when no changed file plausibly matches its row.
 - Pass the families you spawned auditors for to `scripts/findings.mjs` as `--families`, each family by its own name also when several share an auditor; the report lists them.
 

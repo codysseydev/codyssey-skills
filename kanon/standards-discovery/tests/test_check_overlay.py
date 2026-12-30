@@ -395,6 +395,66 @@ class SchemaMutations(Golden):
         theirs = {name: (r["framework"], r["families"][0]) for name, r in json.loads(done.stdout).items()}
         self.assertEqual(co().RUNTIMES, theirs)
 
+    def test_both_database_keys_pass(self):
+        # `Silent on` depends on the database rows of families.json, so only the parser and the schema are asked here.
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\ndatabase: mysql\nsmall_tables:\n  - plans\n  - 'public.roles'\n")
+        parsed = co().parse_kanon_yml(read(self.work, ".ai/kanon.yml"))
+        self.assertEqual((parsed["database"], parsed["small_tables"]), ("mysql", ["plans", "public.roles"]))
+        with open(co().SCHEMA_PATH, encoding="utf-8") as handle:
+            self.assertEqual(co().validate(json.load(handle), parsed), [])
+
+    def test_a_database_outside_the_allowed_values_fails(self):
+        self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\ndatabase: sqlite\n")
+        self.assertProblem("database must be one of mysql, postgresql")
+
+    def test_small_tables_takes_table_names_only(self):
+        for name in ("plans", "public.plans", "'on'", "'2fa_codes'", "'a$b'", "_t"):
+            with self.subTest(name=name):
+                self.assertEqual(len(co().parse_kanon_yml(f"small_tables:\n  - {name}\n")["small_tables"]), 1)
+        for text in (
+            "small_tables: plans\n", "small_tables:\n", "small_tables:\n  - a\n  - a\n", "small_tables:\n  - name: a\n",
+            "small_tables:\n  - a.b.c\n", "small_tables:\n  - 'a b'\n", "small_tables:\n  - on\n", "small_tables:\n  - 2fa_codes\n",
+            "small_tables:\n    - a\n",
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    co().parse_kanon_yml(text)
+
+    def test_a_table_name_cannot_end_in_a_newline(self):
+        self.assertIsNotNone(co().TABLE_NAME.fullmatch("plans"))
+        self.assertIsNone(co().TABLE_NAME.fullmatch("plans\n"))
+
+    def test_database_families_join_only_a_backend_framework_and_only_with_the_key(self):
+        module = co()
+        rows = [
+            {"family": "mysql-migrations", "prefix": "MYSQL", "include": ["sql-migrations"]},
+            {"family": "postgresql-migrations", "prefix": "PGSQL", "include": ["sql-migrations"]},
+            {"family": "sql-migrations", "prefix": "SQL", "shared": True},
+            {"family": "php-core", "prefix": "PHP"},
+        ]
+        kanon = {"families": rows}
+        database_families = {"mysql-migrations", "postgresql-migrations", "sql-migrations"}
+        for framework in ("laravel", "symfony", "php"):
+            self.assertEqual(module.framework_families(kanon, framework, database="mysql") & database_families, {"mysql-migrations", "sql-migrations"})
+            self.assertEqual(module.silent_set(kanon, framework, {"sql-migrations"}, database="postgresql"), {"php-core", "postgresql-migrations"})
+            self.assertEqual(module.framework_families(kanon, framework) & database_families, set())
+        self.assertEqual(module.framework_families(kanon, "nextjs", database="mysql") & database_families, set())
+
+    def test_the_database_key_needs_no_row_in_families_json(self):
+        module = co()
+        kanon = {"families": [{"family": "php-core", "prefix": "PHP"}]}
+        self.assertEqual(module.framework_families(kanon, "php", database="mysql"), {"php-core"})
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+    def test_databases_match_findings_databases(self):
+        findings = os.path.join(REPO_ROOT, "kanon", "kanon-pr-audit", "scripts", "findings.mjs")
+        script = f"import {{ DATABASES, DATABASE_FRAMEWORKS }} from {json.dumps('file://' + findings)}; console.log(JSON.stringify([DATABASES, DATABASE_FRAMEWORKS]));"
+        done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        databases, frameworks = json.loads(done.stdout)
+        self.assertEqual(co().DATABASES, databases)
+        self.assertEqual(co().DATABASE_FRAMEWORKS, tuple(name for name in frameworks if name in co().FRAMEWORKS))
+
     def test_canon_first_fails_because_discovery_writes_project_first(self):
         self.edit(".ai/kanon.yml", "mode: project-first", "mode: canon-first")
         self.assertProblem("mode", "project-first")

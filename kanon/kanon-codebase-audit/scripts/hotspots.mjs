@@ -5,6 +5,7 @@
 //     [--kanon-yml <file>] [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
 //   node hotspots.mjs contract --framework laravel|symfony|php|nextjs --out <contract.txt>
+//   node hotspots.mjs context --coverage <coverage.json> --out <database-context.txt>
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { constants } from 'node:buffer';
@@ -35,12 +36,15 @@ class InputError extends Error {}
 
 let FRAMEWORK_FAMILIES = null;
 let RUNTIMES = null;
+let DATABASES = null;
 let parseKanonYml = null;
 let APP_ROUTER = null;
 // The marker of kanon-pr-audit and the places where it does not count, one definition for both audits.
 let isGenerated = null;
 let alwaysAudited = null;
 let skipReason = null;
+// database-plan.mjs of kanon-pr-audit: which files the database auditor of either audit reads, and its context block.
+let DATABASE_PLAN = null;
 
 // ---- scope -----------------------------------------------------------------------------
 // For nextjs, pathMatchers are the anchored globs of every Next.js rule file's `paths:` (see nextjsPathMatchers).
@@ -239,16 +243,18 @@ const FLAGS = {
   plan: ['repo', 'framework', 'detect', 'routes', 'kanon-yml', 'since', 'top-percent', 'out'],
   report: ['coverage', 'out'],
   contract: ['framework', 'out'],
+  context: ['coverage', 'out'],
 };
 const REQUIRED = {
   plan: ['repo', 'framework', 'detect', 'routes', 'out'],
   report: ['coverage', 'out'],
   contract: ['framework', 'out'],
+  context: ['coverage', 'out'],
 };
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  if (!Object.hasOwn(FLAGS, command ?? '')) throw new InputError('first argument must be plan, report or contract; see the usage at the top of hotspots.mjs');
+  if (!Object.hasOwn(FLAGS, command ?? '')) throw new InputError('first argument must be plan, report, contract or context; see the usage at the top of hotspots.mjs');
   const args = { command };
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i].replace(/^--/, '');
@@ -406,17 +412,18 @@ function auditorGroups(routes, framework) {
 }
 
 // Who reads what: each auditor takes the routed families of its group and every file that one of them got. When the files
-// of all groups together are few, one auditor takes all groups. A family in no group has its own auditor.
-function assignAuditors({ limit, auditors }, families, known) {
+// of all groups together are few, one auditor takes all groups. A family in no group has its own auditor, except that one
+// auditor takes all families of the database.
+function assignAuditors({ limit, auditors }, families, known, databaseFamilies) {
   const grouped = auditors.flat();
   const filesOf = (group) => [...new Set(group.flatMap((family) => families[family]))].sort();
   const routed = (group) => group.filter((family) => families[family] !== undefined);
   const files = filesOf(routed(grouped)).length;
   const shared = files <= limit ? [grouped] : auditors;
-  const alone = Object.keys(families).filter((family) => !grouped.includes(family)).map((family) => [family]);
+  const alone = Object.keys(families).filter((family) => !grouped.includes(family) && !databaseFamilies.includes(family)).map((family) => [family]);
   return {
     grouping: { files, one_auditor_up_to_files: limit, not_audited: known.filter((family) => families[family] === undefined) },
-    auditors: [...alone, ...shared.map(routed).filter((group) => group.length > 0)].map((group) => ({ families: group, files: filesOf(group) })),
+    auditors: [...alone, ...[...shared, databaseFamilies].map(routed).filter((group) => group.length > 0)].map((group) => ({ families: group, files: filesOf(group) })),
   };
 }
 
@@ -583,6 +590,13 @@ function runtimeOf(args) {
   return overlay.runtime;
 }
 
+// What the `database` key in the file of --kanon-yml asks for, or null without it. A Next.js audit checks the value, in
+// runtimeOf, and reads nothing else of it. `families` is empty unless the engine's skill is installed and holds an active rule.
+function databaseOf(args) {
+  if (args['kanon-yml'] === undefined || !Object.hasOwn(DATABASE_PLAN.DATABASE_ROUTES, args.framework)) return null;
+  return DATABASE_PLAN.loadDatabase({ framework: args.framework, kanonYml: args['kanon-yml'] });
+}
+
 export function plan(args) {
   const repo = path.resolve(args.repo);
   const detect = readJson(args.detect, 'detect file');
@@ -592,12 +606,20 @@ export function plan(args) {
   const groups = auditorGroups(routes, args.framework);
   const runtime = runtimeOf(args);
   const runtimeFamilies = runtime === null ? [] : RUNTIMES[runtime].families;
+  const database = databaseOf(args);
+  const databaseFamilies = database?.families ?? [];
+  // Without regard to case, as loadDatabase matches them for the PR audit.
+  const databaseGlobs = databaseFamilies.length === 0 ? [] : DATABASE_PLAN.DATABASE_ROUTES[args.framework].map((glob) => new RegExp(globToRegExp(glob).source, 'si'));
   const compile = (families) => {
     const compiled = compileRules(detect, families);
     const always = nextjs ? new Map() : compileAlways(routesTable(routes, args.framework), families);
     return { ...compiled, always, fallbacks: compileFallbacks(routes, args.framework, compiled.noDetect, families, appRouter?.folder) };
   };
-  let compiled = nextjs ? null : compile(new Set([...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies]));
+  let compiled = nextjs ? null : compile(new Set([...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies, ...databaseFamilies]));
+  // The key adds the files that a path routes to a family of the engine, wherever they are. A signal in the text of a file
+  // that is out of scope adds nothing: every text about SQL would count.
+  const databasePaths = [...databaseGlobs, ...(compiled?.rules ?? []).filter((rule) => databaseFamilies.includes(rule.family)).flatMap((rule) => rule.globs)];
+  const routedByDatabase = (f) => !f.path.split('/').some((segment) => SKIP_SEGMENTS.includes(segment)) && databasePaths.some((re) => matchesGlob(re, f.path));
 
   checkRepo(repo);
   const head = gitText(repo, ['rev-parse', 'HEAD']);
@@ -610,7 +632,7 @@ export function plan(args) {
   const all = listTree(repo);
   if (nextjs) appRouter = APP_ROUTER.appRouterFolder(all.map((f) => f.path));
   const matchers = nextjs ? nextjsPathMatchers(routes) : [];
-  const candidates = all.filter((f) => inScope(f.path, args.framework, matchers, runtime));
+  const candidates = all.filter((f) => inScope(f.path, args.framework, matchers, runtime) || routedByDatabase(f));
   const blobs = readBlobs(repo, [...candidates, ...(nextjs ? nextjsInputs(all) : [])]);
   const detected = nextjs ? detectNextjs(all, blobs) : null;
   if (nextjs) compiled = compile(detected.families);
@@ -618,7 +640,7 @@ export function plan(args) {
   // The key adds server and container files to the scope. Such a file is ranked only when a family of the declared
   // runtime routes it: a file no family reads would take a place from a PHP file that one does.
   const routedByRuntime = (f) => routeFile(f.path, blobs.get(f.sha).toString('utf8'), rules, fallbacks, nextjs).families.some(({ family }) => runtimeFamilies.includes(family));
-  const scoped = runtime === null ? candidates : candidates.filter((f) => inScope(f.path, args.framework, matchers, null) || routedByRuntime(f));
+  const scoped = runtime === null ? candidates : candidates.filter((f) => inScope(f.path, args.framework, matchers, null) || routedByDatabase(f) || routedByRuntime(f));
   // Findings in a generated file cannot be fixed by hand. There is no earlier version to check the marker against, as the
   // PR audit does, so the report names every file that was skipped for it, and in some places the marker does not count.
   const textOf = (f) => blobs.get(f.sha).toString('utf8');
@@ -636,8 +658,9 @@ export function plan(args) {
   const dirty = scoped.some((f) => differsFromHead(repo, f.path, blobs.get(f.sha)));
   const files = [];
   const deep = {};
+  const routesOf = new Map([...always, ...databaseFamilies.map((family) => [family, { globs: databaseGlobs, needles: [], vendor: null }])]);
   for (const { path: file, sha } of tree) {
-    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks, nextjs, always);
+    const { families, hits } = routeFile(file, blobs.get(sha).toString('utf8'), rules, fallbacks, nextjs, routesOf);
     const isHotspot = hotspots.has(file);
     const verdict = decide(isHotspot, families, hits);
     files.push({ path: file, commits: counts.get(file) ?? 0, hotspot: isHotspot, ...verdict, families, hits });
@@ -646,10 +669,14 @@ export function plan(args) {
     }
   }
   const families = Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]]));
+  const databaseAudited = databaseFamilies.some((family) => deep[family] !== undefined);
+  // A framework without groups gets a list of auditors only when the database families are to share one.
+  const sharing = groups ?? (databaseAudited ? { limit: 0, auditors: [] } : null);
   return {
     head,
     framework: args.framework,
     ...(runtime === null ? {} : { runtime, runtime_audited: runtimeFamilies.some((family) => deep[family] !== undefined) }),
+    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited }),
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
@@ -665,7 +692,7 @@ export function plan(args) {
     ...(always.size === 0 ? {} : { always_families: [...always.keys()].sort() }),
     fallback_families: Object.fromEntries([...fallbacks.keys()].sort().map((family) => [family, noDetect.get(family).sort()])),
     families,
-    ...(groups === null ? {} : assignAuditors(groups, families, [...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies])),
+    ...(sharing === null ? {} : assignAuditors(sharing, families, [...FRAMEWORK_FAMILIES[args.framework], ...runtimeFamilies, ...databaseFamilies], databaseFamilies)),
     files: files.map(({ path: p, commits, hotspot, decision, families, hits, reason }) => ({
       path: p,
       commits,
@@ -724,6 +751,13 @@ export function renderCoverage(coverage) {
   if (coverage.runtime !== undefined) {
     out.push('', `Runtime: ${coverage.runtime}, from the file given with --kanon-yml. Server and container files that a family of this runtime routes (Caddyfile, .rr.yaml, Dockerfile, compose files, .env.example, .env.dist) and the worker entry scripts under public/ are ranked with the rest.`);
     if (coverage.runtime_audited === false) out.push('', `No file was routed to a family of ${coverage.runtime}, so its rules were not audited. Either no file of the project matches them or the family has no rules yet.`);
+  }
+
+  if (coverage.database !== undefined) {
+    const small = coverage.small_tables.length === 0 ? 'none listed' : coverage.small_tables.map(nameSpan).join(', ');
+    out.push('', `Database: ${coverage.database}, from the file given with --kanon-yml. Small tables: ${small}.`);
+    if (coverage.database_audited) out.push('', `Files that a path routes to a family of ${coverage.database} (migrations, .sql files, repositories, queries, database settings) are ranked with the rest, also outside the folders that are always in scope. "${ALWAYS_PATH}" next to such a family below means that the file is of one of these kinds.`);
+    else out.push('', `No file was routed to a family of ${coverage.database}, so its rules were not audited. Either no hotspot matches them, or the skill of ${coverage.database} is not installed or holds no active rule.`);
   }
 
   if (coverage.nextjs !== undefined) out.push('', '### Next.js', '', ...renderNextjs(coverage.nextjs));
@@ -791,7 +825,7 @@ export function renderCoverage(coverage) {
   for (const f of hotUnread) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
   const cold = unread.filter((f) => !f.hotspot);
   const onlyFallback = cold.filter((f) => f.families.length > 0).length;
-  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback${always.length > 0 ? ' or a family route' : ''}, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`, '');
+  out.push('', `Not hotspots: ${plural(onlyFallback, 'file')} matched only a family fallback${always.length > 0 || coverage.database !== undefined ? ' or a family route' : ''}, ${plural(cold.length - onlyFallback, 'file')} matched nothing.`, '');
   for (const f of cold) out.push(`- ${nameSpan(f.path)} (${plural(f.commits, 'commit')}): ${f.reason}`);
 
   const odd = [...files, ...(generated ?? [])].filter((f) => unusualName(f.path));
@@ -817,6 +851,15 @@ export function contractFor(framework) {
   return framework === 'nextjs' ? text.replaceAll('composer.json', 'package.json').replaceAll('composer script', 'package.json script') : text;
 }
 
+// ---- context ---------------------------------------------------------------------------
+// The context block of the database auditor, from the plan, so that the prompt names the engine, the small tables and the
+// families that the plan did.
+function databaseContext({ framework, database, small_tables: smallTables, database_audited: audited, families: routed }, file) {
+  if (audited !== true) throw new InputError(`${file} plans no database auditor, so there is no context to write`);
+  const { families, skill } = DATABASES[database];
+  return DATABASE_PLAN.contextText({ engine: database, smallTables, skill, families: families.filter((family) => routed[family] !== undefined) }, framework, { wholeRepo: true });
+}
+
 // ---- main ------------------------------------------------------------------------------
 export async function main(argv) {
   try {
@@ -837,7 +880,13 @@ export async function main(argv) {
       console.error('hotspots.mjs: the kanon-pr-audit skill is too old: its scripts/changes.mjs has no alwaysAudited. Install the current kanon-pr-audit next to kanon-codebase-audit');
       return 1;
     }
-    ({ FRAMEWORK_FAMILIES, RUNTIMES, parseKanonYml } = await import(findingsUrl.href));
+    const databaseUrl = new URL('../../kanon-pr-audit/scripts/database-plan.mjs', import.meta.url);
+    if (!existsSync(databaseUrl)) {
+      console.error('hotspots.mjs: the kanon-pr-audit skill is too old: it has no scripts/database-plan.mjs. Install the current kanon-pr-audit next to kanon-codebase-audit');
+      return 1;
+    }
+    DATABASE_PLAN = await import(databaseUrl.href);
+    ({ FRAMEWORK_FAMILIES, RUNTIMES, DATABASES, parseKanonYml } = await import(findingsUrl.href));
     const args = parseArgs(argv);
     if (args.command === 'plan') {
       const coverage = plan(args);
@@ -849,11 +898,12 @@ export async function main(argv) {
       if (!Array.isArray(coverage?.files) || coverage.window === undefined || coverage.unmatchable === undefined) {
         throw new InputError(`${args.coverage} is not a coverage.json written by plan`);
       }
-      writeOut(args.out, renderCoverage(coverage));
+      writeOut(args.out, args.command === 'report' ? renderCoverage(coverage) : `${databaseContext(coverage, args.coverage)}\n`);
     }
     return 0;
   } catch (error) {
-    if (error instanceof InputError) {
+    // The scripts of kanon-pr-audit have an InputError of their own.
+    if (error instanceof InputError || (APP_ROUTER !== null && error instanceof APP_ROUTER.InputError)) {
       console.error(`hotspots.mjs: ${error.message}`);
       return 2;
     }

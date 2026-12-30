@@ -1,7 +1,7 @@
 // node --test kanon/kanon-codebase-audit/scripts/hotspots.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -555,6 +555,243 @@ test('runtime: coverage.md names the runtime and says when no file reached its f
   assert.doesNotMatch(readFileSync(plainMd, 'utf8'), /Runtime:/);
 });
 
+// ---- the database axis -------------------------------------------------------------------
+// Both audits next to engine skills with made-up rules, so that no test depends on what the real skills hold.
+const DB_RULES = {
+  'mysql-migrations': ['MYSQL-901', 'SQL-901'],
+  'postgresql-migrations': ['PGSQL-901', 'SQL-901'],
+};
+const ruleFileOf = (family, ids) => `---\npaths:\n  - '**/*.sql'\n---\n\n# ${family}\n\n${ids.map((id) => `- \`${id}\` **A made-up rule.** A sentence. **SHOULD**.\n`).join('')}`;
+function databaseInstall({ skills = ['mysql-kanon', 'postgresql-kanon'], rules = DB_RULES, edit = () => {} } = {}) {
+  const home = fresh('skills');
+  for (const name of ['kanon-pr-audit', 'kanon-codebase-audit', ...skills]) cpSync(path.join(here, '..', '..', name), path.join(home, name), { recursive: true });
+  for (const [family, ids] of Object.entries(rules)) {
+    const skill = `${family.split('-')[0]}-kanon`;
+    if (skills.includes(skill)) writeFileSync(path.join(home, skill, 'references', `${family}.md`), ruleFileOf(family, ids));
+  }
+  edit(home);
+  return path.join(home, 'kanon-codebase-audit', 'scripts', 'hotspots.mjs');
+}
+const databaseScript = databaseInstall();
+// A shared rule stands once for each engine, as catalog.mjs writes it. The other rules are of the framework packs.
+const DB_DETECT = [
+  { id: 'MYSQL-901', family: 'mysql-migrations', keyword: 'SHOULD', signals: ['ENGINE=InnoDB'] },
+  { id: 'PGSQL-901', family: 'postgresql-migrations', keyword: 'SHOULD', signals: ['CONCURRENTLY'] },
+  { id: 'SQL-901', family: 'mysql-migrations', keyword: 'SHOULD', signals: ['ALTER TABLE'], paths: ['ops/ddl/**'] },
+  { id: 'SQL-901', family: 'postgresql-migrations', keyword: 'SHOULD', signals: ['ALTER TABLE'], paths: ['ops/ddl/**'] },
+];
+const databaseDetect = writeJson('detect-database.json', { generated: 'test', rules: [...DB_DETECT, ...DETECT.rules] });
+const DDL = 'ALTER TABLE a ENGINE=InnoDB; CREATE INDEX CONCURRENTLY i ON a (b);\n';
+const NEW_CANDIDATES = ['.env.example', 'docker/my.cnf', 'ops/ddl/users.txt', 'sql/report.sql'];
+const DB_FILES = {
+  'composer.json': '{}\n', 'app/A.php': php('class A {}'), 'src/ListOrdersQuery.php': php('final class ListOrdersQuery {}'), ...Object.fromEntries(NEW_CANDIDATES.map((file) => [file, DDL])),
+  'vendor/x/a.sql': DDL, 'storage/dump.sql': DDL, 'docs/notes.md': DDL, 'Caddyfile': 'x\n',
+};
+const databaseRepo = (files = DB_FILES) => {
+  const dir = initRepo();
+  commit(dir, files, '2025-06-30T12:00:00Z');
+  return dir;
+};
+const databaseCli = (args, using = databaseScript) => spawnSync('node', [using, ...args], { encoding: 'utf8' });
+function databasePlan(repo, text, { framework = 'laravel', using, detect = databaseDetect } = {}) {
+  const out = path.join(fresh('out'), 'coverage.json');
+  const result = databaseCli(['plan', '--repo', repo, '--framework', framework, '--detect', detect, '--routes', realRoutes, ...(text === null ? [] : ['--kanon-yml', yml(text)]), '--out', out], using);
+  assert.equal(result.status, 0, result.stderr);
+  return { coverage: JSON.parse(readFileSync(out, 'utf8')), out, text: readFileSync(out, 'utf8') };
+}
+const databaseContext = (out, using) => {
+  const file = path.join(fresh('context'), 'context.txt');
+  const result = databaseCli(['context', '--coverage', out, '--out', file], using);
+  return { ...result, text: existsSync(file) ? readFileSync(file, 'utf8') : null };
+};
+const pathsOf = (coverage) => coverage.files.map((f) => f.path);
+const DB_FRAMEWORKS = ['laravel', 'symfony', 'php'];
+
+test('database: a file outside the scope that a path routes to the engine is ranked with the key and not without it', () => {
+  const dir = databaseRepo();
+  for (const framework of DB_FRAMEWORKS) {
+    const plain = databasePlan(dir, null, { framework });
+    assert.equal(databasePlan(dir, 'mode: canon-first\n', { framework }).text, plain.text, framework);
+    for (const key of ['database', 'small_tables', 'database_audited']) assert.ok(!(key in plain.coverage), `${framework} ${key}`);
+    assert.doesNotMatch(reportOf(plain.out), /Database/);
+
+    const { coverage } = databasePlan(dir, 'database: mysql\n', { framework });
+    assert.deepEqual(pathsOf(coverage).filter((file) => !pathsOf(plain.coverage).includes(file)), NEW_CANDIDATES, framework);
+    for (const file of [...NEW_CANDIDATES, 'src/ListOrdersQuery.php']) {
+      assert.equal(entry(coverage, file).hotspot, true, `${framework} ${file}`);
+      assert.ok(coverage.families['mysql-migrations'].includes(file), `${framework} ${file}`);
+    }
+    assert.ok(!coverage.families['mysql-migrations'].includes('app/A.php'));
+    assert.deepEqual([coverage.database, coverage.small_tables, coverage.database_audited], ['mysql', [], true]);
+  }
+});
+
+test('database: the database routes match without regard to case, the paths of a rule do not', () => {
+  const dir = databaseRepo({ 'composer.json': '{}\n', 'db/1.SQL': DDL, 'MIGRATIONS/2.txt': DDL, 'OPS/DDL/users.txt': DDL });
+  for (const framework of DB_FRAMEWORKS) {
+    assert.deepEqual(databasePlan(dir, 'database: mysql\n', { framework }).coverage.families['mysql-migrations'], ['MIGRATIONS/2.txt', 'db/1.SQL'], framework);
+    assert.deepEqual(pathsOf(databasePlan(dir, null, { framework }).coverage), ['composer.json'], framework);
+  }
+});
+
+test('database: without an active rule or without the skill the candidates are the same, and nothing is planned', () => {
+  const dir = databaseRepo();
+  // detect.json comes with this skill, so it can hold rules of an engine whose skill is not installed.
+  const installs = [databaseInstall({ rules: { 'mysql-migrations': [] } }), databaseInstall({ skills: ['postgresql-kanon'] })];
+  for (const framework of DB_FRAMEWORKS) {
+    const plain = databasePlan(dir, null, { framework }).coverage;
+    for (const using of installs) {
+      const { coverage: { database, small_tables: small, database_audited: audited, ...rest }, out } = databasePlan(dir, 'database: mysql\nsmall_tables:\n  - plans\n', { framework, using });
+      assert.deepEqual(rest, plain, framework);
+      assert.deepEqual([database, small, audited], ['mysql', ['plans'], false]);
+      assert.match(reportOf(out), /No file was routed to a family of mysql, so its rules were not audited\./);
+      const context = databaseContext(out, using);
+      assert.equal(context.status, 2);
+      assert.match(context.stderr, /plans no database auditor/);
+      assert.equal(context.text, null);
+    }
+  }
+});
+
+test('database: the real skills plan an auditor only when they hold an active rule', () => {
+  // The one test that reads the real skills and the real detect.json, whatever they hold.
+  const dir = databaseRepo();
+  for (const engine of ['mysql', 'postgresql']) {
+    const active = /^- `[A-Z]+-\d+`/m.test(readFileSync(path.join(here, '..', '..', `${engine}-kanon`, 'references', `${engine}-migrations.md`), 'utf8'));
+    const { coverage } = plan(dir, ['--kanon-yml', yml(`database: ${engine}\n`)], { detect: realDetect, routes: realRoutes });
+    assert.equal(coverage.database_audited, active, engine);
+    assert.equal(pathsOf(coverage).includes('sql/report.sql'), active, engine);
+  }
+});
+
+test('database: one engine never routes a rule of the other, and a shared rule counts once', () => {
+  const dir = databaseRepo();
+  for (const framework of DB_FRAMEWORKS) {
+    for (const [engine, own, other] of [['mysql', 'MYSQL', 'PGSQL'], ['postgresql', 'PGSQL', 'MYSQL']]) {
+      const { coverage, text, out } = databasePlan(dir, `database: ${engine}\n`, { framework });
+      assert.deepEqual(entry(coverage, 'sql/report.sql').hits, { [`${own}-901`]: 1, 'SQL-901': 1 }, `${framework} ${engine}`);
+      assert.deepEqual(entry(coverage, 'sql/report.sql').families.map((f) => f.family), [`${engine}-migrations`]);
+      const foreign = new RegExp(`${other}-901|${engine === 'mysql' ? 'postgresql' : 'mysql'}-migrations`);
+      for (const written of [text, reportOf(out)]) assert.doesNotMatch(written, foreign, `${framework} ${engine}`);
+    }
+  }
+});
+
+test('database: an unknown value exits 2 and names the allowed values, also on Next.js', () => {
+  const dir = databaseRepo();
+  for (const framework of [...DB_FRAMEWORKS, 'nextjs']) {
+    const out = path.join(fresh('out'), 'c.json');
+    const bad = databaseCli(['plan', '--repo', dir, '--framework', framework, '--detect', databaseDetect, '--routes', realRoutes, '--kanon-yml', yml('database: sqlite\n'), '--out', out]);
+    assert.equal(bad.status, 2, framework);
+    assert.match(bad.stderr, /database must be one of mysql, postgresql \(got "sqlite"\)/);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test('database: Next.js ignores the key', () => {
+  const dir = databaseRepo({ 'package.json': '{"dependencies":{"next":"16.0.0"}}\n', 'src/a.ts': 'export const a = 1;\n', 'sql/report.sql': DDL, '.env.example': 'A=1\n' });
+  const plain = databasePlan(dir, null, { framework: 'nextjs' });
+  assert.equal(databasePlan(dir, 'database: mysql\nsmall_tables:\n  - plans\n', { framework: 'nextjs' }).text, plain.text);
+});
+
+test('database: together with a runtime each key routes what it routes alone', () => {
+  const dir = databaseRepo();
+  const detect = writeJson('detect-both.json', { generated: 'test', rules: [...DB_DETECT, ...runtimeRules] });
+  for (const [framework, runtime] of [['laravel', 'octane-frankenphp'], ['symfony', 'symfony-frankenphp-worker']]) {
+    const rules = framework === 'laravel' ? writeJson('d.json', { generated: 'test', rules: [...DB_DETECT, { id: 'OFP-001', family: 'octane-frankenphp', keyword: 'MUST' }] }) : detect;
+    const of = (text) => databasePlan(dir, text, { framework, detect: rules }).coverage;
+    const [both, databaseOnly, runtimeOnly] = [of(`database: mysql\nruntime: ${runtime}\n`), of('database: mysql\n'), of(`runtime: ${runtime}\n`)];
+    assert.deepEqual(both.families['mysql-migrations'], databaseOnly.families['mysql-migrations'], framework);
+    assert.deepEqual(both.families[runtime], runtimeOnly.families[runtime], framework);
+    assert.deepEqual(pathsOf(both), [...new Set([...pathsOf(databaseOnly), ...pathsOf(runtimeOnly)])].sort(), framework);
+    assert.ok(pathsOf(both).includes('Caddyfile') && !pathsOf(databaseOnly).includes('Caddyfile') && !pathsOf(runtimeOnly).includes('sql/report.sql'), framework);
+    assert.deepEqual([both.runtime, both.runtime_audited, both.database, both.database_audited], [runtime, true, 'mysql', true]);
+  }
+});
+
+test('database: one auditor takes every routed family of the engine, and the other families keep theirs', () => {
+  const using = databaseInstall({
+    rules: { ...DB_RULES, 'mysql-queries': ['MYSQL-902'], 'mysql-design': [] },
+    edit: (home) => {
+      const file = path.join(home, 'kanon-pr-audit', 'scripts', 'findings.mjs');
+      const source = readFileSync(file, 'utf8');
+      const line = "mysql: { families: ['mysql-migrations'],";
+      assert.ok(source.includes(line));
+      writeFileSync(file, source.replace(line, "mysql: { families: ['mysql-migrations', 'mysql-queries', 'mysql-design'],"));
+    },
+  });
+  const dir = databaseRepo();
+  for (const framework of DB_FRAMEWORKS) {
+    const plain = databasePlan(dir, null, { framework, using }).coverage;
+    const { coverage, out } = databasePlan(dir, 'database: mysql\n', { framework, using });
+    const mine = coverage.auditors.filter((auditor) => auditor.families.some((family) => family.startsWith('mysql-')));
+    assert.deepEqual(mine.map((auditor) => auditor.families), [['mysql-migrations', 'mysql-queries']], framework);
+    assert.deepEqual(mine[0].files, [...new Set([...coverage.families['mysql-migrations'], ...coverage.families['mysql-queries']])].sort());
+    assert.deepEqual(coverage.auditors.flatMap((auditor) => auditor.families).sort(), Object.keys(coverage.families).sort(), 'every routed family has one auditor');
+    if (framework === 'symfony') assert.equal(coverage.grouping.files, plain.grouping.files, 'the database files do not count for the limit of the groups');
+    else {
+      assert.ok(!('auditors' in plain));
+      for (const auditor of coverage.auditors.filter((a) => a !== mine[0])) assert.equal(auditor.families.length, 1);
+    }
+    assert.match(reportOf(out), /^- mysql-migrations, mysql-queries: \d+ files$/m);
+    const { text } = databaseContext(out, using);
+    assert.ok(text.includes('Your rule files are the only rule source.'));
+  }
+});
+
+test('database: the context speaks of the families that got files only', () => {
+  const using = databaseInstall({
+    rules: { ...DB_RULES, 'mysql-design': [] },
+    edit: (home) => {
+      const file = path.join(home, 'kanon-pr-audit', 'scripts', 'findings.mjs');
+      const source = readFileSync(file, 'utf8');
+      const line = "mysql: { families: ['mysql-migrations'],";
+      assert.ok(source.includes(line));
+      writeFileSync(file, source.replace(line, "mysql: { families: ['mysql-migrations', 'mysql-design'],"));
+    },
+  });
+  const { text } = databaseContext(databasePlan(databaseRepo(), 'database: mysql\n', { using }).out, using);
+  assert.ok(text.includes('Your rule file is the only rule source.') && text.includes('an id that is not in your rule file.'));
+});
+
+test('database: the context text names the engine, the small tables and the packs of the framework, and speaks of no change', () => {
+  const dir = databaseRepo();
+  const packs = { laravel: 'those marked Laravel or "all PHP" count', symfony: 'those marked Symfony or "all PHP" count', php: 'only those marked "all PHP" count' };
+  for (const framework of DB_FRAMEWORKS) {
+    const { coverage, out } = databasePlan(dir, 'database: postgresql\nsmall_tables:\n  - countries\n  - app.currencies\n', { framework });
+    assert.deepEqual(coverage.small_tables, ['countries', 'app.currencies']);
+    assert.match(reportOf(out), /^Database: postgresql, from the file given with --kanon-yml\. Small tables: `countries`, `app\.currencies`\.$/m);
+    const { status, stderr, text } = databaseContext(out);
+    assert.equal(status, 0, stderr);
+    assert.ok(text.startsWith('Database context (PostgreSQL).'));
+    assert.ok(text.includes('The project lists these tables as small: `countries`, `app.currencies`.\nEvery other table that exists in production counts as large'));
+    assert.ok(text.includes('every table counts as one that exists in production.'));
+    assert.doesNotMatch(text, /same change creates/);
+    assert.ok(text.includes(packs[framework]), framework);
+    assert.ok(text.includes('\nSome `.sql`, `.cnf` and `.conf` files reach no auditor of those rules, so leave nothing out in a file of these kinds.\n'), framework);
+    assert.ok(text.includes('## Overlap with existing rules') && text.includes('PERS-012 (Laravel)'));
+  }
+  const { out } = databasePlan(dir, 'database: mysql\n');
+  assert.ok(databaseContext(out).text.includes('The project lists no small table'));
+  const without = databaseContext(databasePlan(dir, null).out);
+  assert.equal(without.status, 2);
+  assert.match(without.stderr, /plans no database auditor/);
+});
+
+test('database: a bad engine skill is bad input, exit 2 with the file named', () => {
+  const using = databaseInstall({ edit: (home) => writeFileSync(path.join(home, 'mysql-kanon', 'SKILL.md'), '# no table\n') });
+  const { status, stderr } = databaseContext(databasePlan(databaseRepo(), 'database: mysql\n', { using }).out, using);
+  assert.equal(status, 2);
+  assert.match(stderr, /mysql-kanon\/SKILL\.md has no table under/);
+});
+
+test('database: SKILL.md gives the commands and the context that the scripts have', () => {
+  const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
+  assert.match(skill, /hotspots\.mjs context --coverage <scratch>\/coverage\.json --out <scratch>\/database-context\.txt/);
+  assert.match(skill, /database-signals\.mjs --framework laravel\|symfony\|php --repo <repo> --head <head-sha>/);
+  assert.match(skill, /\[--references <skills>\/<engine-skill>\/references\]/);
+});
+
 // ---- matching ----------------------------------------------------------------------------
 test('signals: call shapes shrink to the call prefix', () => {
   assert.deepEqual(classifySignal('app()'), { needle: 'app(' });
@@ -721,8 +958,8 @@ test('bad input exits 2 with a message naming it', () => {
     assert.match(result.stderr, pattern);
     assert.equal(result.stdout, '');
   };
-  bad([], /plan, report or contract/);
-  bad(['nope'], /plan, report or contract/);
+  bad([], /plan, report, contract or context/);
+  bad(['nope'], /plan, report, contract or context/);
   for (const flag of ['--repo', '--framework', '--detect', '--routes', '--out']) bad(without(flag), new RegExp(`missing ${flag}`));
   bad(withValue('--framework', 'rails'), /--framework must be laravel, symfony, php or nextjs/);
   bad(withValue('--framework', 'node'), /--framework node is not supported: .*kanon-pr-audit/);
@@ -2584,6 +2821,13 @@ test('a kanon-pr-audit too old to have changes.mjs exits 1 and says so', () => {
   const before = spawnSync('node', [copy, 'report', '--coverage', 'x', '--out', 'y'], { encoding: 'utf8' });
   assert.equal(before.status, 1);
   assert.match(before.stderr, /too old: its scripts\/changes\.mjs has no alwaysAudited/);
+});
+
+test('a kanon-pr-audit too old to have database-plan.mjs exits 1 and says so', () => {
+  const using = databaseInstall({ edit: (home) => rmSync(path.join(home, 'kanon-pr-audit', 'scripts', 'database-plan.mjs')) });
+  const result = databaseCli(['report', '--coverage', 'x', '--out', 'y'], using);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /too old: it has no scripts\/database-plan\.mjs/);
 });
 
 test('the skill hands out the contract that the script writes, and names the skipped files', () => {

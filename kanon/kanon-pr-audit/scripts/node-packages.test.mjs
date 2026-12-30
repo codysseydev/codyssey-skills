@@ -1,7 +1,7 @@
 // node --test kanon/kanon-pr-audit/scripts/node-packages.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -1617,4 +1617,405 @@ test('the note about files no Vue or Nuxt run reads claims nothing about the Nod
   const vue = vuePlan(sf, 'vue').plan;
   assert.ok(vue.notes.every((n) => !/no run reads/.test(n)));
   assert.match(noteOf(vue, 'Not covered: no Vue or Nuxt run reads'), /^Not covered: no Vue or Nuxt run reads these changed files \(a Node, Next\.js or PHP run reads only those its rule families cover\): outside every package: `config\/packages\/messenger\.yaml`, `config\/services\.yaml`$/);
+});
+
+// ---- the database auditor (#563) ------------------------------------------------------------
+
+const KEY = { '.ai/kanon.yml': 'database: mysql\nsmall_tables:\n  - countries\n' };
+const DB_SKILLS = ['kanon-pr-audit', 'core-kanon', 'typescript-kanon', 'node-kanon', 'vue-kanon', 'nuxt-kanon', 'mysql-kanon'];
+// The real rule files of the engine skills hold no active rule, so the install gets a made-up one.
+const DB_RULES = "---\npaths:\n  - '**/*.sql'\n---\n\n# MySQL migrations\n\n- `MYSQL-901` **A made-up rule.** A sentence. **SHOULD**.\n";
+let dbInstall;
+const databaseSkills = () => (dbInstall ??= installCopy(DB_SKILLS, (dir) => writeFileSync(path.join(dir, 'mysql-kanon', 'references', 'mysql-migrations.md'), DB_RULES)));
+const databasePlan = (repo, { skills = databaseSkills(), framework = 'node', head = ['--head', 'HEAD'], extra = [], out = path.join(scratch, `out-${counter++}`) } = {}) => {
+  const result = spawnSync('node', [path.join(skills, 'kanon-pr-audit', 'scripts', 'node-packages.mjs'), '--repo', repo.dir, '--base', repo.base, ...head, '--out', out, '--framework', framework, ...extra], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const file = path.join(out, 'prompts', 'database.md');
+  return { out, stdout: result.stdout, plan: JSON.parse(readFileSync(path.join(out, 'plan.json'), 'utf8')), prompt: existsSync(file) ? readFileSync(file, 'utf8') : null };
+};
+// The words that a shell makes of the printed line.
+const shellArgs = (stdout) => spawnSync('sh', ['-c', `printf '%s\\n' ${stdout.split('\n').find((line) => line.startsWith('--families '))}`], { encoding: 'utf8' }).stdout.trimEnd().split('\n');
+const API = { 'package.json': BACKEND, 'src/main.ts': code };
+
+test('database: without the key the plan, the prompts and the printed text are the ones from before the key existed', () => {
+  const repo = repoWith({ ...API, '.ai/kanon.yml': 'mode: canon-first\n' });
+  const head = commit(repo.dir, { 'src/persistence/order.repository.ts': code, 'schema.sql': 'select 1;\n' });
+  const { plan, stdout, out, prompt } = databasePlan(repo);
+  const file = 'src/persistence/order.repository.ts';
+  const why = 'the `start` script runs Node';
+  const notes = [`Packages: \`.\` (Node backend: ${why})`, 'Not audited: none', 'Scope: committed changes', 'Unreviewed (no rule file covers them): `schema.sql`'];
+  const families = FRAMEWORK_FAMILIES.node;
+  // Recorded from the script as it was before the database auditor.
+  assert.equal(readFileSync(path.join(out, 'plan.json'), 'utf8'), `${JSON.stringify({
+    base: repo.base, head, run: true, next: false, packages: [{ dir: '.', kind: 'node', why, src: true }], families: Object.fromEntries(families.map((family) => [family, [file]])),
+    not_audited: [], unreviewed: ['schema.sql'], outside: [], generated: [], newly_marked: [], links: [], binary: [], notes,
+  }, null, 2)}\n`);
+  assert.equal(stdout, `${[
+    'Node run: yes', ...notes, ...families.map((family) => `${family}: 1 file(s), ${path.join(realpathSync(out), 'prompts', `${family}.md`)}`),
+    'Arguments for findings.mjs:', `--families ${families.join(',')} ${notes.map((note) => `--note '${note}'`).join(' ')}`,
+  ].join('\n')}\n`);
+  assert.equal(prompt, null);
+  assert.equal('database' in plan, false);
+  // The other prompts do not change with the key either.
+  const other = path.join(scratch, 'key.yml');
+  writeFileSync(other, KEY['.ai/kanon.yml']);
+  const withKey = databasePlan(repo, { extra: ['--kanon-yml', other] });
+  assert.notEqual(withKey.prompt, null);
+  for (const family of families) assert.equal(readFileSync(path.join(withKey.out, 'prompts', `${family}.md`), 'utf8'), readFileSync(path.join(out, 'prompts', `${family}.md`), 'utf8'), family);
+});
+
+test('database: with the key a Node run gets one more prompt, and the plan and the arguments name its family', () => {
+  const repo = repoWith({ ...API, ...KEY });
+  commit(repo.dir, { 'src/persistence/order.repository.ts': code, 'schema.sql': 'select 1;\n', 'notes.txt': 'x\n' });
+  const { plan, stdout, prompt, out } = databasePlan(repo);
+  const files = ['schema.sql', 'src/persistence/order.repository.ts'];
+  assert.deepEqual({ ...plan.database, references: undefined }, { engine: 'mysql', small_tables: ['countries'], state: 'planned', families: ['mysql-migrations'], files, references: undefined });
+  assert.deepEqual(plan.families['mysql-migrations'], files);
+  assert.deepEqual(plan.unreviewed, ['notes.txt'], 'a file that the database auditor reads is reviewed');
+  assert.ok(prompt.includes('MYSQL-901') && prompt.includes('`countries`'));
+  // No node-* auditor gets schema.sql; each of them gets the repository in src/.
+  assert.deepEqual(prompt.match(/^No auditor checks the .*$/gm), ['No auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH rules on these files, so leave nothing out there for an id that starts so: `schema.sql`.']);
+  assert.ok(!existsSync(path.join(out, 'prompts', 'mysql-migrations.md')));
+  const words = shellArgs(stdout);
+  assert.deepEqual(words, ['--families', Object.keys(plan.families).join(','), '--references', path.join(realpathSync(databaseSkills()), 'mysql-kanon', 'references'), ...plan.notes.flatMap((note) => ['--note', note])]);
+  assert.ok(words[1].endsWith(',mysql-migrations'));
+  assert.ok(stdout.includes(`\nDatabase auditor (mysql): 2 file(s), ${path.join(realpathSync(out), 'prompts', 'database.md')}\n`));
+});
+
+test('database: a .sql file of any package reaches the auditor, another routed file only from a Node or TypeScript package or from outside every package', () => {
+  const generated = '// @generated\nexport const a = 1;\n';
+  const repo = repoWith({
+    ...KEY,
+    'apps/api/package.json': BACKEND, 'apps/web/package.json': APP, 'apps/site/package.json': NUXT_APP, 'apps/next/package.json': { dependencies: { next: '16' } },
+    'apps/nest/package.json': { dependencies: { '@nestjs/core': '12' } }, 'packages/lib/package.json': { name: 'lib', exports: './a.ts' }, 'packages/lib/a.ts': code, 'packages/docs/package.json': { name: 'docs' },
+    'apps/api/persistence/client.ts': generated, 'persistence/client.ts': generated,
+  });
+  const other = repoWith({ 'a.sql': 'x\n' });
+  git(repo.dir, ['-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', other.dir, 'migrations/sub']);
+  commit(repo.dir, {
+    ...Object.fromEntries(['apps/api', 'apps/web', 'apps/site', 'apps/next', 'apps/nest', 'packages/lib', 'packages/docs', 'db', 'dist', 'apps/api/dist', 'node_modules/a'].map((dir) => [`${dir}/a.sql`, 'x\n'])),
+    ...Object.fromEntries(['apps/api', 'apps/web', 'apps/nest', 'packages/docs'].map((dir) => [`${dir}/.env.example`, 'A=1\n'])),
+    'apps/api/persistence/client.ts': `${generated}export const b = 1;\n`, 'persistence/client.ts': `${generated}export const b = 1;\n`, 'persistence/new.ts': generated, 'README.md': 'x\n',
+  });
+  const { plan, prompt } = databasePlan(repo);
+  const sql = ['apps/api', 'apps/nest', 'apps/next', 'apps/site', 'apps/web', 'db', 'dist', 'packages/docs', 'packages/lib'].map((dir) => `${dir}/a.sql`);
+  const files = ['apps/api/.env.example', 'apps/api/a.sql', 'apps/api/dist/a.sql', ...sql.slice(1), 'persistence/new.ts'];
+  // No Node.js auditor gets any of them.
+  assert.ok(prompt.includes(`\nNo auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH rules on these files, so leave nothing out there for an id that starts so: ${files.map((file) => `\`${file}\``).join(', ')}.\n`), prompt.match(/^No auditor checks.*$/gm).join('\n'));
+  assert.deepEqual(plan.database.files, files);
+  assert.deepEqual(plan.outside, ['.gitmodules', 'README.md'], 'a file that the auditor reads is not named as outside');
+  assert.deepEqual(plan.unreviewed, ['packages/docs/.env.example']);
+  assert.deepEqual(plan.not_audited.map(({ dir, files }) => [dir, files]), [['apps/nest', ['apps/nest/.env.example']], ['apps/web', ['apps/web/.env.example']]], 'a file that the auditor reads is not counted as not audited');
+  assert.deepEqual(plan.generated, ['apps/api/persistence/client.ts', 'persistence/client.ts']);
+  assert.deepEqual(plan.newly_marked, ['persistence/new.ts']);
+  write(repo.dir, { 'db/b.sql': 'x\n' });
+  symlinkSync('/etc/hosts', path.join(repo.dir, 'db', 'link.sql'));
+  const dirty = databasePlan(repo, { head: ['--worktree'] });
+  assert.ok(dirty.plan.database.files.includes('db/b.sql') && !dirty.plan.database.files.includes('db/link.sql'));
+  assert.ok(dirty.plan.links.includes('db/link.sql'));
+});
+
+test('database: no routed file, no active rule and no installed skill give no prompt and keep the run', () => {
+  const repo = repoWith({ ...API, ...KEY });
+  const { out } = databasePlan((commit(repo.dir, { 'a.sql': 'x\n' }), repo));
+  assert.ok(existsSync(path.join(out, 'prompts', 'database.md')));
+  const quiet = repoWith({ ...API, ...KEY });
+  commit(quiet.dir, { 'src/main.ts': 'export const a = 2;\n' });
+  const idle = databasePlan(quiet, { out });
+  assert.equal(idle.prompt, null, 'the prompt of the first run is gone');
+  assert.equal(idle.plan.database.state, 'no file routed');
+  assert.match(noteOf(idle.plan, 'Applicable, not audited'), /mysql-migrations$/);
+  assert.match(idle.stdout, / --references '[^']+\/mysql-kanon\/references' --note /);
+  assert.ok(!('mysql-migrations' in idle.plan.families));
+  const real = planOf(repo);
+  assert.equal(real.plan.database.state, 'no active rule');
+  assert.match(real.stdout, / --references '[^']+\/mysql-kanon\/references' --note /);
+  assert.deepEqual(real.plan.unreviewed, ['a.sql']);
+  const absent = databasePlan(repo, { skills: installCopy(DB_SKILLS.filter((name) => name !== 'mysql-kanon')) });
+  assert.equal(absent.plan.database.state, 'not installed');
+  assert.doesNotMatch(absent.stdout, /--references/);
+  for (const plan of [real.plan, absent.plan]) assert.ok(!plan.notes.some((note) => /mysql/.test(note)), 'findings.mjs writes that note');
+});
+
+test('database: a migration reaches the auditor whatever package.json is above it, also one that the change adds', () => {
+  const api = { ...KEY, 'package.json': BACKEND, 'src/main.ts': code };
+  const vue = { name: 'db', dependencies: { vue: '^3' } };
+  const cases = {
+    'a package with only SQL': [{ ...KEY, 'apps/api/package.json': BACKEND, 'packages/db/package.json': { name: 'db' } }, { 'packages/db/migrations/1.sql': 'x\n' }],
+    'a plain root package.json without workspaces': [{ ...KEY, 'package.json': { name: 'root' }, 'apps/api/package.json': BACKEND }, { 'db/migrations/1.sql': 'x\n' }],
+    'the change adds a package without a kind': [api, { 'db/package.json': { name: 'db' }, 'db/migrations/1.sql': 'x\n' }],
+    'the change adds a Vue package': [api, { 'db/package.json': vue, 'db/migrations/1.js': code }],
+    'the change adds a package in the migrations folder': [api, { 'db/migrations/package.json': vue, 'db/migrations/1.ts': code }],
+    'the same with a TypeScript package': [api, { 'db/migrations/package.json': { name: 'db' }, 'db/migrations/1.ts': code }],
+  };
+  for (const [name, [base, change]] of Object.entries(cases)) {
+    const repo = repoWith(base);
+    commit(repo.dir, change);
+    const { plan, prompt } = databasePlan(repo);
+    const file = Object.keys(change).at(-1);
+    const files = Object.keys(change).filter((changed) => changed.includes('migrations/')).sort();
+    assert.deepEqual(plan.database.files, files, name);
+    assert.ok(prompt.includes(`- \`${file}\``) && prompt.includes(`for an id that starts so: ${files.map((each) => `\`${each}\``).join(', ')}.`), name);
+    assert.ok(!plan.notes.some((note) => note.includes(file)), `${name}: ${plan.notes.join('\n')}`);
+    assert.ok(!plan.not_audited.some(({ files }) => files.includes(file)), name);
+  }
+});
+
+test('database: a change cannot make the folder of its migration an output folder', () => {
+  const nested = { ...KEY, 'apps/api/package.json': BACKEND };
+  const cases = {
+    'a new package above build/': [{ ...API, ...KEY }, { 'db/package.json': { name: 'db' }, 'db/build/migrations/002.sql': 'x\n' }, ['db/build/migrations/002.sql']],
+    'a new package in the migrations folder': [{ ...API, ...KEY }, { 'db/migrations/package.json': { name: 'db' }, 'db/migrations/build/1.sql': 'x\n' }, ['db/migrations/build/1.sql', 'db/migrations/package.json']],
+    'a new package above coverage/': [{ ...API, ...KEY }, { 'services/package.json': { name: 's' }, 'services/coverage/migrations/1.sql': 'x\n' }, ['services/coverage/migrations/1.sql']],
+    'dist/ of a package that was there': [{ ...API, ...KEY }, { 'dist/migrations/1.ts': code }, ['dist/migrations/1.ts']],
+    'outside every package': [nested, { 'build/migrations/1.ts': code }, ['build/migrations/1.ts']],
+  };
+  for (const [name, [base, change, files]] of Object.entries(cases)) {
+    const repo = repoWith(base);
+    commit(repo.dir, change);
+    const { plan, prompt } = databasePlan(repo);
+    assert.deepEqual(plan.database.files, files, name);
+    assert.deepEqual(plan.outside, [], name);
+    assert.ok(files.every((file) => prompt.includes(`- \`${file}\``)), name);
+    assert.ok(!plan.notes.some((note) => note.startsWith('In an output folder')), `${name}: ${plan.notes.join('\n')}`);
+    const built = files.filter((file) => !file.endsWith('package.json'));
+    for (const file of built) assert.deepEqual(familiesOf(plan, file), ['mysql-migrations'], `${name}: no other auditor gets ${file}`);
+  }
+});
+
+test('database: another file of an output folder is skipped and counted, also one that the database routes name', () => {
+  const repo = repoWith({ ...KEY, 'apps/api/package.json': BACKEND });
+  commit(repo.dir, { 'apps/api/dist/a.sql': 'x\n', 'apps/api/dist/persistence/a.js': code, 'apps/api/dist/a.js': code, 'build/persistence/a.js': code });
+  const { plan } = databasePlan(repo);
+  assert.deepEqual(plan.database.files, ['apps/api/dist/a.sql']);
+  assert.equal(noteOf(plan, 'In an output folder'), 'In an output folder, skipped: `apps/api/dist/` (2 changed files)');
+  assert.deepEqual(plan.outside, ['build/persistence/a.js']);
+});
+
+test('database: a generated migration and one in node_modules stay out in any package, also in an output folder', () => {
+  const generated = '// @generated\nexport const a = 1;\n';
+  const repo = repoWith({ ...API, ...KEY, 'web/package.json': APP, 'web/migrations/old.ts': generated, 'web/dist/migrations/old.ts': generated });
+  const changed = `${generated}export const b = 1;\n`;
+  commit(repo.dir, { 'web/migrations/old.ts': changed, 'web/dist/migrations/old.ts': changed, 'web/migrations/new.ts': generated, 'web/node_modules/b/a.sql': 'x\n', 'web/dist/node_modules/b/a.sql': 'x\n', '.claude/worktrees/a/a.sql': 'x\n' });
+  const { plan } = databasePlan(repo);
+  assert.deepEqual([plan.database.files, plan.generated, plan.newly_marked], [['web/migrations/new.ts'], ['web/dist/migrations/old.ts', 'web/migrations/old.ts'], ['web/migrations/new.ts']]);
+});
+
+test('database: a routed folder counts from the package folder', () => {
+  const repo = repoWith({ ...KEY, 'apps/api/package.json': BACKEND });
+  commit(repo.dir, { 'apps/api/src/config/db.ts': code });
+  assert.deepEqual(databasePlan(repo).plan.database.files, ['apps/api/src/config/db.ts']);
+});
+
+test('database: the key is read at the base, so a change can neither add nor remove its audit', () => {
+  const adds = repoWith({ ...API });
+  commit(adds.dir, { ...KEY, 'a.sql': 'x\n' });
+  const without = databasePlan(adds);
+  assert.equal(without.prompt, null);
+  assert.equal('database' in without.plan, false);
+  assert.doesNotMatch(without.stdout, /Database auditor|mysql/);
+  const removes = repoWith({ ...API, ...KEY });
+  commit(removes.dir, { '.ai/kanon.yml': 'mode: canon-first\n', 'a.sql': 'x\n' });
+  const kept = databasePlan(removes);
+  assert.deepEqual(kept.plan.database.files, ['a.sql']);
+  assert.notEqual(kept.prompt, null);
+});
+
+test('database: a bad --base or --head leaves no prompt of an earlier plan', () => {
+  const repo = repoWith({ ...API, ...KEY });
+  for (const [base, head] of [['nope', 'HEAD'], ['HEAD', 'nope']]) {
+    const out = path.join(scratch, `out-${counter++}`);
+    write(out, { 'prompts/database.md': 'stale' });
+    const result = run(['--repo', repo.dir, '--base', base, '--head', head, '--out', out]);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /nope is not a commit/);
+    assert.equal(existsSync(path.join(out, 'prompts', 'database.md')), false);
+  }
+});
+
+test('database: beside a root Next.js app, without the Node skills there is no Node run and no database auditor', () => {
+  const repo = repoWith({ ...KEY, 'package.json': { dependencies: { next: '16' } }, 'apps/api/package.json': BACKEND });
+  commit(repo.dir, { 'b.sql': 'x\n', 'apps/api/a.sql': 'x\n' });
+  const edit = (dir) => writeFileSync(path.join(dir, 'mysql-kanon', 'references', 'mysql-migrations.md'), DB_RULES);
+  const { plan, prompt, stdout } = databasePlan(repo, { skills: installCopy(['kanon-pr-audit', 'core-kanon', 'mysql-kanon'], edit) });
+  assert.match(stdout, /^Node run: none/);
+  assert.equal(plan.database.state, 'no run');
+  assert.deepEqual([plan.families, prompt], [{}, null]);
+});
+
+test('database: a SQL file makes a Node run beside a root Next.js app, also one of the app itself', () => {
+  const repo = repoWith({ ...KEY, 'package.json': { dependencies: { next: '16' } }, 'apps/api/package.json': BACKEND });
+  commit(repo.dir, { '.env.example': 'A=1\n' });
+  const none = databasePlan(repo);
+  assert.match(none.stdout, /^Node run: none/);
+  assert.equal(none.prompt, null);
+  commit(repo.dir, { 'b.sql': 'x\n' });
+  const own = databasePlan(repo);
+  assert.match(own.stdout, /^Node run: yes/);
+  assert.deepEqual(own.plan.families, { 'mysql-migrations': ['b.sql'] });
+  commit(repo.dir, { 'apps/api/a.sql': 'x\n' });
+  const one = databasePlan(repo);
+  assert.match(one.stdout, /^Node run: yes/);
+  assert.deepEqual(one.plan.families, { 'mysql-migrations': ['apps/api/a.sql', 'b.sql'] });
+  assert.match(one.stdout, /^--families mysql-migrations --references /m);
+});
+
+test('database: the count of the Next.js run is the same with and without the key', () => {
+  const files = { 'package.json': { dependencies: { next: '16' } }, 'apps/api/package.json': BACKEND };
+  const change = { 'src/migrations/1.ts': code, 'src/a.ts': code, 'b.sql': 'x\n', 'dist/c.sql': 'x\n' };
+  const [without, withKey] = [{}, KEY].map((key) => {
+    const repo = repoWith({ ...files, ...key });
+    commit(repo.dir, change);
+    return databasePlan(repo).plan;
+  });
+  assert.deepEqual(withKey.database.files, ['b.sql', 'dist/c.sql', 'src/migrations/1.ts']);
+  for (const plan of [without, withKey]) assert.equal(noteOf(plan, 'In the Next.js run'), 'In the Next.js run: the app at the repository root, 3 changed files');
+});
+
+test('database: a repository without a Node package has no run to give a finding to', () => {
+  const repo = repoWith({ ...KEY });
+  commit(repo.dir, { 'a.sql': 'x\n' });
+  const { plan, prompt, stdout } = databasePlan(repo);
+  assert.equal(plan.run, false);
+  assert.equal(plan.database.state, 'no run');
+  assert.equal(prompt, null);
+  assert.deepEqual(plan.outside, ['a.sql']);
+  assert.match(stdout, /^Database auditor \(mysql\): none, this plan has no run$/m);
+});
+
+// Each form takes the last Node or TypeScript package out of the tree at the head. `null` deletes a file.
+const EXPRESS = { 'package.json': { name: 'api', dependencies: { express: '5' } }, 'src/main.js': code };
+const VUE_FOLDER = { 'src/package.json': { name: 'src', dependencies: { vue: '^3' } } };
+const LOST_PACKAGE = {
+  'an index.html beside a backend': [EXPRESS, { 'index.html': 'x\n' }],
+  'the start file renamed to .js': [{ 'package.json': { name: 'api' }, 'src/server.ts': code }, { 'src/server.ts': null, 'src/server.js': code }],
+  'the only TypeScript file renamed to .js': [{ 'package.json': { name: 'lib' }, 'src/a.ts': code }, { 'src/a.ts': null, 'src/a.js': code }],
+  ...Object.fromEntries(['next', 'vue', '@nestjs/core'].map((name) => [`src/ becomes a package that lists ${name}`, [{ 'package.json': { name: 'api' }, 'src/main.ts': code }, { 'src/package.json': { name: 'src', dependencies: { [name]: '16' } } }]])),
+  'src/ of a library becomes a Vue package': [{ 'package.json': { name: 'lib', exports: './src/a.ts' }, 'src/a.ts': code }, VUE_FOLDER],
+  'an index.html in the only backend of a workspace': [{ 'package.json': { name: 'root', workspaces: ['p/*'] }, 'p/a/package.json': EXPRESS['package.json'], 'p/a/main.js': code }, { 'p/a/index.html': 'x\n' }, 'p/a/migrations/1.sql'],
+  ...Object.fromEntries(['next', 'vue', 'nuxt', '@nestjs/core'].map((name) => [`package.json lists ${name}`, [EXPRESS, { 'package.json': { name: 'api', dependencies: { [name]: '16' } } }]])),
+  'package.json deleted': [EXPRESS, { 'package.json': null }],
+  'package.json is no JSON': [EXPRESS, { 'package.json': '{bad' }],
+};
+const change = (dir, files) => {
+  for (const file of Object.keys(files).filter((name) => files[name] === null)) rmSync(path.join(dir, file));
+  write(dir, Object.fromEntries(Object.entries(files).filter(([, text]) => text !== null)));
+};
+const lostPackage = (form, { files = {}, worktree = false } = {}) => {
+  const [base, edit, migration = 'migrations/1.sql'] = LOST_PACKAGE[form];
+  const repo = repoWith({ ...KEY, ...base });
+  change(repo.dir, { ...edit, [migration]: 'x\n', ...files });
+  if (!worktree) commit(repo.dir, {});
+  return { repo, migration, head: worktree ? ['--worktree'] : ['--head', 'HEAD'] };
+};
+
+test('database: a change that leaves no Node or TypeScript package keeps the auditor for its migration', () => {
+  const dirty = ['an index.html beside a backend', 'the only TypeScript file renamed to .js', 'package.json deleted'];
+  for (const [form, worktree] of [...Object.keys(LOST_PACKAGE).map((name) => [name, false]), ...dirty.map((name) => [name, true])]) {
+    const { repo, migration, head } = lostPackage(form, { worktree });
+    const { plan, prompt, stdout } = databasePlan(repo, { head });
+    const name = `${form}, ${head[0]}`;
+    assert.match(stdout, /^Node run: yes\n/, name);
+    assert.deepEqual([plan.database.state, plan.families], ['planned', { 'mysql-migrations': [migration] }], name);
+    assert.ok(!plan.notes.some((note) => note.includes(migration)), `${name}: ${plan.notes.join('\n')}`);
+    assert.ok(prompt.includes(`\nNo auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH rules on these files, so leave nothing out there for an id that starts so: \`${migration}\`.\n`), name);
+  }
+});
+
+test('database: a change that leaves no Node or TypeScript package and touches no database file has no run', () => {
+  const repo = repoWith({ ...KEY, ...EXPRESS });
+  commit(repo.dir, { 'index.html': 'x\n' });
+  const { plan, prompt, stdout } = databasePlan(repo);
+  assert.match(stdout, /^Node run: none/);
+  assert.match(stdout, /^Database auditor \(mysql\): none, this plan has no run$/m);
+  assert.deepEqual([plan.database.state, prompt], ['no run', null]);
+  assert.ok(!plan.notes.some((note) => note.startsWith('Applicable, not audited')), plan.notes.join('\n'));
+});
+
+test('database: a repository that had no Node or TypeScript package either starts no auditor', () => {
+  for (const name of ['next', 'vue']) {
+    for (const head of [['--head', 'HEAD'], ['--worktree']]) {
+      const repo = repoWith({ ...KEY, 'package.json': { name: 'web', dependencies: { [name]: '16' } } });
+      commit(repo.dir, { 'migrations/1.sql': 'x\n' });
+      const { plan, prompt, stdout } = databasePlan(repo, { head });
+      assert.match(stdout, /^Node run: none/, name);
+      assert.deepEqual([plan.database.state, plan.families, prompt], ['no run', {}, null], name);
+    }
+  }
+});
+
+test('database: the packages before the change are those where the diff starts, not those of a base branch that moved on', () => {
+  const repo = repoWith({ ...KEY, ...EXPRESS });
+  git(repo.dir, ['checkout', '-q', '-b', 'change']);
+  commit(repo.dir, { 'index.html': 'x\n', 'migrations/1.sql': 'x\n' });
+  git(repo.dir, ['checkout', '-q', 'main']);
+  rmSync(path.join(repo.dir, 'package.json'));
+  const base = commit(repo.dir, {});
+  const { plan } = databasePlan({ dir: repo.dir, base }, { head: ['--head', 'change'] });
+  assert.deepEqual(plan.database.files, ['migrations/1.sql']);
+});
+
+test('database: the tree before the change is listed only when a database auditor could depend on it', () => {
+  const tree = { 'package.json': '{"name":"docs"}', 'a.sql': 'x' };
+  const read = (file) => tree[file] ?? '';
+  const ready = { engine: 'mysql', smallTables: [], state: 'ready', families: ['mysql-migrations'], references: '/r', reads: () => true, readsAnywhere: () => true };
+  let listed = 0;
+  const plan = (options) => planAudit({ files: Object.keys(tree), changed: ['a.sql'], read, readBase: read, listBase: () => { listed += 1; return []; }, scope: 's', ...options });
+  plan({ database: null });
+  plan({ database: { ...ready, state: 'no active rule' } });
+  plan({ database: ready, missing: ['node-kanon'] });
+  plan({ database: ready, forced: ['.'] });
+  assert.equal(listed, 0);
+  assert.equal(plan({ database: ready }).database.state, 'no run');
+  assert.equal(listed, 1);
+});
+
+test('database: without the Node skills a change that leaves no Node or TypeScript package has no run', () => {
+  const { repo } = lostPackage('package.json lists next');
+  const edit = (dir) => writeFileSync(path.join(dir, 'mysql-kanon', 'references', 'mysql-migrations.md'), DB_RULES);
+  const { plan, prompt } = databasePlan(repo, { skills: installCopy(['kanon-pr-audit', 'core-kanon', 'mysql-kanon'], edit) });
+  assert.deepEqual([plan.run, plan.database.state, prompt], [false, 'no run', null]);
+});
+
+test('database: the printed arguments of a run with the database auditor alone give a report with its finding', () => {
+  const skills = databaseSkills();
+  for (const form of ['an index.html beside a backend', 'package.json deleted', 'package.json lists next', 'package.json lists vue', 'package.json lists nuxt']) {
+    const { repo, migration } = lostPackage(form);
+    const { stdout, out, plan } = databasePlan(repo);
+    const file = (name) => path.join(out, name);
+    writeFileSync(file('kanon.yml'), KEY['.ai/kanon.yml']);
+    const finding = { id: 'MYSQL-901', file: migration, line: 1, why: 'A made-up fault.', fix: 'A made-up fix.' };
+    writeFileSync(file('auditor.jsonl'), `{"auditor": ["mysql-migrations"]}\n${JSON.stringify(finding)}\n`);
+    const references = ['core-kanon', 'typescript-kanon', 'node-kanon'].flatMap((skill) => ['--references', path.join(skills, skill, 'references')]);
+    const result = spawnSync('node', [
+      path.join(skills, 'kanon-pr-audit', 'scripts', 'findings.mjs'), '--framework', 'node', ...references, ...shellArgs(stdout), '--kanon-yml', file('kanon.yml'),
+      '--base', repo.base, '--head', 'HEAD', '--repo', repo.dir, '--input', file('auditor.jsonl'), '--out-json', file('findings.json'), '--out-report', file('report.md'),
+    ], { encoding: 'utf8' });
+    assert.equal(result.status, 0, `${form}: ${result.stderr}`);
+    const { run: header, findings } = JSON.parse(readFileSync(file('findings.json'), 'utf8'));
+    assert.deepEqual(findings.map(({ id, file: where }) => [id, where]), [['MYSQL-901', migration]], form);
+    assert.deepEqual([header.families_audited, header.notes], [['mysql-migrations'], plan.notes], form);
+    assert.match(readFileSync(file('report.md'), 'utf8'), /^Families audited: mysql-migrations\.$/m, form);
+  }
+});
+
+test('database: a Vue and a Nuxt plan ignore the key, also a value that is not allowed', () => {
+  for (const [framework, pkg] of [['vue', APP], ['nuxt', NUXT_APP]]) {
+    const change = { 'app/lib.ts': 'export const a = 2;\n', 'a.sql': 'x\n' };
+    const plain = repoWith({ 'package.json': pkg, 'app/lib.ts': code });
+    const keyed = repoWith({ 'package.json': pkg, 'app/lib.ts': code, '.ai/kanon.yml': 'database: oracle\n' });
+    commit(plain.dir, change);
+    commit(keyed.dir, change);
+    const [a, b] = [plain, keyed].map((repo) => databasePlan(repo, { framework }));
+    assert.deepEqual({ ...b.plan, base: '', head: '' }, { ...a.plan, base: '', head: '' });
+    assert.equal(b.prompt, null);
+    assert.doesNotMatch(b.stdout, /[Dd]atabase/);
+  }
+});
+
+test('database: a wrong value stops the Node plan', () => {
+  const repo = repoWith({ ...API, '.ai/kanon.yml': 'database: oracle\n' });
+  const result = run(['--repo', repo.dir, '--base', repo.base, '--head', 'HEAD', '--out', path.join(scratch, `out-${counter++}`)]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /database must be one of mysql, postgresql/);
 });

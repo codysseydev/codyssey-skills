@@ -18,6 +18,16 @@
       "description": "The PHP worker runtime the project runs on. Setting it switches the runtime families of that runtime on in kanon-pr-audit and kanon-codebase-audit; without the key no runtime family is audited, whatever the repo's files show. A person adds it: standards-discovery only proposes a value and never writes the key. The value names the runtime and the family: octane-swoole, octane-roadrunner and octane-frankenphp (Laravel Octane), symfony-frankenphp-worker (Symfony on FrankenPHP in worker mode), laravel-frankenphp-classic and symfony-frankenphp-classic (FrankenPHP without a worker).",
       "enum": ["octane-swoole", "octane-roadrunner", "octane-frankenphp", "symfony-frankenphp-worker", "laravel-frankenphp-classic", "symfony-frankenphp-classic"]
     },
+    "database": {
+      "description": "The database engine of the project: mysql or postgresql. Setting it switches the database rules of that engine on in the audits of a laravel, symfony, php or node project; without the key no database rule is checked, whatever the repo's files show. A person adds it: standards-discovery never writes the key.",
+      "enum": ["mysql", "postgresql"]
+    },
+    "small_tables": {
+      "description": "Table names, with or without a schema, that the database rules may treat as small. Every other table that exists in production counts as large. A person adds them.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9_$]+(\\.[A-Za-z0-9_$]+)?$" }
+    },
     "overlay": {
       "description": "One entry per Kanon rule the project adopts, changes or switches off. A bare overlay: key is null to YAML readers, so the list has at least one item.",
       "type": "array",
