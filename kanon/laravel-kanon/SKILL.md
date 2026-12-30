@@ -39,16 +39,19 @@ Rules use RFC-2119 keywords, and they mean it:
    Application-layer classes MUST orchestrate only; business logic MUST live in domain
    model methods; infrastructure MUST live in dedicated service classes.
 2. Features ship as vertical slices: one action folder holding the command/query,
-   handler, controller, request, resource, route entry, and tests together. A write
-   slice that nothing calls over HTTP has no controller, request, resource or route.
+   handler, controller, request (when it reads input), resource, route entry, and
+   tests together. A write slice that nothing calls over HTTP has no controller,
+   request, resource or route.
 3. Modules are bounded contexts. Nothing crosses a module boundary except contracts
-   and domain events. No cross-module imports, relationships, or foreign keys.
+   and domain events. No cross-module imports, relationships, or foreign keys. A
+   module's tests may import another module's factory and its model type to seed
+   rows (ISO-018).
 4. Dependencies are injected as contracts. Facades and global helpers are banned in
    production classes.
 5. Events are past-tense facts carrying ids and scalars, dispatched from the
    application layer, never from models.
 6. Authorization comes from the authenticated principal via model lookup gates, never
-   from request input.
+   from request input. One exception: a signed or token link that meets AUTH-002.
 7. Everything strict: `declare(strict_types=1)`, `final readonly`, explicit types,
    strict Eloquent mode.
 8. Every behavioral change ships with tests covering the happy path, failure paths,

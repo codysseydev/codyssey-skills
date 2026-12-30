@@ -2202,6 +2202,7 @@ test('detect data (#199): a Laravel file reaches the auditors whose rules can ju
   // a factory or a class that extends a model base), a command's handle( no longer reaches testing (TEST-006 needs a call on another object),
   // `max` in a config file no longer reaches testing (TEST-009 needs a form request or a validation assertion) and
   // Schema::create( no longer reaches http-api (HTTP-015 needs a mass-assignment call with a variable).
+  // A test reaches isolation because ISO-018 covers a module's tests wherever they sit.
   const expected = {
     'app/Catalog/Slug.php': [['architecture', 'core', 'isolation'], []],
     'app/Http/Controllers/ShowInvoiceController.php': [
@@ -2223,7 +2224,7 @@ test('detect data (#199): a Laravel file reaches the auditors whose rules can ju
     'routes/web.php': [['core', 'http-api', 'orchestration-di'], ['detect paths HTTP-003']],
     'config/services.php': [['core', 'integrations', 'persistence'], ['detect paths INT-012', 'detect signal PERS-007']],
     'config/cors.php': [['core'], []],
-    'tests/Unit/SlugTest.php': [['core', 'testing'], ['detect signal TEST-010']],
+    'tests/Unit/SlugTest.php': [['core', 'isolation', 'testing'], ['detect signal TEST-010', 'detect paths ISO-018']],
   };
   const routed = Object.keys(LARAVEL_SHOP).map((file) => [file, entry(coverage, file).families]);
   assert.deepEqual(

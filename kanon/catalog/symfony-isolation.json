@@ -107,7 +107,7 @@
           "family": "symfony-isolation",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Cross-module collaboration **MUST** go through a contract (interface) defined by the consuming module and implemented by the providing module, or through a published domain event, never through any other import; a module **MUST** own its copy of any value object it needs, and a slice **MUST** live in the module that owns the capability.",
+          "rule": "In production code, cross-module collaboration **MUST** go through a contract (interface) defined by the consuming module and implemented by the providing module, or through a published domain event, never through any other import; a module **MUST** own its copy of any value object it needs, and a slice **MUST** live in the module that owns the capability.",
           "detect": {
             "signals": [
               "implements",

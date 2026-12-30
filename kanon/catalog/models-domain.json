@@ -80,7 +80,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`.",
+          "rule": "Strict mode **MUST** be enabled in the app service provider: `Model::shouldBeStrict()` (prevents lazy loading, silently discarded attributes, and missing-attribute access) plus `Model::unguard()`. Strict mode stays on in every environment; a production handler that logs lazy-loading violations without throwing (`Model::handleLazyLoadingViolationUsing()`) is allowed.",
           "why": "prevents lazy loading, silently discarded attributes, and missing-attribute access",
           "applies_to": [
             "app service provider"
@@ -156,7 +156,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A model that lives outside `App\\Models` **MUST** wire its factory explicitly and the factory **MUST** name its model; the default `App\\Models` name guess **MUST NOT** be relied on.",
+          "rule": "A model that lives outside `App\\Models` and has a factory **MUST** wire it explicitly and the factory **MUST** name its model; the default `App\\Models` name guess **MUST NOT** be relied on.",
           "detect": {
             "signals": [
               "HasFactory",
@@ -440,14 +440,17 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Queries **MUST** start from `Model::query()`, not `DB::` (production classes), and **MUST** eager-load what they iterate.",
+          "rule": "Queries **MUST** start from `Model::query()` (production classes), not from `DB::` and not from a static call that builds a query (`Post::where()`, `Post::with()`, `Post::all()`, a static scope), and **MUST** eager-load what they iterate. A direct `Post::findOrFail($id)`, `Post::create([...])` or named finder on the model (`Team::findByIdForMemberOrFail($teamId, $userId)`, AUTH-003) is not a violation. One exception: the cross-module read of ISO-007 through an injected `ConnectionInterface`, which has no model to start from.",
           "applies_to": [
             "production classes"
           ],
           "detect": {
             "signals": [
               "Model::query()",
-              "DB::"
+              "DB::",
+              "::where(",
+              "::with(",
+              "::all()"
             ]
           },
           "checks": [
@@ -455,10 +458,15 @@
               "tool": "PHPArkitect",
               "coverage": "Report production classes that depend on the `DB` facade.",
               "status": "verified"
+            },
+            {
+              "tool": "grep",
+              "coverage": "Flags a static call on a model class that builds a query: `::where(`, `::with(` and `::all()`. `::query()`, `::findOrFail(`, `::create(` and named finders on the model are allowed. Static scopes and other builder calls are found by review. A hit is read, because a grep cannot tell a model from another class.",
+              "status": "draft"
             }
           ],
           "examples": {
-            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}",
+            "bad": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Support\\Facades\\DB;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return DB::table('invoices')->whereNull('paid_at')->get()->all();\n    }\n}\n\nfinal readonly class ListUnsentInvoicesQueryHandler\n{\n    public function __invoke(ListUnsentInvoicesQuery $query): array\n    {\n        return Invoice::with('lines')->whereNull('sent_at')->get()->all();\n    }\n}",
             "good": "namespace App\\Billing\\ListOverdueInvoices;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ListOverdueInvoicesQueryHandler\n{\n    /**\n     * @return list<Invoice>\n     */\n    public function __invoke(ListOverdueInvoicesQuery $query): array\n    {\n        return Invoice::query()->with('lines')->whereNull('paid_at')->get()->all();\n    }\n}"
           },
           "sources": [
@@ -702,7 +710,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A stateful field that could grow past two states **MUST** be a status enum, not a boolean flag: `status` (`draft`/`active`/`archived`) with `isActive()`-style helpers per state on the model, never a new `is_active` column.",
+          "rule": "A stateful field that could grow past two states **MUST** be a status enum, not a boolean flag: a column named `status` or the domain's own word for it (PERS-003), with cases such as `draft`/`active`/`archived` and `isActive()`-style helpers per state on the model, never a new `is_active` column.",
           "detect": {
             "signals": [
               "is_active",
@@ -720,7 +728,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Domain constants **MUST** be referenced through their enum, never string literals scattered through the code.",
+          "rule": "Domain constants **MUST** be referenced through their enum, never string literals scattered through the code. A module that needs a value another module's enum holds **MUST** write its own enum for it, because it may not import the other one (ISO-001); a private constant that holds the string is not enough.",
           "detect": {
             "signals": [
               "where('status', '",
@@ -739,6 +747,10 @@
               "status == '",
               "status != '"
             ]
+          },
+          "examples": {
+            "bad": "namespace App\\Billing\\IssueReceipt;\n\nfinal readonly class ReceiptEligibility\n{\n    private const PAID = 'paid'; // a copy of a value another module's enum holds\n\n    public function allows(string $orderStatus): bool\n    {\n        return $orderStatus === self::PAID;\n    }\n}",
+            "good": "namespace App\\Billing\\IssueReceipt;\n\nenum OrderStatus: string\n{\n    case PAID = 'paid';\n}\n\nfinal readonly class ReceiptEligibility\n{\n    public function allows(string $orderStatus): bool\n    {\n        return $orderStatus === OrderStatus::PAID->value;\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
@@ -1235,7 +1247,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. Custom exceptions are reserved for genuine domain errors needing a specific status or message.",
+          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup on the module's own models; use `findOrFail()` and let `ModelNotFoundException` become the 404. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are reserved for genuine domain errors needing a specific status or message.",
           "detect": {
             "signals": [
               "findOrFail()",

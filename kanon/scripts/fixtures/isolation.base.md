@@ -6,14 +6,8 @@ expensive mistakes to unwind later; every MUST here is critical.
 
 ## Module isolation
 
-- A module **MUST NOT** import another module's classes: no models, enums, events,
-  commands, handlers, services, or value objects across bounded contexts. Two
-  exceptions, matching SYM-101 and SYM-102: a listener and the provider that
-  registers it **MAY** import another module's published event class, and a
-  provider module **MAY** import the consumer-owned interface it implements
-  together with the types in its signature.
-- Cross-module collaboration **MUST** go through an explicit contract (interface) or
-  a domain event, never direct imports or new-ing up another module's classes.
+- A module **MUST NOT** import another module's classes: no models, enums, events, commands, handlers, services, or value objects across bounded contexts. Three exceptions, matching SYM-101 and SYM-102: a listener and the provider that registers it **MAY** import another module's published event class, a provider module **MAY** import the consumer-owned interface it implements together with the types in its signature, and a module's tests **MAY** import what the first two exceptions allow the class under test, plus another module's factory and the model type its methods return, to seed the rows their own module reads (ISO-018).
+- In production code, cross-module collaboration **MUST** go through an explicit contract (interface) or a domain event, never direct imports or new-ing up another module's classes.
 - The consumer **MUST** define the contract; the provider implements it. An
   interface lives in the module that needs the capability, not the one that
   fulfills it.
@@ -23,9 +17,7 @@ expensive mistakes to unwind later; every MUST here is critical.
   infrastructure **MAY** be used from anywhere.
 - A dispatched event **MUST NOT** be used to obtain a result from another
   module; when a module needs an answer it asks through an interface it defines.
-- A test in a module's `Tests/` folder **MUST NOT** import another module's
-  classes; a test that runs two modules together **MUST** live in the root
-  `tests/Feature/` folder.
+- A module's tests **MUST NOT** import another module's classes, except what ISO-001 allows the class under test (a published event class, or the consumer-owned interface it implements together with the types in its signature). They **MAY** also import another module's factory and the model type its methods return, to seed the rows their own module reads. Every other cross-module import from a module's own tests is banned. A test that runs two modules together **MUST** live in the root `tests/Feature/` folder; a slice test that only seeds another module's rows stays in its slice folder (ARCH-005).
 
 ## Cross-module data
 
@@ -34,14 +26,8 @@ expensive mistakes to unwind later; every MUST here is critical.
   foreign keys across modules.
 - Modules own their tables. A module **MUST NOT** add columns to another module's
   tables; it creates its own table keyed by the other module's id.
-- Cross-module data access **MUST** be read-only: through a contract the reading module
-  defines (ISO-015) or an injected `ConnectionInterface` with id-based queries. A module
-  **MUST NOT** insert, update, or delete rows in another module's tables.
-- Data another module owns but this module needs at runtime **MUST** be materialized:
-  stored on this module's own table and kept in sync by an event listener, not fetched
-  cross-module per request. Two exceptions: a value that must be current at that moment
-  is read through a contract (ISO-015), and a value the owning module never changes is
-  stored at write time with no listener (ISO-016).
+- Cross-module data access **MUST** be read-only: through a contract the reading module defines (ISO-015) or an injected `ConnectionInterface` with id-based queries. A module **MUST NOT** insert, update, or delete rows in another module's tables. A module's tests **MAY** seed another module's rows through that module's factory (ISO-018).
+- Data another module owns but this module needs at runtime **MUST** be materialized: stored on this module's own table and kept in sync by an event listener, not fetched cross-module per request. Two exceptions: a value that must be current at that moment is read through a contract (ISO-015) or an injected `ConnectionInterface` (ISO-007), and a value the owning module never changes is stored at write time with no listener (ISO-016).
 - A module **MAY** read another module's data at request time through a contract it
   defines when the value must be current at that moment (a price at booking, active
   reservations before a delete, counts on a listing); the provider implements the

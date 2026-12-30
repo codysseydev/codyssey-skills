@@ -22,9 +22,7 @@ This file owns what the rules accept and how input reaches the handler.
 - Every route **MUST** be named, following `{module}.{resource}.{action}`
   (`commerce.orders.create`). Thin public one-off routes **MAY** use a simple
   single-segment name.
-- Route parameters **MUST** be plain ids resolved inside the query/command handler.
-  Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips
-  the ownership gate, and couples routes to Eloquent.
+- Route parameters **MUST** be plain ids, or the token of a link that meets AUTH-002, resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
 - Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`,
   `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the
   controller's typed parameter.
@@ -33,9 +31,7 @@ This file owns what the rules accept and how input reaches the handler.
 
 ## Public vs authenticated
 
-- State-changing routes and owned-data routes **MUST** sit inside an auth middleware
-  group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely
-  public reads **MAY** live outside it.
+- State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads, and endpoints reached through a signed or token link that meets AUTH-002, **MAY** live outside it.
 - Abuse-prone endpoints (login, signup, email resend, password reset) **MUST**
   carry a `throttle:` limiter.
 - Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`)
@@ -45,11 +41,8 @@ This file owns what the rules accept and how input reaches the handler.
 
 ## Form Request input
 
-- Each write action **MUST** have its own Form Request; a request **MUST NOT**
-  branch on `isMethod()` to serve several actions.
-- Every field the handler reads **MUST** be `required`, or `required` plus
-  `nullable`, or given an explicit default in the Form Request; `sometimes`
-  **MUST NOT** be used for a field the handler reads.
+- Each write action that reads request input **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions. Request input means the body, the query string and uploaded files, not route parameters or the signed-in user, so a write action that reads none of it (`DELETE /threads/{id}`) needs no Form Request.
+- Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request (an accessor on the request that returns a literal fallback, such as `''`, `false`, `25` or an explicit `null`; an accessor that returns the raw input with no fallback, such as `$this->get('note')`, is not a default); `sometimes` **MUST NOT** be used for a field the handler reads.
 - A partial-update Form Request **MAY** use `sometimes` when the handler receives a
   changes object whose `null` means "not sent".
 - Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422

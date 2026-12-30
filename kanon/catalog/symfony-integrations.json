@@ -65,7 +65,7 @@
           "family": "symfony-integrations",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "A decoded external payload **MUST** become a typed DTO once, at the edge, before any other code reads it.",
+          "rule": "A decoded external payload **MUST** become a typed DTO once, at the edge, before any other code reads it. One exception: an API response read for one value, once, at the edge, needs no DTO when the type of that value is checked (`is_bool()`, for example); the gateway method then returns that value, also under SYM-085. A vendor status or code is still translated into the module's own value object or enum. A cast is not a check: `(bool) $data['ok']` turns the string \"false\" into `true`. Webhooks and queue messages always need a DTO.",
           "applies_to": [
             "controllers",
             "gateways",

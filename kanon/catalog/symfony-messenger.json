@@ -105,7 +105,7 @@
           "family": "symfony-messenger",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Every capability **MUST** ship as a vertical slice (message, handler, `*Controller`, `*Request`, `*Resource` in one folder), and a module **SHOULD NOT** group slices under domain folders (`Lifecycle/`, `Queries/`) before about ten slices; names carry the suffix `{Action}Command`, `{Action}Query`, `{Action}CommandHandler`, `{Action}QueryHandler`, `{Action}Controller`, `{Action}Request`, `{Action}Resource` or `{Action}ConsoleCommand`, with no `*Job`.",
+          "rule": "Every capability **MUST** ship as a vertical slice (message, handler, `*Controller`, `*Request` when the action reads request input (SYM-040), `*Resource` in one folder), and a module **SHOULD NOT** group slices under domain folders (`Lifecycle/`, `Queries/`) before about ten slices; names carry the suffix `{Action}Command`, `{Action}Query`, `{Action}CommandHandler`, `{Action}QueryHandler`, `{Action}Controller`, `{Action}Request`, `{Action}Resource` or `{Action}ConsoleCommand`, with no `*Job`.",
           "applies_to": [
             "Modules"
           ],

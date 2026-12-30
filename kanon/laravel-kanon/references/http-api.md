@@ -11,21 +11,21 @@ Lane boundaries: Form Request shape (array-syntax rules, `authorize()` plus `rul
 - `HTTP-001` Each module **MUST** own its route file (`{module}-routes.php`), loaded by the module's service provider. A module route file loaded with `loadRoutesFrom()` **MUST** declare its `api` prefix and `api` middleware explicitly, because `loadRoutesFrom()` adds neither (`Route::prefix('api')->middleware('api')->group(...)`).
 - `HTTP-002` Each user intent **MUST** have its own route; one endpoint **MUST NOT** pick its action from the request body, and one intent **MUST NOT** be reachable through two routes (a status change on a `PATCH` next to a dedicated cancel route). One endpoint serving several intents forces a single authorization rule to cover all of them.
 - `HTTP-003` Every route **MUST** be named, following `{module}.{resource}.{action}` (`commerce.orders.create`). Thin public one-off routes **MAY** use a simple single-segment name.
-- `HTTP-004` Route parameters **MUST** be plain ids resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
+- `HTTP-004` Route parameters **MUST** be plain ids, or the token of a link that meets AUTH-002, resolved inside the query/command handler. Route-model binding **MUST NOT** be used; implicit binding hides the lookup, skips the ownership gate, and couples routes to Eloquent.
 - `HTTP-031` Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`), so a malformed id is a router 404, not a `TypeError` from the controller's typed parameter.
 - `HTTP-005` Middleware aliases and groups **MUST** be registered in `bootstrap/app.php`; route files only apply them by name, they do not define them.
 
 ## Public vs authenticated
 
-- `HTTP-006` State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads **MAY** live outside it.
+- `HTTP-006` State-changing routes and owned-data routes **MUST** sit inside an auth middleware group (`auth:sanctum`, plus `verified` for sensitive operations). Only genuinely public reads, and endpoints reached through a signed or token link that meets AUTH-002, **MAY** live outside it.
 - `HTTP-007` Abuse-prone endpoints (login, signup, email resend, password reset) **MUST** carry a `throttle:` limiter.
 - `HTTP-008` Privileged writes **MUST** carry capability middleware (`abilities:` / `can:`) referencing a typed constant, never a magic string (see `authorization.md`).
 - `HTTP-034` A register or sign-in endpoint **MUST NOT** reveal whether an email exists: a taken and a new email get the same status and body.
 
 ## Form Request input
 
-- `HTTP-009` Each write action **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions.
-- `HTTP-010` Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request; `sometimes` **MUST NOT** be used for a field the handler reads.
+- `HTTP-009` Each write action that reads request input **MUST** have its own Form Request; a request **MUST NOT** branch on `isMethod()` to serve several actions. Request input means the body, the query string and uploaded files, not route parameters or the signed-in user, so a write action that reads none of it (`DELETE /threads/{id}`) needs no Form Request.
+- `HTTP-010` Every field the handler reads **MUST** be `required`, or `required` plus `nullable`, or given an explicit default in the Form Request (an accessor on the request that returns a literal fallback, such as `''`, `false`, `25` or an explicit `null`; an accessor that returns the raw input with no fallback, such as `$this->get('note')`, is not a default); `sometimes` **MUST NOT** be used for a field the handler reads.
 - `HTTP-033` A partial-update Form Request **MAY** use `sometimes` when the handler receives a changes object whose `null` means "not sent".
 - `HTTP-011` Fields an endpoint ignores **SHOULD** be marked `prohibited` so clients get a 422 instead of a silent 204. A Form Request **SHOULD NOT** keep a validation rule for a field the handler no longer reads: delete the rule, or mark the field `prohibited` when clients may still send it.
 - `HTTP-012` Date inputs **MUST** be validated with `date_format:Y-m-d` (or an explicit format) and read with `$request->date()`, never the loose `date` rule.

@@ -358,7 +358,7 @@
           "family": "filament",
           "scope": "filament",
           "keyword": "MUST",
-          "rule": "Filament tests drive pages with `Livewire::test(...)`, call `Filament::setCurrentPanel(...)` in `setUp()`, and view-page tests **MUST** assert the displayed fields, not just that the page renders. General test rules are owned by `testing.md`.",
+          "rule": "View-page tests **MUST** assert the displayed fields, not just that the page renders. By convention, Filament tests drive pages with `Livewire::test(...)`. `Filament::setCurrentPanel(...)` is needed only when the page under test belongs to a panel that is not the default one. General test rules are owned by `testing.md`.",
           "detect": {
             "signals": [
               "Livewire::test(...)",
