@@ -78,8 +78,8 @@ RUNTIMES = {
 # Mirrors DATABASES and, for the frameworks discovery knows, DATABASE_FRAMEWORKS in findings.mjs. A database family
 # applies only to a project whose .ai/kanon.yml sets its database; it is in none of the framework sets above.
 DATABASES = {
-    "mysql": {"families": ["mysql-migrations"], "skill": "mysql-kanon"},
-    "postgresql": {"families": ["postgresql-migrations"], "skill": "postgresql-kanon"},
+    "mysql": {"families": ["mysql-migrations"], "shared": ["sql-migrations"], "skill": "mysql-kanon"},
+    "postgresql": {"families": ["postgresql-migrations"], "shared": ["sql-migrations"], "skill": "postgresql-kanon"},
 }
 DATABASE_FRAMEWORKS = ("laravel", "symfony", "php")
 # The names of `small_tables` go into an auditor's prompt. Used with fullmatch: `$` would let a trailing newline pass.
