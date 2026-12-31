@@ -1612,18 +1612,18 @@ test('database families: an active SQL entry in the real catalog appears once in
   const root = makeRoot(t);
   const file = 'kanon/catalog/sql-migrations.json';
   const catalog = readJson(root, file);
-  catalog.sections[0].entries.push(sqlEntry('SQL-001', 'sql-migrations'));
+  catalog.sections[0].entries.push(sqlEntry('SQL-901', 'sql-migrations'));
   writeJson(root, file, catalog);
   const gen = run(root, 'generate');
   assert.equal(gen.status, 0, gen.out);
 
   const found = readJson(root, 'kanon/catalog/families.json')
     .filter((row) => row.reference !== undefined)
-    .flatMap((row) => idsIn(read(root, row.reference)).filter((id) => id === 'SQL-001').map(() => row.reference));
+    .flatMap((row) => idsIn(read(root, row.reference)).filter((id) => id === 'SQL-901').map(() => row.reference));
   assert.deepEqual(found.sort(), [MYSQL_REF, PGSQL_REF]);
   for (const ref of [MYSQL_REF, PGSQL_REF]) assert.match(read(root, ref), /^  - Why: A planted reason\.$/m, ref);
   assert.deepEqual(
-    readJson(root, DETECT).rules.filter((r) => r.id === 'SQL-001').map((r) => r.family),
+    readJson(root, DETECT).rules.filter((r) => r.id === 'SQL-901').map((r) => r.family),
     ['mysql-migrations', 'postgresql-migrations']
   );
   const checked = run(root, 'check');

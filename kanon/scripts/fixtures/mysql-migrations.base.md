@@ -11,7 +11,9 @@ paths:
 
 Schema changes on a MySQL database that is in use: how the server runs an `ALTER TABLE`, how many changes one migration holds, and how constraints and column types change. For MySQL 8.4 and 9.7. A rule that holds for one of them only says so.
 
-A live table is a table that exists in production. It counts as large, unless the project lists it under `small_tables` in `.ai/kanon.yml`.
+A live table is a table that exists in production before the release. It counts as large, unless the project lists it under `small_tables` in `.ai/kanon.yml`. A table that a migration of the same release creates is not a live table, so the rules about how a change copies or blocks a table do not apply to its indexes, CHECKs and keys. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies, and so does the rule about one schema change per migration. A listed table is free from the rules about how a change copies or blocks the table: a new column that copies it, `ALGORITHM` and `LOCK`, a CHECK or a foreign key, and a column type change. Every other rule still applies to it. The rule for a foreign key is lifted only when both of its tables are listed, because it blocks writes to both.
+
+The rules judge the statements that run when a migration goes forward, `up()` in Laravel and Doctrine, and not `down()`. So no rule here covers a rollback on production, which can still block a table or remove data.
 
 Severity: each entry holds one keyword in bold. **MUST** and **MUST NOT** are absolute, and only a rule that prevents data loss, a data leak or a stopped live table has one. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the search, linter or review step for a rule, where one exists.
 

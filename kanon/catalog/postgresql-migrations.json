@@ -3,7 +3,8 @@
   "title": "PostgreSQL migrations",
   "intro": [
     "Schema changes on a PostgreSQL database that is in use: how indexes are built, and how constraints, required columns and column types change. For PostgreSQL 17 to 19. A rule that holds for some of them only says so.",
-    "A live table is a table that exists in production. It counts as large, unless the project lists it under `small_tables` in `.ai/kanon.yml`.",
+    "A live table is a table that exists in production before the release. It counts as large, unless the project lists it under `small_tables` in `.ai/kanon.yml`. A table that a migration of the same release creates is not a live table, so the rules about how a change copies or blocks a table do not apply to its indexes, CHECKs and keys. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies. A listed table is free from the rules about how a change copies or blocks the table: a new column that copies it, a concurrent index build, a CHECK or a foreign key, a required column, a unique constraint or a primary key, and a column type change. Every other rule still applies to it, also the drop before a repeated concurrent build. The rule for a foreign key is lifted only when both of its tables are listed, because it blocks writes to both.",
+    "The rules judge the statements that run when a migration goes forward, `up()` in Laravel and Doctrine, and not `down()`. So no rule here covers a rollback on production, which can still block a table or remove data.",
     "Severity: each entry holds one keyword in bold. **MUST** and **MUST NOT** are absolute, and only a rule that prevents data loss, a data leak or a stopped live table has one. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the search, linter or review step for a rule, where one exists."
   ],
   "paths": [
@@ -19,31 +20,329 @@
       "heading": "Indexes",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "PGSQL-001",
+          "family": "postgresql-migrations",
+          "scope": "postgresql",
+          "keyword": "MUST",
+          "title": "An index on a live table is built concurrently.",
+          "rule": "An index on a live table is built with `CREATE INDEX CONCURRENTLY`, outside a transaction and alone in its migration. Alone counts for each index: other statements on the same index may stand next to the build when the whole migration can run again after a failure. Every other change goes in its own migration. **MUST**. This rule does not cover partitioned tables for now.",
+          "from": "new",
+          "why": "a plain `CREATE INDEX` lets reads go on and blocks writes until the index is built. That took 3.2 s to 3.5 s for 10,000,000 rows on PostgreSQL 17 to 19. A concurrent build does not block writes. PostgreSQL refuses it inside a transaction, and in one call with another statement, with SQLSTATE 25001, so nothing in that migration is rolled back when a later statement fails. In our run a CHECK after the build failed, the index stayed, and the second run stopped at the index with SQLSTATE 42P07. This rule reports a build without `CONCURRENTLY`, a build inside a transaction and a build next to another change. A unique constraint or a primary key that builds its own index goes under the rule for those constraints. `IF NOT EXISTS` or a missing drop goes under the rule for repeated builds. The manual says that a partitioned table does not support a concurrent build, and we did not test such tables.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "CREATE INDEX",
+              "CREATE UNIQUE INDEX",
+              "create index",
+              "CONCURRENTLY",
+              "->index(",
+              "->online()",
+              "withinTransaction",
+              "isTransactional",
+              "addIndex(",
+              "addUniqueIndex(",
+              "addForeignKeyConstraint("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "a search that ignores case for index calls without `CONCURRENTLY` or `->online()`, and for the transaction setting of the migration: `$withinTransaction = false` in Laravel, `isTransactional()` in Doctrine. squawk 2.77.0 reports an index without `CONCURRENTLY` as `require-concurrent-index-creation`.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "a reviewer checks that the migration holds nothing but statements on that index. In Doctrine, `addForeignKeyConstraint()` also creates an index.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Blocks writes until the index is built.\nCREATE INDEX orders_status_index ON orders (status);\n",
+            "good": "-- Alone in its migration, which runs outside a transaction. Send each statement on its own, not several in one call.\nSET lock_timeout = '10s';\nDROP INDEX CONCURRENTLY IF EXISTS orders_status_index;\nCREATE INDEX CONCURRENTLY orders_status_index ON orders (status);\n"
+          },
+          "sources": [
+            "PostgreSQL 18 documentation, CREATE INDEX https://www.postgresql.org/docs/18/sql-createindex.html",
+            "squawk, Rules https://squawkhq.com/docs/rules"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "PGSQL-002",
+          "family": "postgresql-migrations",
+          "scope": "postgresql",
+          "keyword": "SHOULD",
+          "title": "A repeated index build starts with a drop.",
+          "rule": "A concurrent index build never has `IF NOT EXISTS`. Every attempt first runs `DROP INDEX CONCURRENTLY IF EXISTS` for the same index, and then the build. **SHOULD**.",
+          "from": "new",
+          "why": "a concurrent build that stops half way leaves an invalid index that no query uses. Writes may still have to maintain it. The lock limit of 10 seconds can stop a build in this way. On PostgreSQL 17 to 19 a second run with `IF NOT EXISTS` then skipped the build and reported success, and the index stayed invalid. With the drop first, the second attempt ended with a valid index. The drop can hit the limit too. Without `IF EXISTS` it fails with SQLSTATE 42704 when the index is already gone. The manual also names `REINDEX INDEX CONCURRENTLY` as a repair. This rule does not report it, and we did not test it. squawk 2.77.0 asks for the opposite: `prefer-robust-stmts` wants `IF NOT EXISTS`, so a project that uses squawk leaves that check out for concurrent builds. This rule also covers the index of a unique constraint or a primary key. A build without `CONCURRENTLY` goes under the rule for index builds.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "CONCURRENTLY",
+              "concurrently",
+              "IF NOT EXISTS",
+              "if not exists",
+              "->online()",
+              "REINDEX"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "a search that ignores case for `IF NOT EXISTS` on a line with `CONCURRENTLY`, and for a concurrent build without `DROP INDEX CONCURRENTLY IF EXISTS` before it. `->online()` in Laravel does not write the drop.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The second attempt. The first one hit the lock limit and left an invalid index.\nSET lock_timeout = '10s';\nCREATE INDEX CONCURRENTLY IF NOT EXISTS orders_status_index ON orders (status);\n",
+            "good": "-- Outside a transaction. Send each statement on its own, not several in one call.\nSET lock_timeout = '10s';\nDROP INDEX CONCURRENTLY IF EXISTS orders_status_index;\nCREATE INDEX CONCURRENTLY orders_status_index ON orders (status);\n\n-- Lists the invalid indexes of the table. No row means that the build is complete.\nSELECT indexrelid::regclass AS invalid_index FROM pg_index\nWHERE indrelid = 'orders'::regclass AND NOT indisvalid;\n"
+          },
+          "sources": [
+            "PostgreSQL 18 documentation, CREATE INDEX https://www.postgresql.org/docs/18/sql-createindex.html",
+            "PostgreSQL 18 documentation, DROP INDEX https://www.postgresql.org/docs/18/sql-dropindex.html",
+            "squawk, Rules https://squawkhq.com/docs/rules"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Checks and foreign keys",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "PGSQL-003",
+          "family": "postgresql-migrations",
+          "scope": "postgresql",
+          "keyword": "MUST",
+          "title": "A CHECK or a foreign key is added first and validated later.",
+          "rule": "A CHECK or a foreign key on a live table is added with `NOT VALID` in one migration. A second migration checks the existing rows with `VALIDATE CONSTRAINT`. The two never share a transaction. **MUST**. This rule does not cover partitioned tables for now.",
+          "from": "new",
+          "why": "without `NOT VALID` PostgreSQL reads the whole table while it holds a strong lock. A CHECK then blocks reads and writes of the table. A foreign key blocks writes to both tables, about 2 s to 2.7 s in our runs. With `NOT VALID` the lock is short, and new rows are checked from then on. `VALIDATE CONSTRAINT` reads the table under a weaker lock that lets reads and writes go on. In one transaction the two steps blocked as long as one step does, because the first lock is held until the commit. A CHECK that serves to make a column required belongs to the rule for required columns. The manual of version 17 says that a foreign key on a partitioned table cannot be `NOT VALID`, and we did not test such tables.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "ADD CONSTRAINT",
+              "add constraint",
+              "CHECK (",
+              "FOREIGN KEY",
+              "NOT VALID",
+              "VALIDATE CONSTRAINT",
+              "->foreign(",
+              "->constrained(",
+              "->notValid()",
+              "addForeignKeyConstraint("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "a search that ignores case for `ADD CONSTRAINT` with `CHECK` or `FOREIGN KEY` and without `NOT VALID`, and for `->foreign(` or `->constrained(` without `->notValid()`. squawk 2.77.0 reports both as `constraint-missing-not-valid`.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "a reviewer checks that a later migration validates the constraint.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Blocks reads and writes while it reads the table.\nALTER TABLE orders ADD CONSTRAINT orders_quantity_positive CHECK (quantity > 0);\n\n-- Blocks writes to both tables.\nALTER TABLE orders ADD CONSTRAINT orders_customer_id_foreign\n  FOREIGN KEY (customer_id) REFERENCES customers (id);\n",
+            "good": "-- Migration 1\nSET lock_timeout = '10s';\nALTER TABLE orders ADD CONSTRAINT orders_quantity_positive CHECK (quantity > 0) NOT VALID;\n-- Migration 2\nSET lock_timeout = '10s';\nALTER TABLE orders VALIDATE CONSTRAINT orders_quantity_positive;\n\n-- Migration 3\nSET lock_timeout = '10s';\nALTER TABLE orders ADD CONSTRAINT orders_customer_id_foreign\n  FOREIGN KEY (customer_id) REFERENCES customers (id) NOT VALID;\n-- Migration 4\nSET lock_timeout = '10s';\nALTER TABLE orders VALIDATE CONSTRAINT orders_customer_id_foreign;\n"
+          },
+          "sources": [
+            "PostgreSQL 18 documentation, ALTER TABLE https://www.postgresql.org/docs/18/sql-altertable.html",
+            "PostgreSQL 17 documentation, ALTER TABLE https://www.postgresql.org/docs/17/sql-altertable.html",
+            "squawk, Rules https://squawkhq.com/docs/rules"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Required columns",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "PGSQL-004",
+          "family": "postgresql-migrations",
+          "scope": "postgresql",
+          "keyword": "MUST",
+          "title": "A live column becomes `NOT NULL` in steps.",
+          "rule": "A column of a live table becomes `NOT NULL` in steps, and each step is its own migration. On PostgreSQL 18 and later, the first adds the constraint with `NOT NULL ... NOT VALID` and the second runs `VALIDATE CONSTRAINT`. On PostgreSQL 17, the first adds `CHECK (... IS NOT NULL) NOT VALID`, the second validates it, and the third runs `SET NOT NULL` and drops the CHECK in a separate statement. The steps for 17 are also accepted on 18 and later. **MUST**.",
+          "from": "new",
+          "why": "`SET NOT NULL` alone reads the whole table while it blocks reads and writes, 0.65 s to 1.16 s for 10,000,000 rows on PostgreSQL 17 to 19. A valid CHECK proves that no row is empty, so PostgreSQL skips that read. The read comes back when one command both sets `NOT NULL` and drops the CHECK. On 18, `SET NOT NULL` in place of `VALIDATE CONSTRAINT` also reads the table under the strong lock. Two steps in one transaction bring no gain, because the first lock is held until the commit. PostgreSQL 17 rejects `NOT NULL ... NOT VALID` as a syntax error. This rule reports the whole fault, also for a CHECK that serves this purpose.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "SET NOT NULL",
+              "set not null",
+              "NOT NULL",
+              "->nullable(false)",
+              "->change()",
+              "IS NOT NULL",
+              "notnull",
+              "setNotnull("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "a search that ignores case for `SET NOT NULL`, `->nullable(false)`, `->change()` without `->nullable()`, and `notnull` or `setNotnull(` in Doctrine. In Laravel, `->change()` without `->nullable()` also writes `set not null`. squawk 2.77.0 reports `SET NOT NULL` as `adding-not-nullable-field`, also in the correct last step for version 17.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "a reviewer checks that an earlier migration validated a CHECK on the same column. A column that was already required is not a finding.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Reads the whole table while reads and writes wait.\nALTER TABLE orders ALTER COLUMN quantity SET NOT NULL;\n",
+            "good": "-- PostgreSQL 18 and later, migration 1\nSET lock_timeout = '10s';\nALTER TABLE orders ADD CONSTRAINT orders_quantity_not_null NOT NULL quantity NOT VALID;\n-- PostgreSQL 18 and later, migration 2\nSET lock_timeout = '10s';\nALTER TABLE orders VALIDATE CONSTRAINT orders_quantity_not_null;\n\n-- PostgreSQL 17, migration 1\nSET lock_timeout = '10s';\nALTER TABLE orders ADD CONSTRAINT orders_quantity_check CHECK (quantity IS NOT NULL) NOT VALID;\n-- PostgreSQL 17, migration 2\nSET lock_timeout = '10s';\nALTER TABLE orders VALIDATE CONSTRAINT orders_quantity_check;\n-- PostgreSQL 17, migration 3\nSET lock_timeout = '10s';\nALTER TABLE orders ALTER COLUMN quantity SET NOT NULL;\nALTER TABLE orders DROP CONSTRAINT orders_quantity_check;\n"
+          },
+          "sources": [
+            "PostgreSQL 18 documentation, ALTER TABLE https://www.postgresql.org/docs/18/sql-altertable.html",
+            "PostgreSQL 17 documentation, ALTER TABLE https://www.postgresql.org/docs/17/sql-altertable.html",
+            "squawk, Rules https://squawkhq.com/docs/rules"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Unique constraints",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "PGSQL-005",
+          "family": "postgresql-migrations",
+          "scope": "postgresql",
+          "keyword": "MUST",
+          "title": "A unique constraint or a primary key uses an index that already exists.",
+          "rule": "A unique constraint or a primary key on a live table is attached to a unique index that was built concurrently. `CREATE UNIQUE INDEX CONCURRENTLY` builds the index. `ADD CONSTRAINT ... UNIQUE USING INDEX` or `ADD CONSTRAINT ... PRIMARY KEY USING INDEX` attaches it. Each column of a primary key becomes required first, with the steps of the rule for required columns. **MUST**. A new column that copies the table and is the primary key at once, such as `->id()`, `->bigIncrements()` or `->increments()` in Laravel, goes only under the rule for new columns. Its primary key goes under this rule once the column is filled. This rule does not cover `EXCLUDE` constraints, or partitioned tables for now.",
+          "from": "new",
+          "why": "a constraint that builds its own index blocks reads and writes until the index is built. For 10,000,000 rows a unique constraint took 5.3 s to 8.1 s on PostgreSQL 17 to 19, and a primary key 1.6 s to 2.9 s on 18. The attach needs the same strong lock for less than 0.1 s, so it can hit the lock limit too. An attach while a column still allows NULL is not refused, but it reads the whole table under that lock. PostgreSQL refuses to attach an invalid index with SQLSTATE 55000. When the attach fails, the index stays, and a second run without a drop stops at the build with SQLSTATE 42P07. Once the attach has succeeded, another run stops at the drop with SQLSTATE 2BP01, because the constraint now owns the index. Give the index the name of the constraint: with two names, another run left a second index behind. The build and the attach may share a migration, because both are about the same index. A build without `CONCURRENTLY` goes under the rule for index builds, and a missing drop under the rule for repeated builds. The manual says that `USING INDEX` is not supported on partitioned tables, and we did not test such tables.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "UNIQUE (",
+              "unique (",
+              "UNIQUE USING INDEX",
+              "->unique(",
+              "addUniqueConstraint(",
+              "ADD CONSTRAINT",
+              "PRIMARY KEY",
+              "primary key",
+              "->primary(",
+              "addPrimaryKeyConstraint(",
+              "setPrimaryKey("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "a search that ignores case for `UNIQUE` and `PRIMARY KEY` in an `ALTER TABLE` without `USING INDEX`, and for `->unique(` without `->online()` and `->primary(` on an existing table. squawk 2.77.0 reports the constraint as `disallowed-unique-constraint`. `addUniqueIndex()` in Doctrine writes a plain index, which goes under the rule for index builds.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Each builds its index while reads and writes wait.\nALTER TABLE orders ADD CONSTRAINT orders_reference_unique UNIQUE (reference);\nALTER TABLE orders ADD PRIMARY KEY (id);\n",
+            "good": "-- One migration, which runs outside a transaction. It can run again after a failure, not after it has succeeded.\n-- Send each statement on its own, not several in one call.\nSET lock_timeout = '10s';\nDROP INDEX CONCURRENTLY IF EXISTS orders_reference_unique;\nCREATE UNIQUE INDEX CONCURRENTLY orders_reference_unique ON orders (reference);\nALTER TABLE orders ADD CONSTRAINT orders_reference_unique UNIQUE USING INDEX orders_reference_unique;\n\n-- A primary key, once `id` is required. The rule for required columns shows those steps.\nSET lock_timeout = '10s';\nDROP INDEX CONCURRENTLY IF EXISTS orders_pkey;\nCREATE UNIQUE INDEX CONCURRENTLY orders_pkey ON orders (id);\nALTER TABLE orders ADD CONSTRAINT orders_pkey PRIMARY KEY USING INDEX orders_pkey;\n"
+          },
+          "sources": [
+            "PostgreSQL 18 documentation, ALTER TABLE https://www.postgresql.org/docs/18/sql-altertable.html",
+            "PostgreSQL 18 documentation, CREATE INDEX https://www.postgresql.org/docs/18/sql-createindex.html",
+            "squawk, Rules https://squawkhq.com/docs/rules"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Column type changes",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "PGSQL-006",
+          "family": "postgresql-migrations",
+          "scope": "postgresql",
+          "keyword": "MUST",
+          "title": "A type change that copies the table uses a new column.",
+          "rule": "A type change that copies a live table is made with a new column. The application or a trigger keeps both columns equal from before the fill. A job fills the existing rows in batches. When the application keeps the columns equal, the job starts only when no old version of it writes any more. Before the application switches to the new column, a query compares both columns and the rows that differ are repaired. The switch takes two releases. The first reads the new column and still writes both. The next writes only the new column, and goes out only when no version that reads the old column runs any more. **MUST**.",
+          "from": "new",
+          "why": "a type change that copies the table also builds every index again, and reads and writes wait. `integer` to `bigint` took 8 s to 11 s for 10,000,000 rows on PostgreSQL 17 to 19. A shorter `varchar` copied too, and so did `timestamp` to `timestamptz`, unless the session was in UTC. A longer `varchar`, `varchar` to `text`, and more digits in a `numeric` with the same decimals did not. The trigger copies the old column on every update that names it. So the first release of the switch computes both values from the new column, or the update is lost without an error. The trigger leaves an insert alone that sets the new column. Once a release writes only the new column, a version that reads the old one shows an old value or NULL. Its next update overwrites the correct value. The first release of the switch still worked beside it, except for values too large for the old type (SQLSTATE 22003). An index, a CHECK or a foreign key on the old column is built on the new one before the drop. We did not test that or a rollback.",
+          "detect": {
+            "paths": [
+              "database/migrations/**",
+              "migrations/**",
+              "**/migrations/**",
+              "**/Migrations/**",
+              "**/*.sql"
+            ],
+            "signals": [
+              "->change()",
+              "ALTER COLUMN",
+              " TYPE ",
+              "SET DATA TYPE",
+              "CREATE TRIGGER",
+              "alter column"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads each type change of a live column and decides whether it copies. For a new column the reviewer looks for the trigger or the writes to both columns, the start of the fill, the comparison and the release that reads the new column and still writes both. squawk 2.77.0 reports every type change as `changing-column-type`, also a longer `varchar` that does not copy.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "-- The lock limit of 10 seconds comes from the base class of the migrations.\n\n-- Copies the table and builds its indexes again while reads and writes wait.\nALTER TABLE orders ALTER COLUMN quantity TYPE bigint;\n",
+            "good": "-- 1. Migration, in one transaction, so that a stop at the limit leaves nothing half done\nSET lock_timeout = '10s';\nALTER TABLE orders ADD COLUMN quantity_big bigint;\nCREATE FUNCTION orders_copy_quantity() RETURNS trigger LANGUAGE plpgsql AS $$\nBEGIN\n  IF TG_OP = 'UPDATE' OR NEW.quantity_big IS NULL THEN\n    NEW.quantity_big := NEW.quantity;\n  END IF;\n  RETURN NEW;\nEND $$;\nCREATE TRIGGER orders_copy_quantity BEFORE INSERT OR UPDATE OF quantity ON orders\n  FOR EACH ROW EXECUTE FUNCTION orders_copy_quantity();\n\n-- 2. Job. It can run again, and it also repairs rows that differ. Never run it once release B writes: it copies old values.\n--    The first statement is a call of its own.\nSET lock_timeout = '10s';\nDO $$\nDECLARE\n  last_id bigint := (SELECT max(id) FROM orders);\nBEGIN\n  FOR first_id IN 1..last_id BY 10000 LOOP\n    UPDATE orders SET quantity_big = quantity\n    WHERE id BETWEEN first_id AND first_id + 9999 AND quantity_big IS DISTINCT FROM quantity;\n    COMMIT;\n  END LOOP;\nEND $$;\n\n-- 3. Compare. The switch waits until the count is 0.\nSELECT count(*) FROM orders WHERE quantity_big IS DISTINCT FROM quantity;\n\n-- 4. Release A reads the new column and writes both. It computes both values from `quantity_big`.\nUPDATE orders SET quantity = quantity_big + 1, quantity_big = quantity_big + 1 WHERE id = :id;\n\n-- 5. Migration, once every server runs release A, when the old column is NOT NULL: an INSERT may now leave it out.\nSET lock_timeout = '10s';\nALTER TABLE orders ALTER COLUMN quantity DROP NOT NULL;\n\n-- 6. Release B reads and writes only the new column.\n--    From its first write on, going back to a release that reads the old column is not safe: that column now holds\n--    an old value or NULL. Going back to release A stays possible until step 7, except for values too large for the old type.\nUPDATE orders SET quantity_big = quantity_big + 1 WHERE id = :id;\n\n-- 7. Migration of a later release, in one transaction, once every server runs release B.\n--    If the old column was required, first make the new one required, with the steps of the rule for required columns.\nSET lock_timeout = '10s';\nDROP TRIGGER orders_copy_quantity ON orders;\nDROP FUNCTION orders_copy_quantity();\nALTER TABLE orders DROP COLUMN quantity;\n"
+          },
+          "sources": [
+            "PostgreSQL 18 documentation, ALTER TABLE https://www.postgresql.org/docs/18/sql-altertable.html",
+            "squawk, Rules https://squawkhq.com/docs/rules"
+          ],
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
