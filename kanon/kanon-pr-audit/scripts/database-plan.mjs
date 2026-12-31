@@ -48,9 +48,9 @@ function readKeys(repo, base, kanonYml) {
 }
 
 // What the keys ask for, or null without a `database` key. `state` is 'not installed', 'no active rule' or 'ready';
-// `families` are those that hold rules, and `reads(file)` says whether a file is routed to them. `readsAnywhere(file)` is
-// for the files that a Node run routes whatever package or output folder they are in: a change can add a package.json beside
-// its migration.
+// `families` are those that hold rules, and `reads(file)` says whether a file is routed to them. `readsAnywhere(file)`
+// says whether a file is a migration or an SQL file. A Node run routes those whatever package or output folder they are in: a
+// change can add a package.json beside its migration.
 export function loadDatabase({ framework, repo, base, kanonYml }) {
   const { database: engine, small_tables: smallTables } = readKeys(repo, base, kanonYml);
   if (engine === null) return null;
@@ -100,9 +100,32 @@ function overlapSection(skill) {
   return `${OVERLAP_HEADING}\n\n${section}`;
 }
 
-// The context block of the database auditor, for both audits. `wholeRepo` is for kanon-codebase-audit, which has no change
-// that could create a table.
-export function contextText({ engine, smallTables, skill, families }, framework, { noNodeRules = new Map(), wholeRepo = false } = {}) {
+// Which tables are new, for an audit that has no change to compare with. `addedTogether` holds lists of files that reached
+// the main line in one commit, or is null when the history could not be read.
+function newTables(engine, addedTogether) {
+  return [
+    'This audit reads whole files and has no change to compare with.',
+    'A table is new, that is not live, for a migration only when the same file creates it or when a companion of that file creates it.',
+    'A companion is another migration or `.sql` file that reached the main line in the same commit.',
+    'Every other table counts as one that exists in production, and the `why` of a finding on it says that it assumes the table was in production when the migration ran.',
+    `A new table is free from the rules about how a change copies or blocks a table. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies${engine === 'mysql' ? ', and so does the rule about one schema change per migration' : ''}.`,
+    ...(addedTogether === null
+      ? ['git could not read the history of this clone, so no companion is known.']
+      : addedTogether.length === 0
+        ? ['No assigned file has a known companion.']
+        : [
+          '',
+          'The files of one line reached the main line in one commit, so they are companions of each other:',
+          ...addedTogether.map((files) => `- ${files.map(nameSpan).join(', ')}`),
+          'An assigned file that no line names has no known companion.',
+          'You may read a companion that is not assigned to you, at HEAD, for one purpose: to see which tables it creates. This is one more exception to "Read only your assigned files". Report nothing in such a file.',
+        ]),
+  ];
+}
+
+// The context block of the database auditor, for both audits. `wholeRepo` is for kanon-codebase-audit, with what newTables
+// needs.
+export function contextText({ engine, smallTables, skill, families }, framework, { noNodeRules = new Map(), wholeRepo = false, addedTogether = [] } = {}) {
   const yours = families.length > 1 ? 'Your rule files are' : 'Your rule file is';
   const others = Object.keys(DATABASES).filter((name) => name !== engine).map((name) => ENGINE_NAMES[name]).join(' or ');
   return [
@@ -113,9 +136,7 @@ export function contextText({ engine, smallTables, skill, families }, framework,
     ...(smallTables.length > 0
       ? [`The project lists these tables as small: ${smallTables.map(nameSpan).join(', ')}.`, 'Every other table that exists in production counts as large, whatever its name suggests.']
       : ['The project lists no small table, so every table that exists in production counts as large, whatever its name suggests.']),
-    wholeRepo
-      ? 'This audit reads whole files and has no change to compare with, so every table counts as one that exists in production.'
-      : 'A table that the same change creates does not exist in production yet, so it is not large.',
+    ...(wholeRepo ? newTables(engine, addedTogether) : ['A table that the same change creates does not exist in production yet, so it is not large.']),
     '',
     `An id of another rule file is a pointer. Report nothing under an id that is not in your rule file${families.length > 1 ? 's' : ''}.`,
     'Follow every carve-out: a "What is NOT a violation" section, and an exception written inside an entry.',

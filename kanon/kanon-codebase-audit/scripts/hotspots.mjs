@@ -238,6 +238,51 @@ function churn(repo, since, present) {
   return { counts, newest };
 }
 
+// git compares every new file with every deleted one to see which were moved and edited. Above this many squared it does not.
+const RENAME_LIMIT = 1000;
+
+// Which files of `present` (sorted) reached the main line together, for the database auditor: a table that one of them
+// creates was not in production when the others ran. One list per commit that added two or more of them, when one of these
+// is in `assigned`. The main line is the first-parent history of HEAD, so a merge counts as one commit.
+// A file has a known entry only when every commit that added it proves something. The first commit does not, because
+// inherited code often arrives in one; the last commit of a shallow clone looks the same, without a parent; and a move does
+// not, because the file is older. Returns null when git cannot read the history: a clone without the old contents cannot
+// tell a file that was moved and edited from a new one.
+// The names are read as in churn(): the nonce keeps a file name from passing as a header.
+function addedTogether(repo, present, assigned) {
+  const nonce = randomBytes(16).toString('hex');
+  let log;
+  try {
+    log = git(repo, ['-c', 'log.showRoot=true', 'log', '--no-show-signature', '--first-parent', '--diff-merges=first-parent', '-M', `-l${RENAME_LIMIT}`, '--diff-filter=ADR', '--name-status', '--no-color', '-z', `--format=%x01${nonce}%P%x01`, 'HEAD']);
+  } catch {
+    return null;
+  }
+  const header = new RegExp(`^\\x01${nonce}([0-9a-f ]*)\\x01$`);
+  const commits = [];
+  const tokens = log.toString('utf8').split('\0');
+  for (let i = 0; i < tokens.length; i += 1) {
+    const parents = header.exec(tokens[i])?.[1];
+    const status = tokens[i].trim();
+    if (parents !== undefined) commits.push({ first: parents === '', added: [], moved: [], deleted: 0 });
+    else if (status === 'A') commits.at(-1).added.push(tokens[(i += 1)]);
+    else if (status === 'D') [commits.at(-1).deleted, i] = [commits.at(-1).deleted + 1, i + 1];
+    else if (status.startsWith('R')) commits.at(-1).moved.push(tokens[(i += 2)]);
+    else if (status !== '') throw new Error(`git log printed an unknown status ${JSON.stringify(status)}`);
+  }
+  const entries = new Map(present.map((file) => [file, []]));
+  commits.forEach(({ first, added, moved, deleted }, n) => {
+    const notCompared = added.length * deleted > RENAME_LIMIT ** 2;
+    for (const file of added) entries.get(file)?.push(first || notCompared ? null : n);
+    for (const file of moved) entries.get(file)?.push(null);
+  });
+  const together = new Map();
+  for (const [file, by] of entries) {
+    if (by.length === 0 || by.includes(null)) continue;
+    together.set(by.join(), [...(together.get(by.join()) ?? []), file]);
+  }
+  return [...together.values()].filter((files) => files.length > 1 && files.some((file) => assigned.has(file)));
+}
+
 // ---- args ------------------------------------------------------------------------------
 const FLAGS = {
   plan: ['repo', 'framework', 'detect', 'routes', 'kanon-yml', 'since', 'top-percent', 'out'],
@@ -789,13 +834,16 @@ export function plan(args) {
   }
   const families = Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]]));
   const databaseAudited = databaseFamilies.some((family) => deep[family] !== undefined);
+  const together = databaseAudited
+    ? addedTogether(repo, all.map((f) => f.path).filter(database.readsAnywhere), new Set(databaseFamilies.flatMap((family) => deep[family] ?? [])))
+    : null;
   // A framework without groups gets a list of auditors only when the database families are to share one.
   const sharing = groups ?? (databaseAudited ? { limit: 0, auditors: [] } : null);
   return {
     head,
     framework: args.framework,
     ...(runtime === null ? {} : { runtime, runtime_audited: runtimeFamilies.some((family) => deep[family] !== undefined) }),
-    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited }),
+    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited, ...(databaseAudited ? { added_together: together } : {}) }),
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
@@ -980,10 +1028,10 @@ export function contractFor(framework) {
 // ---- context ---------------------------------------------------------------------------
 // The context block of the database auditor, from the plan, so that the prompt names the engine, the small tables and the
 // families that the plan did.
-function databaseContext({ framework, database, small_tables: smallTables, database_audited: audited, families: routed }, file) {
+function databaseContext({ framework, database, small_tables: smallTables, database_audited: audited, added_together: together, families: routed }, file) {
   if (audited !== true) throw new InputError(`${file} plans no database auditor, so there is no context to write`);
   const { families, skill } = DATABASES[database];
-  return DATABASE_PLAN.contextText({ engine: database, smallTables, skill, families: families.filter((family) => routed[family] !== undefined) }, framework, { wholeRepo: true });
+  return DATABASE_PLAN.contextText({ engine: database, smallTables, skill, families: families.filter((family) => routed[family] !== undefined) }, framework, { wholeRepo: true, addedTogether: together });
 }
 
 // ---- main ------------------------------------------------------------------------------

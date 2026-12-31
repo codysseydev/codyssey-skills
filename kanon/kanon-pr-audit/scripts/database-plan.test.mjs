@@ -159,15 +159,38 @@ test('small tables: every name reaches the prompt, and every other table is larg
   assert.ok(none.includes('A table that the same change creates does not exist in production yet'));
 });
 
-test('the context of a whole-repository audit differs from the one of a change in the sentence on new tables only', () => {
-  const database = { engine: 'mysql', smallTables: ['countries'], skill: 'mysql-kanon', families: ['mysql-migrations'] };
-  const [change, whole] = [{}, { wholeRepo: true }].map((options) => contextText(database, 'laravel', options).split('\n'));
-  const differ = change.flatMap((line, i) => (line === whole[i] ? [] : [[line, whole[i]]]));
-  assert.equal(whole.length, change.length);
-  assert.deepEqual(differ, [[
-    'A table that the same change creates does not exist in production yet, so it is not large.',
-    'This audit reads whole files and has no change to compare with, so every table counts as one that exists in production.',
-  ]]);
+const WHOLE_REPO_CONTEXT = { mysql: { engine: 'mysql', smallTables: ['countries'], skill: 'mysql-kanon', families: ['mysql-migrations'] }, postgresql: { engine: 'postgresql', smallTables: [], skill: 'postgresql-kanon', families: ['postgresql-migrations'] } };
+
+test('the context of a whole-repository audit differs from the one of a change in the sentences on new tables only', () => {
+  for (const [engine, database] of Object.entries(WHOLE_REPO_CONTEXT)) {
+    const [change, whole] = [{}, { wholeRepo: true }].map((options) => contextText(database, 'laravel', options).split('\n'));
+    const at = change.indexOf('A table that the same change creates does not exist in production yet, so it is not large.');
+    assert.notEqual(at, -1);
+    const added = whole.length - change.length + 1;
+    assert.deepEqual(whole.toSpliced(at, added), change.toSpliced(at, 1), engine);
+    assert.deepEqual(whole.slice(at, at + added), [
+      'This audit reads whole files and has no change to compare with.',
+      'A table is new, that is not live, for a migration only when the same file creates it or when a companion of that file creates it.',
+      'A companion is another migration or `.sql` file that reached the main line in the same commit.',
+      'Every other table counts as one that exists in production, and the `why` of a finding on it says that it assumes the table was in production when the migration ran.',
+      `A new table is free from the rules about how a change copies or blocks a table. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies${engine === 'mysql' ? ', and so does the rule about one schema change per migration' : ''}.`,
+      'No assigned file has a known companion.',
+    ], engine);
+  }
+});
+
+test('the context of a whole-repository audit lists companions and what they may be read for', () => {
+  const of = (addedTogether) => contextText(WHOLE_REPO_CONTEXT.mysql, 'laravel', { wholeRepo: true, addedTogether });
+  assert.ok(of([['migrations/1.sql', 'migrations/a\nb.sql'], ['x.sql', 'y.sql']]).includes([
+    '',
+    'The files of one line reached the main line in one commit, so they are companions of each other:',
+    '- `migrations/1.sql`, `"migrations/a\\nb.sql"`',
+    '- `x.sql`, `y.sql`',
+    'An assigned file that no line names has no known companion.',
+    'You may read a companion that is not assigned to you, at HEAD, for one purpose: to see which tables it creates. This is one more exception to "Read only your assigned files". Report nothing in such a file.',
+    '',
+  ].join('\n')));
+  assert.ok(of(null).includes('\ngit could not read the history of this clone, so no companion is known.\n'));
 });
 
 // Lists two more families for MySQL: one that holds a rule, one that holds none.

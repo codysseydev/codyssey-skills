@@ -612,7 +612,7 @@ test('database: a file outside the scope that a path routes to the engine is ran
   for (const framework of DB_FRAMEWORKS) {
     const plain = databasePlan(dir, null, { framework });
     assert.equal(databasePlan(dir, 'mode: canon-first\n', { framework }).text, plain.text, framework);
-    for (const key of ['database', 'small_tables', 'database_audited']) assert.ok(!(key in plain.coverage), `${framework} ${key}`);
+    for (const key of ['database', 'small_tables', 'database_audited', 'added_together']) assert.ok(!(key in plain.coverage), `${framework} ${key}`);
     assert.doesNotMatch(reportOf(plain.out), /Database/);
 
     const { coverage } = databasePlan(dir, 'database: mysql\n', { framework });
@@ -765,7 +765,7 @@ test('database: the context text names the engine, the small tables and the pack
     assert.equal(status, 0, stderr);
     assert.ok(text.startsWith('Database context (PostgreSQL).'));
     assert.ok(text.includes('The project lists these tables as small: `countries`, `app.currencies`.\nEvery other table that exists in production counts as large'));
-    assert.ok(text.includes('every table counts as one that exists in production.'));
+    assert.ok(text.includes('\nThis audit reads whole files and has no change to compare with.'));
     assert.doesNotMatch(text, /same change creates/);
     assert.ok(text.includes(packs[framework]), framework);
     assert.ok(text.includes('\nSome `.sql`, `.cnf` and `.conf` files reach no auditor of those rules, so leave nothing out in a file of these kinds.\n'), framework);
@@ -790,6 +790,147 @@ test('database: SKILL.md gives the commands and the context that the scripts hav
   assert.match(skill, /hotspots\.mjs context --coverage <scratch>\/coverage\.json --out <scratch>\/database-context\.txt/);
   assert.match(skill, /database-signals\.mjs --framework laravel\|symfony\|php --repo <repo> --head <head-sha>/);
   assert.match(skill, /\[--references <skills>\/<engine-skill>\/references\]/);
+});
+
+// ---- which tables are new: the files that reached the main line in one commit ------------------
+const CREATE = 'CREATE TABLE orders (id INT);\n';
+const FOREIGN = 'ALTER TABLE orders ADD FOREIGN KEY (user_id) REFERENCES users (id);\n';
+const START = { 'composer.json': '{}\n', 'migrations/001.sql': 'CREATE TABLE users (id INT);\n', 'migrations/002.sql': 'CREATE TABLE plans (id INT);\n' };
+const togetherOf = (dir, options) => {
+  const { coverage, out } = databasePlan(dir, 'database: mysql\n', options);
+  assert.equal(coverage.database_audited, true);
+  return { groups: coverage.added_together, text: databaseContext(out, options?.using).text };
+};
+const day = (n) => `2025-06-${String(n).padStart(2, '0')}T12:00:00Z`;
+
+test('new tables: files that one commit added are companions, and the first commit proves nothing', () => {
+  const dir = databaseRepo(START);
+  for (const framework of DB_FRAMEWORKS) assert.deepEqual(togetherOf(dir, { framework }).groups, [], framework);
+  commit(dir, { 'migrations/003.sql': CREATE, 'db/Migrations/004.php': php('// key'), 'db/report.SQL': FOREIGN, 'app/A.php': php('class A {}') }, day(2));
+  commit(dir, { 'migrations/005.sql': FOREIGN }, day(3));
+  commit(dir, { 'migrations/006.sql': 'SELECT 1;\n' }, day(4));
+  for (const framework of DB_FRAMEWORKS) {
+    const { groups, text } = togetherOf(dir, { framework });
+    assert.deepEqual(groups, [['db/Migrations/004.php', 'db/report.SQL', 'migrations/003.sql']], framework);
+    assert.ok(text.includes('\n- `db/Migrations/004.php`, `db/report.SQL`, `migrations/003.sql`\n'), text);
+    assert.doesNotMatch(text, /migrations\/00[1256]\.sql/);
+  }
+});
+
+test('new tables: the block says what a new table is, what stays, and what the auditor may read for it', () => {
+  const dir = databaseRepo(START);
+  const alone = togetherOf(dir).text;
+  assert.ok(alone.includes('No assigned file has a known companion.'));
+  assert.doesNotMatch(alone, /You may read a companion/);
+  commit(dir, { 'migrations/003.sql': CREATE, 'migrations/004.sql': FOREIGN }, day(2));
+  for (const [engine, rest] of [['mysql', 'so the rule about lock limits applies, and so does the rule about one schema change per migration.'], ['postgresql', 'so the rule about lock limits applies.']]) {
+    const { text } = databaseContext(databasePlan(dir, `database: ${engine}\n`).out);
+    for (const part of [
+      'A table is new, that is not live, for a migration only when the same file creates it or when a companion of that file creates it.',
+      'says that it assumes the table was in production when the migration ran.',
+      'A new table is free from the rules about how a change copies or blocks a table.', `${rest}\n`,
+      'to see which tables it creates. This is one more exception to "Read only your assigned files". Report nothing in such a file.',
+    ]) assert.ok(text.includes(part), `${engine}: ${part}\n${text}`);
+  }
+});
+
+test('new tables: a companion that no auditor reads is listed, a group without an assigned file is not', () => {
+  const dir = databaseRepo(START);
+  const files = (from, body) => Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`migrations/${from + i}.sql`, body]));
+  commit(dir, files(100, 'SELECT 1;\n'), day(2)); // changed once more below, so these 10 are the hotspots
+  commit(dir, files(200, 'SELECT 2;\n'), day(3));
+  const { 'migrations/110.sql': _, ...again } = files(100, 'SELECT 3;\n');
+  commit(dir, again, day(4));
+  const { coverage } = databasePlan(dir, 'database: mysql\n');
+  assert.deepEqual(coverage.families['mysql-migrations'], Object.keys(again));
+  assert.deepEqual(coverage.added_together, [Object.keys(files(100, ''))]);
+});
+
+test('new tables: a merge counts as one commit, compared with its first parent', () => {
+  const dir = databaseRepo(START);
+  git(dir, ['checkout', '-q', '-b', 'feature']);
+  commit(dir, { 'migrations/003.sql': CREATE }, day(2));
+  commit(dir, { 'migrations/004.sql': FOREIGN }, day(3));
+  git(dir, ['checkout', '-q', 'main']);
+  commit(dir, { 'migrations/005.sql': 'SELECT 5;\n' }, day(4));
+  git(dir, ['merge', '-q', '--no-ff', '-m', 'm', 'feature'], day(5));
+  assert.deepEqual(togetherOf(dir).groups, [['migrations/003.sql', 'migrations/004.sql']]);
+});
+
+test('new tables: a moved file has no known entry commit, with and without an edit', () => {
+  const long = (n) => Array.from({ length: 30 }, (_, i) => `CREATE TABLE t${n}_${i} (id INT);\n`).join('');
+  const dir = databaseRepo({ ...START, 'old/migrations/1.sql': long(1) });
+  commit(dir, { 'old/migrations/2.sql': long(2) }, day(2));
+  commit(dir, { 'old/migrations/3.sql': long(3) }, day(3));
+  mkdirSync(path.join(dir, 'new'));
+  git(dir, ['mv', 'old/migrations', 'new/migrations']);
+  commit(dir, { 'new/migrations/2.sql': `${long(2)}SELECT 1;\n`, 'new/migrations/3.sql': `${long(3)}SELECT 1;\n`, 'new/migrations/4.sql': 'SELECT 4;\n', 'new/migrations/5.sql': 'SELECT 5;\n' }, day(4));
+  assert.deepEqual(togetherOf(dir).groups, [['new/migrations/4.sql', 'new/migrations/5.sql']]);
+});
+
+test('new tables: when git leaves out the comparison because a commit moves too many files, no added file is new', () => {
+  const body = (i) => `CREATE TABLE t${i} (id INT);\nCREATE TABLE u${i} (id INT);\nCREATE TABLE v${i} (id INT);\n`;
+  const all = Array.from({ length: 1001 }, (_, i) => i);
+  const dir = databaseRepo(START);
+  commit(dir, Object.fromEntries(all.map((i) => [`old/migrations/${i}.sql`, body(i)])), day(2));
+  git(dir, ['rm', '-q', '-r', 'old']);
+  commit(dir, Object.fromEntries(all.map((i) => [`new/migrations/n${i}.sql`, `${body(i)}SELECT 1;\n`])), day(3));
+  assert.deepEqual(togetherOf(dir).groups, []);
+});
+
+test('new tables: files that came back in one commit are companions only when they always came together', () => {
+  const dir = databaseRepo(START);
+  commit(dir, { 'migrations/003.sql': CREATE, 'migrations/004.sql': FOREIGN }, day(2));
+  commit(dir, { 'migrations/005.sql': 'SELECT 5;\n' }, day(3));
+  const before = git(dir, ['rev-parse', 'HEAD']).trim();
+  git(dir, ['rm', '-q', '-r', 'migrations']);
+  commit(dir, {}, day(4));
+  git(dir, ['checkout', '-q', before, '--', 'migrations']);
+  commit(dir, { 'migrations/006.sql': 'SELECT 6;\n' }, day(5));
+  assert.deepEqual(togetherOf(dir).groups, [['migrations/003.sql', 'migrations/004.sql']]);
+});
+
+test('new tables: the last commit of a shallow clone proves nothing', () => {
+  const dir = databaseRepo(START);
+  commit(dir, { 'migrations/003.sql': CREATE, 'migrations/004.sql': FOREIGN }, day(2));
+  commit(dir, { 'migrations/005.sql': 'SELECT 5;\n', 'migrations/006.sql': 'SELECT 6;\n' }, day(3));
+  const clone = path.join(fresh('clone'), 'repo');
+  git(scratch, ['clone', '-q', '--depth', '2', `file://${dir}`, clone]);
+  assert.deepEqual(togetherOf(clone).groups, [['migrations/005.sql', 'migrations/006.sql']]);
+});
+
+test('new tables: a clone without the old contents plans the audit and says that the history could not be read', () => {
+  const dir = databaseRepo({ ...START, 'migrations/old.sql': 'SELECT 1;\nSELECT 2;\nSELECT 3;\n' });
+  git(dir, ['mv', 'migrations/old.sql', 'migrations/new.sql']);
+  commit(dir, { 'migrations/new.sql': 'SELECT 1;\nSELECT 2;\nSELECT 4;\n' }, day(2));
+  git(dir, ['config', 'uploadpack.allowFilter', 'true']);
+  const clone = path.join(fresh('clone'), 'repo');
+  git(scratch, ['clone', '-q', '--filter=blob:none', `file://${dir}`, clone]);
+  const { groups, text } = togetherOf(clone);
+  assert.equal(groups, null);
+  assert.ok(text.includes('git could not read the history of this clone, so no companion is known.'), text);
+});
+
+test('new tables: neither a file name nor the git configuration of the repository changes the groups, and git reads the history once', () => {
+  const dir = databaseRepo(START);
+  const odd = ['migrations/\nA', 'migrations/R100', "migrations/a `b` 'c'.sql", 'migrations/\u0001d\u0001.sql'];
+  commit(dir, Object.fromEntries(odd.map((file, i) => [file, `SELECT ${i};\n`])), day(2));
+  for (const [key, value] of [['diff.renames', 'copies'], ['log.diffMerges', 'combined'], ['log.showRoot', 'false'], ['color.ui', 'always'], ['diff.renameLimit', '1'], ['format.pretty', 'oneline'], ['diff.relative', 'true']]) git(dir, ['config', key, value]);
+  const bin = fresh('bin');
+  const log = path.join(bin, 'log');
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$@" >> '${log}'\nexec '${real}' "$@"\n`);
+  chmodSync(path.join(bin, 'git'), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${before}`;
+  try {
+    const { groups, text } = togetherOf(dir);
+    assert.deepEqual(groups, [[...odd].sort()]);
+    assert.ok(text.includes('`"migrations/\\nA"`') && !text.split('\n').includes('A'));
+  } finally {
+    process.env.PATH = before;
+  }
+  assert.equal(readFileSync(log, 'utf8').match(/ --name-status /g).length, 1);
 });
 
 // ---- matching ----------------------------------------------------------------------------
