@@ -2,7 +2,7 @@
 // Decides whether a pull request audit starts the database auditor, and writes its prompt.
 //
 //   node database-plan.mjs --framework laravel|symfony|php|node --repo <root> --base <sha> (--head <sha> | --worktree)
-//     --out <dir> [--kanon-yml <file>] [--pr-body <file>]
+//     --out <dir> [--kanon-yml <file>] [--pr-body <file>] [--trial-references <dir>]
 //
 // The `database` and `small_tables` keys come from .ai/kanon.yml at the base, so a change cannot switch its own audit on
 // or off. --kanon-yml names a file outside the repository that replaces it. One auditor takes every family of the engine
@@ -10,14 +10,17 @@
 //
 // Writes at most one file, <out>/prompts/database.md, and prints what to add to the findings.mjs call. <out> is a folder
 // outside the repository. node-packages.mjs does all this itself for a Node run, with the functions below.
+//
+// --trial-references names the folder that trial.mjs wrote. Then only the trial of its database families is planned, for one
+// auditor that takes them together as the active one would: <out>/trial-prompts/database.md, and the --trial arguments.
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
-import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile } from './audit-prompt.mjs';
+import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
 import { changesOf, commitOf, isBinary, markedSince, refuseFilters, startOf, textAt } from './changes.mjs';
-import { DATABASES, DATABASE_FRAMEWORKS, loadedFamilies, nameSpan, parseKanonYml, parseRules, proseText } from './findings.mjs';
+import { DATABASES, DATABASE_FRAMEWORKS, loadedFamilies, nameSpan, parseKanonYml, parseRules, proseText, readTrialFolder } from './findings.mjs';
 
 // ---- routes --------------------------------------------------------------------------------
 
@@ -59,15 +62,45 @@ export function loadDatabase({ framework, repo, base, kanonYml }) {
   const fileOf = (family) => path.join(references, `${family}.md`);
   const found = { engine, smallTables, skill, references, families: [], rules: new Map(), reads: () => false, readsAnywhere: () => false };
   if (!all.every((family) => existsSync(fileOf(family)))) return { ...found, state: 'not installed' };
-  const withRules = loadedFamilies(parseRules([references]));
-  const families = all.filter((family) => withRules.has(family));
+  const active = loadedFamilies(parseRules([references]));
+  const families = all.filter((family) => active.has(family));
   if (families.length === 0) return { ...found, state: 'no active rule' };
-  const rules = new Map(families.map((family) => [family, readSkillFile(fileOf(family), skill)]));
+  return withRules(found, framework, new Map(families.map((family) => [family, readSkillFile(fileOf(family), skill)])), references);
+}
+
+// The database `found` with rule files, given as Map family -> text and read from `folder`: ready for an auditor.
+function withRules(found, framework, rules, folder) {
   const readerOf = (matchers) => (file) => matchers.some((matcher) => matcher.test(file));
   // Without regard to case: a migration tool runs `1.SQL` and, on some file systems, reads `MIGRATIONS/`.
   const routes = (globs) => globs.map(globToRegExp).map((matcher) => new RegExp(matcher.source, `${matcher.flags}i`));
-  const rulePaths = [...rules].flatMap(([family, text]) => frontmatterPaths(text, fileOf(family))).map(globToRegExp);
-  return { ...found, state: 'ready', families, rules, reads: readerOf([...routes(DATABASE_ROUTES[framework]), ...rulePaths]), readsAnywhere: readerOf(routes(MIGRATIONS_AND_SQL)) };
+  const rulePaths = [...rules].flatMap(([family, text]) => frontmatterPaths(text, path.join(folder, `${family}.md`))).map(globToRegExp);
+  return { ...found, state: 'ready', families: [...rules.keys()], rules, reads: readerOf([...routes(DATABASE_ROUTES[framework]), ...rulePaths]), readsAnywhere: readerOf(routes(MIGRATIONS_AND_SQL)) };
+}
+
+// The database of a trial: `database`, what loadDatabase returned, with the rule files that trial.mjs wrote to `dir` in place
+// of the active ones. The shared rules have a file of their own there, because no engine file holds a candidate.
+export function loadTrial(database, { framework, dir, source }) {
+  let texts;
+  try {
+    texts = readTrialFolder(dir);
+  } catch (error) {
+    throw new InputError(error.message);
+  }
+  if (database === null) {
+    const keys = Object.keys(DATABASES).map((engine) => `\`database: ${engine}\``).join(' or ');
+    throw new InputError(`--trial-references: ${source} names no database engine. A trial of database rules needs ${keys} in .ai/kanon.yml at the base, or in a file passed with --kanon-yml`);
+  }
+  const { engine, skill, state } = database;
+  const familiesOf = (name) => [...DATABASES[name].shared, ...DATABASES[name].families];
+  const own = familiesOf(engine);
+  for (const other of Object.keys(DATABASES)) {
+    const foreign = familiesOf(other).find((family) => !own.includes(family) && texts.has(family));
+    if (foreign !== undefined) throw new InputError(`--trial-references ${dir} holds ${foreign}.md, a family of ${ENGINE_NAMES[other]}, and the database of the project is ${ENGINE_NAMES[engine]}`);
+  }
+  const rules = new Map(own.filter((family) => texts.has(family)).map((family) => [family, texts.get(family)]));
+  if (rules.size === 0) throw new InputError(`--trial-references ${dir} holds no family of the database ${ENGINE_NAMES[engine]} (${own.join(', ')})`);
+  if (state === 'not installed') throw new InputError(`${skill} is not installed next to kanon-pr-audit, and the prompt of a database trial needs its table of overlaps`);
+  return withRules(database, framework, rules, dir);
 }
 
 // The result for the changed files that were routed; plan.json of a Node run holds it as it is. `isRun` is false when a
@@ -152,16 +185,18 @@ export function contextText({ engine, smallTables, skill, families }, framework,
   ].join('\n');
 }
 
-const promptFile = (out) => path.join(out, 'prompts', 'database.md');
+const TRIAL_PROMPTS = 'trial-prompts';
+const promptFile = (out, folder = 'prompts') => path.join(out, folder, 'database.md');
 
 // Runs as soon as the folder is known to be allowed, so that a prompt of an earlier plan never outlives it.
-export const removePrompt = (out) => rmSync(promptFile(out), { force: true });
+export const removePrompt = (out, folder) => rmSync(promptFile(out, folder), { force: true });
 
 // `noNodeRules` is what filesWithoutNodeRules returned for a Node run. `change` is what assemblePrompt
 // needs besides: repo, base, head, untracked, binary and prBody.
-export function writePrompt(out, { database, framework, noNodeRules, ...change }) {
-  mkdirSync(path.dirname(promptFile(out)), { recursive: true });
-  writeFileSync(promptFile(out), assemblePrompt({ rules: database.rules, context: contextText(database, framework, { noNodeRules }), ...change }));
+export function writePrompt(out, { database, framework, noNodeRules, folder, ...change }) {
+  const file = promptFile(out, folder);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, assemblePrompt({ rules: database.rules, context: contextText(database, framework, { noNodeRules }), ...change }));
 }
 
 // ---- what is printed -----------------------------------------------------------------------
@@ -178,6 +213,11 @@ export function describe({ engine, state, files }, out) {
   return `Database auditor (${engine}): ${why}`;
 }
 
+function describeTrial({ state, families, files }, out, dir) {
+  if (state !== 'planned') return [`Trial: none, ${state === 'no run' ? 'this plan has no run' : 'no file is routed to a family on trial'}`];
+  return [`Trial, ${families.join(',')}: ${files.length} file(s), ${promptFile(out, TRIAL_PROMPTS)}`];
+}
+
 export const referencesArgument = ({ references }) => (references === null ? [] : [`--references ${quote(references)}`]);
 
 // ---- CLI -----------------------------------------------------------------------------------
@@ -187,7 +227,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--worktree') args.worktree = true;
-    else if (['--framework', '--repo', '--base', '--head', '--out', '--kanon-yml', '--pr-body'].includes(arg)) {
+    else if (['--framework', '--repo', '--base', '--head', '--out', '--kanon-yml', '--pr-body', '--trial-references'].includes(arg)) {
       if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new InputError(`${arg} has no value`);
       if (args[arg.slice(2)] !== undefined) throw new InputError(`${arg} given twice`);
       args[arg.slice(2)] = argv[(i += 1)];
@@ -237,33 +277,45 @@ async function run(argv) {
   const { framework } = args;
   const repo = topLevel(args.repo);
   const out = outFolder(args.out, repo);
-  removePrompt(out);
+  const trialRefs = args['trial-references'];
+  const folder = trialRefs === undefined ? 'prompts' : TRIAL_PROMPTS;
+  removePrompt(out, folder);
+  const trialPrompts = path.join(out, TRIAL_PROMPTS);
+  if (trialRefs !== undefined && !path.relative(trialPrompts, realFolder(trialRefs)).startsWith('..')) throw new InputError(`--trial-references must not be ${trialPrompts}: this script writes the prompt there`);
   const base = commitOf(repo, 'base', args.base);
   const head = args.worktree ? null : commitOf(repo, 'head', args.head);
   const prBody = readPrBody(args['pr-body']);
-  const database = loadDatabase({ framework, repo, base, kanonYml: args['kanon-yml'] });
   const source = args['kanon-yml'] === undefined ? `.ai/kanon.yml at ${base}` : nameSpan(args['kanon-yml']);
+  const active = loadDatabase({ framework, repo, base, kanonYml: args['kanon-yml'] });
+  const database = trialRefs === undefined ? active : loadTrial(active, { framework, dir: trialRefs, source });
   if (database === null) {
     console.log(`Database auditor: none, no database key in ${source}`);
     return 0;
   }
   let result = databaseResult(database, []);
-  const notes = [];
+  const unread = [];
   if (database.state === 'ready') {
     if (head === null) refuseFilters(repo);
     const change = changesOf(repo, base, head);
     const routed = await resultFor({ database, framework, repo, base, head, change });
     result = routed.result;
-    if (result.state === 'no file routed') notes.push(idleNote(result.families));
     const links = change.listed.filter((file) => change.isLink(file) && database.reads(file)).sort();
-    if (links.length > 0) notes.push(`Symbolic links, not read by the database auditor: ${links.map(nameSpan).join(', ')}`);
+    if (links.length > 0) unread.push(`Symbolic links, not read by the database auditor: ${links.map(nameSpan).join(', ')}`);
     const notText = change.notText.filter(database.reads).sort();
-    if (notText.length > 0) notes.push(`File names that are not UTF-8, not read by the database auditor: ${notText.map(nameSpan).join(', ')}`);
+    if (notText.length > 0) unread.push(`File names that are not UTF-8, not read by the database auditor: ${notText.map(nameSpan).join(', ')}`);
     if (result.state === 'planned') {
       const binary = new Set(result.files.filter((file) => isBinary(file, change.read(file))));
-      writePrompt(out, { database, framework, noNodeRules: routed.noNodeRules, files: result.files, repo, base, head, untracked: change.untracked, binary, prBody });
+      writePrompt(out, { database, framework, noNodeRules: routed.noNodeRules, files: result.files, repo, base, head, untracked: change.untracked, binary, prBody, folder });
     }
   }
+  if (trialRefs !== undefined) {
+    console.log([
+      ...describeTrial(result, out), `The keys are from ${source}`, ...unread.map(proseText),
+      ...(result.state === 'planned' ? ['Trial arguments for findings.mjs, beside --trial-input <file>:', `--trial ${result.families.join(',')} --trial-references ${quote(realFolder(trialRefs))}`] : []),
+    ].join('\n'));
+    return 0;
+  }
+  const notes = [...(result.state === 'no file routed' ? [idleNote(result.families)] : []), ...unread];
   const lines = [describe(result, out), `The keys are from ${source}`];
   if (result.state === 'planned') {
     // The names are the ones of plan.json for shown-lines.mjs, which only the Node plan writes itself.

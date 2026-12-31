@@ -203,9 +203,23 @@ If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch
    node <checkout>/kanon/kanon-pr-audit/scripts/trial.mjs --families <family>,<family> --out <scratch>/trial-rules
    ```
 
-2. Get the prompts. For a Vue or Nuxt run add `--trial-references <scratch>/trial-rules` to the plan command of step 2: it writes one prompt for each family that a changed file reaches, in `<out>/trial-prompts/`, and prints the `--trial` and `--trial-references` arguments. For a PHP or Next.js run build each prompt as in step 4, with the file from `trial-rules` as the rule file and the changed files that the row of the family in `references/fan-out.md` names. `domain-correctness` and `php-security` have no row there: their auditors get every changed PHP file, as the `php-core` auditor does. Node has no trial, because its rules are not in the catalog.
+2. Get the prompts. For a Vue or Nuxt run add `--trial-references <scratch>/trial-rules` to the plan command of step 2: it writes one prompt for each family that a changed file reaches, in `<out>/trial-prompts/`, and prints the `--trial` and `--trial-references` arguments. For a PHP or Next.js run build each prompt as in step 4, with the file from `trial-rules` as the rule file and the changed files that the row of the family in `references/fan-out.md` names. `domain-correctness` and `php-security` have no row there: their auditors get every changed PHP file, as the `php-core` auditor does. A script writes the prompt of the database families: see below. In a Node run only these can be on trial, because the other rules of a Node project are not in the catalog.
 3. Spawn one auditor per trial prompt, besides the auditors of the run. Write their lines to a file of their own, `<scratch>/trial.jsonl`, in the form step 5 describes. Never put them into `auditor.jsonl`. `shown-lines.mjs` does not count these auditors.
 4. Add `--trial <families you spawned> --trial-references <scratch>/trial-rules --trial-input <scratch>/trial.jsonl` to the `findings.mjs` call. The findings go to `trial` in `findings.json`, each with the kind `trial` and no severity, and to the section "Trial of candidate rules (does not count)" of the report. When a trial answer cannot be used, the audit is written as without a trial, and the section and stderr name the line: re-prompt that one trial auditor, once, and run the script again.
+
+**The database families.** The rules for a database engine can be on trial in a `laravel`, `symfony`, `php` or `node` run. The project must name its engine, with the `database` key in `.ai/kanon.yml` at the base or in the file of `--kanon-yml`. One auditor takes the shared family and the family of the engine together, as the active database auditor does.
+
+- In point 1 name both families: `--families sql-migrations,mysql-migrations` for MySQL, `--families sql-migrations,postgresql-migrations` for PostgreSQL. With other families on trial in the same run, name them all in the one call.
+- In point 2 run this from the repo root, with an `--out` folder of its own:
+
+  ```bash
+  node <skill>/scripts/database-plan.mjs --framework laravel|symfony|php|node --repo "$PWD" --base <base-sha> --head <head-sha> \
+    --out <scratch>/database-trial --trial-references <scratch>/trial-rules [--kanon-yml <abs-path>] [--pr-body <file>]
+  ```
+
+  It writes `<scratch>/database-trial/trial-prompts/database.md` and prints the `--trial` and `--trial-references` arguments, or says why there is no prompt. It plans nothing else: the active database auditor still comes from step 3. It passes over families that belong to no database. It stops with exit 2 when the folder holds no database family or one of the other engine, when the project names no engine, or when the skill of the engine is not installed: tell the user.
+- In point 3 spawn one auditor with the verbatim text of that file. Above its lines in `trial.jsonl` write one line that names both families, for example `{"auditor": ["sql-migrations", "mysql-migrations"]}`.
+- In point 4 pass one `--trial` list: join the families that the script printed with the other families on trial.
 
 When you present the report, name the trial findings apart and say that they are for judging the rules, not the change.
 

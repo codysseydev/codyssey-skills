@@ -1,14 +1,14 @@
 // node --test kanon/kanon-pr-audit/scripts/database-plan.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { globToRegExp } from './audit-prompt.mjs';
 import { DATABASE_ROUTES, contextText, filesWithoutNodeRules } from './database-plan.mjs';
-import { DATABASES, DATABASE_FRAMEWORKS, FRAMEWORK_FAMILIES } from './findings.mjs';
+import { DATABASES, DATABASE_FRAMEWORKS, FRAMEWORK_FAMILIES, trialMarker } from './findings.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const kanon = path.join(here, '..', '..');
@@ -496,6 +496,191 @@ test('every Node.js rule prefix of the overlap table is one whose auditor the pl
   }
 });
 
+// ---- a trial of the database families --------------------------------------------------------
+
+// The real catalog, with the rules of these families as candidates also after some of them became active.
+const TRIAL_FAMILIES = Object.fromEntries(Object.entries(DATABASES).map(([engine, { shared, families }]) => [engine, [...shared, ...families]]));
+const trialCatalog = path.join(scratch, 'catalog');
+cpSync(path.join(kanon, 'catalog'), trialCatalog, { recursive: true });
+const TRIAL_IDS = Object.fromEntries([...new Set(Object.values(TRIAL_FAMILIES).flat())].map((family) => {
+  const file = path.join(trialCatalog, `${family}.json`);
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  const rules = data.sections.flatMap((section) => section.entries).filter((entry) => ['active', 'candidate'].includes(entry.status));
+  for (const entry of rules) entry.status = 'candidate';
+  writeFileSync(file, JSON.stringify(data));
+  return [family, rules.map((entry) => entry.id)];
+}));
+const trialFolder = (...families) => {
+  const dir = path.join(scratch, `trial-rules-${counter++}`);
+  const result = run(path.join(here, 'trial.mjs'), ['--families', families.join(','), '--catalog', trialCatalog, '--out', dir]);
+  assert.equal(result.status, 0, result.stderr);
+  return dir;
+};
+// A rule file of a family that belongs to no database, which a trial of a PHP run can hold too.
+const withSecurity = (dir) => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'php-security.md'), `# PHP security\n\n${trialMarker('php-security')}\n\n- \`SEC-901\` **A made-up rule.** A sentence. **MUST**.\n`);
+  return dir;
+};
+const trialPlan = (repo, dir, options = {}) => {
+  const plan = planOf(repo, { ...options, extra: ['--trial-references', dir, ...(options.extra ?? [])] });
+  const file = path.join(plan.out, 'trial-prompts', 'database.md');
+  return { ...plan, file, trial: existsSync(file) ? readFileSync(file, 'utf8') : null };
+};
+const triedOf = (...args) => {
+  const plan = trialPlan(...args);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.notEqual(plan.trial, null, plan.stdout);
+  return plan;
+};
+const ruleEntries = (prompt) => [...prompt.matchAll(/^- `([A-Z]+-\d{3})`/gm)].map((m) => m[1]).sort();
+const listedFiles = (prompt) => [...prompt.matchAll(/^- `([^`]+)`(?: \(.*\))?$/gm)].map((m) => m[1]);
+
+test('the shared families of an engine are those that the catalog writes into its rule files', () => {
+  const rows = JSON.parse(readFileSync(path.join(kanon, 'catalog', 'families.json'), 'utf8'));
+  for (const { shared, families } of Object.values(DATABASES)) {
+    assert.deepEqual(shared, [...new Set(rows.filter((row) => families.includes(row.family)).flatMap((row) => row.include ?? []))]);
+    assert.ok(shared.length > 0 && shared.every((family) => !families.includes(family)));
+  }
+});
+
+test('trial: one prompt with every candidate rule of the shared family and of the engine, and the routed files only', () => {
+  for (const framework of DATABASE_FRAMEWORKS) {
+    for (const engine of Object.keys(DATABASES)) {
+      const label = `${framework} ${engine}`;
+      const [shared, own] = TRIAL_FAMILIES[engine];
+      const change = { [MIGRATION[framework]]: 'x\n', 'sql/report.sql': 'x\n', 'src/other.txt': 'x\n', 'docs/notes.md': 'x\n' };
+      const repo = repoWith({ ...projectOf(framework), ...key(engine, ['countries']) }, change);
+      const dir = trialFolder(shared, own);
+      const { out, trial, stdout, file, prompt } = triedOf(repo, dir, { framework });
+      assert.deepEqual(ruleEntries(trial), [...TRIAL_IDS[shared], ...TRIAL_IDS[own]].sort(), label);
+      assert.ok(TRIAL_IDS[shared].length > 0 && TRIAL_IDS[own].length > 0, label);
+      assert.deepEqual(listedFiles(trial), [MIGRATION[framework], 'sql/report.sql'].sort(), label);
+      for (const text of ['You audit several families', 'Your rule files are the only rule source.', 'as small: `countries`.', '## Overlap with existing rules', `\`${shared}.md\``, `\`${own}.md\``]) assert.ok(trial.includes(text), `${label}: ${text}`);
+      assert.equal(prompt, null, label);
+      assert.deepEqual(readdirSync(out, { recursive: true }).sort(), ['trial-prompts', path.join('trial-prompts', 'database.md')], label);
+      assert.deepEqual(stdout.split('\n'), [
+        `Trial, ${shared},${own}: 2 file(s), ${realpathSync(file)}`,
+        `The keys are from .ai/kanon.yml at ${repo.base}`,
+        'Trial arguments for findings.mjs, beside --trial-input <file>:',
+        `--trial ${shared},${own} --trial-references '${realpathSync(dir)}'`,
+        '',
+      ], label);
+    }
+  }
+});
+
+test('trial: the prompt is the one of the active auditor with other rule files', () => {
+  const repo = repoWith(key('mysql', ['countries']), { [MIGRATION.laravel]: 'x\n' });
+  const body = path.join(scratch, 'trial-body.md');
+  writeFileSync(body, 'The lock is short.\n');
+  const { trial } = triedOf(repo, trialFolder('mysql-migrations'), { extra: ['--pr-body', body] });
+  const { prompt } = plannedOf(repo, { extra: ['--pr-body', body] });
+  const rules = 'Your rule file, `mysql-migrations.md`:';
+  assert.ok(trial.includes('> The lock is short.'));
+  assert.equal(trial.split(rules)[0], prompt.split(rules)[0]);
+});
+
+test('trial: --kanon-yml names the engine, and uncommitted changes are read', () => {
+  const repo = repoWith({}, { 'a.sql': 'x\n' });
+  write(repo.dir, { 'b.sql': 'x\n' });
+  symlinkSync('a.sql', path.join(repo.dir, 'c.sql'));
+  const overlay = path.join(scratch, 'trial-overlay.yml');
+  writeFileSync(overlay, 'database: postgresql\n');
+  const { trial, stdout } = triedOf(repo, trialFolder(...TRIAL_FAMILIES.postgresql), { extra: ['--kanon-yml', overlay], head: ['--worktree'] });
+  assert.deepEqual(listedFiles(trial), ['a.sql', 'b.sql']);
+  assert.match(stdout, /^Symbolic links, not read by the database auditor: `c\.sql`$/m);
+  assert.doesNotMatch(stdout, /--note/);
+});
+
+test('trial: families of no database are ignored, and one of the two families is enough', () => {
+  const repo = repoWith(key('mysql'), { 'a.sql': 'x\n' });
+  const { trial, stdout } = triedOf(repo, withSecurity(trialFolder('sql-migrations')));
+  assert.deepEqual(ruleEntries(trial), [...TRIAL_IDS['sql-migrations']].sort());
+  assert.match(stdout, /^--trial sql-migrations --trial-references /m);
+});
+
+test('trial: a file that only the paths of a trial rule file name is routed', () => {
+  const dir = trialFolder('mysql-migrations');
+  const file = path.join(dir, 'mysql-migrations.md');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('paths:\n', "paths:\n  - 'only-the-trial/**'\n"));
+  assert.deepEqual(listedFiles(triedOf(repoWith(key('mysql'), { 'only-the-trial/a.txt': 'x\n', 'b.txt': 'x\n' }), dir).trial), ['only-the-trial/a.txt']);
+});
+
+test('trial: with no routed file or no run nothing is written, and the reason is printed', () => {
+  const dir = trialFolder(...TRIAL_FAMILIES.mysql);
+  for (const framework of DATABASE_FRAMEWORKS) {
+    const { status, trial, stdout, out } = trialPlan(repoWith({ ...projectOf(framework), ...key('mysql') }, { 'src/other.txt': 'x\n', 'src/main.ts': 'x\n' }), dir, { framework });
+    assert.equal(status, 0);
+    assert.equal(trial, null);
+    assert.equal(existsSync(out), false);
+    assert.match(stdout, /^Trial: none, no file is routed to a family on trial$/m, framework);
+    assert.doesNotMatch(stdout, /--trial/);
+  }
+  const base = { 'package.json': '{"name":"api","dependencies":{"express":"5"}}\n', 'src/main.js': 'x\n', ...key('mysql') };
+  assert.match(trialPlan(repoWith(base, { 'index.html': 'x\n' }), dir, { framework: 'node' }).stdout, /^Trial: none, this plan has no run$/m);
+});
+
+test('trial: a rerun removes its own old prompt, also when it stops, and keeps the one of the active auditor', () => {
+  const dir = trialFolder(...TRIAL_FAMILIES.mysql);
+  const repo = repoWith(key('mysql'), { 'a.sql': 'x\n' });
+  const { out, prompt } = plannedOf(repo);
+  triedOf(repo, dir, { out });
+  assert.deepEqual([trialPlan(repoWith(key('mysql'), { 'a.txt': 'x\n' }), dir, { out }).trial, plannedOf(repo).prompt], [null, prompt]);
+  triedOf(repo, dir, { out });
+  const failed = trialPlan({ ...repo, base: 'nope' }, dir, { out });
+  assert.deepEqual([failed.status, failed.trial], [2, null]);
+  assert.equal(readFileSync(path.join(out, 'prompts', 'database.md'), 'utf8'), prompt);
+});
+
+test('trial: what it cannot plan exits 2 and names the problem', () => {
+  const repo = repoWith(key('mysql'), { 'a.sql': 'x\n' });
+  const refuses = (message, dir, options, where = repo) => {
+    const { status, stderr, trial } = trialPlan(where, dir, options);
+    assert.equal(status, 2, stderr);
+    assert.match(stderr, message);
+    assert.equal(trial, null);
+  };
+  const both = trialFolder(...TRIAL_FAMILIES.mysql);
+  refuses(/holds postgresql-migrations\.md, a family of PostgreSQL, and the database of the project is MySQL/, trialFolder(...TRIAL_FAMILIES.postgresql));
+  refuses(/holds no family of the database MySQL \(sql-migrations, mysql-migrations\)/, withSecurity(path.join(scratch, 'security-only')));
+  refuses(/names no database engine.*`database: mysql` or `database: postgresql`.*\.ai\/kanon\.yml at the base.*--kanon-yml/, both, {}, repoWith({}, { 'a.sql': 'x\n' }));
+  refuses(/mysql-kanon is not installed next to kanon-pr-audit/, both, { cli: install({ skills: ['postgresql-kanon'] }) }, repoWith(key('mysql'), { 'a.txt': 'x\n' }));
+  refuses(/cannot read --trial-references/, path.join(scratch, 'missing'));
+  const reference = path.join(scratch, 'reference-folder');
+  mkdirSync(reference);
+  cpSync(path.join(kanon, 'mysql-kanon', 'references', 'mysql-migrations.md'), path.join(reference, 'mysql-migrations.md'));
+  refuses(/which trial\.mjs did not write/, reference);
+  const out = path.join(scratch, `out-${counter++}`);
+  const inside = path.join(out, 'trial-prompts');
+  cpSync(both, inside, { recursive: true });
+  refuses(/--trial-references must not be /, inside, { out });
+  assert.deepEqual(readdirSync(inside).sort(), readdirSync(both).sort());
+});
+
+test('trial: the printed arguments give a report with the trial finding, on PHP and on Node', () => {
+  const references = { laravel: ['core-kanon', 'php-kanon', 'laravel-kanon'], node: NODE_SKILLS };
+  for (const [framework, skills] of Object.entries(references)) {
+    const repo = repoWith({ ...projectOf(framework), ...key('mysql') }, { [MIGRATION[framework]]: 'x\n' });
+    const { stdout } = triedOf(repo, trialFolder(...TRIAL_FAMILIES.mysql), { framework });
+    const dir = path.join(scratch, `trial-audit-${counter++}`);
+    mkdirSync(dir);
+    const file = (name) => path.join(dir, name);
+    const id = TRIAL_IDS['sql-migrations'][0];
+    writeFileSync(file('kanon.yml'), key('mysql')['.ai/kanon.yml']);
+    writeFileSync(file('auditor.jsonl'), '');
+    writeFileSync(file('trial.jsonl'), `{"auditor": ["sql-migrations", "mysql-migrations"]}\n${JSON.stringify({ id, file: MIGRATION[framework], line: 1, why: 'A made-up fault.', fix: 'A made-up fix.' })}\n`);
+    const printed = stdout.split('\n').find((line) => line.startsWith('--trial '));
+    const args = ['--framework', framework, ...skills.flatMap((skill) => ['--references', path.join(kanon, skill, 'references')])];
+    const result = spawnSync('sh', ['-c', `"$@" ${printed}`, 'sh', 'node', path.join(here, 'findings.mjs'), ...args, '--families', 'none', '--kanon-yml', file('kanon.yml'), '--trial-input', file('trial.jsonl'), '--base', repo.base, '--head', 'HEAD', '--repo', repo.dir, '--input', file('auditor.jsonl'), '--out-json', file('findings.json'), '--out-report', file('report.md')], { encoding: 'utf8' });
+    assert.equal(result.status, 0, `${framework}: ${result.stderr}`);
+    const { trial, findings } = JSON.parse(readFileSync(file('findings.json'), 'utf8'));
+    assert.deepEqual(findings, [], framework);
+    assert.deepEqual(trial.findings.map((finding) => [finding.id, finding.file, finding.kind]), [[id, MIGRATION[framework], 'trial']], framework);
+    assert.match(readFileSync(file('report.md'), 'utf8'), /^### Trial of candidate rules \(does not count\)$/m, framework);
+  }
+});
+
 // ---- the skill text ------------------------------------------------------------------------
 
 test('SKILL.md gives the commands that the database scripts have', () => {
@@ -522,5 +707,22 @@ test('SKILL.md gives the commands that the database scripts have', () => {
       assert.equal(result.status, 0, `${name} ${framework}: ${result.stderr}`);
       assert.match(result.stdout, printed);
     }
+  }
+});
+
+test('SKILL.md gives the commands of a database trial, for both engines and every framework', () => {
+  const text = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8').replaceAll('\\\n', ' ').split('\n## A trial of candidate rules\n')[1].split('\n## ')[0];
+  for (const families of Object.values(TRIAL_FAMILIES)) assert.ok(text.includes(`\`--families ${families.join(',')}\``), families.join());
+  assert.ok(text.includes(JSON.stringify({ auditor: TRIAL_FAMILIES.mysql }).replace(':', ': ').replace(',"', ', "')));
+  const command = /node <skill>\/scripts\/database-plan\.mjs ([^`\n]+)/.exec(text)[1];
+  assert.ok(command.includes(DATABASE_FRAMEWORKS.join('|')));
+  for (const framework of DATABASE_FRAMEWORKS) {
+    const repo = repoWith({ ...projectOf(framework), ...key('mysql') }, { 'a.sql': 'x\n' });
+    const out = path.join(scratch, `out-${counter++}`);
+    const values = { '"$PWD"': repo.dir, '<base-sha>': repo.base, '<head-sha>': 'HEAD', '<scratch>/database-trial': out, '<scratch>/trial-rules': trialFolder(...TRIAL_FAMILIES.mysql), [DATABASE_FRAMEWORKS.join('|')]: framework };
+    const result = run(script, command.replace(/\[[^\]]*\]/g, '').trim().split(/\s+/).map((word) => values[word] ?? word));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^Trial, sql-migrations,mysql-migrations: 1 file\(s\), /);
+    assert.ok(existsSync(path.join(out, 'trial-prompts', 'database.md')));
   }
 });

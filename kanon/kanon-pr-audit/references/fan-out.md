@@ -377,6 +377,8 @@ A missing test is reported by the auditor that has `symfony-testing`. When none 
 - Database: the script decides, never you (SKILL.md, "The database axis"). One auditor takes every family of the engine that holds an active rule. Its prompt is complete: add nothing to it.
   - The prompt names the tables of `small_tables` and says that every other production table is large.
   - One fault gives one finding, under the id of the framework's rule when both cover it. The prompt holds the overlap table of the engine skill's `SKILL.md` for that.
+  - The files of `mysql-migrations` and `postgresql-migrations`, and in a trial also of the shared family `sql-migrations`, are the changed files that `DATABASE_ROUTES` in `scripts/database-plan.mjs` or the `paths:` of their rule files name. The audit and a trial use the same routes. In the active audit the shared rules stand in the rule file of the engine, so `sql-migrations` is never in `--families`.
+  - A trial has one auditor too, for the shared family and the family of the engine together. Its prompt comes from `scripts/database-plan.mjs` with `--trial-references`, on Node also (SKILL.md, "A trial of candidate rules").
   - `database` is the name of the prompt file and not of a family. In `--transcript` and the `{"auditor": [...]}` line use the family names: `database-plan.mjs` prints them, and a Node run has them in `plan.json` under `database.families`.
 - Skip any other family only when no changed file plausibly matches its row.
 - Pass the families you spawned auditors for to `scripts/findings.mjs` as `--families`, each family by its own name also when several share an auditor; the report lists them.

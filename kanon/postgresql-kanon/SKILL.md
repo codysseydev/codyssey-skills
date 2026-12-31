@@ -151,5 +151,6 @@ The catalog holds the first rules as candidates: five for both engines in
 `kanon/catalog/postgresql-migrations.json`. A candidate is on trial and is not a rule
 yet. The rule file is generated from the catalog and holds its scope and section headings
 only, because it shows active rules only. No rule is active yet, so neither `kanon-pr-audit`
-nor `kanon-codebase-audit` starts a database auditor, with or without the `database` key. A
+nor `kanon-codebase-audit` starts a database auditor, with or without the `database` key,
+except that `kanon-pr-audit` starts one for a trial (`--trial`). A
 rule shows in the file once its entry in the catalog is `active`.

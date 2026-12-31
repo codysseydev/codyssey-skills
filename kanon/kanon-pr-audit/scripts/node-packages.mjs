@@ -687,7 +687,7 @@ function parseArgs(argv) {
   for (const key of ['repo', 'base', 'out']) if (args[key] === undefined) throw new InputError(`missing --${key}`);
   args.framework ??= 'node';
   if (!Object.hasOwn(RUN_SKILLS, args.framework)) throw new InputError('--framework must be node, vue or nuxt');
-  if (args['trial-references'] !== undefined && args.framework === 'node') throw new InputError('--trial-references needs --framework vue or nuxt: no family of the Node run is in the rule catalog');
+  if (args['trial-references'] !== undefined && args.framework === 'node') throw new InputError('--trial-references needs --framework vue or nuxt: no family of the Node run is in the rule catalog, except the database families, whose trial database-plan.mjs --framework node plans');
   if ((args.head === undefined) !== args.worktree) throw new InputError('give exactly one of --head <sha> and --worktree');
   return args;
 }

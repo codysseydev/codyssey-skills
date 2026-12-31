@@ -85,10 +85,11 @@ const RUNTIME_FAMILY_NAMES = new Set(Object.values(RUNTIMES).flatMap((r) => r.fa
 
 // The database axis, declared by the `database` key in the same way. Its table is its own because a runtime belongs to
 // one framework and a database goes with any backend framework. Shared rules (`SQL-...`) are written into the reference
-// file of each engine, so one ID stands in the files of both.
+// file of each engine, so one ID stands in the files of both. `shared` names their catalog families, for a trial only: a
+// shared family has no reference file of its own, so it is never one of `families`.
 export const DATABASES = {
-  mysql: { families: ['mysql-migrations'], skill: 'mysql-kanon' },
-  postgresql: { families: ['postgresql-migrations'], skill: 'postgresql-kanon' },
+  mysql: { families: ['mysql-migrations'], shared: ['sql-migrations'], skill: 'mysql-kanon' },
+  postgresql: { families: ['postgresql-migrations'], shared: ['sql-migrations'], skill: 'postgresql-kanon' },
 };
 export const DATABASE_FRAMEWORKS = ['laravel', 'symfony', 'php', 'node'];
 const DATABASE_FAMILY_NAMES = new Set(Object.values(DATABASES).flatMap((d) => d.families));

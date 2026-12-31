@@ -238,7 +238,7 @@ test('the plan refuses a trial folder it cannot use', () => {
   assert.ok(existsSync(path.join(inside, 'vue-ui.md')));
   const asNode = node('node-packages.mjs', ['--repo', app.dir, '--base', app.base, '--head', app.head, '--out', fresh('plan'), '--trial-references', inside]);
   assert.equal(asNode.status, 2);
-  assert.match(asNode.stderr, /--trial-references needs --framework vue or nuxt/);
+  assert.match(asNode.stderr, /--trial-references needs --framework vue or nuxt.*the database families, whose trial database-plan\.mjs --framework node plans/);
 });
 
 test('without --trial-references the plan is the one of before, byte for byte', () => {
