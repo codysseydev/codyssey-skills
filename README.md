@@ -70,7 +70,8 @@ Five folders, five different jobs:
   first rules (#564) are candidates, and the file shows active rules only. Its `SKILL.md` lists
   the existing rules on the same subjects and says under which ID a finding is reported. A project
   names its engine with `database: mysql` in `.ai/kanon.yml`. `kanon-pr-audit` and
-  `kanon-codebase-audit` start no database auditor until a rule is active.
+  `kanon-codebase-audit` start no database auditor until a rule is active, except that
+  `kanon-pr-audit` starts one for a trial of the candidates.
 - `postgresql-kanon`: the same for PostgreSQL 17 to 19, with `postgresql-migrations.md`,
   `/postgresql-kanon` and `database: postgresql`. The rules that hold for both engines are written
   once, in `kanon/catalog/sql-migrations.json`, and generated into both rule files.

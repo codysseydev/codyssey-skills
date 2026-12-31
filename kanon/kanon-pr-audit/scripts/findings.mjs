@@ -85,10 +85,11 @@ const RUNTIME_FAMILY_NAMES = new Set(Object.values(RUNTIMES).flatMap((r) => r.fa
 
 // The database axis, declared by the `database` key in the same way. Its table is its own because a runtime belongs to
 // one framework and a database goes with any backend framework. Shared rules (`SQL-...`) are written into the reference
-// file of each engine, so one ID stands in the files of both.
+// file of each engine, so one ID stands in the files of both. `shared` names their catalog families, for a trial only: a
+// shared family has no reference file of its own, so it is never one of `families`.
 export const DATABASES = {
-  mysql: { families: ['mysql-migrations'], skill: 'mysql-kanon' },
-  postgresql: { families: ['postgresql-migrations'], skill: 'postgresql-kanon' },
+  mysql: { families: ['mysql-migrations'], shared: ['sql-migrations'], skill: 'mysql-kanon' },
+  postgresql: { families: ['postgresql-migrations'], shared: ['sql-migrations'], skill: 'postgresql-kanon' },
 };
 export const DATABASE_FRAMEWORKS = ['laravel', 'symfony', 'php', 'node'];
 const DATABASE_FAMILY_NAMES = new Set(Object.values(DATABASES).flatMap((d) => d.families));
@@ -646,11 +647,15 @@ function lineProblem(readFileLines, file, line) {
   return null;
 }
 
+// The ids of the rules whose findings become suggestions: those that a project in project-first mode changed or switched off.
+export const suggestedRules = (overlay) => new Set(overlay?.mode !== 'project-first' ? [] : overlay.overlay.filter(({ effect }) => effect === 'change' || effect === 'off').map(({ id }) => id));
+
 // Builds the findings file value. `overlay` is the parsed .ai/kanon.yml or null when there is none.
 // `readFileLines`, when given, is checked last: a finding on a blank line or past the end of its file is dropped.
 export function buildFindings({ framework, rules, overlay, lines, base, head, modeSource, families = [], notes = [], readFileLines, runtimeSource, databaseSource, trialFamilies = null }) {
   const mode = overlay?.mode ?? 'canon-first';
   const effects = new Map((overlay?.overlay ?? []).map((e) => [e.id, e]));
+  const suggested = suggestedRules(overlay);
   const runtime = overlay?.runtime ?? null;
   const database = databaseOf(overlay, framework);
   const smallTables = overlay?.small_tables ?? [];
@@ -693,7 +698,7 @@ export function buildFindings({ framework, rules, overlay, lines, base, head, mo
         module: moduleOf(line.file, framework),
         keyword,
         severity: severityOf(keyword, line.justification),
-        kind: mode === 'project-first' && (effect === 'change' || effect === 'off') ? 'suggestion' : 'finding',
+        kind: suggested.has(line.id) ? 'suggestion' : 'finding',
         overlay: effect,
         why: line.why,
         fix: line.fix,

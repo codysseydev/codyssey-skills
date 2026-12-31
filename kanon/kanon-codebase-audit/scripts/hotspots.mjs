@@ -5,7 +5,7 @@
 //     [--kanon-yml <file>] [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
 //   node hotspots.mjs contract --framework laravel|symfony|php|nextjs --out <contract.txt>
-//   node hotspots.mjs context --coverage <coverage.json> --out <database-context.txt>
+//   node hotspots.mjs context --coverage <coverage.json> [--family <family>] --out <context.txt>
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { constants } from 'node:buffer';
@@ -238,12 +238,80 @@ function churn(repo, since, present) {
   return { counts, newest };
 }
 
+// git compares every new file with every deleted one to see which were moved and edited. Above this many squared it does not.
+const RENAME_LIMIT = 1000;
+// A placeholder or a test in a migrations folder, such as migrations/.gitignore or tests/Migrations/FooTest.php.
+const NO_MIGRATION = /(?:^|\/)(?:\.[^/]*$|tests?\/)/i;
+
+// Which of the migrations and .sql files among `files` (sorted) were added together, for the database auditor: a table that
+// one of them creates was not in production when the others ran. `readsAnywhere(file)` tells these files by their name, and
+// NO_MIGRATION takes some of them out again. One list per commit that added two or more of them, when one of these is in
+// `assigned`.
+// A file is listed only when every commit that added it proves something. These prove nothing, so what they add is not new:
+// - a merge: it can join files that were released months apart. git log shows no changes for it.
+// - an import, the first commit on its line of history that adds such a file: inherited code often arrives in one.
+// - a commit that deletes or moves such a file, because what it adds can be the old migration in another form. Here every
+//   file of `readsAnywhere` counts, and every path that contains "migrat", such as app/DoctrineMigrations/V1.php.
+// And a moved file is older than the commit that moved it.
+// Returns null when git cannot read the history: a clone without the old contents cannot tell a file that was moved and
+// edited from a new one.
+// The names are read as in churn(): the nonce keeps a file name from passing as a header.
+function addedTogether(repo, files, readsAnywhere, assigned) {
+  const isMigration = (file) => readsAnywhere(file) && !NO_MIGRATION.test(file);
+  const canBeOldMigration = (file) => readsAnywhere(file) || /migrat/i.test(file);
+  const nonce = randomBytes(16).toString('hex');
+  let log;
+  let graph;
+  try {
+    log = git(repo, ['-c', 'log.showRoot=true', 'log', '--no-show-signature', '-M', `-l${RENAME_LIMIT}`, '--diff-filter=ADR', '--name-status', '--no-color', '-z', `--format=%x01${nonce}%H%x01`, 'HEAD']);
+    graph = gitText(repo, ['rev-list', '--topo-order', '--reverse', '--parents', 'HEAD']);
+  } catch {
+    return null;
+  }
+  const header = new RegExp(`^\\x01${nonce}([0-9a-f]+)\\x01$`);
+  const commits = new Map();
+  let commit;
+  const tokens = log.toString('utf8').split('\0');
+  for (let i = 0; i < tokens.length; i += 1) {
+    const sha = header.exec(tokens[i])?.[1];
+    const status = tokens[i].trim();
+    if (sha !== undefined) commits.set(sha, (commit = { added: [], moved: [], gone: [] }));
+    else if (status === 'A') commit.added.push(tokens[(i += 1)]);
+    else if (status === 'D') commit.gone.push(tokens[(i += 1)]);
+    else if (status.startsWith('R')) {
+      commit.gone.push(tokens[(i += 1)]);
+      commit.moved.push(tokens[(i += 1)]);
+    } else if (status !== '') throw new Error(`git log printed an unknown status ${JSON.stringify(status)}`);
+  }
+  // Parents come before their children. `known` holds the commits that added such a file or have an ancestor that did.
+  const known = new Set();
+  for (const line of graph.split('\n')) {
+    const [sha, ...parents] = line.split(' ');
+    const isLater = parents.some((parent) => known.has(parent));
+    if (isLater || commits.get(sha)?.added.some(isMigration)) known.add(sha);
+    if (!isLater && commits.has(sha)) commits.get(sha).isImport = true;
+  }
+  const entries = new Map(files.filter(isMigration).map((file) => [file, []]));
+  for (const [sha, { added, moved, gone, isImport }] of commits) {
+    const notCompared = added.length * (gone.length - moved.length) > RENAME_LIMIT ** 2;
+    const provesNothing = isImport || notCompared || gone.some(canBeOldMigration);
+    for (const file of added) entries.get(file)?.push(provesNothing ? null : sha);
+    for (const file of moved) entries.get(file)?.push(null);
+  }
+  const together = new Map();
+  for (const [file, by] of entries) {
+    if (by.length === 0 || by.includes(null)) continue;
+    together.set(by.join(), [...(together.get(by.join()) ?? []), file]);
+  }
+  return [...together.values()].filter((group) => group.length > 1 && group.some((file) => assigned.has(file)));
+}
+
 // ---- args ------------------------------------------------------------------------------
 const FLAGS = {
   plan: ['repo', 'framework', 'detect', 'routes', 'kanon-yml', 'since', 'top-percent', 'out'],
   report: ['coverage', 'out'],
   contract: ['framework', 'out'],
-  context: ['coverage', 'out'],
+  context: ['coverage', 'family', 'out'],
 };
 const REQUIRED = {
   plan: ['repo', 'framework', 'detect', 'routes', 'out'],
@@ -789,13 +857,21 @@ export function plan(args) {
   }
   const families = Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]]));
   const databaseAudited = databaseFamilies.some((family) => deep[family] !== undefined);
+  const databaseFiles = [...new Set(databaseFamilies.flatMap((family) => deep[family] ?? []))];
+  // The last commit of a shallow clone looks like the one that added every file, and nothing says what came before it.
+  const together = databaseAudited && !shallow ? addedTogether(repo, all.map((f) => f.path), database.readsAnywhere, new Set(databaseFiles)) : null;
+  // Auditors that need a context block because of the database rules, each with the files that the database auditor reads too.
+  const exceptions = Object.keys(databaseAudited ? families : {}).flatMap((family) => {
+    const shared = databaseFiles.filter((file) => families[family].includes(file)).sort();
+    return DATABASE_PLAN.exceptionText(database, { framework: args.framework, family, databaseFiles: shared }) === null ? [] : [[family, shared]];
+  });
   // A framework without groups gets a list of auditors only when the database families are to share one.
   const sharing = groups ?? (databaseAudited ? { limit: 0, auditors: [] } : null);
   return {
     head,
     framework: args.framework,
     ...(runtime === null ? {} : { runtime, runtime_audited: runtimeFamilies.some((family) => deep[family] !== undefined) }),
-    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited }),
+    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited, ...(databaseAudited ? { added_together: together } : {}), ...(exceptions.length === 0 ? {} : { database_exceptions: Object.fromEntries(exceptions) }) }),
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
@@ -980,10 +1056,18 @@ export function contractFor(framework) {
 // ---- context ---------------------------------------------------------------------------
 // The context block of the database auditor, from the plan, so that the prompt names the engine, the small tables and the
 // families that the plan did.
-function databaseContext({ framework, database, small_tables: smallTables, database_audited: audited, families: routed }, file) {
+function databaseContext({ framework, database, small_tables: smallTables, database_audited: audited, added_together: together, families: routed }, file) {
   if (audited !== true) throw new InputError(`${file} plans no database auditor, so there is no context to write`);
   const { families, skill } = DATABASES[database];
-  return DATABASE_PLAN.contextText({ engine: database, smallTables, skill, families: families.filter((family) => routed[family] !== undefined) }, framework, { wholeRepo: true });
+  return DATABASE_PLAN.contextText({ engine: database, smallTables, skill, families: families.filter((family) => routed[family] !== undefined) }, framework, { wholeRepo: true, addedTogether: together });
+}
+
+// The context block of another auditor, which leaves a fault to the database auditor, for the files that the plan found.
+function exceptionContext({ framework, database, small_tables: smallTables, database_exceptions: exceptions }, family, file) {
+  const databaseFiles = exceptions !== undefined && Object.hasOwn(exceptions, family) ? exceptions[family] : [];
+  const text = databaseFiles.length === 0 ? null : DATABASE_PLAN.exceptionText({ engine: database, smallTables, rules: DATABASE_PLAN.activeRules(database).rules ?? new Map() }, { framework, family, databaseFiles });
+  if (text === null) throw new InputError(`${file} holds no context block for the family ${JSON.stringify(family)}: "database_exceptions" names the families that have one`);
+  return text;
 }
 
 // ---- main ------------------------------------------------------------------------------
@@ -1024,7 +1108,7 @@ export async function main(argv) {
       if (!Array.isArray(coverage?.files) || coverage.window === undefined || coverage.unmatchable === undefined) {
         throw new InputError(`${args.coverage} is not a coverage.json written by plan`);
       }
-      writeOut(args.out, args.command === 'report' ? renderCoverage(coverage) : `${databaseContext(coverage, args.coverage)}\n`);
+      writeOut(args.out, args.command === 'report' ? renderCoverage(coverage) : `${args.family === undefined ? databaseContext(coverage, args.coverage) : exceptionContext(coverage, args.family, args.coverage)}\n`);
     }
     return 0;
   } catch (error) {
