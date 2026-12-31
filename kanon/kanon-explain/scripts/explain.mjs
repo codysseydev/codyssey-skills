@@ -135,19 +135,20 @@ function fenced(text) {
 }
 
 // A catalog source is a bare address, a title and then the address, or that plus text after it. The address is the first
-// token that starts with http:// or https://; a string without one is plain text when it holds a space.
+// token that starts with http:// or https://, without the commas at its end.
 const markdownText = (text) => proseText(text).replace(/[\\[\]]/g, '\\$&');
 const linkTarget = (url) => {
   const target = proseText(url).replace(/[<>]/g, (c) => (c === '<' ? '%3C' : '%3E'));
   return /[()[\]\\]/.test(target) ? `<${target}>` : target;
 };
 export function sourceLine(source) {
-  const found = /https?:\/\/\S+/.exec(source);
-  if (found === null) return /\s/.test(source.trim()) ? `- ${proseText(source.trim())}` : `- [${markdownText(source)}](${linkTarget(source)})`;
+  if (!/\s/.test(source.trim())) return `- [${proseText(source)}](${proseText(source)})`;
+  const found = /https?:\/\/\S*[^\s,]/.exec(source);
+  if (found === null) return `- ${proseText(source.trim())}`;
   const [url] = found;
   const title = source.slice(0, found.index).trim();
-  const after = source.slice(found.index + url.length).trim();
-  return `- [${markdownText(title === '' ? url : title)}](${linkTarget(url)})${after === '' ? '' : ` ${proseText(after)}`}`;
+  const after = source.slice(found.index + url.length).trimEnd();
+  return `- [${markdownText(title === '' ? url : title)}](${linkTarget(url)})${proseText(after.replace(/^\s+/, ' '))}`;
 }
 
 export function renderReport(explanations, severities) {

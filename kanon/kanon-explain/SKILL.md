@@ -43,7 +43,7 @@ node <skill>/scripts/explain.mjs \
 - The markdown has a header with the audit range, the framework and the counts, then one section per rule: the rule text, the table rows and the items as bullets (as the generated references show them), `Why the rule exists` (left out when the catalog has no `why`), the bad and good examples as code blocks, the source links and the locations. File names, the range and the family are escaped so a crafted value cannot add markdown or bidirectional text; a name with a control character or a backtick is shown JSON-escaped and listed again under a closing `Unusual file names` section.
 - A rule without a catalog `why` shows the finding's own `why` under each location, labelled `Finding's own why`. That text is the auditor's note about that one line, not the reason the rule exists, and different findings of one rule can differ.
 - A rule without `sources` shows the line `No Codyssey source yet.`
-- A source string is a link to its address: `title address` shows as `[title](address)`, text after the address stays after the link, and a string without an address shows as plain text.
+- A source string is a link to its address: `title address` shows as `[title](address)`, and text after the address, also a comma, stays after the link. A string that is only an address shows as a link with the address as its text. A string without an address shows as plain text when it holds a space, and as a link to itself when it is one word.
 
 ## Add lesson excerpts
 

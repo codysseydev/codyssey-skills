@@ -436,6 +436,18 @@ test('brackets and parentheses in a title or an address cannot break the link', 
   );
 });
 
+test('a source that is only an address prints as it is, also with parentheses, brackets or a comma', () => {
+  const addresses = ['https://en.wikipedia.org/wiki/Foo_(bar)', 'https://example.com/a[1]', 'https://example.com/a<b>', 'https://example.com/a,b,'];
+  assert.deepEqual(sourceLines(addresses), addresses.map((address) => `- [${address}](${address})`));
+});
+
+test('a comma after the address of a titled source is not a part of the address, a comma inside it is', () => {
+  assert.deepEqual(
+    sourceLines(['Theme variables https://example.com/a, read 2026-12-27', 'Theme variables https://example.com/a,b,', 'https://example.com/a, read 2026-12-27']),
+    ['- [Theme variables](https://example.com/a), read 2026-12-27', '- [Theme variables](https://example.com/a,b),', '- [https://example.com/a](https://example.com/a), read 2026-12-27'],
+  );
+});
+
 test('a source without an address stays plain text when it holds a space and keeps the old link when it does not', () => {
   assert.deepEqual(sourceLines(['no address here', 'bare-token']), ['- no address here', '- [bare-token](bare-token)']);
 });
