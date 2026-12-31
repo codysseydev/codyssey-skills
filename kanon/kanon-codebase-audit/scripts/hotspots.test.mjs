@@ -909,6 +909,24 @@ test('new tables: the commit that brings the first migrations proves nothing, wh
   assert.deepEqual(togetherOf(joined).groups, [['mod/migrations/3.sql', 'mod/migrations/4.sql']]);
 });
 
+test('new tables: a placeholder or a test in a migrations folder is no migration', () => {
+  for (const file of ['migrations/.gitignore', 'database/migrations/.gitkeep', 'tests/Migrations/FooTest.php', 'mod/Test/migrations/1.sql']) {
+    const dir = databaseRepo({ 'composer.json': '{}\n', [file]: '// x\n' });
+    commit(dir, START, day(2));
+    assert.deepEqual(togetherOf(dir).groups, [], `${file} came before the import`);
+    commit(dir, { ...PAIR, 'migrations/.env.sql': 'SELECT 1;\n', 'tests/fixture.sql': 'SELECT 2;\n' }, day(3));
+    assert.deepEqual(togetherOf(dir).groups, [Object.keys(PAIR)], file);
+  }
+});
+
+test('new tables: a merge knows the migrations of its second parent', () => {
+  const dir = databaseRepo({ 'README.md': 'x\n' });
+  onBranch(dir, 'feature', () => commit(dir, START, day(2)));
+  merge(dir, 'feature', 3);
+  commit(dir, PAIR, day(4));
+  assert.deepEqual(togetherOf(dir).groups, [Object.keys(PAIR)]);
+});
+
 test('new tables: the block says what a new table is, what stays, and what the auditor may read for it', () => {
   const dir = databaseRepo(START);
   const alone = togetherOf(dir).text;
@@ -920,7 +938,7 @@ test('new tables: the block says what a new table is, what stays, and what the a
     for (const part of [
       'A table is new, that is not live, for a migration only when the same file creates it or when a companion of that file creates it.',
       'A `down()` that creates a dropped table again does not count.',
-      'A schema dump makes no table new, neither for another file nor for itself.',
+      'A schema dump makes no table new. Report nothing in a dump, under any rule and whatever this block says about `.sql` files.',
       'says that it assumes the table was in production when the migration ran.',
       'A new table is free from the rules about how a change copies or blocks a table.', `${rest}\n`,
       'to see which tables it creates. This is one more exception to "Read only your assigned files". Report nothing in such a file.',
@@ -992,6 +1010,17 @@ test('new tables: a commit that also takes a migration away proves nothing for t
   commit(rewritten, { 'migrations/003.php': php("Schema::create('orders', fn ($t) => $t->id());"), 'migrations/004.php': php("Schema::table('orders', fn ($t) => $t->foreign('user_id')->on('users'));") }, day(4));
   assert.deepEqual(togetherOf(rewritten).groups, [], 'written again in PHP');
 
+  // Old migrations count wherever they were, also where a new one would not.
+  for (const old of ['app/DoctrineMigrations/V', 'src/db/MIGRATE_', 'tests/migrations/']) {
+    const renamed = databaseRepo(START);
+    commit(renamed, { [`${old}1.php`]: php("$this->addSql('CREATE TABLE orders (id INT)');") }, day(2));
+    commit(renamed, { [`${old}2.php`]: php('// key') }, day(3));
+    git(renamed, ['rm', '-q', `${old}1.php`, `${old}2.php`]);
+    commit(renamed, PAIR, day(4));
+    assert.doesNotMatch(git(renamed, ['show', '-M', '--name-status', '--format=', 'HEAD']), /^R/m);
+    assert.deepEqual(togetherOf(renamed).groups, [], old);
+  }
+
   // git takes the first part for the old file, moved, and the second one for a new file.
   const split = databaseRepo(START);
   commit(split, { 'migrations/003.sql': lines(1) + CREATE }, day(2));
@@ -1039,6 +1068,14 @@ test('new tables: when git leaves out the comparison because a commit moves too 
   git(dir, ['rm', '-q', '-r', 'legacy']);
   commit(dir, Object.fromEntries(all.map((i) => [`new/migrations/n${i}.php`, `${body(i)}// edited\n`])), day(3));
   assert.deepEqual(togetherOf(dir).groups, []);
+});
+
+test('new tables: files that git found moved do not count for its limit on the comparison', () => {
+  const dir = databaseRepo(START);
+  commit(dir, Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`legacy/${i}.txt`, `${i}\n`])), day(2));
+  git(dir, ['mv', 'legacy', 'docs']);
+  commit(dir, { ...PAIR, ...Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`notes/${i}.txt`, 'x\n'])) }, day(3));
+  assert.deepEqual(togetherOf(dir).groups, [Object.keys(PAIR)]);
 });
 
 test('new tables: files that came back in one commit are companions only when they always came together', () => {

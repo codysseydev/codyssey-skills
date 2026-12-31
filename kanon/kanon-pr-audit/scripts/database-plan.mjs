@@ -209,11 +209,11 @@ export function exceptionText({ engine, smallTables, rules, suggested = new Set(
 }
 
 // SQL-001 also judges how a release tries a migration again. In a Node run that step can sit in a file that only the
-// auditor of node-reliability gets. Null when the database auditor does not hold SQL-001. In a trial the auditor of
-// node-reliability still reports the step under its own rule, so the text for it does not speak of that rule.
+// auditor of node-reliability gets, but not in a lock file. Null when the database auditor does not hold SQL-001. In a trial
+// the auditor of node-reliability still reports the step under its own rule, so the text for it does not speak of that rule.
 function releaseFiles({ rules }, { database, families }) {
   if (ruleLine(rules, 'SQL-001') === null) return null;
-  return (families['node-reliability'] ?? []).filter((file) => !database.files.includes(file));
+  return (families['node-reliability'] ?? []).filter((file) => !database.files.includes(file) && path.posix.basename(file) !== 'pnpm-lock.yaml');
 }
 
 // What contextText needs of the plan of a Node run.
@@ -241,7 +241,7 @@ function releaseStep(files, change) {
 // What creates a table, for both audits.
 const CREATES_A_TABLE = [
   'A migration creates a table only when it does so as it runs forward. A `down()` that creates a dropped table again does not count.',
-  "A schema dump makes no table new, neither for another file nor for itself. It is a file that lists the whole schema of the database and not one change, such as Laravel's `database/schema/mysql-schema.sql` or a `structure.sql`.",
+  "A schema dump makes no table new. Report nothing in a dump, under any rule and whatever this block says about `.sql` files. A dump is a file that lists the whole schema of the database and not one change, such as Laravel's `database/schema/mysql-schema.sql` or a `structure.sql`.",
 ];
 
 // Which tables are new, for an audit that has no change to compare with. `addedTogether` holds lists of files that one
@@ -290,6 +290,7 @@ export function contextText({ engine, smallTables, skill, families }, framework,
     '',
     `The section below is from the \`SKILL.md\` of \`${skill}\`. A rule of the framework's packs on the same subject keeps its own id`,
     'and its own auditor: leave out what the third column covers, also when a rule of yours says the same.',
+    `When you read the section, count every rule in your rule file${families.length > 1 ? 's' : ''} as active, also one that the project changed or switched off. The report deals with those.`,
     OWN_PACKS[framework],
     ...(framework === 'node' ? [] : [PHP_GAP]),
     ...[...noNodeRules].map(([prefixes, files]) => `No auditor checks the ${prefixes} rules on these files, so leave nothing out there for an id that starts so: ${files.map(nameSpan).join(', ')}.`),

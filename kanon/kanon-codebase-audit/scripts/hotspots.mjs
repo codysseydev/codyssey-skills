@@ -240,19 +240,25 @@ function churn(repo, since, present) {
 
 // git compares every new file with every deleted one to see which were moved and edited. Above this many squared it does not.
 const RENAME_LIMIT = 1000;
+// A placeholder or a test in a migrations folder, such as migrations/.gitignore or tests/Migrations/FooTest.php.
+const NO_MIGRATION = /(?:^|\/)(?:\.[^/]*$|tests?\/)/i;
 
 // Which of the migrations and .sql files among `files` (sorted) were added together, for the database auditor: a table that
-// one of them creates was not in production when the others ran. `isMigration(file)` tells these files by their name. One
-// list per commit that added two or more of them, when one of these is in `assigned`.
+// one of them creates was not in production when the others ran. `readsAnywhere(file)` tells these files by their name, and
+// NO_MIGRATION takes some of them out again. One list per commit that added two or more of them, when one of these is in
+// `assigned`.
 // A file is listed only when every commit that added it proves something. These prove nothing, so what they add is not new:
 // - a merge: it can join files that were released months apart. git log shows no changes for it.
 // - an import, the first commit on its line of history that adds such a file: inherited code often arrives in one.
-// - a commit that deletes or moves such a file, because what it adds can be the old migration in another form.
+// - a commit that deletes or moves such a file, because what it adds can be the old migration in another form. Here every
+//   file of `readsAnywhere` counts, and every path that contains "migrat", such as app/DoctrineMigrations/V1.php.
 // And a moved file is older than the commit that moved it.
 // Returns null when git cannot read the history: a clone without the old contents cannot tell a file that was moved and
 // edited from a new one.
 // The names are read as in churn(): the nonce keeps a file name from passing as a header.
-function addedTogether(repo, files, isMigration, assigned) {
+function addedTogether(repo, files, readsAnywhere, assigned) {
+  const isMigration = (file) => readsAnywhere(file) && !NO_MIGRATION.test(file);
+  const canBeOldMigration = (file) => readsAnywhere(file) || /migrat/i.test(file);
   const nonce = randomBytes(16).toString('hex');
   let log;
   let graph;
@@ -288,7 +294,7 @@ function addedTogether(repo, files, isMigration, assigned) {
   const entries = new Map(files.filter(isMigration).map((file) => [file, []]));
   for (const [sha, { added, moved, gone, isImport }] of commits) {
     const notCompared = added.length * (gone.length - moved.length) > RENAME_LIMIT ** 2;
-    const provesNothing = isImport || notCompared || gone.some(isMigration);
+    const provesNothing = isImport || notCompared || gone.some(canBeOldMigration);
     for (const file of added) entries.get(file)?.push(provesNothing ? null : sha);
     for (const file of moved) entries.get(file)?.push(null);
   }

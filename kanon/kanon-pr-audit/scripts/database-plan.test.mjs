@@ -165,7 +165,7 @@ const WHOLE_REPO_CONTEXT = { mysql: { engine: 'mysql', smallTables: ['countries'
 
 const CREATES = [
   'A migration creates a table only when it does so as it runs forward. A `down()` that creates a dropped table again does not count.',
-  "A schema dump makes no table new, neither for another file nor for itself. It is a file that lists the whole schema of the database and not one change, such as Laravel's `database/schema/mysql-schema.sql` or a `structure.sql`.",
+  "A schema dump makes no table new. Report nothing in a dump, under any rule and whatever this block says about `.sql` files. A dump is a file that lists the whole schema of the database and not one change, such as Laravel's `database/schema/mysql-schema.sql` or a `structure.sql`.",
 ];
 
 test('the context of a whole-repository audit differs from the one of a change in the sentences on new tables only', () => {
@@ -200,6 +200,20 @@ test('the context of a whole-repository audit lists companions and what they may
     '',
   ].join('\n')));
   assert.ok(of(null).includes('\nThe git history of this clone is incomplete or could not be read, so no companion is known.\n'));
+});
+
+const countsAsActive = (files) => `\nWhen you read the section, count every rule in your ${files} as active, also one that the project changed or switched off. The report deals with those.\n`;
+
+test('the context says that every rule in the rule files counts as active, for one rule file and for several', () => {
+  for (const wholeRepo of [false, true]) {
+    for (const [engine, database] of Object.entries(WHOLE_REPO_CONTEXT)) {
+      const of = (families) => contextText({ ...database, families }, 'laravel', { wholeRepo });
+      const [one, two] = [of(database.families), of([...database.families, 'sql-shared'])];
+      assert.ok(one.includes(countsAsActive('rule file')), engine);
+      assert.ok(two.includes(countsAsActive('rule files')), engine);
+      assert.ok(one.indexOf(countsAsActive('rule file')) < one.indexOf('## Overlap with existing rules'));
+    }
+  }
 });
 
 // Lists two more families for MySQL: one that holds a rule, one that holds none.
@@ -565,7 +579,7 @@ test('trial: one prompt with every candidate rule of the shared family and of th
       assert.deepEqual(ruleEntries(trial), [...TRIAL_IDS[shared], ...TRIAL_IDS[own]].sort(), label);
       assert.ok(TRIAL_IDS[shared].length > 0 && TRIAL_IDS[own].length > 0, label);
       assert.deepEqual(listedFiles(trial.split('\nBase: ')[0]), [MIGRATION[framework], 'sql/report.sql'].sort(), label);
-      for (const text of ['You audit several families', 'Your rule files are the only rule source.', 'as small: `countries`.', '## Overlap with existing rules', `\`${shared}.md\``, `\`${own}.md\``]) assert.ok(trial.includes(text), `${label}: ${text}`);
+      for (const text of ['You audit several families', 'Your rule files are the only rule source.', 'as small: `countries`.', '## Overlap with existing rules', countsAsActive('rule files'), `\`${shared}.md\``, `\`${own}.md\``]) assert.ok(trial.includes(text), `${label}: ${text}`);
       assert.equal(prompt, null, label);
       assert.deepEqual(readdirSync(out, { recursive: true }).sort(), ['trial-prompts', path.join('trial-prompts', 'database.md')], label);
       assert.deepEqual(stdout.split('\n'), [
@@ -783,16 +797,16 @@ const RELEASE_STEP = 'Judge the release step that runs a failed migration again 
 const releasePart = (prompt) => prompt.split('\nThese changed files went to the auditor of `node-reliability` and not to you:\n\n')[1]?.split('\n\n## Overlap')[0] ?? null;
 
 test('SQL-001: the database auditor of a Node run judges the release step whatever the change touches, also in the files that only node-reliability got', () => {
-  const change = { [MIGRATION.node]: 'x\n', 'src/release/retry.ts': 'x\n', 'src/main.ts': 'x\n', 'README.md': 'b\n' };
+  const change = { [MIGRATION.node]: 'x\n', 'src/release/retry.ts': 'x\n', 'src/main.ts': 'x\n', 'README.md': 'b\n', 'compose.yaml': 'x\n', 'pnpm-lock.yaml': 'x\n' };
   const node = { framework: 'node' };
   const repo = repoWith({ ...PACKAGE, ...key('mysql') }, change);
-  const alone = repoWith({ ...PACKAGE, ...key('mysql') }, { [MIGRATION.node]: 'x\n' });
+  const alone = repoWith({ ...PACKAGE, ...key('mysql') }, { [MIGRATION.node]: 'x\n', 'pnpm-lock.yaml': 'x\n' });
   const trial = trialFolder(...TRIAL_FAMILIES.mysql);
   for (const planned of [(where) => plannedOf(where, { ...node, cli: withLockLimit }).prompt, (where) => triedOf(where, trial, node).trial]) {
     const prompt = planned(repo);
     assert.ok(prompt.includes(`\n${RELEASE_STEP} and for those named below.\n`));
     const part = releasePart(prompt);
-    assert.deepEqual(listedFiles(part), ['src/main.ts', 'src/release/retry.ts']);
+    assert.deepEqual(listedFiles(part), ['compose.yaml', 'src/main.ts', 'src/release/retry.ts'], 'a lock file holds no release step');
     assert.match(part, /^Look in them for that release step only, .* Report nothing else in these files\.$/m);
     assert.doesNotMatch(prompt.split(RELEASE_STEP)[1].split('## Overlap')[0], /NREL/, 'in a trial that auditor still reports it under its own rule');
     const without = planned(alone);
