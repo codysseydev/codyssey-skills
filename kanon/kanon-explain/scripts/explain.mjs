@@ -134,6 +134,22 @@ function fenced(text) {
   return [fence, text.replace(/\n+$/, ''), fence];
 }
 
+// A catalog source is a bare address, a title and then the address, or that plus text after it. The address is the first
+// token that starts with http:// or https://; a string without one is plain text when it holds a space.
+const markdownText = (text) => proseText(text).replace(/[\\[\]]/g, '\\$&');
+const linkTarget = (url) => {
+  const target = proseText(url).replace(/[<>]/g, (c) => (c === '<' ? '%3C' : '%3E'));
+  return /[()[\]\\]/.test(target) ? `<${target}>` : target;
+};
+export function sourceLine(source) {
+  const found = /https?:\/\/\S+/.exec(source);
+  if (found === null) return /\s/.test(source.trim()) ? `- ${proseText(source.trim())}` : `- [${markdownText(source)}](${linkTarget(source)})`;
+  const [url] = found;
+  const title = source.slice(0, found.index).trim();
+  const after = source.slice(found.index + url.length).trim();
+  return `- [${markdownText(title === '' ? url : title)}](${linkTarget(url)})${after === '' ? '' : ` ${proseText(after)}`}`;
+}
+
 export function renderReport(explanations, severities) {
   const { framework, base, head } = explanations.run;
   const locations = explanations.rules.flatMap((r) => r.findings);
@@ -153,7 +169,7 @@ export function renderReport(explanations, severities) {
       if (r.examples?.[key] !== undefined) out.push('', `**${label}**`, '', ...fenced(r.examples[key]));
     }
     out.push('', '**Codyssey sources**', '');
-    out.push(...(r.sources.length === 0 ? [NO_SOURCE] : r.sources.map((url) => `- [${proseText(url)}](${proseText(url)})`)));
+    out.push(...(r.sources.length === 0 ? [NO_SOURCE] : r.sources.map(sourceLine)));
     out.push('', '**Where it was found**', '');
     for (const l of r.findings) {
       out.push(`- ${locationSpan(l.file, l.line)} (${l.kind})`);

@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validate } from '../../kanon-pr-audit/scripts/findings.mjs';
-import { loadCatalog } from './explain.mjs';
+import { loadCatalog, renderReport } from './explain.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..', '..');
@@ -395,4 +395,59 @@ test('a vue or nuxt findings file with a TypeScript rule says that the rule is n
     assert.equal(r.code, 2);
     assert.match(r.stderr, /rule TS-005 is not in the catalog: the rules of typescript-kanon are not catalog entries yet, so they cannot be explained/);
   }
+});
+
+// Renders one rule holding exactly these sources and returns the lines of its sources section.
+const sourceLines = (sources) => {
+  const rule = { id: 'X-001', family: 'x', keyword: 'MUST', rule: 'r', table: null, items: null, why: null, examples: null, sources, findings: [] };
+  const md = renderReport({ run: { framework: 'laravel', base: 'b', head: 'h' }, rules: [rule] }, new Map([['X-001', 'high']]));
+  return md.split('**Codyssey sources**\n\n')[1].split('\n\n**Where it was found**')[0].split('\n');
+};
+
+test('a source prints as a link whose target is its address: a plain address, a title before it, text after it', () => {
+  assert.deepEqual(
+    sourceLines([
+      'https://example.com/a',
+      'MySQL 8.4 manual, ALTER TABLE Statement https://dev.mysql.com/doc/refman/8.4/en/alter-table.html',
+      'Tailwind CSS, Theme variables https://tailwindcss.com/docs/theme (read 2026-12-27)',
+    ]),
+    [
+      '- [https://example.com/a](https://example.com/a)',
+      '- [MySQL 8.4 manual, ALTER TABLE Statement](https://dev.mysql.com/doc/refman/8.4/en/alter-table.html)',
+      '- [Tailwind CSS, Theme variables](https://tailwindcss.com/docs/theme) (read 2026-12-27)',
+    ],
+  );
+});
+
+test('brackets and parentheses in a title or an address cannot break the link', () => {
+  assert.deepEqual(
+    sourceLines([
+      'watch (React Hook Form) https://react-hook-form.com/docs/useform/watch',
+      'Arrays [and] a \\ slash https://example.com/a',
+      'Wiki https://en.wikipedia.org/wiki/Foo_(bar)',
+      'Both https://example.com/a[1]',
+    ]),
+    [
+      '- [watch (React Hook Form)](https://react-hook-form.com/docs/useform/watch)',
+      '- [Arrays \\[and\\] a \\\\ slash](https://example.com/a)',
+      '- [Wiki](<https://en.wikipedia.org/wiki/Foo_(bar)>)',
+      '- [Both](<https://example.com/a[1]>)',
+    ],
+  );
+});
+
+test('a source without an address stays plain text when it holds a space and keeps the old link when it does not', () => {
+  assert.deepEqual(sourceLines(['no address here', 'bare-token']), ['- no address here', '- [bare-token](bare-token)']);
+});
+
+test('the real catalog: every printed link target is the address of its source string', () => {
+  const sources = [];
+  for (const { entry } of loadCatalog(path.join(repoRoot, 'kanon', 'catalog')).values()) sources.push(...(entry.sources ?? []));
+  assert.ok(sources.length > 2000);
+  const lines = sourceLines(sources);
+  assert.equal(lines.length, sources.length);
+  sources.forEach((source, i) => {
+    const address = source.match(/https?:\/\/\S+/)[0];
+    assert.equal(lines[i].match(/\]\((?:<([^>]*)>|([^)]*))\)/).slice(1).find((x) => x !== undefined), address, source);
+  });
 });
