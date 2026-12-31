@@ -2006,7 +2006,7 @@ const promptOf = (out, family) => readFileSync(path.join(out, 'prompts', `${fami
 const databaseBlock = (prompt) => prompt.split('\n---\n').find((part) => part.includes('Framework context (Node).')).split('\n\nDatabase context (MySQL).')[1] ?? null;
 // 001.sql and the repository go to the database auditor too; the schema file and the retry do not.
 const SHARED_CHANGE = { 'src/modules/orders/order.repository.ts': 'x\n', 'src/persistence/migrations/001.ts': 'x\n', 'src/schema/002.ts': 'x\n', 'src/release/retry.ts': 'x\n' };
-const RELEASE = '\nThese changed files went to the auditor of `node-reliability` and not to you: `src/release/retry.ts`, `src/schema/002.ts`.\n';
+const RELEASE = '\nThese changed files went to the auditor of `node-reliability` and not to you:\n\n- `src/release/retry.ts`\n- `src/schema/002.ts`\n\nThese commands show the changed lines';
 
 test('database: NPERS-012 gets its block with SQL-005, for the files that the database auditor gets too', () => {
   const repo = repoWith({ ...API, ...KEY });
@@ -2029,6 +2029,7 @@ test('database: NREL-009 gets its block with SQL-001, whatever files the databas
   for (const part of ['are judged under SQL-001 alone, whatever file does it. Report neither under NREL-009.', 'Every other retry is still judged under NREL-009. Report nothing under SQL-001.']) assert.ok(block.includes(part), part);
   assert.doesNotMatch(block, /PERS|^- `/m);
   assert.ok(prompt.includes(RELEASE));
+  assert.ok(prompt.includes('\nJudge the release step that runs a failed migration again under SQL-001 whatever tables this change touches'));
   for (const family of Object.keys(plan.families).filter((name) => !['node-reliability', 'mysql-migrations'].includes(name))) assert.doesNotMatch(promptOf(out, family), /Database context/, family);
   // The files of the two auditors have nothing in common: the block of NREL-009 stays, the one of NPERS-012 is not there.
   const apart = repoWith({ ...API, ...KEY });
@@ -2049,6 +2050,17 @@ test('database: without an active SQL-005 or SQL-001, without the key and withou
     const { out, plan } = databasePlan(repo, { skills });
     assert.ok(plan.families['node-persistence'] && plan.families['node-reliability'], label);
     for (const family of ['node-persistence', 'node-reliability']) assert.equal(databaseBlock(promptOf(out, family)), null, `${label} ${family}`);
+  }
+});
+
+test('database: NPERS-012 and NREL-009 report again when the project turned SQL-005 or SQL-001 into a suggestion', () => {
+  const skills = activeInstall('SQL-005', 'SQL-001');
+  const entries = (mode, effect) => ({ '.ai/kanon.yml': `mode: ${mode}\ndatabase: mysql\noverlay:\n${['SQL-005', 'SQL-001'].map((id) => `  - id: ${id}\n    effect: '${effect}'\n${effect === 'change' ? "    rule: 'Another text.'\n" : ''}    evidence:\n      - docs/x.md:1\n`).join('')}` });
+  for (const [mode, effect, isThere] of [['project-first', 'off', false], ['project-first', 'change', false], ['canon-first', 'off', true]]) {
+    const repo = repoWith({ ...API, ...entries(mode, effect) });
+    commit(repo.dir, SHARED_CHANGE);
+    const { out } = databasePlan(repo, { skills });
+    for (const family of ['node-persistence', 'node-reliability']) assert.equal(databaseBlock(promptOf(out, family)) !== null, isThere, `${mode} ${effect} ${family}`);
   }
 });
 

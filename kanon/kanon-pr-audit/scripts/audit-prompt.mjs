@@ -89,30 +89,41 @@ function commandsFor(file, { base, head, untracked, binary }) {
   return [`${SAFE_GIT} --literal-pathspecs diff ${DIFF_OPTIONS.join(' ')} --text ${head === null ? base : `${base}...${head}`} -- ${shellWord(file)}`, numbered];
 }
 
+function suffixOf(file, { untracked, binary }) {
+  if (binary.has(file)) return ' (binary, not shown)';
+  if (untracked.has(file)) return ' (untracked, every line is new)';
+  if (path.posix.basename(file) === 'pnpm-lock.yaml') return ' (changed; do not read its diff, it can run to thousands of lines)';
+  return '';
+}
+
+// `change` holds base, head, untracked and binary.
+export const fileList = (files, change) => files.map((file) => `- ${nameSpan(file)}${suffixOf(file, change)}`).join('\n');
+
+// The lines that show how to read `files`, none when no file is to be read.
+export function commandBlock(files, change) {
+  const commands = files.flatMap((file) => commandsFor(file, change));
+  if (commands.length === 0) return [];
+  return [
+    `These commands show the changed lines of each file${change.untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers; one full reading of a file is enough. Copy them as they are:`,
+    '',
+    '```sh',
+    ...commands,
+    '```',
+    '',
+  ];
+}
+
 // `rules` maps each family of the auditor to the text of its rule file, `context` is the framework-context block.
 export function assemblePrompt({ rules, files, context, repo, base, head, untracked, binary, prBody }) {
   const families = [...rules.keys()];
   const several = families.length > 1;
-  const commands = files.flatMap((file) => commandsFor(file, { base, head, untracked, binary }));
-  const suffix = (file) => {
-    if (binary.has(file)) return ' (binary, not shown)';
-    if (untracked.has(file)) return ' (untracked, every line is new)';
-    if (path.posix.basename(file) === 'pnpm-lock.yaml') return ' (changed; do not read its diff, it can run to thousands of lines)';
-    return '';
-  };
+  const change = { base, head, untracked, binary };
   const parts = [
     `Repository: ${nameSpan(repo)}. Run every command from there. Read only, change nothing.`,
-    `Changed files for your rule file${several ? 's' : ''}, ${families.map((family) => `\`${family}.md\``).join(', ')}:\n\n${files.map((file) => `- ${nameSpan(file)}${suffix(file)}`).join('\n')}`,
+    `Changed files for your rule file${several ? 's' : ''}, ${families.map((family) => `\`${family}.md\``).join(', ')}:\n\n${fileList(files, change)}`,
     [
       `Base: ${base}. Head: ${head ?? 'the working tree, uncommitted changes included'}.`,
-      ...(commands.length === 0 ? [] : [
-        `These commands show the changed lines of each file${untracked.size > 0 ? ' (an untracked file is all changed lines)' : ''} and the file with its line numbers; one full reading of a file is enough. Copy them as they are:`,
-        '',
-        '```sh',
-        ...commands,
-        '```',
-        '',
-      ]),
+      ...commandBlock(files, change),
       'Take the line numbers of your findings from the `cat -n` output. Do not count lines in a diff: a finding that cites a blank line is dropped.',
       'You may read other files of the repository to judge a changed line.',
     ].join('\n'),

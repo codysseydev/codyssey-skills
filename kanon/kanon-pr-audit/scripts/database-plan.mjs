@@ -19,9 +19,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
-import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
+import { SKILLS, assemblePrompt, commandBlock, fileList, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
 import { changesOf, commitOf, isBinary, markedSince, refuseFilters, startOf, textAt } from './changes.mjs';
-import { DATABASES, DATABASE_FRAMEWORKS, loadedFamilies, nameSpan, parseKanonYml, parseRules, proseText, readTrialFolder } from './findings.mjs';
+import { DATABASES, DATABASE_FRAMEWORKS, loadedFamilies, nameSpan, parseKanonYml, parseRules, proseText, readTrialFolder, suggestedRules } from './findings.mjs';
 
 // ---- routes --------------------------------------------------------------------------------
 
@@ -54,12 +54,14 @@ function readKeys(repo, base, kanonYml) {
 // What the keys ask for, or null without a `database` key. `state` is 'not installed', 'no active rule' or 'ready';
 // `families` are those that hold rules, and `reads(file)` says whether a file is routed to them. `readsAnywhere(file)`
 // says whether a file is a migration or an SQL file. A Node run routes those whatever package or output folder they are in: a
-// change can add a package.json beside its migration.
+// change can add a package.json beside its migration. `suggested` holds the ids of the rules that the project turned into
+// suggestions.
 export function loadDatabase({ framework, repo, base, kanonYml }) {
-  const { database: engine, small_tables: smallTables } = readKeys(repo, base, kanonYml);
+  const keys = readKeys(repo, base, kanonYml);
+  const { database: engine, small_tables: smallTables } = keys;
   if (engine === null) return null;
   const { skill, references, rules } = activeRules(engine);
-  const found = { engine, smallTables, skill, references, families: [], rules: new Map(), reads: () => false, readsAnywhere: () => false };
+  const found = { engine, smallTables, suggested: suggestedRules(keys), skill, references, families: [], rules: new Map(), reads: () => false, readsAnywhere: () => false };
   if (rules === null) return { ...found, state: 'not installed' };
   if (rules.size === 0) return { ...found, state: 'no active rule' };
   return withRules(found, framework, rules, references);
@@ -142,7 +144,8 @@ function overlapSection(skill) {
 
 // The other direction: rules of the framework's packs that would report a fault which SQL-005 or SQL-001 reports too. The
 // auditor of `family` then gets the `text` as a context block, in these conditions only: the project names its engine, the
-// skill of the engine holds `rule` as an active one, and the database auditor runs. A rule on trial changes nothing.
+// skill of the engine holds `rule` as an active one, the project did not turn it into a suggestion, and the database auditor
+// runs. A rule on trial changes nothing.
 // `onlyShared` limits the exception to the files that the database auditor gets.
 const EXCEPTIONS = [
   { existing: 'PERS-012', family: 'persistence', framework: 'laravel', rule: 'SQL-005', onlyShared: true, text: requiredColumn },
@@ -156,16 +159,22 @@ function ruleLine(rules, id) {
   return [...rules.values()].map((text) => entry.exec(text)?.[1]).find((line) => line !== undefined) ?? null;
 }
 
-function requiredColumn({ existing, rule, name, quoted, files, smallTables }) {
+// The columns that SQL-005 covers on each engine. What else copies a table there stays with the existing rule.
+const COVERED_COLUMNS = {
+  mysql: 'a new required column with a default in parentheses.',
+  postgresql: 'a new required column with a volatile default, a new identity, `serial` or `bigserial` column, and a new required stored generated column.',
+};
+
+function requiredColumn({ existing, rule, engine, name, quoted, files, smallTables }) {
   return [
     `Another auditor, the database auditor, checks this project against the rules for ${name}. Its rule ${rule} covers a part of ${existing}:`,
-    'a new required column that copies the table when it is added. A default, an identity or a stored generated column can do that,',
-    `and the text of ${rule} says which of them do on ${name}:`,
+    COVERED_COLUMNS[engine],
+    `This is the text of ${rule}. What it says about another engine does not count here:`,
     '',
     `> ${quoted}`,
     '',
     `In the files below, report no such column under ${existing}. Every other required column that is added in one step is still judged under ${existing},`,
-    `in these files too, and in every other file nothing changes. The text of ${rule} is here to tell these columns apart. Report nothing under ${rule}.`,
+    `in these files too, also when it copies the table in a way that ${rule} does not name for ${name}. In every other file nothing changes. Report nothing under ${rule}.`,
     '',
     'Files that the database auditor reads:',
     ...files.map((file) => `- ${nameSpan(file)}`),
@@ -185,9 +194,9 @@ function migrationRetry({ existing, rule, name }) {
 // The block for the auditor of `family`, or null when nothing changes for it. `databaseFiles` are the files of the database
 // auditor, empty when it does not run. `files` are those of the auditor of `family`, or null when the caller does not know
 // them: then every file of the database auditor is named.
-export function exceptionText({ engine, smallTables, rules }, { framework, family, databaseFiles, files = null }) {
+export function exceptionText({ engine, smallTables, rules, suggested = new Set() }, { framework, family, databaseFiles, files = null }) {
   const row = EXCEPTIONS.find((exception) => exception.framework === framework && exception.family === family);
-  if (row === undefined || databaseFiles.length === 0) return null;
+  if (row === undefined || databaseFiles.length === 0 || suggested.has(row.rule)) return null;
   const quoted = ruleLine(rules, row.rule);
   const shared = files === null ? databaseFiles : databaseFiles.filter((file) => files.includes(file));
   if (quoted === null || (row.onlyShared && shared.length === 0)) return null;
@@ -195,36 +204,63 @@ export function exceptionText({ engine, smallTables, rules }, { framework, famil
   return [
     `Database context (${name}). This block is context only. Your rule file is the only rule source.`,
     '',
-    ...row.text({ ...row, name, quoted, files: shared, smallTables }),
+    ...row.text({ ...row, engine, name, quoted, files: shared, smallTables }),
   ].join('\n');
 }
 
 // SQL-001 also judges how a release tries a migration again. In a Node run that step can sit in a file that only the
-// auditor of node-reliability gets. In a trial that auditor still reports the step under its own rule, so nothing here speaks of it.
+// auditor of node-reliability gets. Null when the database auditor does not hold SQL-001. In a trial the auditor of
+// node-reliability still reports the step under its own rule, so the text for it does not speak of that rule.
 function releaseFiles({ rules }, { database, families }) {
-  if (ruleLine(rules, 'SQL-001') === null) return [];
+  if (ruleLine(rules, 'SQL-001') === null) return null;
   return (families['node-reliability'] ?? []).filter((file) => !database.files.includes(file));
 }
 
 // What contextText needs of the plan of a Node run.
 export const nodeContext = (database, plan) => ({ noNodeRules: filesWithoutNodeRules(plan), releaseFiles: releaseFiles(database, plan) });
 
-// Which tables are new, for an audit that has no change to compare with. `addedTogether` holds lists of files that reached
-// the main line in one commit, or is null when the history could not be read.
+// The part on the release step for a database auditor of a Node run that holds SQL-001. `files` went to node-reliability
+// only, and `change` is what the commands for them need.
+function releaseStep(files, change) {
+  return [
+    '',
+    'Judge the release step that runs a failed migration again under SQL-001 whatever tables this change touches, also when it only creates new ones:',
+    `the same step runs every later migration. Judge its attempts and its pause. This holds for the files on your list${files.length === 0 ? '' : ' and for those named below'}.`,
+    ...(files.length === 0 ? [] : [
+      '',
+      'These changed files went to the auditor of `node-reliability` and not to you:',
+      '',
+      fileList(files, change),
+      '',
+      ...commandBlock(files, change),
+      'Look in them for that release step only, and report a fault there with the file and line of the step, although the file is not on your list. Report nothing else in these files.',
+    ]),
+  ];
+}
+
+// What creates a table, for both audits.
+const CREATES_A_TABLE = [
+  'A migration creates a table only when it does so as it runs forward. A `down()` that creates a dropped table again does not count.',
+  "A schema dump makes no table new, neither for another file nor for itself. It is a file that lists the whole schema of the database and not one change, such as Laravel's `database/schema/mysql-schema.sql` or a `structure.sql`.",
+];
+
+// Which tables are new, for an audit that has no change to compare with. `addedTogether` holds lists of files that one
+// commit added, or is null when the history is incomplete or could not be read.
 function newTables(engine, addedTogether) {
   return [
     'This audit reads whole files and has no change to compare with.',
     'A table is new, that is not live, for a migration only when the same file creates it or when a companion of that file creates it.',
-    'A companion is another migration or `.sql` file that reached the main line in the same commit.',
+    'A companion is another migration or `.sql` file that the same commit added.',
+    ...CREATES_A_TABLE,
     'Every other table counts as one that exists in production, and the `why` of a finding on it says that it assumes the table was in production when the migration ran.',
     `A new table is free from the rules about how a change copies or blocks a table. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies${engine === 'mysql' ? ', and so does the rule about one schema change per migration' : ''}.`,
     ...(addedTogether === null
-      ? ['git could not read the history of this clone, so no companion is known.']
+      ? ['The git history of this clone is incomplete or could not be read, so no companion is known.']
       : addedTogether.length === 0
         ? ['No assigned file has a known companion.']
         : [
           '',
-          'The files of one line reached the main line in one commit, so they are companions of each other:',
+          'The files of one line were added by the same commit, so they are companions of each other:',
           ...addedTogether.map((files) => `- ${files.map(nameSpan).join(', ')}`),
           'An assigned file that no line names has no known companion.',
           'You may read a companion that is not assigned to you, at HEAD, for one purpose: to see which tables it creates. This is one more exception to "Read only your assigned files". Report nothing in such a file.',
@@ -232,9 +268,10 @@ function newTables(engine, addedTogether) {
   ];
 }
 
-// The context block of the database auditor, for both audits. `wholeRepo` is for kanon-codebase-audit, with what newTables
-// needs.
-export function contextText({ engine, smallTables, skill, families }, framework, { noNodeRules = new Map(), releaseFiles: elsewhere = [], wholeRepo = false, addedTogether = [] } = {}) {
+// The context block of the database auditor, for both audits. `releaseFiles` is a list only for an auditor of a Node run
+// that holds SQL-001, with the `change` that its commands need. `wholeRepo` is for kanon-codebase-audit, with what
+// newTables needs.
+export function contextText({ engine, smallTables, skill, families }, framework, { noNodeRules = new Map(), releaseFiles: elsewhere = null, change, wholeRepo = false, addedTogether = [] } = {}) {
   const yours = families.length > 1 ? 'Your rule files are' : 'Your rule file is';
   const others = Object.keys(DATABASES).filter((name) => name !== engine).map((name) => ENGINE_NAMES[name]).join(' or ');
   return [
@@ -245,7 +282,7 @@ export function contextText({ engine, smallTables, skill, families }, framework,
     ...(smallTables.length > 0
       ? [`The project lists these tables as small: ${smallTables.map(nameSpan).join(', ')}.`, 'Every other table that exists in production counts as large, whatever its name suggests.']
       : ['The project lists no small table, so every table that exists in production counts as large, whatever its name suggests.']),
-    ...(wholeRepo ? newTables(engine, addedTogether) : ['A table that the same change creates does not exist in production yet, so it is not large.']),
+    ...(wholeRepo ? newTables(engine, addedTogether) : ['A table that the same change creates does not exist in production yet, so it is not large.', ...CREATES_A_TABLE]),
     '',
     `An id of another rule file is a pointer. Report nothing under an id that is not in your rule file${families.length > 1 ? 's' : ''}.`,
     'Follow every carve-out: a "What is NOT a violation" section, and an exception written inside an entry.',
@@ -256,12 +293,7 @@ export function contextText({ engine, smallTables, skill, families }, framework,
     OWN_PACKS[framework],
     ...(framework === 'node' ? [] : [PHP_GAP]),
     ...[...noNodeRules].map(([prefixes, files]) => `No auditor checks the ${prefixes} rules on these files, so leave nothing out there for an id that starts so: ${files.map(nameSpan).join(', ')}.`),
-    ...(elsewhere.length === 0 ? [] : [
-      '',
-      `These changed files went to the auditor of \`node-reliability\` and not to you: ${elsewhere.map(nameSpan).join(', ')}.`,
-      'Look in them for one thing only: the release step that runs a failed migration again. Judge its attempts and its pause under SQL-001,',
-      'and report a fault there with the file and line of that step, although the file is not on your list. Report nothing else in these files.',
-    ]),
+    ...(elsewhere === null ? [] : releaseStep(elsewhere, change)),
     '',
     overlapSection(skill),
   ].join('\n');
@@ -276,12 +308,12 @@ const promptFile = (out, folder = 'prompts') => path.join(out, folder, 'database
 // Runs as soon as the folder is known to be allowed, so that a prompt of an earlier plan never outlives it.
 export const removePrompt = (out, folder) => rmSync(promptFile(out, folder), { force: true });
 
-// `node` is what nodeContext returned for a Node run. `change` is what assemblePrompt
-// needs besides: repo, base, head, untracked, binary and prBody.
+// `node` is what nodeContext returned for a Node run. `change` is what assemblePrompt needs besides: files, repo, base, head,
+// untracked, binary and prBody.
 export function writePrompt(out, { database, framework, node = {}, folder, ...change }) {
   const file = promptFile(out, folder);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, assemblePrompt({ rules: database.rules, context: contextText(database, framework, node), ...change }));
+  writeFileSync(file, assemblePrompt({ rules: database.rules, context: contextText(database, framework, { ...node, change }), ...change }));
 }
 
 // ---- what is printed -----------------------------------------------------------------------
@@ -390,7 +422,7 @@ async function run(argv) {
     const notText = change.notText.filter(database.reads).sort();
     if (notText.length > 0) unread.push(`File names that are not UTF-8, not read by the database auditor: ${notText.map(nameSpan).join(', ')}`);
     if (result.state === 'planned') {
-      const binary = new Set(result.files.filter((file) => isBinary(file, change.read(file))));
+      const binary = new Set([...result.files, ...(routed.node?.releaseFiles ?? [])].filter((file) => isBinary(file, change.read(file))));
       writePrompt(out, { database, framework, node: routed.node, files: result.files, repo, base, head, untracked: change.untracked, binary, prBody, folder });
     }
   }

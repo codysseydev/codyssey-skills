@@ -218,7 +218,7 @@ If asked to post the report on a PR, use `gh pr comment <n> --body-file <scratch
   ```
 
   It writes `<scratch>/database-trial/trial-prompts/database.md` and prints the `--trial` and `--trial-references` arguments, or says why there is no prompt. It plans nothing else: the active database auditor still comes from step 3. It passes over families that belong to no database. It stops with exit 2 when the folder holds no database family or one of the other engine, when the project names no engine, or when the skill of the engine is not installed: tell the user.
-- In point 3 spawn one auditor with the verbatim text of that file. Above its lines in `trial.jsonl` write one line that names both families, for example `{"auditor": ["sql-migrations", "mysql-migrations"]}`.
+- In point 3 spawn one auditor with the verbatim text of that file. Above its lines in `trial.jsonl` write one line that names the families the script printed after `--trial`, for example `{"auditor": ["sql-migrations", "mysql-migrations"]}`. When only one family is on trial, name that one alone.
 - In point 4 pass one `--trial` list: join the families that the script printed with the other families on trial.
 
 When you present the report, name the trial findings apart and say that they are for judging the rules, not the change.

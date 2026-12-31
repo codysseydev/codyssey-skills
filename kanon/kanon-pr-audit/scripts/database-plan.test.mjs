@@ -96,6 +96,8 @@ const MIGRATION = {
   node: 'src/persistence/migrations/001.ts',
 };
 const PACKAGE = { 'package.json': '{"name":"api","scripts":{"start":"node src/main.ts"}}\n' };
+// A project that names MySQL and has one overlay entry.
+const overlayKey = (mode, id, effect) => ({ '.ai/kanon.yml': `${mode === null ? '' : `mode: ${mode}\n`}database: mysql\noverlay:\n  - id: ${id}\n    effect: '${effect}'\n${effect === 'change' ? "    rule: 'Another text.'\n" : ''}    evidence:\n      - docs/x.md:1\n` });
 const projectOf = (framework) => (framework === 'node' ? PACKAGE : {});
 
 // ---- one prompt per engine -----------------------------------------------------------------
@@ -161,17 +163,24 @@ test('small tables: every name reaches the prompt, and every other table is larg
 
 const WHOLE_REPO_CONTEXT = { mysql: { engine: 'mysql', smallTables: ['countries'], skill: 'mysql-kanon', families: ['mysql-migrations'] }, postgresql: { engine: 'postgresql', smallTables: [], skill: 'postgresql-kanon', families: ['postgresql-migrations'] } };
 
+const CREATES = [
+  'A migration creates a table only when it does so as it runs forward. A `down()` that creates a dropped table again does not count.',
+  "A schema dump makes no table new, neither for another file nor for itself. It is a file that lists the whole schema of the database and not one change, such as Laravel's `database/schema/mysql-schema.sql` or a `structure.sql`.",
+];
+
 test('the context of a whole-repository audit differs from the one of a change in the sentences on new tables only', () => {
   for (const [engine, database] of Object.entries(WHOLE_REPO_CONTEXT)) {
     const [change, whole] = [{}, { wholeRepo: true }].map((options) => contextText(database, 'laravel', options).split('\n'));
     const at = change.indexOf('A table that the same change creates does not exist in production yet, so it is not large.');
     assert.notEqual(at, -1);
-    const added = whole.length - change.length + 1;
-    assert.deepEqual(whole.toSpliced(at, added), change.toSpliced(at, 1), engine);
+    const added = whole.length - change.length + 1 + CREATES.length;
+    assert.deepEqual(change.slice(at + 1, at + 1 + CREATES.length), CREATES);
+    assert.deepEqual(whole.toSpliced(at, added), change.toSpliced(at, 1 + CREATES.length), engine);
     assert.deepEqual(whole.slice(at, at + added), [
       'This audit reads whole files and has no change to compare with.',
       'A table is new, that is not live, for a migration only when the same file creates it or when a companion of that file creates it.',
-      'A companion is another migration or `.sql` file that reached the main line in the same commit.',
+      'A companion is another migration or `.sql` file that the same commit added.',
+      ...CREATES,
       'Every other table counts as one that exists in production, and the `why` of a finding on it says that it assumes the table was in production when the migration ran.',
       `A new table is free from the rules about how a change copies or blocks a table. A foreign key from it to a live table still waits for a lock on that table, so the rule about lock limits applies${engine === 'mysql' ? ', and so does the rule about one schema change per migration' : ''}.`,
       'No assigned file has a known companion.',
@@ -183,14 +192,14 @@ test('the context of a whole-repository audit lists companions and what they may
   const of = (addedTogether) => contextText(WHOLE_REPO_CONTEXT.mysql, 'laravel', { wholeRepo: true, addedTogether });
   assert.ok(of([['migrations/1.sql', 'migrations/a\nb.sql'], ['x.sql', 'y.sql']]).includes([
     '',
-    'The files of one line reached the main line in one commit, so they are companions of each other:',
+    'The files of one line were added by the same commit, so they are companions of each other:',
     '- `migrations/1.sql`, `"migrations/a\\nb.sql"`',
     '- `x.sql`, `y.sql`',
     'An assigned file that no line names has no known companion.',
     'You may read a companion that is not assigned to you, at HEAD, for one purpose: to see which tables it creates. This is one more exception to "Read only your assigned files". Report nothing in such a file.',
     '',
   ].join('\n')));
-  assert.ok(of(null).includes('\ngit could not read the history of this clone, so no companion is known.\n'));
+  assert.ok(of(null).includes('\nThe git history of this clone is incomplete or could not be read, so no companion is known.\n'));
 });
 
 // Lists two more families for MySQL: one that holds a rule, one that holds none.
@@ -555,7 +564,7 @@ test('trial: one prompt with every candidate rule of the shared family and of th
       const { out, trial, stdout, file, prompt } = triedOf(repo, dir, { framework });
       assert.deepEqual(ruleEntries(trial), [...TRIAL_IDS[shared], ...TRIAL_IDS[own]].sort(), label);
       assert.ok(TRIAL_IDS[shared].length > 0 && TRIAL_IDS[own].length > 0, label);
-      assert.deepEqual(listedFiles(trial), [MIGRATION[framework], 'sql/report.sql'].sort(), label);
+      assert.deepEqual(listedFiles(trial.split('\nBase: ')[0]), [MIGRATION[framework], 'sql/report.sql'].sort(), label);
       for (const text of ['You audit several families', 'Your rule files are the only rule source.', 'as small: `countries`.', '## Overlap with existing rules', `\`${shared}.md\``, `\`${own}.md\``]) assert.ok(trial.includes(text), `${label}: ${text}`);
       assert.equal(prompt, null, label);
       assert.deepEqual(readdirSync(out, { recursive: true }).sort(), ['trial-prompts', path.join('trial-prompts', 'database.md')], label);
@@ -702,6 +711,11 @@ const contextOf = ({ out }) => {
 };
 
 test('PERS-012: the persistence auditor of a Laravel run gets a block with the files and the text of SQL-005', () => {
+  // SQL-005 names no other column for MySQL, so an auditor must not pass over an identity or a stored generated column there.
+  const covered = {
+    mysql: 'a new required column with a default in parentheses.',
+    postgresql: 'a new required column with a volatile default, a new identity, `serial` or `bigserial` column, and a new required stored generated column.',
+  };
   for (const [engine, name] of [['mysql', 'MySQL'], ['postgresql', 'PostgreSQL']]) {
     const change = { [MIGRATION.laravel]: 'x\n', 'app/Models/Order.php': 'x\n', 'docs/notes.md': 'x\n' };
     const plan = plannedOf(repoWith(key(engine, ['countries', 'plans']), change), { cli: withRequiredColumn });
@@ -712,6 +726,8 @@ test('PERS-012: the persistence auditor of a Laravel run gets a block with the f
       `\n> ${activeText('SQL-005', `${engine}-kanon`).slice(2)}\n`,
       'report no such column under PERS-012',
       'Every other required column that is added in one step is still judged under PERS-012',
+      `also when it copies the table in a way that SQL-005 does not name for ${name}.`,
+      `\n${covered[engine]}\n`,
       'as small: `countries`, `plans`. On these tables such a column is no finding at all, neither under PERS-012 nor under SQL-005.',
       'Report nothing under SQL-005',
     ]) assert.ok(block.includes(part), `${engine}: ${part}\n${block}`);
@@ -734,8 +750,21 @@ test('PERS-012: no block and no line when the key, the rule, the framework or a 
   none('no key', repoWith({}, change), { cli: withRequiredColumn });
   none('no routed file', repoWith(key('mysql'), { 'a.txt': 'x\n' }), { cli: withRequiredColumn });
   for (const framework of ['symfony', 'php', 'node']) none(framework, repoWith({ ...projectOf(framework), ...key('mysql') }, change), { cli: withRequiredColumn, framework });
+  for (const effect of ['off', 'change']) none(`the project says ${effect}`, repoWith(overlayKey('project-first', 'SQL-005', effect), change), { cli: withRequiredColumn });
   // On trial only: the active file holds no rule, the folder of the trial holds SQL-005.
   none('on trial', repoWith(key('mysql'), change), { extra: ['--trial-references', trialFolder(...TRIAL_FAMILIES.mysql)] });
+});
+
+test('PERS-012: an overlay entry takes the block away only when it turns SQL-005 into a suggestion', () => {
+  const change = { 'a.sql': 'x\n' };
+  for (const [mode, id, effect] of [['canon-first', 'SQL-005', 'off'], [null, 'SQL-005', 'change'], ['project-first', 'SQL-005', 'adopt'], ['project-first', 'SQL-001', 'off']]) {
+    assert.notEqual(contextOf(plannedOf(repoWith(overlayKey(mode, id, effect), change), { cli: withRequiredColumn })), null, `${mode} ${id} ${effect}`);
+  }
+  // The entry comes from where the engine comes from.
+  const repo = repoWith(key('mysql'), change);
+  const file = path.join(scratch, 'effect-overlay.yml');
+  writeFileSync(file, overlayKey('project-first', 'SQL-005', 'off')['.ai/kanon.yml']);
+  assert.equal(contextOf(plannedOf(repo, { cli: withRequiredColumn, extra: ['--kanon-yml', file] })), null);
 });
 
 test('PERS-012: a rerun removes the block of an earlier plan, also when it stops, and a trial leaves it alone', () => {
@@ -749,25 +778,49 @@ test('PERS-012: a rerun removes the block of an earlier plan, also when it stops
   assert.equal(contextOf({ out }), null);
 });
 
-test('SQL-001: the database auditor of a Node run looks for the release step in the files that only node-reliability got', () => {
+const RELEASE_STEP = 'Judge the release step that runs a failed migration again under SQL-001 whatever tables this change touches, also when it only creates new ones:\nthe same step runs every later migration. Judge its attempts and its pause. This holds for the files on your list';
+// The part of the block on the files that only node-reliability got, or null.
+const releasePart = (prompt) => prompt.split('\nThese changed files went to the auditor of `node-reliability` and not to you:\n\n')[1]?.split('\n\n## Overlap')[0] ?? null;
+
+test('SQL-001: the database auditor of a Node run judges the release step whatever the change touches, also in the files that only node-reliability got', () => {
   const change = { [MIGRATION.node]: 'x\n', 'src/release/retry.ts': 'x\n', 'src/main.ts': 'x\n', 'README.md': 'b\n' };
-  const line = /^These changed files went to the auditor of `node-reliability` and not to you: (.*)\.$/m;
   const node = { framework: 'node' };
   const repo = repoWith({ ...PACKAGE, ...key('mysql') }, change);
-  const active = plannedOf(repo, { ...node, cli: withLockLimit }).prompt;
-  const tried = triedOf(repo, trialFolder(...TRIAL_FAMILIES.mysql), node).trial;
-  for (const prompt of [active, tried]) {
-    assert.equal(line.exec(prompt)?.[1], '`src/main.ts`, `src/release/retry.ts`');
-    assert.match(prompt, /^Look in them for one thing only: the release step that runs a failed migration again\./m);
-    assert.doesNotMatch(prompt.split('These changed files went to')[1].split('\n\n')[0], /NREL/, 'in a trial that auditor still reports it under its own rule');
+  const alone = repoWith({ ...PACKAGE, ...key('mysql') }, { [MIGRATION.node]: 'x\n' });
+  const trial = trialFolder(...TRIAL_FAMILIES.mysql);
+  for (const planned of [(where) => plannedOf(where, { ...node, cli: withLockLimit }).prompt, (where) => triedOf(where, trial, node).trial]) {
+    const prompt = planned(repo);
+    assert.ok(prompt.includes(`\n${RELEASE_STEP} and for those named below.\n`));
+    const part = releasePart(prompt);
+    assert.deepEqual(listedFiles(part), ['src/main.ts', 'src/release/retry.ts']);
+    assert.match(part, /^Look in them for that release step only, .* Report nothing else in these files\.$/m);
+    assert.doesNotMatch(prompt.split(RELEASE_STEP)[1].split('## Overlap')[0], /NREL/, 'in a trial that auditor still reports it under its own rule');
+    const without = planned(alone);
+    assert.ok(without.includes(`\n${RELEASE_STEP}.\n`));
+    assert.equal(releasePart(without), null);
   }
-  const without = [
+  const none = [
     ['SQL-001 is not active', plannedOf(repo, { ...node, cli: withRequiredColumn }).prompt],
     ['SQL-001 is not on trial', triedOf(repo, trialFolder('mysql-migrations'), node).trial],
-    ['no such file', plannedOf(repoWith({ ...PACKAGE, ...key('mysql') }, { [MIGRATION.node]: 'x\n' }), { ...node, cli: withLockLimit }).prompt],
     ['a PHP run', plannedOf(repoWith(key('mysql'), { [MIGRATION.laravel]: 'x\n', 'app/A.php': 'x\n' }), { cli: withLockLimit }).prompt],
   ];
-  for (const [label, prompt] of without) assert.doesNotMatch(prompt, /went to the auditor of/, label);
+  for (const [label, prompt] of none) {
+    assert.ok(!prompt.includes('Judge the release step'), label);
+    assert.equal(releasePart(prompt), null, label);
+  }
+});
+
+test('SQL-001: the files that only node-reliability got come with the commands that show them, as the files of an auditor do', () => {
+  const node = { framework: 'node', cli: withLockLimit, head: ['--worktree'] };
+  const repo = repoWith({ ...PACKAGE, ...key('mysql'), 'src/old.ts': 'a\n' });
+  write(repo.dir, { 'src/persistence/migrations/001.ts': 'x\n', "src/release/it's.ts": 'one\ntwo\n', 'src/old.ts': 'b\n', 'src/blob.png': 'a\0b' });
+  const part = releasePart(plannedOf(repo, node).prompt);
+  assert.deepEqual(part.split('\n').filter((line) => line.startsWith('- ')), ['- `src/blob.png` (binary, not shown)', '- `src/old.ts`', "- `src/release/it's.ts` (untracked, every line is new)"]);
+  const commands = part.split('\n```sh\n')[1].split('\n```\n')[0].split('\n');
+  const shown = commands.map((command) => spawnSync('sh', ['-c', command], { cwd: repo.dir, encoding: 'utf8' }));
+  assert.deepEqual(shown.map(({ status }) => status), [0, 0, 0], 'a diff and the text of the old file, and the text of the new one');
+  assert.match(shown[0].stdout, /^-a\n\+b$/m);
+  assert.match(shown[2].stdout, /1\tone\n.*2\ttwo/);
 });
 
 // The real rule files without the rules that are active by now, as they were while every rule was a candidate.
