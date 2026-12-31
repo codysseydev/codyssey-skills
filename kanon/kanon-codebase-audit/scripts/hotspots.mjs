@@ -5,7 +5,7 @@
 //     [--kanon-yml <file>] [--since <YYYY-MM-DD>] [--top-percent <n>] --out <coverage.json>
 //   node hotspots.mjs report --coverage <coverage.json> --out <coverage.md>
 //   node hotspots.mjs contract --framework laravel|symfony|php|nextjs --out <contract.txt>
-//   node hotspots.mjs context --coverage <coverage.json> --out <database-context.txt>
+//   node hotspots.mjs context --coverage <coverage.json> [--family <family>] --out <context.txt>
 //
 // Plain node, no packages. Exit 0 on success, 1 on an unexpected error, 2 on bad input.
 import { constants } from 'node:buffer';
@@ -288,7 +288,7 @@ const FLAGS = {
   plan: ['repo', 'framework', 'detect', 'routes', 'kanon-yml', 'since', 'top-percent', 'out'],
   report: ['coverage', 'out'],
   contract: ['framework', 'out'],
-  context: ['coverage', 'out'],
+  context: ['coverage', 'family', 'out'],
 };
 const REQUIRED = {
   plan: ['repo', 'framework', 'detect', 'routes', 'out'],
@@ -834,16 +834,22 @@ export function plan(args) {
   }
   const families = Object.fromEntries(Object.keys(deep).sort().map((family) => [family, deep[family]]));
   const databaseAudited = databaseFamilies.some((family) => deep[family] !== undefined);
+  const databaseFiles = [...new Set(databaseFamilies.flatMap((family) => deep[family] ?? []))];
   const together = databaseAudited
-    ? addedTogether(repo, all.map((f) => f.path).filter(database.readsAnywhere), new Set(databaseFamilies.flatMap((family) => deep[family] ?? [])))
+    ? addedTogether(repo, all.map((f) => f.path).filter(database.readsAnywhere), new Set(databaseFiles))
     : null;
+  // Auditors that need a context block because of the database rules, each with the files that the database auditor reads too.
+  const exceptions = Object.keys(databaseAudited ? families : {}).flatMap((family) => {
+    const shared = databaseFiles.filter((file) => families[family].includes(file)).sort();
+    return DATABASE_PLAN.exceptionText(database, { framework: args.framework, family, databaseFiles: shared }) === null ? [] : [[family, shared]];
+  });
   // A framework without groups gets a list of auditors only when the database families are to share one.
   const sharing = groups ?? (databaseAudited ? { limit: 0, auditors: [] } : null);
   return {
     head,
     framework: args.framework,
     ...(runtime === null ? {} : { runtime, runtime_audited: runtimeFamilies.some((family) => deep[family] !== undefined) }),
-    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited, ...(databaseAudited ? { added_together: together } : {}) }),
+    ...(database === null ? {} : { database: database.engine, small_tables: database.smallTables, database_audited: databaseAudited, ...(databaseAudited ? { added_together: together } : {}), ...(exceptions.length === 0 ? {} : { database_exceptions: Object.fromEntries(exceptions) }) }),
     window: { since, full_history: fullHistory },
     top_percent: args.topPercent,
     hotspot_count: hotspots.size,
@@ -1034,6 +1040,14 @@ function databaseContext({ framework, database, small_tables: smallTables, datab
   return DATABASE_PLAN.contextText({ engine: database, smallTables, skill, families: families.filter((family) => routed[family] !== undefined) }, framework, { wholeRepo: true, addedTogether: together });
 }
 
+// The context block of another auditor, which leaves a fault to the database auditor, for the files that the plan found.
+function exceptionContext({ framework, database, small_tables: smallTables, database_exceptions: exceptions }, family, file) {
+  const databaseFiles = exceptions !== undefined && Object.hasOwn(exceptions, family) ? exceptions[family] : [];
+  const text = databaseFiles.length === 0 ? null : DATABASE_PLAN.exceptionText({ engine: database, smallTables, rules: DATABASE_PLAN.activeRules(database).rules ?? new Map() }, { framework, family, databaseFiles });
+  if (text === null) throw new InputError(`${file} holds no context block for the family ${JSON.stringify(family)}: "database_exceptions" names the families that have one`);
+  return text;
+}
+
 // ---- main ------------------------------------------------------------------------------
 export async function main(argv) {
   try {
@@ -1072,7 +1086,7 @@ export async function main(argv) {
       if (!Array.isArray(coverage?.files) || coverage.window === undefined || coverage.unmatchable === undefined) {
         throw new InputError(`${args.coverage} is not a coverage.json written by plan`);
       }
-      writeOut(args.out, args.command === 'report' ? renderCoverage(coverage) : `${databaseContext(coverage, args.coverage)}\n`);
+      writeOut(args.out, args.command === 'report' ? renderCoverage(coverage) : `${args.family === undefined ? databaseContext(coverage, args.coverage) : exceptionContext(coverage, args.family, args.coverage)}\n`);
     }
     return 0;
   } catch (error) {

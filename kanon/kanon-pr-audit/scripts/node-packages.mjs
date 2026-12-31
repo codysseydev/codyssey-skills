@@ -32,7 +32,7 @@ import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
 import { changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters, startOf } from './changes.mjs';
-import { databaseResult, describe as describeDatabase, filesWithoutNodeRules, idleNote, loadDatabase, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
+import { databaseResult, describe as describeDatabase, exceptionText, idleNote, loadDatabase, nodeContext, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, parseRules, proseText, readTrialFolder } from './findings.mjs';
 
 export { globToRegExp };
@@ -662,10 +662,11 @@ function contextBlock(family, packages, framework = 'node') {
   return lines.join('\n');
 }
 
-// `rules` is the text of the rule file; without it the family's reference file is read.
-export function buildPrompt({ family, packages, framework = 'node', rules = null, ...change }) {
+// `rules` is the text of the rule file; without it the family's reference file is read. `exception` is what exceptionText
+// returned for the family.
+export function buildPrompt({ family, packages, framework = 'node', rules = null, exception = null, ...change }) {
   const text = rules ?? readSkillFile(referenceFile(family), skillOf(family));
-  return assemblePrompt({ rules: new Map([[family, text]]), context: contextBlock(family, packages, framework), ...change });
+  return assemblePrompt({ rules: new Map([[family, text]]), context: [contextBlock(family, packages, framework), ...(exception === null ? [] : [exception])].join('\n\n'), ...change });
 }
 
 // ---- CLI -----------------------------------------------------------------------------------
@@ -753,14 +754,15 @@ function run(argv) {
   for (const family of FRAMEWORK_FAMILIES[fw]) rmSync(path.join(prompts, `${family}.md`), { force: true });
   const dirs = new Set(plan.packages.map((p) => p.dir));
   const binary = new Set(plan.binary);
+  const databaseFamilies = plan.database?.state === 'planned' ? plan.database.families : [];
+  const exceptionFor = (family, files) => (databaseFamilies.length === 0 ? null : exceptionText(database, { framework: fw, family, databaseFiles: plan.database.files, files }));
   const writePrompt = (folder, family, files, rules = null) => {
     const owners = new Set(files.map((file) => ownerOf(file, dirs)));
     const packages = plan.packages.filter((p) => owners.has(p.dir));
-    writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody, framework: fw, rules }));
+    writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody, framework: fw, rules, exception: exceptionFor(family, files) }));
   };
-  const databaseFamilies = plan.database?.state === 'planned' ? plan.database.families : [];
   for (const [family, files] of Object.entries(plan.families)) if (!databaseFamilies.includes(family)) writePrompt(prompts, family, files);
-  if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, noNodeRules: filesWithoutNodeRules(plan), files: plan.database.files, repo, base, head, untracked, binary, prBody });
+  if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, node: nodeContext(database, plan), files: plan.database.files, repo, base, head, untracked, binary, prBody });
   rmSync(trialPrompts, { recursive: true, force: true }); // also those of an earlier plan with a trial
   const onTrial = Object.keys(plan.trial ?? {});
   if (onTrial.length > 0) mkdirSync(trialPrompts);

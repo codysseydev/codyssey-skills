@@ -8,8 +8,9 @@
 // or off. --kanon-yml names a file outside the repository that replaces it. One auditor takes every family of the engine
 // that holds an active rule, when the change touches a file of DATABASE_ROUTES or of the `paths:` of those rule files.
 //
-// Writes at most one file, <out>/prompts/database.md, and prints what to add to the findings.mjs call. <out> is a folder
-// outside the repository. node-packages.mjs does all this itself for a Node run, with the functions below.
+// Writes <out>/prompts/database.md, and <out>/context/<family>.md for an auditor whose rules report a fault that a rule of
+// the engine reports too (EXCEPTIONS), each only when it is needed. Prints what to add to the findings.mjs call. <out> is a
+// folder outside the repository. node-packages.mjs does all this itself for a Node run, with the functions below.
 //
 // --trial-references names the folder that trial.mjs wrote. Then only the trial of its database families is planned, for one
 // auditor that takes them together as the active one would: <out>/trial-prompts/database.md, and the --trial arguments.
@@ -57,15 +58,21 @@ function readKeys(repo, base, kanonYml) {
 export function loadDatabase({ framework, repo, base, kanonYml }) {
   const { database: engine, small_tables: smallTables } = readKeys(repo, base, kanonYml);
   if (engine === null) return null;
-  const { families: all, skill } = DATABASES[engine];
+  const { skill, references, rules } = activeRules(engine);
+  const found = { engine, smallTables, skill, references, families: [], rules: new Map(), reads: () => false, readsAnywhere: () => false };
+  if (rules === null) return { ...found, state: 'not installed' };
+  if (rules.size === 0) return { ...found, state: 'no active rule' };
+  return withRules(found, framework, rules, references);
+}
+
+// The rule files of an engine that hold an active rule, as Map family -> text. `rules` is null when the skill is not installed.
+export function activeRules(engine) {
+  const { families, skill } = DATABASES[engine];
   const references = path.join(SKILLS, skill, 'references');
   const fileOf = (family) => path.join(references, `${family}.md`);
-  const found = { engine, smallTables, skill, references, families: [], rules: new Map(), reads: () => false, readsAnywhere: () => false };
-  if (!all.every((family) => existsSync(fileOf(family)))) return { ...found, state: 'not installed' };
+  if (!families.every((family) => existsSync(fileOf(family)))) return { skill, references, rules: null };
   const active = loadedFamilies(parseRules([references]));
-  const families = all.filter((family) => active.has(family));
-  if (families.length === 0) return { ...found, state: 'no active rule' };
-  return withRules(found, framework, new Map(families.map((family) => [family, readSkillFile(fileOf(family), skill)])), references);
+  return { skill, references, rules: new Map(families.filter((family) => active.has(family)).map((family) => [family, readSkillFile(fileOf(family), skill)])) };
 }
 
 // The database `found` with rule files, given as Map family -> text and read from `folder`: ready for an auditor.
@@ -133,6 +140,75 @@ function overlapSection(skill) {
   return `${OVERLAP_HEADING}\n\n${section}`;
 }
 
+// The other direction: rules of the framework's packs that would report a fault which SQL-005 or SQL-001 reports too. The
+// auditor of `family` then gets the `text` as a context block, in these conditions only: the project names its engine, the
+// skill of the engine holds `rule` as an active one, and the database auditor runs. A rule on trial changes nothing.
+// `onlyShared` limits the exception to the files that the database auditor gets.
+const EXCEPTIONS = [
+  { existing: 'PERS-012', family: 'persistence', framework: 'laravel', rule: 'SQL-005', onlyShared: true, text: requiredColumn },
+  { existing: 'NPERS-012', family: 'node-persistence', framework: 'node', rule: 'SQL-005', onlyShared: true, text: requiredColumn },
+  { existing: 'NREL-009', family: 'node-reliability', framework: 'node', rule: 'SQL-001', onlyShared: false, text: migrationRetry },
+];
+
+// The line of an entry in the rule files of an auditor, without its list marker, or null. Another entry can name the id.
+function ruleLine(rules, id) {
+  const entry = new RegExp(`^(?:- |\\d+\\. )(\`${id}\`.*)`, 'm');
+  return [...rules.values()].map((text) => entry.exec(text)?.[1]).find((line) => line !== undefined) ?? null;
+}
+
+function requiredColumn({ existing, rule, name, quoted, files, smallTables }) {
+  return [
+    `Another auditor, the database auditor, checks this project against the rules for ${name}. Its rule ${rule} covers a part of ${existing}:`,
+    'a new required column that copies the table when it is added. A default, an identity or a stored generated column can do that,',
+    `and the text of ${rule} says which of them do on ${name}:`,
+    '',
+    `> ${quoted}`,
+    '',
+    `In the files below, report no such column under ${existing}. Every other required column that is added in one step is still judged under ${existing},`,
+    `in these files too, and in every other file nothing changes. The text of ${rule} is here to tell these columns apart. Report nothing under ${rule}.`,
+    '',
+    'Files that the database auditor reads:',
+    ...files.map((file) => `- ${nameSpan(file)}`),
+    ...(smallTables.length === 0 ? [] : ['', `The project lists these tables as small: ${smallTables.map(nameSpan).join(', ')}. On these tables such a column is no finding at all, neither under ${existing} nor under ${rule}.`]),
+  ];
+}
+
+function migrationRetry({ existing, rule, name }) {
+  return [
+    `Another auditor, the database auditor, checks this project against the rules for ${name}. Its rule ${rule} covers a part of ${existing}:`,
+    'how a release tries a migration again after the limit on the wait for a lock stopped it. A step that runs the migration again whatever the failure was includes this case.',
+    `How often it tries again and how long it pauses between the attempts are judged under ${rule} alone, whatever file does it. Report neither under ${existing}.`,
+    `Every other retry is still judged under ${existing}. Report nothing under ${rule}.`,
+  ];
+}
+
+// The block for the auditor of `family`, or null when nothing changes for it. `databaseFiles` are the files of the database
+// auditor, empty when it does not run. `files` are those of the auditor of `family`, or null when the caller does not know
+// them: then every file of the database auditor is named.
+export function exceptionText({ engine, smallTables, rules }, { framework, family, databaseFiles, files = null }) {
+  const row = EXCEPTIONS.find((exception) => exception.framework === framework && exception.family === family);
+  if (row === undefined || databaseFiles.length === 0) return null;
+  const quoted = ruleLine(rules, row.rule);
+  const shared = files === null ? databaseFiles : databaseFiles.filter((file) => files.includes(file));
+  if (quoted === null || (row.onlyShared && shared.length === 0)) return null;
+  const name = ENGINE_NAMES[engine];
+  return [
+    `Database context (${name}). This block is context only. Your rule file is the only rule source.`,
+    '',
+    ...row.text({ ...row, name, quoted, files: shared, smallTables }),
+  ].join('\n');
+}
+
+// SQL-001 also judges how a release tries a migration again. In a Node run that step can sit in a file that only the
+// auditor of node-reliability gets. In a trial that auditor still reports the step under its own rule, so nothing here speaks of it.
+function releaseFiles({ rules }, { database, families }) {
+  if (ruleLine(rules, 'SQL-001') === null) return [];
+  return (families['node-reliability'] ?? []).filter((file) => !database.files.includes(file));
+}
+
+// What contextText needs of the plan of a Node run.
+export const nodeContext = (database, plan) => ({ noNodeRules: filesWithoutNodeRules(plan), releaseFiles: releaseFiles(database, plan) });
+
 // Which tables are new, for an audit that has no change to compare with. `addedTogether` holds lists of files that reached
 // the main line in one commit, or is null when the history could not be read.
 function newTables(engine, addedTogether) {
@@ -158,7 +234,7 @@ function newTables(engine, addedTogether) {
 
 // The context block of the database auditor, for both audits. `wholeRepo` is for kanon-codebase-audit, with what newTables
 // needs.
-export function contextText({ engine, smallTables, skill, families }, framework, { noNodeRules = new Map(), wholeRepo = false, addedTogether = [] } = {}) {
+export function contextText({ engine, smallTables, skill, families }, framework, { noNodeRules = new Map(), releaseFiles: elsewhere = [], wholeRepo = false, addedTogether = [] } = {}) {
   const yours = families.length > 1 ? 'Your rule files are' : 'Your rule file is';
   const others = Object.keys(DATABASES).filter((name) => name !== engine).map((name) => ENGINE_NAMES[name]).join(' or ');
   return [
@@ -180,23 +256,32 @@ export function contextText({ engine, smallTables, skill, families }, framework,
     OWN_PACKS[framework],
     ...(framework === 'node' ? [] : [PHP_GAP]),
     ...[...noNodeRules].map(([prefixes, files]) => `No auditor checks the ${prefixes} rules on these files, so leave nothing out there for an id that starts so: ${files.map(nameSpan).join(', ')}.`),
+    ...(elsewhere.length === 0 ? [] : [
+      '',
+      `These changed files went to the auditor of \`node-reliability\` and not to you: ${elsewhere.map(nameSpan).join(', ')}.`,
+      'Look in them for one thing only: the release step that runs a failed migration again. Judge its attempts and its pause under SQL-001,',
+      'and report a fault there with the file and line of that step, although the file is not on your list. Report nothing else in these files.',
+    ]),
     '',
     overlapSection(skill),
   ].join('\n');
 }
 
 const TRIAL_PROMPTS = 'trial-prompts';
+// The one auditor of a PHP run whose prompt a person builds from parts, so its block gets a file.
+const CONTEXT_FAMILY = 'persistence';
+const contextFile = (out) => path.join(out, 'context', `${CONTEXT_FAMILY}.md`);
 const promptFile = (out, folder = 'prompts') => path.join(out, folder, 'database.md');
 
 // Runs as soon as the folder is known to be allowed, so that a prompt of an earlier plan never outlives it.
 export const removePrompt = (out, folder) => rmSync(promptFile(out, folder), { force: true });
 
-// `noNodeRules` is what filesWithoutNodeRules returned for a Node run. `change` is what assemblePrompt
+// `node` is what nodeContext returned for a Node run. `change` is what assemblePrompt
 // needs besides: repo, base, head, untracked, binary and prBody.
-export function writePrompt(out, { database, framework, noNodeRules, folder, ...change }) {
+export function writePrompt(out, { database, framework, node = {}, folder, ...change }) {
   const file = promptFile(out, folder);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, assemblePrompt({ rules: database.rules, context: contextText(database, framework, { noNodeRules }), ...change }));
+  writeFileSync(file, assemblePrompt({ rules: database.rules, context: contextText(database, framework, node), ...change }));
 }
 
 // ---- what is printed -----------------------------------------------------------------------
@@ -253,7 +338,7 @@ async function resultFor({ database, framework, repo, base, head, change }) {
   const { planAudit } = await import('./node-packages.mjs');
   const files = (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file));
   const plan = planAudit({ files, changed, read, readBase, listBase: () => treeFiles(repo, startOf(repo, base, head)), links: listed.filter(isLink), scope: '', database });
-  return { result: plan.database, noNodeRules: filesWithoutNodeRules(plan) };
+  return { result: plan.database, node: nodeContext(database, plan) };
 }
 
 // The auditors that check the Node.js rules of the overlap table. A file of a package that is no Node backend, or outside
@@ -280,6 +365,7 @@ async function run(argv) {
   const trialRefs = args['trial-references'];
   const folder = trialRefs === undefined ? 'prompts' : TRIAL_PROMPTS;
   removePrompt(out, folder);
+  if (trialRefs === undefined) rmSync(contextFile(out), { force: true });
   const trialPrompts = path.join(out, TRIAL_PROMPTS);
   if (trialRefs !== undefined && !path.relative(trialPrompts, realFolder(trialRefs)).startsWith('..')) throw new InputError(`--trial-references must not be ${trialPrompts}: this script writes the prompt there`);
   const base = commitOf(repo, 'base', args.base);
@@ -305,7 +391,7 @@ async function run(argv) {
     if (notText.length > 0) unread.push(`File names that are not UTF-8, not read by the database auditor: ${notText.map(nameSpan).join(', ')}`);
     if (result.state === 'planned') {
       const binary = new Set(result.files.filter((file) => isBinary(file, change.read(file))));
-      writePrompt(out, { database, framework, noNodeRules: routed.noNodeRules, files: result.files, repo, base, head, untracked: change.untracked, binary, prBody, folder });
+      writePrompt(out, { database, framework, node: routed.node, files: result.files, repo, base, head, untracked: change.untracked, binary, prBody, folder });
     }
   }
   if (trialRefs !== undefined) {
@@ -315,8 +401,14 @@ async function run(argv) {
     ].join('\n'));
     return 0;
   }
+  const block = framework === 'node' ? null : exceptionText(database, { framework, family: CONTEXT_FAMILY, databaseFiles: result.state === 'planned' ? result.files : [] });
+  if (block !== null) {
+    mkdirSync(path.dirname(contextFile(out)), { recursive: true });
+    writeFileSync(contextFile(out), `${block}\n`);
+  }
   const notes = [...(result.state === 'no file routed' ? [idleNote(result.families)] : []), ...unread];
   const lines = [describe(result, out), `The keys are from ${source}`];
+  if (block !== null) lines.push(`Context block for the auditor of ${CONTEXT_FAMILY}, to put before its rule file: ${contextFile(out)}`);
   if (result.state === 'planned') {
     // The names are the ones of plan.json for shown-lines.mjs, which only the Node plan writes itself.
     lines.push(`Entries for "families" of plan.json: ${proseText(JSON.stringify(Object.fromEntries(result.families.map((family) => [family, result.files]))))}`);

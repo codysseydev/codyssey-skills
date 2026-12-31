@@ -788,8 +788,65 @@ test('database: a bad engine skill is bad input, exit 2 with the file named', ()
 test('database: SKILL.md gives the commands and the context that the scripts have', () => {
   const skill = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
   assert.match(skill, /hotspots\.mjs context --coverage <scratch>\/coverage\.json --out <scratch>\/database-context\.txt/);
+  assert.match(skill, /hotspots\.mjs context --coverage <scratch>\/coverage\.json --family persistence --out <scratch>\/persistence-context\.txt/);
   assert.match(skill, /database-signals\.mjs --framework laravel\|symfony\|php --repo <repo> --head <head-sha>/);
   assert.match(skill, /\[--references <skills>\/<engine-skill>\/references\]/);
+});
+
+// ---- PERS-012 beside SQL-005: the context block of the persistence auditor ---------------------
+const requiredColumnInstall = (...ids) => databaseInstall({
+  edit: (home) => {
+    for (const [family] of Object.entries(DB_RULES)) {
+      const file = path.join(home, `${family.split('-')[0]}-kanon`, 'references', `${family}.md`);
+      writeFileSync(file, `${ruleFileOf(family, DB_RULES[family])}- \`SQL-902\` **See \`SQL-005\`.** A sentence. **SHOULD**.\n${ids.map((id) => `- \`${id}\` **Title of ${id}.** The text of ${id}. **MUST**.\n  - Why: a reason.\n`).join('')}`);
+    }
+  },
+});
+const requiredColumn = requiredColumnInstall('SQL-005');
+const familyContext = (out, family, using) => {
+  const file = path.join(fresh('context'), 'context.txt');
+  const result = databaseCli(['context', '--coverage', out, '--family', family, '--out', file], using);
+  return { ...result, text: existsSync(file) ? readFileSync(file, 'utf8') : null };
+};
+// The migration goes to both auditors, the settings file to the one of persistence, the .sql file to the one of the database.
+const persistenceDetect = writeJson('detect-persistence.json', { generated: 'test', rules: [...DB_DETECT, { id: 'PERS-012', family: 'persistence', keyword: 'SHOULD' }] });
+const PERS_FILES = { 'composer.json': '{}\n', 'database/migrations/001.php': php('// a'), 'config/app.php': php('return [];'), 'sql/report.sql': DDL };
+
+test('PERS-012: the persistence auditor gets a block with SQL-005, for the files that the database auditor reads too', () => {
+  const dir = databaseRepo(PERS_FILES);
+  for (const [engine, name] of [['mysql', 'MySQL'], ['postgresql', 'PostgreSQL']]) {
+    const { coverage, out } = databasePlan(dir, `database: ${engine}\nsmall_tables:\n  - countries\n`, { using: requiredColumn, detect: persistenceDetect });
+    assert.ok(coverage.families.persistence.includes('config/app.php'));
+    assert.deepEqual(coverage.database_exceptions, { persistence: ['database/migrations/001.php'] });
+    const { status, stderr, text } = familyContext(out, 'persistence', requiredColumn);
+    assert.equal(status, 0, stderr);
+    assert.ok(text.startsWith(`Database context (${name}).`));
+    assert.deepEqual([...text.matchAll(/^- `(.+)`$/gm)].map((m) => m[1]), ['database/migrations/001.php']);
+    for (const part of ['\n> `SQL-005` **Title of SQL-005.** The text of SQL-005. **MUST**.\n', 'as small: `countries`. On these tables such a column is no finding at all, neither under PERS-012 nor under SQL-005.']) assert.ok(text.includes(part), part);
+    assert.doesNotMatch(text, /a reason|NPERS|NREL/);
+    assert.notEqual(databaseContext(out, requiredColumn).text, text);
+  }
+});
+
+test('PERS-012: no block without the key, without SQL-005, on another framework and without a file of both auditors', () => {
+  const dir = databaseRepo(PERS_FILES);
+  const mysql = 'database: mysql\n';
+  const cases = [
+    ['no key', dir, null, {}],
+    ['another rule is active', dir, mysql, { using: requiredColumnInstall('SQL-001') }],
+    ['symfony', dir, mysql, { framework: 'symfony' }], ['php', dir, mysql, { framework: 'php' }],
+    ['no file of both', databaseRepo({ 'composer.json': '{}\n', 'config/app.php': php('return [];'), 'sql/report.sql': DDL }), mysql, {}],
+    ['no database auditor', databaseRepo({ 'composer.json': '{}\n', 'config/app.php': php('return [];') }), mysql, {}],
+  ];
+  for (const [label, repo, text, options] of cases) {
+    const using = options.using ?? requiredColumn;
+    const { coverage, out } = databasePlan(repo, text, { using, detect: persistenceDetect, ...options });
+    assert.ok(!('database_exceptions' in coverage), label);
+    const context = familyContext(out, 'persistence', using);
+    assert.equal(context.status, 2, label);
+    assert.match(context.stderr, /holds no context block for the family "persistence"/);
+    assert.equal(context.text, null);
+  }
 });
 
 // ---- which tables are new: the files that reached the main line in one commit ------------------

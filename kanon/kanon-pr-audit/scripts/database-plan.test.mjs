@@ -681,6 +681,130 @@ test('trial: the printed arguments give a report with the trial finding, on PHP 
   }
 });
 
+// ---- existing rules that report the same fault -------------------------------------------------
+
+// Engine files that hold these rules as active ones, with a line that only points at the two shared rules.
+const activeText = (id, engine) => `- \`${id}\` **Made-up title of ${id}.** What ${id} says about ${engine}. **MUST**.`;
+const installActive = (...ids) => install({
+  others: NODE_SKILLS,
+  edit: (dir) => {
+    for (const { families: [family], skill } of Object.values(DATABASES)) {
+      const rules = ids.map((id) => `${activeText(id, skill)}\n  - Why: a reason that no other auditor needs.\n`).join('');
+      writeFileSync(path.join(dir, skill, 'references', `${family}.md`), ruleFile(family, `Note: \`SQL-001\` and \`SQL-005\` are elsewhere.\n\n- \`SQL-902\` **See \`SQL-005\` and \`SQL-001\`.** A sentence. **SHOULD**.\n${rules}`));
+    }
+  },
+});
+const withRequiredColumn = installActive('SQL-005');
+const withLockLimit = installActive('SQL-001');
+const contextOf = ({ out }) => {
+  const file = path.join(out, 'context', 'persistence.md');
+  return existsSync(file) ? readFileSync(file, 'utf8') : null;
+};
+
+test('PERS-012: the persistence auditor of a Laravel run gets a block with the files and the text of SQL-005', () => {
+  for (const [engine, name] of [['mysql', 'MySQL'], ['postgresql', 'PostgreSQL']]) {
+    const change = { [MIGRATION.laravel]: 'x\n', 'app/Models/Order.php': 'x\n', 'docs/notes.md': 'x\n' };
+    const plan = plannedOf(repoWith(key(engine, ['countries', 'plans']), change), { cli: withRequiredColumn });
+    const block = contextOf(plan);
+    assert.deepEqual(listedFiles(block), ['app/Models/Order.php', MIGRATION.laravel]);
+    for (const part of [
+      `Database context (${name}). This block is context only. Your rule file is the only rule source.`,
+      `\n> ${activeText('SQL-005', `${engine}-kanon`).slice(2)}\n`,
+      'report no such column under PERS-012',
+      'Every other required column that is added in one step is still judged under PERS-012',
+      'as small: `countries`, `plans`. On these tables such a column is no finding at all, neither under PERS-012 nor under SQL-005.',
+      'Report nothing under SQL-005',
+    ]) assert.ok(block.includes(part), `${engine}: ${part}\n${block}`);
+    assert.doesNotMatch(block, /a reason that no other auditor needs|NPERS|NREL/);
+    assert.ok(plan.stdout.includes(`\nContext block for the auditor of persistence, to put before its rule file: ${realpathSync(path.join(plan.out, 'context', 'persistence.md'))}\n`), plan.stdout);
+    assert.ok(!plan.prompt.includes(block.trim()));
+  }
+  assert.doesNotMatch(contextOf(plannedOf(repoWith(key('mysql'), { 'a.sql': 'x\n' }), { cli: withRequiredColumn })), /small/);
+});
+
+test('PERS-012: no block and no line when the key, the rule, the framework or a file of the database auditor is missing', () => {
+  const change = { 'a.sql': 'x\n' };
+  const none = (label, repo, options) => {
+    const plan = planOf(repo, options);
+    assert.equal(plan.status, 0, `${label}: ${plan.stderr}`);
+    assert.equal(existsSync(path.join(plan.out, 'context')), false, label);
+    assert.doesNotMatch(plan.stdout, /Context block/, label);
+  };
+  none('another rule is active', repoWith(key('mysql'), change), { cli: withLockLimit });
+  none('no key', repoWith({}, change), { cli: withRequiredColumn });
+  none('no routed file', repoWith(key('mysql'), { 'a.txt': 'x\n' }), { cli: withRequiredColumn });
+  for (const framework of ['symfony', 'php', 'node']) none(framework, repoWith({ ...projectOf(framework), ...key('mysql') }, change), { cli: withRequiredColumn, framework });
+  // On trial only: the active file holds no rule, the folder of the trial holds SQL-005.
+  none('on trial', repoWith(key('mysql'), change), { extra: ['--trial-references', trialFolder(...TRIAL_FAMILIES.mysql)] });
+});
+
+test('PERS-012: a rerun removes the block of an earlier plan, also when it stops, and a trial leaves it alone', () => {
+  const repo = repoWith(key('mysql'), { 'a.sql': 'x\n' });
+  const { out } = plannedOf(repo, { cli: withRequiredColumn });
+  const block = contextOf({ out });
+  assert.notEqual(block, null);
+  triedOf(repo, trialFolder(...TRIAL_FAMILIES.mysql), { out });
+  assert.equal(contextOf({ out }), block);
+  assert.equal(planOf({ ...repo, base: 'nope' }, { cli: withRequiredColumn, out }).status, 2);
+  assert.equal(contextOf({ out }), null);
+});
+
+test('SQL-001: the database auditor of a Node run looks for the release step in the files that only node-reliability got', () => {
+  const change = { [MIGRATION.node]: 'x\n', 'src/release/retry.ts': 'x\n', 'src/main.ts': 'x\n', 'README.md': 'b\n' };
+  const line = /^These changed files went to the auditor of `node-reliability` and not to you: (.*)\.$/m;
+  const node = { framework: 'node' };
+  const repo = repoWith({ ...PACKAGE, ...key('mysql') }, change);
+  const active = plannedOf(repo, { ...node, cli: withLockLimit }).prompt;
+  const tried = triedOf(repo, trialFolder(...TRIAL_FAMILIES.mysql), node).trial;
+  for (const prompt of [active, tried]) {
+    assert.equal(line.exec(prompt)?.[1], '`src/main.ts`, `src/release/retry.ts`');
+    assert.match(prompt, /^Look in them for one thing only: the release step that runs a failed migration again\./m);
+    assert.doesNotMatch(prompt.split('These changed files went to')[1].split('\n\n')[0], /NREL/, 'in a trial that auditor still reports it under its own rule');
+  }
+  const without = [
+    ['SQL-001 is not active', plannedOf(repo, { ...node, cli: withRequiredColumn }).prompt],
+    ['SQL-001 is not on trial', triedOf(repo, trialFolder('mysql-migrations'), node).trial],
+    ['no such file', plannedOf(repoWith({ ...PACKAGE, ...key('mysql') }, { [MIGRATION.node]: 'x\n' }), { ...node, cli: withLockLimit }).prompt],
+    ['a PHP run', plannedOf(repoWith(key('mysql'), { [MIGRATION.laravel]: 'x\n', 'app/A.php': 'x\n' }), { cli: withLockLimit }).prompt],
+  ];
+  for (const [label, prompt] of without) assert.doesNotMatch(prompt, /went to the auditor of/, label);
+});
+
+// The real rule files without the rules that are active by now, as they were while every rule was a candidate.
+const headingsOnly = (dir) => {
+  for (const { families, skill } of Object.values(DATABASES)) {
+    for (const family of families) {
+      const text = readFileSync(path.join(kanon, skill, 'references', `${family}.md`), 'utf8');
+      writeFileSync(path.join(dir, skill, 'references', `${family}.md`), text.split('\n').filter((line) => !/^(?:- `|\d+\. `|  - )/.test(line) || /^ {2}- '/.test(line)).join('\n'));
+    }
+  }
+};
+
+test('while every rule is a candidate, the key changes what is printed and nothing else', () => {
+  const cli = install({ others: NODE_SKILLS, edit: headingsOnly });
+  for (const framework of DATABASE_FRAMEWORKS) {
+    const files = { ...projectOf(framework) };
+    const change = { [MIGRATION[framework]]: 'x\n', 'config/database.php': 'x\n', 'src/release/retry.ts': 'x\n' };
+    const plain = repoWith(files, change);
+    const without = planOf(plain, { framework, cli });
+    assert.deepEqual([without.status, without.stdout], [0, `Database auditor: none, no database key in .ai/kanon.yml at ${plain.base}\n`], framework);
+    assert.equal(existsSync(without.out), false, framework);
+    for (const [engine, { skill }] of Object.entries(DATABASES)) {
+      const repo = repoWith({ ...files, ...key(engine, ['countries']) }, change);
+      const { status, stdout, out } = planOf(repo, { framework, cli });
+      assert.equal(status, 0);
+      assert.equal(existsSync(out), false, `${framework} ${engine}: no prompt and no context block`);
+      assert.deepEqual(stdout.split('\n'), [
+        `Database auditor (${engine}): none, ${skill} holds no active rule yet`,
+        `The keys are from .ai/kanon.yml at ${repo.base}`,
+        'Arguments to add for findings.mjs:',
+        `--references '${path.join(realpathSync(path.dirname(cli)), '..', '..', skill, 'references')}'`,
+        '',
+      ], `${framework} ${engine}`);
+    }
+  }
+});
+
 // ---- the skill text ------------------------------------------------------------------------
 
 test('SKILL.md gives the commands that the database scripts have', () => {

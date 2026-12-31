@@ -1,7 +1,7 @@
 // node --test kanon/kanon-pr-audit/scripts/node-packages.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -1997,6 +1997,84 @@ test('database: the printed arguments of a run with the database auditor alone g
     assert.deepEqual([header.families_audited, header.notes], [['mysql-migrations'], plan.notes], form);
     assert.match(readFileSync(file('report.md'), 'utf8'), /^Families audited: mysql-migrations\.$/m, form);
   }
+});
+
+// The context blocks of the auditors whose rules report the same fault as SQL-005 and SQL-001.
+const activeInstall = (...ids) => installCopy(DB_SKILLS, (dir) => writeFileSync(path.join(dir, 'mysql-kanon', 'references', 'mysql-migrations.md'),
+  `${DB_RULES}- \`MYSQL-902\` **See \`SQL-005\` and \`SQL-001\`.** A sentence. **SHOULD**.\n${ids.map((id) => `- \`${id}\` **Title of ${id}.** The text of ${id}. **MUST**.\n  - Why: a reason.\n`).join('')}`));
+const promptOf = (out, family) => readFileSync(path.join(out, 'prompts', `${family}.md`), 'utf8');
+const databaseBlock = (prompt) => prompt.split('\n---\n').find((part) => part.includes('Framework context (Node).')).split('\n\nDatabase context (MySQL).')[1] ?? null;
+// 001.sql and the repository go to the database auditor too; the schema file and the retry do not.
+const SHARED_CHANGE = { 'src/modules/orders/order.repository.ts': 'x\n', 'src/persistence/migrations/001.ts': 'x\n', 'src/schema/002.ts': 'x\n', 'src/release/retry.ts': 'x\n' };
+const RELEASE = '\nThese changed files went to the auditor of `node-reliability` and not to you: `src/release/retry.ts`, `src/schema/002.ts`.\n';
+
+test('database: NPERS-012 gets its block with SQL-005, for the files that the database auditor gets too', () => {
+  const repo = repoWith({ ...API, ...KEY });
+  commit(repo.dir, SHARED_CHANGE);
+  const { out, plan, prompt } = databasePlan(repo, { skills: activeInstall('SQL-005') });
+  const block = databaseBlock(promptOf(out, 'node-persistence'));
+  assert.ok(plan.families['node-persistence'].includes('src/schema/002.ts') && !plan.database.files.includes('src/schema/002.ts'));
+  assert.deepEqual([...block.matchAll(/^- `(.+)`$/gm)].map((m) => m[1]), ['src/modules/orders/order.repository.ts', 'src/persistence/migrations/001.ts']);
+  for (const part of ['\n> `SQL-005` **Title of SQL-005.** The text of SQL-005. **MUST**.\n', 'report no such column under NPERS-012', 'as small: `countries`. On these tables such a column is no finding at all, neither under NPERS-012 nor under SQL-005.']) assert.ok(block.includes(part), part);
+  assert.doesNotMatch(block, /a reason|[^N]PERS-012|NREL/);
+  for (const family of Object.keys(plan.families).filter((name) => !['node-persistence', 'mysql-migrations'].includes(name))) assert.doesNotMatch(promptOf(out, family), /Database context/, family);
+  assert.ok(!prompt.includes('went to the auditor of'));
+});
+
+test('database: NREL-009 gets its block with SQL-001, whatever files the database auditor gets, and that auditor the release step', () => {
+  const repo = repoWith({ ...API, ...KEY });
+  commit(repo.dir, SHARED_CHANGE);
+  const { out, plan, prompt } = databasePlan(repo, { skills: activeInstall('SQL-001') });
+  const block = databaseBlock(promptOf(out, 'node-reliability'));
+  for (const part of ['are judged under SQL-001 alone, whatever file does it. Report neither under NREL-009.', 'Every other retry is still judged under NREL-009. Report nothing under SQL-001.']) assert.ok(block.includes(part), part);
+  assert.doesNotMatch(block, /PERS|^- `/m);
+  assert.ok(prompt.includes(RELEASE));
+  for (const family of Object.keys(plan.families).filter((name) => !['node-reliability', 'mysql-migrations'].includes(name))) assert.doesNotMatch(promptOf(out, family), /Database context/, family);
+  // The files of the two auditors have nothing in common: the block of NREL-009 stays, the one of NPERS-012 is not there.
+  const apart = repoWith({ ...API, ...KEY });
+  commit(apart.dir, { 'ops/a.sql': 'x\n', 'src/schema/002.ts': 'x\n' });
+  const both = databasePlan(apart, { skills: activeInstall('SQL-001', 'SQL-005') });
+  assert.equal(databaseBlock(promptOf(both.out, 'node-persistence')), null);
+  assert.notEqual(databaseBlock(promptOf(both.out, 'node-reliability')), null);
+});
+
+test('database: without an active SQL-005 or SQL-001, without the key and without a file for the database auditor no other prompt changes', () => {
+  const both = activeInstall('SQL-005', 'SQL-001');
+  const keyed = repoWith({ ...API, ...KEY });
+  const plain = repoWith(API);
+  for (const repo of [keyed, plain]) commit(repo.dir, SHARED_CHANGE);
+  const unrouted = repoWith({ ...API, ...KEY });
+  commit(unrouted.dir, { 'src/schema/002.ts': 'x\n' });
+  for (const [label, repo, skills] of [['another rule is active', keyed, databaseSkills()], ['no key', plain, both], ['no file', unrouted, both]]) {
+    const { out, plan } = databasePlan(repo, { skills });
+    assert.ok(plan.families['node-persistence'] && plan.families['node-reliability'], label);
+    for (const family of ['node-persistence', 'node-reliability']) assert.equal(databaseBlock(promptOf(out, family)), null, `${label} ${family}`);
+  }
+});
+
+test('database: while every rule is a candidate, a plan with the key writes the prompts of one without it', () => {
+  // The real skills, without the rules that are active by now.
+  const skills = installCopy(DB_SKILLS, (dir) => {
+    const file = path.join(dir, 'mysql-kanon', 'references', 'mysql-migrations.md');
+    writeFileSync(file, readFileSync(file, 'utf8').split('\n').filter((line) => !/^- `|^ {2}- [^']/.test(line)).join('\n'));
+  });
+  const repo = repoWith(API);
+  commit(repo.dir, { ...SHARED_CHANGE, 'ops/a.sql': 'x\n' });
+  const overlay = path.join(scratch, `overlay-${counter++}.yml`);
+  writeFileSync(overlay, KEY['.ai/kanon.yml']);
+  const out = path.join(scratch, `out-${counter++}`);
+  const planned = (extra) => {
+    const { stdout, plan } = databasePlan(repo, { skills, extra, out });
+    return { stdout, plan, files: Object.fromEntries(readdirSync(path.join(out, 'prompts')).map((name) => [name, readFileSync(path.join(out, 'prompts', name), 'utf8')])) };
+  };
+  const without = planned([]);
+  const { stdout, plan: { database, ...plan }, files } = planned(['--kanon-yml', overlay]);
+  assert.ok('node-persistence.md' in files && 'node-reliability.md' in files && !('database.md' in files));
+  assert.deepEqual(files, without.files);
+  assert.deepEqual(plan, without.plan);
+  assert.equal(database.state, 'no active rule');
+  const kept = stdout.split('\n').filter((line) => !line.startsWith('Database auditor (mysql): ')).join('\n').replace(/ --references '[^']*mysql-kanon\/references'/, '');
+  assert.equal(kept, without.stdout);
 });
 
 test('database: a Vue and a Nuxt plan ignore the key, also a value that is not allowed', () => {
