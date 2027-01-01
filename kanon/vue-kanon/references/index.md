@@ -175,6 +175,29 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VROUTE-001` | One router, created in the router module. | new |
+| `VROUTE-002` | HTML5 history, with a server fallback. | new |
+| `VROUTE-003` | Route records are written by hand and typed. | new |
+| `VROUTE-004` | Every route that is navigated to has a unique name. | new |
+| `VROUTE-005` | Route meta fields are declared in RouteMeta. | new |
+| `VROUTE-006` | One catch-all record shows a not-found page. | new |
+| `VROUTE-007` | Redirects and aliases are in the route table. | new |
+| `VROUTE-008` | A guard returns its decision and declares no next. | new |
+| `VROUTE-009` | A guard that redirects skips its own target. | new |
+| `VROUTE-010` | One guard has one job. | new |
+| `VROUTE-011` | A guard is placed by what it protects. | new |
+| `VROUTE-012` | Component guards are called while the component is set up. | new |
+| `VROUTE-013` | The sign-in guard passes the wanted address in the query. | new |
+| `VROUTE-014` | A route component is loaded when its route is visited. | new |
+| `VROUTE-015` | A route component is not wrapped in defineAsyncComponent. | new |
+| `VROUTE-016` | Navigation uses a route name and params. | new |
+| `VROUTE-017` | A component gets the router from useRouter and useRoute. | new |
+| `VROUTE-018` | A component follows the param it depends on. | new |
+| `VROUTE-019` | A route param is converted and checked once. | new |
+| `VROUTE-020` | A navigation is awaited when later code depends on it. | new |
+| `VROUTE-021` | Data for a route loads in the component or in beforeResolve. | new |
+
+The entries are `candidate`.
 
 ### `vue-security.md`
 
