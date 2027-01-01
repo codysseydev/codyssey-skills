@@ -155,6 +155,41 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOHTTP-001 | Each module registers its own routes | HTTP-001 |
+| GOHTTP-002 | Each user intent has one route | HTTP-002 |
+| GOHTTP-003 | Webhook routes sit behind a signature check | HTTP-027 |
+| GOHTTP-004 | An HTTP handler parses, calls one use case and answers | ORCH-047 |
+| GOHTTP-005 | An HTTP handler does not call another one | ORCH-022 |
+| GOHTTP-006 | Endpoints that invite abuse have a rate limit | HTTP-007 |
+| GOHTTP-007 | A wrapper adds authentication | HTTP-006 |
+| GOHTTP-008 | Each write action has its own request struct and parse function | ORCH-025, HTTP-009 |
+| GOHTTP-009 | A missing field is never taken for a value | HTTP-010 |
+| GOHTTP-010 | A request struct can mark the fields that were sent | HTTP-033 |
+| GOHTTP-011 | An unknown JSON field is refused | HTTP-011 |
+| GOHTTP-012 | A date is read with a named layout | HTTP-012 |
+| GOHTTP-013 | A sort or a filter goes through an allow-list | HTTP-013 |
+| GOHTTP-014 | A wire word becomes a typed constant before the use case | HTTP-035 |
+| GOHTTP-015 | The parse function keeps its own check of a field | HTTP-014 |
+| GOHTTP-016 | The request struct is no database struct | HTTP-015 |
+| GOHTTP-017 | A list endpoint has a default and a maximum limit | HTTP-036 |
+| GOHTTP-018 | A malformed id is a 404 | HTTP-031 |
+| GOHTTP-019 | A create answers 201, a change answers 204 | HTTP-016, HTTP-017 |
+| GOHTTP-020 | Each endpoint has its own response struct | HTTP-018, HTTP-030, HTTP-023 |
+| GOHTTP-021 | Success bodies have one shape | HTTP-021, HTTP-022 |
+| GOHTTP-022 | An HTTP handler does not pick an error status | ORCH-024 |
+| GOHTTP-023 | A conflict with the current state answers 409 | MD-034 |
+| GOHTTP-024 | A vendor status is never passed on | INT-017 |
+| GOHTTP-025 | A refused right is a named error that answers 403 | AUTH-004 |
+| GOHTTP-026 | An error response is a problem details object | HTTP-021 |
+| GOHTTP-027 | An HTTP server sets its four timeouts | new |
+| GOHTTP-028 | An outbound call has a timeout and a deadline | INT-007 |
+| GOHTTP-029 | Identity comes from the verified user | AUTH-001 |
+| GOHTTP-030 | A lookup of owned data is scoped in the SQL | AUTH-002, AUTH-003 |
+| GOHTTP-031 | The ownership check runs before any state check | AUTH-008 |
+| GOHTTP-032 | A capability is a typed constant | AUTH-006 |
+| GOHTTP-033 | Each surface has its own sign-in | AUTH-007 |
+| GOHTTP-034 | Register and sign-in do not reveal an account | HTTP-034 |
+| GOHTTP-035 | An old webhook message is refused | HTTP-027 |
 
 ### `go-persistence.md`
 
