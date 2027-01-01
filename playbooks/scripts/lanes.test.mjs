@@ -35,8 +35,8 @@ test('buildLanes: backend, frontend, tools share the skills run folder, projects
   assert.deepEqual(lanes.map((l) => l.name), ['backend', 'frontend', 'tools', 'projects']);
   assert.deepEqual(lanes[0].repos, [{ repo: 'codysseydev/codyssey', checkout: `${CODY}/codyssey`, runFolder: `${CODY}/codyssey` }]);
   assert.equal(lanes[1].repos[0].runFolder, `${CODY}/codyssey-frontend`);
-  assert.deepEqual(lanes[2].repos.map((r) => r.repo), ['codysseydev/codyssey-skills', 'codysseydev/codyssey-cli', 'codysseydev/symfony-template']);
-  assert.deepEqual(lanes[2].repos.map((r) => r.checkout), ['codyssey-skills', 'codyssey-cli', 'symfony-template'].map((n) => `${CODY}/${n}`));
+  assert.deepEqual(lanes[2].repos.map((r) => r.repo), ['codysseydev/codyssey-skills', 'codysseydev/codyssey-cli', 'codysseydev/symfony-template', 'codysseydev/laravel-template']);
+  assert.deepEqual(lanes[2].repos.map((r) => r.checkout), ['codyssey-skills', 'codyssey-cli', 'symfony-template', 'laravel-template'].map((n) => `${CODY}/${n}`));
   assert.ok(lanes[2].repos.every((r) => r.runFolder === `${CODY}/codyssey-skills`));
   assert.deepEqual(lanes[3].repos, [{ repo: 'acme/tally', checkout: '/p/tally', runFolder: '/p/tally', brain: '/p/tally-docs', brainRepo: 'acme/tally-docs' }]);
   assert.deepEqual(buildLanes({ codyssey: CODY })[3].repos, []);
@@ -47,6 +47,7 @@ test('laneForRepo maps each repo to its lane and an unknown repo to undefined', 
   assert.equal(laneForRepo(lanes, 'codysseydev/codyssey').lane.name, 'backend');
   assert.equal(laneForRepo(lanes, 'codysseydev/codyssey-frontend').lane.name, 'frontend');
   assert.equal(laneForRepo(lanes, 'codysseydev/symfony-template').lane.name, 'tools');
+  assert.equal(laneForRepo(lanes, 'codysseydev/laravel-template').lane.name, 'tools');
   assert.equal(laneForRepo(lanes, 'acme/tally').lane.name, 'projects');
   assert.equal(laneForRepo(lanes, 'acme/other'), undefined);
 });
