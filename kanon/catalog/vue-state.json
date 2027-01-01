@@ -15,25 +15,369 @@
       "heading": "When state is a store",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSTATE-001",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "State that unrelated components share is in a Pinia store.",
+          "rule": "Mutable state that two or more unrelated components read or change is in a Pinia store. It is not a module-level `ref` or `reactive`, exported or wrapped in a composable. A parent and its child still use props and events. Components inside one parent component that share its state through `provide` and `inject`, such as the tabs of one tab group, are not unrelated. A module-level constant is not state, and a composable that only wraps a store is allowed. Cached API data is outside this rule. **MUST**.",
+          "why": "a reader finds all shared state in one place. In server rendering a module is loaded once and serves every request, so a module-level `ref` leaks from one visitor to the next: with a cart in a module-level `ref`, the page of the second visitor showed `alice,bob`, and with one Pinia instance per app it showed `bob` (Vue 3.5.49, Pinia 4.1.1). The Vue guide accepts a module-level `ref` in a simple app without server rendering. This pack does not.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `ref(` and `reactive(` outside a function in `.ts` files and in plain `<script>` blocks, and asks which components share the value. Oxlint 1.98.0 with every rule category on did not report a module-level `ref` that a composable returns.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, State Management, section 'Pinia' https://vuejs.org/guide/scaling-up/state-management.html",
+            "Vue guide, Server-Side Rendering, section 'Cross-Request State Pollution' https://vuejs.org/guide/scaling-up/ssr.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-002",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "State that one component owns stays in that component.",
+          "rule": "State that only one component uses stays in that component, such as whether a menu is open, a hover flag or the draft of one field. State that must survive a page change goes in a store, even when one component reads it, such as the answers of a form with several pages. **SHOULD**.",
+          "why": "a store outlives the component. For example, when the open flag of a dialog is in a store, the dialog is still open when the user comes back to the page, and two dialogs on one page open together.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer asks, for each new store field, which second component reads it or which page change it must survive.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Getting Started, section 'When should I use a Store' https://pinia.vuejs.org/getting-started.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Setup stores",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSTATE-003",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A store is a setup store.",
+          "rule": "A store is written in the setup form, `defineStore('cart', () => { ... })`, and not with an options object. In the function, state is a `ref`, `reactive` or `shallowRef`, a getter is a `computed` and an action is a function. **MUST**.",
+          "why": "Pinia supports both forms and recommends neither. This pack picks one, so that every store reads the same and looks like the `<script setup>` code of a component (VSFC-002). For example `const count = ref(0)` means the same thing in a component and in a store.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `defineStore` call with an object as its second argument.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Defining a Store, sections 'Setup Stores' and 'What syntax should I pick?' https://pinia.vuejs.org/core-concepts/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-004",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "One store per file, for one concern.",
+          "rule": "A file defines one store, the store holds one concern, and the function is named `use<Name>Store`: `src/stores/cart.ts` exports `useCartStore`. **SHOULD**.",
+          "why": "the file name leads to the store, and a bundler can load a store only with the pages that use it. For example, when one `useAppStore` holds the cart, the filters and the orders, a page that needs only the filters loads all three.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks the name of a new store, looks for a second `defineStore` in one file, and asks whether the fields of a store belong to one concern.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Defining a Store, introduction and section 'Using the store' https://pinia.vuejs.org/core-concepts/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-005",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A store id is unique in the app.",
+          "rule": "The id, the first argument of `defineStore`, is used by one store only in the whole app. **MUST**.",
+          "why": "Pinia finds a store by its id. With two stores that both have the id `cart`, the second `use...Store()` call returned the first store: the field `total` that the second one defines was `undefined`, and there was no warning in development (Pinia 4.1.1).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer searches the project for the id of a new store. Oxlint 1.98.0 with every rule category on reported neither two files with one id nor two stores with one id in one file.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Defining a Store, introduction https://pinia.vuejs.org/core-concepts/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-006",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A setup store returns all of its state.",
+          "rule": "A setup store returns every `ref`, `reactive` and `shallowRef` that holds state, and does not wrap it in `readonly()`. What is not state may stay unreturned: a helper `computed`, and a plain value such as a timer handle or an `AbortController` that the store function creates. VSTATE-014 covers writes from components. **MUST**.",
+          "why": "Pinia sees only what the function returns. In a run on Pinia 4.1.1 an unreturned `ref` was missing from `$state`, a change to it did not trigger `$subscribe`, and it was back at its start value after hydration, the step in which the browser takes over the state the server sent. The devtools do not show it either. A state field returned as `readonly()` does not hydrate: the server sent 7 and the store kept 1, with a warning in development and no message in production.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer compares the `ref`, `reactive` and `shallowRef` calls of the store function with its `return`, and looks for `readonly(` there. `noUnusedLocals` (TS6133) and `eslint/no-unused-vars` report a `ref` that is used nowhere. Neither they nor any other Oxlint rule reported a `ref` that a getter or an action uses and the store does not return (`vue-tsc` 3.4.5, Oxlint 1.98.0).",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "import { computed, ref } from 'vue';\nimport { defineStore } from 'pinia';\n\nexport const useCartStore = defineStore('cart', () => {\n  const prices = ref<number[]>([]);\n  const discount = ref(0);\n  const total = computed(() => prices.value.reduce((sum, price) => sum + price, 0) - discount.value);\n\n  function applyDiscount(amount: number): void {\n    discount.value = amount;\n  }\n\n  return { prices, total, applyDiscount };\n});\n",
+            "good": "import { computed, ref } from 'vue';\nimport { defineStore } from 'pinia';\n\nexport const useCartStore = defineStore('cart', () => {\n  const prices = ref<number[]>([]);\n  const discount = ref(0);\n  const total = computed(() => prices.value.reduce((sum, price) => sum + price, 0) - discount.value);\n\n  function applyDiscount(amount: number): void {\n    discount.value = amount;\n  }\n\n  return { prices, discount, total, applyDiscount };\n});\n"
+          },
+          "sources": [
+            "Pinia, Defining a Store, section 'Setup Stores' https://pinia.vuejs.org/core-concepts/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-007",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "A store does not return what it does not own.",
+          "rule": "A store does not return the route, the router or a value it got with `inject()`. A component that needs one calls `useRoute()` or `inject()` itself. **SHOULD NOT**.",
+          "why": "the value belongs to the router or to the app, and a second way to reach it hides that. For example, with `filters.route` in a template a reader looks for the route in the filters store, where nothing sets it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `useRoute()`, `useRouter()` and `inject()` in a store file and checks that the result is not in the `return`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Defining a Store, section 'Setup Stores', warning https://pinia.vuejs.org/core-concepts/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-008",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A setup store that is reset has its own $reset.",
+          "rule": "When code calls `$reset()` on a setup store, the store defines `$reset` and returns it. It sets every state field back to its start value. A Pinia plugin that adds `$reset` to setup stores satisfies this rule too. A store that nobody resets needs none. **MUST**.",
+          "why": "Pinia has no built-in reset for a setup store. On Pinia 4.1.1 the call throws in development, and in production it does nothing and says nothing: a counter at 5 stayed at 5. For example, a cart that is reset at sign-out would still be full for the next user.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `$reset()` calls and opens the store behind each one, or the plugin that adds it. A test that runs in development mode fails on a missing `$reset`, because the call throws there.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, State, section 'Resetting the state' https://pinia.vuejs.org/core-concepts/state.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Actions and getters",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSTATE-009",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The promise of an async action is awaited, returned or handled.",
+          "rule": "Code that calls an async action awaits the promise, returns it or handles its failure. Handled means that the failure reaches the user or an error reporter: the action catches it and sets an error state, or the caller does. When the action catches its own failure, the call is still awaited or returned, for example `onMounted(() => store.load())`. In a component, an event handler or a lifecycle hook that awaits or returns the promise passes a failure to `app.config.errorHandler`, which counts when the app sets one. `void store.load()` does not count, and an empty `.catch(() => {})` is a swallowed error (PHP-056). **MUST**.",
+          "why": "Vue sees only a promise that it gets back. On Vue 3.5.49, `onMounted(() => store.load())` passed the error of a failed `load` to `errorHandler`. With `onMounted(() => { store.load() })`, and with `void store.load()`, `errorHandler` was not called and the error was an unhandled rejection of the page. A list of orders then stays empty and nobody is told why.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `typescript/no-floating-promises` with `ignoreVoid: false`, and `typescript/no-misused-promises` (Oxlint 1.98.0 and 1.100.0). Both are type-aware: they cover `.ts` files only, were silent on the same code in a `.vue` file, and run only with type-aware linting on (`options.typeAware`, VTOOL-007). The first reports `store.load()` as a statement and, with `ignoreVoid: false`, `void store.load()`. It also reports a bare call of an action that catches its own failure, because it reads only the type. The second reports an async action passed where a callback without a result is expected, and a promise used as a condition. Neither reports `.catch(() => {})`; `eslint/no-empty-function` reports that in `.ts` and `.vue` files. Ran on planted faults and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the calls of async actions in `.vue` files, where the type-aware rules do not run, and checks that a caught failure reaches the user or a reporter.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue API, Application, app.config.errorHandler https://vuejs.org/api/application.html",
+            "Oxlint, typescript/no-floating-promises https://oxc.rs/docs/guide/usage/linter/rules/typescript/no-floating-promises.html",
+            "Oxlint, typescript/no-misused-promises https://oxc.rs/docs/guide/usage/linter/rules/typescript/no-misused-promises.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-010",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A getter only computes.",
+          "rule": "A getter returns a value that it computes from state. It changes no state, sends no request, does not touch the DOM and calls no action. **MUST**.",
+          "why": "a getter runs when something reads it, not when its data changes. A getter that also wrote the field `last` left it at 1 after the source field had changed to 5, and wrote 5 only at the next read (Pinia 4.1.1). Code that reads `last` gets a value that depends on what the page showed before.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads each `computed` of a store for an assignment, a changed array or object, a request or an action call. Oxlint `vue/no-side-effects-in-computed-properties` and `vue/no-async-in-computed-properties` report such code in `<script setup>`, and both were silent on `computed()` in a `.ts` store (Oxlint 1.98.0). The first did not report an action call in either file.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Computed Properties, section 'Getters should be side-effect free' https://vuejs.org/guide/essentials/computed.html",
+            "Pinia, Getters https://pinia.vuejs.org/core-concepts/getters.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-011",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A store calls another store in its setup function, or in an action before the first await.",
+          "rule": "A store that uses another store calls `useOtherStore()` at the top of its own setup function. A call inside an action, before the first `await`, is allowed only when no other function of the same store calls that action after an `await`. The call is never inside a getter and never at the top level of the module. A value that must follow the other store is read inside a getter, an action or a watcher, or taken with `storeToRefs()`, because a plain read while the setup function runs is a one-time copy. **MUST**.",
+          "why": "Pinia has to know which app is asking. A call at the top level of a module runs while the module is imported, when Pinia is usually not installed yet, and then it throws. After an `await`, a server that renders two pages at the same time has moved on to the other one: an action that called `useUserStore()` after an `await` gave `bob` to the page of `alice`, and the same call before the `await` gave each page its own user (Pinia 4.1.1). An action that made the call before its own first `await` still gave `bob` to both pages when another action of the store called it after an `await`. Pinia's documentation allows the call inside a getter. This pack is stricter: in a setup store, a getter read after an `await` gave `bob` to both pages (Pinia 4.1.1). On the copy: after `const name = ref(user.name)` in the setup function, a later change of the user did not change `name`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks at each `use...Store()` call in a store file: it stands at the top of the setup function, or in an action above the first `await`, and then the reviewer checks who calls that action. Oxlint 1.98.0 with every rule category on did not report a call at the top level of a module for this reason, and reported nothing for a call after an `await` that it did not also report for the same call before it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "import { ref } from 'vue';\nimport { defineStore } from 'pinia';\n\nimport { saveOrder } from '@/services/orders';\nimport { useUserStore } from '@/stores/user';\n\nexport const useCartStore = defineStore('cart', () => {\n  const items = ref<string[]>([]);\n\n  async function order(): Promise<void> {\n    await saveOrder(items.value);\n    const user = useUserStore();\n    user.addOrder();\n  }\n\n  return { items, order };\n});\n",
+            "good": "import { ref } from 'vue';\nimport { defineStore } from 'pinia';\n\nimport { saveOrder } from '@/services/orders';\nimport { useUserStore } from '@/stores/user';\n\nexport const useCartStore = defineStore('cart', () => {\n  const user = useUserStore();\n  const items = ref<string[]>([]);\n\n  async function order(): Promise<void> {\n    await saveOrder(items.value);\n    user.addOrder();\n  }\n\n  return { items, order };\n});\n"
+          },
+          "sources": [
+            "Pinia, Composing Stores, sections 'Nested Stores', 'Shared Getters' and 'Shared Actions' https://pinia.vuejs.org/cookbook/composing-stores.html",
+            "Pinia, Server Side Rendering (SSR) https://pinia.vuejs.org/ssr/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-012",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "Two stores do not import each other.",
+          "rule": "Two stores do not import each other, directly or through a third file. What both need moves into a third store, or a component or a composable calls both. A type-only import is allowed. **MUST NOT**.",
+          "why": "Pinia allows two stores to use each other, with care: no endless loop between their getters and actions, and no reading of each other's state while both are set up. This pack is stricter, because a wrong cycle can give a wrong value without an error. On Pinia 4.1.1, when two stores read each other during setup, one of the two values was `undefined`, and the order of use decided which one. Two getters that read each other gave `NaN` without an error.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `import/no-cycle` (Oxlint 1.98.0 and 1.100.0). It reports two stores that import each other, a cycle through a helper file and a cycle of three stores. It needs `import` in `plugins`: without it the rule does not run and Oxlint exits 0. It follows an alias such as `@/stores/user` only when the `tsconfig` resolves it, and is silent when it does not. It was silent on a type-only import, which this rule allows, and on a cycle closed by a dynamic `import()`, which review has to find. With `maxDepth: 1` it misses the cycle of three stores, so that option stays unset. It also reports cycles between files that are not stores; an `overrides` entry for `**/stores/**/*.ts` limits the reports to store files. That entry also reports a cycle between a store and a component, which this rule does not forbid. Ran on planted faults and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Composing Stores https://pinia.vuejs.org/cookbook/composing-stores.html",
+            "Oxlint, import/no-cycle https://oxc.rs/docs/guide/usage/linter/rules/import/no-cycle.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Using a store",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VSTATE-013",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "State and getters leave a store through storeToRefs.",
+          "rule": "A component or a composable reads state and getters as `store.count`, or takes them out with `storeToRefs(store)`. While setup runs, it does not destructure them from the store and does not copy them into a variable (`const total = cart.total`). Inside a `computed`, an event handler or another function that runs later, both are allowed. Actions are destructured from the store directly. **MUST**.",
+          "why": "destructuring copies the value of that moment. After `const { count } = store` and a call of `increment()`, `count` was still 0, while the ref from `storeToRefs(store)` and `store.count` were 1 (Pinia 4.1.1). The page shows the old number, and there is no error.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks at the top level of `<script setup>` and of a composable for `const { ... } = store`, `const { ... } = use...Store()` and `const x = store.field`, and checks that every name taken out is an action. Oxlint 1.98.0 with every rule category on reported nothing for a destructured store that it did not also report for the `storeToRefs` version, and `vue-tsc` 3.4.5 accepted both.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport { useCartStore } from '@/stores/cart';\n\nconst { total, applyDiscount } = useCartStore();\n</script>\n\n<template>\n  <button type=\"button\" @click=\"applyDiscount(5)\">{{ total }}</button>\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport { storeToRefs } from 'pinia';\n\nimport { useCartStore } from '@/stores/cart';\n\nconst cart = useCartStore();\nconst { total } = storeToRefs(cart);\nconst { applyDiscount } = cart;\n</script>\n\n<template>\n  <button type=\"button\" @click=\"applyDiscount(5)\">{{ total }}</button>\n</template>\n"
+          },
+          "sources": [
+            "Pinia, Defining a Store, sections 'Using the store' and 'Destructuring from a Store' https://pinia.vuejs.org/core-concepts/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-014",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component changes store state through an action.",
+          "rule": "A component or a composable changes store state by calling an action that is named for what happened, such as `cart.removeItem(id)`. It does not assign a store field, does not change an array or object of the store, and does not call `$patch`. One exception: `v-model` on one plain field of the store, when the change has no other rule or effect, such as the text of a search filter. **SHOULD**.",
+          "why": "Pinia itself allows direct writes. With an action, the rule for a change is in one place and has a name. For example, when three components push to `cart.items`, each of them has to remember the limit of ten items; `cart.addItem(item)` checks it once.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks in components and composables for an assignment to a store field, also through `.value` of a ref from `storeToRefs`, for `push`, `splice` and the like on store data, for `$patch`, and for a `v-model` whose change needs more than the one field. `vue-tsc` 3.4.5 accepted every planted write to a plain state field (an assignment, `++`, `push`, `$patch`, `v-model`) and it does report an assignment to a getter (TS2540). Oxlint `eslint/no-restricted-properties` reported each planted `$patch` call once that name was listed in its options (Oxlint 1.98.0); the other writes need the name of each store variable and field there.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, State Management, section 'Simple State Management with Reactivity API' https://vuejs.org/guide/scaling-up/state-management.html",
+            "Pinia, State, sections 'Accessing the state' and 'Mutating the state' https://pinia.vuejs.org/core-concepts/state.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VSTATE-015",
+          "family": "vue-state",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Outside a component, a store is called inside the function that needs it.",
+          "rule": "In a router guard, a plugin or a utility, `useUserStore()` is called inside the function that needs it, which runs after `app.use(pinia)`, and not at the top level of the module; the entry file may call it after `app.use(pinia)` when the app has no server rendering. In server rendering the call gets the Pinia instance of the app as its argument: `useUserStore(pinia)`. **MUST**.",
+          "why": "outside a component Pinia often has no app to ask, and then it takes the instance that was used last. In a router guard on a server with two visitors at once, a call after an `await` gave `bob` to both, and `useUserStore(pinia)` gave each visitor their own user (Pinia 4.1.1, Vue Router 5.7.7). A call at the top level of a module runs at import time, which is usually before `app.use(pinia)`. On Pinia 4.1.1 it throws `\"getActivePinia()\" was called but there was no active Pinia` in development and `Cannot read properties of undefined (reading '_s')` in production, where the message does not name the cause. For example `const user = useUserStore()` above `router.beforeEach(...)` stops the app at start, or works only until the order of the imports changes.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `use...Store()` call outside any function in a `.ts` file, except in the entry file after `app.use(pinia)`, and in server-rendered code for a call in a router guard, a plugin or a utility that passes no Pinia instance. A store (VSTATE-011) and a composable called from setup need no argument. Oxlint 1.98.0 with every rule category on did not report a top-level call for this reason.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Using a store outside of a component https://pinia.vuejs.org/core-concepts/outside-component-usage.html",
+            "Pinia, Server Side Rendering (SSR), section 'Using the store outside of setup()' https://pinia.vuejs.org/ssr/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
