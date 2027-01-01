@@ -27,7 +27,7 @@
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. The allowed classes (`cross_module_allowed`) are a list of classes that every module layer may import, not a list per importing class: it holds the published events, the consumer-owned interfaces, the signature types that are not models or enums and the declared exceptions, and it cannot tell the implementing class from another class. A model or enum the interface names stays banned because it is not on the list. The check cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
+              "coverage": "One layer per module, with no dependency allowed between module layers; the shared `Framework\\` and `Shared\\` namespaces are allowed from every layer. Covers imports and `::class` references, not class names in strings. The allowed classes (`cross_module_allowed`) are a list of classes that every module layer may import, not a list per importing class: it holds the published events, the consumer-owned interfaces, the signature types that are not models or enums and the declared exceptions, and it cannot tell the implementing class from another class. A model or enum the interface names stays banned because it is not on the list. The check also reads test files, so they need no `exclude_files`: besides the classes in `cross_module_allowed`, a module's tests may import the classes listed in `cross_module_test_allowed` and the `<Class>Factory` beside each one (ISO-018), and every other import of another module's class is reported. Under the root `Tests` namespace only `Tests\\<Module>` and `Tests\\Unit\\<Module>` are checked; `Tests\\Feature` and any other namespace there are not.",
               "status": "verified"
             }
           ],
@@ -182,7 +182,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Reads the imports of a module's test classes: a published event class that a listener of the module handles, what ISO-001 allows a production class of the module that implements the interface (the interface, the types in its signature and the exceptions it declares with `@throws`, no models or enums) and another module's factory with the model type its methods return are allowed, every other class of another module is a violation. The compiled Deptrac check of ISO-001 does not make this distinction.",
+              "coverage": "Reads the imports of a module's test classes: a published event class that a listener of the module handles, what ISO-001 allows a production class of the module that implements the interface (the interface, the types in its signature and the exceptions it declares with `@throws`, no models or enums) and another module's factory with the model type its methods return are allowed, every other class of another module is a violation. The compiled Deptrac check of ISO-001 makes this distinction for the classes its parameters list. Review covers what it cannot see: whether a listed event is one that a listener of the module handles, whether a listed model is used through its factory, and the imports of tests in `Tests\\Feature` or any other root `Tests` namespace except `Tests\\<Module>` and `Tests\\Unit\\<Module>`.",
               "status": "draft"
             }
           ],
@@ -212,7 +212,7 @@
           "checks": [
             {
               "tool": "Deptrac",
-              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. The check cannot tell an import a test is allowed (another module's factory and the model type its methods return, ISO-018) from a banned one, so leave test files out of the Deptrac run (`exclude_files`) and review their imports.",
+              "coverage": "The related model in `belongsTo` is a dependency on another module's layer, so the module-layer rules catch it. Database foreign keys in migrations are not covered. The check also reads test files, so they need no `exclude_files`: a module's test may import another module's model that `cross_module_test_allowed` lists, and the `<Class>Factory` beside it (ISO-018), and the import of any other model of another module is reported. Under the root `Tests` namespace only `Tests\\<Module>` and `Tests\\Unit\\<Module>` are checked; `Tests\\Feature` and any other namespace there are not.",
               "status": "verified"
             }
           ],
