@@ -25,31 +25,343 @@
       "heading": "Pins",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTOOL-001",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "The `toolchain` line names a newer release than the `go` line.",
+          "rule": "The product's `go.mod` **SHOULD** hold two version lines, and both follow the pin table in `SKILL.md`. The `go` line names the oldest release that the code accepts. The `toolchain` line names the release that the project is built with, and that release is newer than the one in the `go` line.",
+          "why": "the `go` line is a hard minimum: an older Go does not build the module, it stops or fetches a newer release first. The `toolchain` line says which release that is. With the default settings a machine with an older Go fetches it by itself, and a machine with a newer Go keeps its own. When both lines name the same release, `go mod tidy` and `go get <package>` remove the `toolchain` line, and until then `go build`, `go vet`, `go test` and `go fix -diff` stop with `updates to go.mod needed`. Wrong: `go 1.N.5` and `toolchain go1.N.5`. Right: `go 1.N.0` and `toolchain go1.N.5`, where `N` stands for the minor version in the pin table.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether both lines name the releases of the pin table and whether the `toolchain` line names the newer release. `go build ./...` stops when the two lines are equal, and it does not see a `toolchain` line that is missing or out of date.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go toolchains https://go.dev/doc/toolchain"
+          ],
+          "from": "TOOLING-009",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-002",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "sqlc, goose and govulncheck are pinned in `tools/go.mod`.",
+          "rule": "sqlc, goose and govulncheck **MUST** be `tool` lines of `tools/go.mod`, a Go module of its own, and the `require` lines there give each of them the one exact version of the pin table in `SKILL.md`. They run from the repository root with `go tool -modfile=tools/go.mod <tool>`, never from a copy that happens to be installed on the machine.",
+          "why": "every developer machine and the gate then run the same version, and the dependencies of the tools stay out of the product's `go.mod`. A `tool` line holds only the package path, so the version is in the `require` line. `go get -tool` writes both lines and marks the second one `// indirect`. Wrong: `go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest`. Right, in `tools/go.mod`: `tool github.com/sqlc-dev/sqlc/cmd/sqlc` and `require github.com/sqlc-dev/sqlc v1.N.0 // indirect`, and the command is `go tool -modfile=tools/go.mod sqlc diff`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each of the three tools has a `tool` line and an exact version in `tools/go.mod`, and whether a script, a workflow or `.factory/recipe.yml` starts one of them in another way.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go Modules Reference, tool directive https://go.dev/ref/mod#go-mod-file-tool",
+            "Command go, Run specified go tool https://pkg.go.dev/cmd/go#hdr-Run_specified_go_tool"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-003",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "golangci-lint is a released binary at one exact version.",
+          "rule": "golangci-lint **MUST** be a binary that its maintainers released, from the release archive or the official image, at one exact version, the same in CI and on each developer machine. The pin table in `SKILL.md` names the version and the floor, and the version is never below the floor. golangci-lint is not a `tool` line and is not installed with `go install`. Each new Go release is the moment to check the floor.",
+          "why": "a binary that is built from source depends on the Go version of the machine that builds it, and as a `tool` line also on the dependency versions in that `go.mod`, and nobody has tested that binary. A golangci-lint that is older than the Go release may not be able to read the data that the new compiler writes. Wrong: `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`. Right: the archive `golangci-lint-2.N.0-linux-amd64.tar.gz` from the release page, or the image `golangci/golangci-lint:v2.N.0`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which version the workflow, `.factory/recipe.yml` and the setup notes for developers install and where it comes from, and whether a change of the Go version also checked the floor.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "golangci-lint, Local installation, Install from sources https://golangci-lint.run/docs/welcome/install/local/#install-from-sources",
+            "golangci-lint, CI installation https://golangci-lint.run/docs/welcome/install/ci/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-004",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "`go.mod` lists only modules that the code uses.",
+          "rule": "`go.mod` **SHOULD** list only modules that code in the Go module imports or that a `tool` line names, and modules that those need in turn. `go mod tidy` runs when a dependency is added or dropped, and its change is committed together with the code.",
+          "why": "`go build` and `go vet` accept a `require` line that nothing uses, so the line stays, and somebody goes on updating a dependency that the program does not have. Wrong: `require github.com/gorilla/mux v1.N.0` is still in `go.mod` after the routes have moved to `net/http`. Right: the commit that removes the last import also holds the `go.mod` and the `go.sum` that `go mod tidy` wrote.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what `go mod tidy -diff` prints. It shows what `go mod tidy` would change, changes nothing itself, and exits 1 when there is something to change.",
+              "status": "draft"
+            }
+          ],
+          "from": "TOOLING-001",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Gates",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTOOL-005",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An automated gate checks every change.",
+          "rule": "An automated gate, a CI workflow or `.factory/recipe.yml`, **MUST** run on every change, and a run on a developer machine does not replace it. It runs these steps in this order, and any exit code but 0 fails the build: `gofmt -d .`, `go fix -diff ./...`, `go build ./...`, the two lint runs of GOTOOL-006, `go test -race -shuffle=on ./...`, `go tool -modfile=tools/go.mod sqlc diff`. The testing file (`go-testing.md`) owns the test flags, and GOTOOL-015 adds the last step.",
+          "why": "each step reports something that the others miss. The build comes before the lint, because golangci-lint can pass code that does not compile: with only import rules on, it prints `0 issues.` and exits 0 for code with a type error. Wrong: `gofmt -l .`, which prints the name of a file that is not formatted and still exits 0, so it cannot fail the build. Right: `gofmt -d .`, which prints the difference and exits 1.",
+          "checks": [
+            {
+              "tool": "gofmt",
+              "coverage": "`gofmt -d .` prints the difference and exits 1 when a file is not formatted. It walks every folder, also `tools/`, `vendor/` and `testdata/`.",
+              "status": "draft"
+            },
+            {
+              "tool": "go fix",
+              "coverage": "`go fix -diff ./...` exits 1 when `go fix` would change a file. It skips generated files and the nested Go module `tools/`, and it sees only code that it has a fix for.",
+              "status": "draft"
+            },
+            {
+              "tool": "compiler",
+              "coverage": "`go build ./...` stops at a type or syntax error in a package of the Go module. It does not see a test file (`go test` compiles those), a file behind a build tag that is not set or for another operating system, or the nested Go module `tools/`.",
+              "status": "draft"
+            },
+            {
+              "tool": "go test",
+              "coverage": "`go test -race -shuffle=on ./...` reports a failing test, a test file that does not compile, and a data race in code that a test runs. Outside macOS the race detector needs a C compiler.",
+              "status": "draft"
+            },
+            {
+              "tool": "sqlc",
+              "coverage": "`sqlc diff` fails when the generated code differs from what the SQL queries and the schema give now.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-078",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-006",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "golangci-lint runs twice, once per config file.",
+          "rule": "After `go build ./...` has passed, the gate **MUST** run golangci-lint twice: `golangci-lint run --allow-serial-runners`, which reads the project's `.golangci.yml`, then `golangci-lint run --allow-serial-runners -c kanon.golangci.yml`, which reads the generated file that nobody edits by hand. The second run carries the boundary check of PHP-073. The project's file keeps the `standard` set of linters and sets `check-blank: true` for errcheck. Any exit code but 0 is a failure, and no config file or flag sets the exit code for faults to 0 (`run.issues-exit-code`, `--issues-exit-code`). After exit code 3 a report file on disk comes from an earlier run, so nobody reads it.",
+          "why": "golangci-lint reads one config file per run and does not find `kanon.golangci.yml` by itself. Because the Kanon rules have a run of their own, no setting in the project's file can switch one off. Without `--allow-serial-runners` a run gives up with exit code 3 when another run with the same temp folder is still going after about 5 seconds; with the flag it waits for its turn. Without `check-blank: true`, a project file that turns on nolintlint gets the directive in `_ = os.Remove(tmp) //nolint:errcheck // a leftover temp file does no harm` (GOERR-001) reported as unused. Wrong: `golangci-lint run` as the only lint step, which never reads `kanon.golangci.yml`. Right: `golangci-lint run --allow-serial-runners` and `golangci-lint run --allow-serial-runners -c kanon.golangci.yml`, as two steps.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "each run reports what the linters of its own config file find. A run can miss a misspelt key, such as `lintres:` for `linters:`, and it does not see a wrong folder or package name in `kanon.golangci.yml`: both end with `0 issues.` and exit code 0. `golangci-lint config verify -c kanon.golangci.yml` finds the misspelt key and not the wrong name. With `run.issues-exit-code: 0` a run prints the faults and still exits 0.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-078",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-007",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "CI reads the Go version from `go.mod` and watches live branches only.",
+          "rule": "The workflow **SHOULD** read the Go version from `go.mod`, with `go-version-file: go.mod` of `actions/setup-go`, and its `pull_request` trigger names only live branches, which are the ones that changes are still merged into.",
+          "condition": "the repository has a GitHub Actions workflow.",
+          "why": "from version 6 on, the action takes the `toolchain` line when there is one and the `go` line otherwise, so CI and a developer's shell name the same release. A version that is typed into the workflow differs from `go.mod` after the next update. A trigger for a branch that nobody merges into spends CI time on a result that nobody reads. Wrong: `go-version: '1.N'`. Right: `go-version-file: go.mod`, and `pull_request: { branches: [main] }` as the trigger.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a workflow holds a Go version of its own, which version of `actions/setup-go` it uses, and whether changes are still merged into each branch in the `pull_request` trigger.",
+              "status": "draft"
+            }
+          ],
+          "from": "TOOLING-003",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-008",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A workflow has read access only, stops superseded runs and installs once.",
+          "rule": "Each workflow **SHOULD** set `permissions: contents: read` at the top, and a `concurrency` group keyed on the ref with `cancel-in-progress: true`. It installs once per concern: the build and the two lint runs of GOTOOL-006 share one job.",
+          "condition": "the repository has a GitHub Actions workflow.",
+          "why": "a workflow token with write access lets one compromised action push to the repository. A run for a commit that a newer one has replaced keeps a machine busy for a result that nobody reads. Two jobs that each install Go do the same work twice. The name of the workflow is part of the group, because two workflows with the same group cancel each other. Wrong: `permissions: write-all`. Right: `permissions: { contents: read }` and `concurrency: { group: \"${{ github.workflow }}-${{ github.ref }}\", cancel-in-progress: true }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each workflow sets both keys at the top, and whether two jobs install the same tools for the same concern.",
+              "status": "draft"
+            }
+          ],
+          "from": "TOOLING-008",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Suppressions",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTOOL-009",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No lint setting hides a fault to pass a check.",
+          "rule": "A change **MUST NOT** hide a fault from golangci-lint to get a check to pass. That covers the settings that report only new faults (`issues.new`, `issues.new-from-rev`, `issues.new-from-merge-base`, `issues.new-from-patch`, and the command-line flags with the same names). It also covers an exclusion that is added or widened for a fault, in `linters.exclusions` or in a linter's own list such as `exclude-functions` of errcheck. An exclusion that is part of the setup stays allowed, such as one that limits a rule to `internal/` or leaves out the code that sqlc generates. A fault that has to stay is marked on its line (GOTOOL-010).",
+          "why": "golangci-lint has no baseline, a file with a list of old faults that a tool no longer reports, but these settings have the same effect. With a setting that reports only new faults, a fault that counts as old stays in the code while the run prints `0 issues.` and exits 0. An exclusion hides the fault that it was added for, and also the next fault of the same kind in that place. Wrong, in `.golangci.yml`: `issues: { new-from-rev: HEAD }`. Right, the fault itself is fixed: `if err := os.Remove(tmp); err != nil { return fmt.Errorf(\"remove %s: %v\", tmp, err) }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks, for each change to `.golangci.yml`, `kanon.golangci.yml` or a lint command, whether it takes a fault out of the report that is still in the code.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-077",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-010",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A `//nolint` names its linter and gives a reason.",
+          "rule": "Every `//nolint` **MUST** name the linter that it silences and give the reason after a second `//`: `//nolint:<linter> // <reason>`, with no space before `nolint`.",
+          "why": "a bare `//nolint` also silences linters that nobody thought of, and without a reason the next reader cannot tell whether the fault is safe to leave. Wrong: `_ = os.Remove(tmp) //nolint` and `_ = os.Remove(tmp) //nolint:errcheck`. Right: `_ = os.Remove(tmp) //nolint:errcheck // a leftover temp file does no harm`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "nolintlint with `require-explanation: true`, `require-specific: true` and `allow-unused: false` reports a directive that names no linter, `//nolint:all`, a directive with no reason, and a directive whose linter is on in the same run and has nothing to report. A directive that names nolintlint itself, such as `//nolint:depguard,nolintlint` or `//nolint:nolintlint`, passes with no reason. Above a function it also silences what nolintlint would report on the directives inside. nolintlint cannot see a bad reason, so a reviewer reads every directive.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-077",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Secrets in configuration",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTOOL-011",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The environment is read once, in `cmd/<app>/main.go`.",
+          "rule": "The environment **MUST** be read once, in `cmd/<app>/main.go`, by `main` or by a function in that file, and passed down as values. There is one exception: the test helper that opens the test database, outside `internal/`, may read the address of that database.",
+          "why": "one file then shows every variable that the program needs, and a test passes its own values. The helper is an exception because a test never runs `main.go`. Wrong, in `internal/billing/acmepay.go`: `secret := os.Getenv(\"ACMEPAY_SECRET\")`. Right, in `cmd/api/main.go`: `cfg, err := loadConfig()`, where `loadConfig` is a function in the same file that holds every `os.Getenv`; `main` then passes the values to the constructors (GOTOOL-013).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether anything but `cmd/<app>/main.go` and that test helper reads the environment, also with `os.LookupEnv` or `os.Environ`, or through a wrapper. The lint that reports `os.Getenv` under `internal/` belongs to the use case file (`go-usecases.md`).",
+              "status": "draft"
+            }
+          ],
+          "from": "PERS-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-012",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No secret has a default value in Go code.",
+          "rule": "Go code **MUST NOT** hold a default value for a secret: a password, a key, a token, or a database address with a password in it. A missing secret stops the program at its start (GOTOOL-013), and TYPES-037 keeps the `.env` file out of the repository.",
+          "why": "a default is in the repository, where everybody with access can read it. When the variable is forgotten, the program starts with that default and nobody notices. Wrong: `secret := cmp.Or(os.Getenv(\"ACMEPAY_SECRET\"), \"dev-secret\")`. Right: `if cfg.acmePaySecret == \"\" { return config{}, errors.New(\"ACMEPAY_SECRET is unset or empty\") }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the value that the code falls back to, when a variable is unset or empty, is a secret or contains one.",
+              "status": "draft"
+            }
+          ],
+          "from": "PERS-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-013",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A constructor takes typed config values and refuses a bad one.",
+          "rule": "A constructor **SHOULD** take the config values that it needs as typed parameters, or as the fields of its own config struct, and return an error for a value that it cannot work with.",
+          "why": "`main` calls the constructors before the server starts to listen, so a missing value ends the program at its start and no request ever meets it. Wrong, in the method that sends a charge: `req.Header.Set(\"Authorization\", \"Bearer \"+os.Getenv(\"ACMEPAY_SECRET\"))`. Right, in `cmd/api/main.go`: `acmePay, err := billing.NewAcmePay(billing.AcmePayConfig{BaseURL: cfg.acmePayURL, Secret: cfg.acmePaySecret})`, and in the constructor: `if cfg.Secret == \"\" { return nil, errors.New(\"acmepay: secret is empty\") }`. The same struct takes the HTTP client of GOISO-017.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each constructor returns an error for a config value that it cannot work with, and whether a method looks up a config value by itself.",
+              "status": "draft"
+            }
+          ],
+          "from": "INT-013",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTOOL-014",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A default address is the vendor's real production host.",
+          "rule": "Where the address of a vendor has a default in code, the default **SHOULD** be the vendor's real production host, not an old address, a placeholder or `localhost`. A local run sets another address in the environment, and a test passes its own address to the constructor.",
+          "why": "when the variable is forgotten in production, the program still reaches the right service. `cmp.Or` gives the default when the variable is unset and when it is empty. Wrong: `cmp.Or(os.Getenv(\"ACMEPAY_URL\"), \"http://localhost:9090\")`. Right: `cmp.Or(os.Getenv(\"ACMEPAY_URL\"), \"https://api.acmepay.example\")`, where `api.acmepay.example` stands for the host that AcmePay really runs.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each default address in the code is the production host that the vendor documents today.",
+              "status": "draft"
+            }
+          ],
+          "from": "INT-012",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Vulnerability check",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTOOL-015",
+          "family": "go-tooling",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The gate runs `govulncheck ./...` with its default output.",
+          "rule": "The last step of the gate **MUST** run the pinned `govulncheck ./...` with its default text output: `go tool -modfile=tools/go.mod govulncheck ./...`. A finding is fixed by raising the version of the dependency, or the `toolchain` line when the finding is in the standard library. While no fixed version exists, the code stops calling the affected function or drops the dependency, and the step stays on.",
+          "why": "with `-format json`, `-format sarif` or `-format openvex` govulncheck exits 0 whatever it finds, so a gate with one of these formats always passes. Wrong: `go tool -modfile=tools/go.mod govulncheck -format sarif ./...`. Right: `go tool -modfile=tools/go.mod govulncheck ./...`.",
+          "checks": [
+            {
+              "tool": "govulncheck",
+              "coverage": "known vulnerabilities in functions that the code can reach, the standard library included. The tool looks them up at `vuln.go.dev`, so the step needs the network. There is no documented way to silence a finding.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Command govulncheck, Exit codes https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck#hdr-Exit_codes",
+            "Go, Vulnerability Management https://go.dev/doc/security/vuln/"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
