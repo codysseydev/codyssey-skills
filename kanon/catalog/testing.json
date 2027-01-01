@@ -139,25 +139,28 @@
           "family": "testing",
           "scope": "laravel",
           "keyword": "SHOULD",
-          "rule": "The test run **SHOULD** name a database of its own: `phpunit.xml`, `phpunit.xml.dist` or `.env.testing` sets `DB_DATABASE` (or `DB_URL`) to a database that no other environment uses, or `DB_CONNECTION` to a connection of `config/database.php` that has such a database of its own. `DB_DATABASE` does not count while `.env` sets `DB_URL` and the test run does not empty or replace it. The `sqlite` connection with `:memory:`, which a new Laravel project has, counts. `RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
+          "rule": "The test run **SHOULD** name a database of its own: `phpunit.xml`, `phpunit.xml.dist` or `.env.testing` sets `DB_DATABASE` (or `DB_URL`) to a database that no other environment uses, or `DB_CONNECTION` to a connection of `config/database.php` that has such a database of its own. `DB_DATABASE` does not count while `.env` sets `DB_URL` and the test run does not empty or replace it. Tests that touch the database **SHOULD** run on the engine and the major version that production uses. SQLite counts only when production runs on SQLite, so the `:memory:` database of a new Laravel project does not count for a product on MySQL or PostgreSQL. Engines disagree on what they accept: SQLite stores 40 characters in a `VARCHAR(36)` column, and PostgreSQL and MySQL with its default `sql_mode` refuse them. `RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`. Not a violation: a project with no database.",
           "why": "`RefreshDatabase` drops every table of the database the run connects to, and without a name of its own that is the development database from `.env`",
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Look for `DB_DATABASE` or `DB_URL` in `phpunit.xml`, `phpunit.xml.dist` and `.env.testing`. A `DB_CONNECTION` whose entry in `config/database.php` has a database of its own passes. Otherwise a violation is a project with migrations where none of the three files sets one, or where the value is the database `.env.example` names.",
+              "coverage": "Look for `DB_DATABASE` or `DB_URL` in `phpunit.xml`, `phpunit.xml.dist` and `.env.testing`. A `DB_CONNECTION` whose entry in `config/database.php` has a database of its own passes. Otherwise a violation is a project with migrations where none of the three files sets one, or where the value is the database `.env.example` names. Then compare the engine and version of the test run (`DB_CONNECTION`, the Compose file, the CI file) with production (`database` in `.ai/kanon.yml`, `.env.example`, the Compose or deploy files). `sqlite` for a product on another engine is a violation. When the repository does not show the production engine or version, the reviewer says so and reports nothing about it.",
               "status": "draft"
             }
           ],
           "examples": {
-            "bad": "<!-- phpunit.xml: no DB_ line, and there is no .env.testing, so the tests connect to the database in .env -->\n<php>\n    <env name=\"APP_ENV\" value=\"testing\"/>\n    <env name=\"CACHE_STORE\" value=\"array\"/>\n</php>",
-            "good": "<!-- phpunit.xml -->\n<php>\n    <env name=\"APP_ENV\" value=\"testing\"/>\n    <env name=\"DB_CONNECTION\" value=\"mysql\"/>\n    <env name=\"DB_DATABASE\" value=\"testing\"/>\n</php>"
+            "bad": "<!-- phpunit.xml: no DB_ line, and there is no .env.testing, so the tests connect to the database in .env -->\n<php>\n    <env name=\"APP_ENV\" value=\"testing\"/>\n    <env name=\"CACHE_STORE\" value=\"array\"/>\n</php>\n\n<!-- Production runs on MySQL: the tests use another engine -->\n<!-- phpunit.xml -->\n<php>\n    <env name=\"DB_CONNECTION\" value=\"sqlite\"/>\n    <env name=\"DB_DATABASE\" value=\":memory:\"/>\n</php>",
+            "good": "<!-- Production runs on MySQL 8.4, and the test server is the same version -->\n<!-- phpunit.xml -->\n<php>\n    <env name=\"APP_ENV\" value=\"testing\"/>\n    <env name=\"DB_CONNECTION\" value=\"mysql\"/>\n    <env name=\"DB_DATABASE\" value=\"testing\"/>\n</php>"
           },
           "sources": [
             "Laravel: phpunit.xml of a new project https://github.com/laravel/laravel/blob/13.x/phpunit.xml",
             "Build a Quote and Booking Tool for a Solo Translator https://codyssey.dev/projects/build-a-quote-and-booking-tool-for-a-solo-translator",
-            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker"
+            "Build a Multi-Currency Cash Tracker https://codyssey.dev/projects/build-a-multi-currency-cash-tracker",
+            "SQLite, Datatypes https://sqlite.org/datatype3.html",
+            "PostgreSQL, Character Types https://www.postgresql.org/docs/current/datatype-character.html",
+            "MySQL 8.4, CHAR and VARCHAR https://dev.mysql.com/doc/refman/8.4/en/char.html"
           ],
-          "lane_note": "Symfony counterpart: SYM-124 (test database of its own).",
+          "lane_note": "Symfony counterpart: SYM-124 (test database of its own, on the production engine).",
           "status": "candidate"
         },
         {

@@ -397,7 +397,7 @@
           "family": "symfony-persistence",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "A Doctrine migration **MUST** implement a `down()` (`doctrine/migrations`) that reverses it, or call `throwIrreversibleMigrationException()` with a note.",
+          "rule": "A Doctrine migration **MUST** implement a `down()` (`doctrine/migrations`) that reverses it, or call `throwIrreversibleMigrationException()` with a note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `doctrine:migrations:migrate prev` or `doctrine:migrations:execute --down`, because a `down()` that drops a column also drops the data written to it since the deploy.",
           "applies_to": [
             "migrations"
           ],
@@ -441,6 +441,11 @@
               "url": "https://github.com/doctrine/migrations/blob/3.11.x/docs/en/reference/migration-classes.rst",
               "quote": "The ``throwIrreversibleMigrationException`` method accepts an optional message to output.",
               "package": "doctrine/migrations"
+            },
+            {
+              "url": "https://www.doctrine-project.org/projects/doctrine-migrations/en/3.10/reference/managing-migrations.html",
+              "quote": "If you pass a version that is older than the current version, it will migrate down.",
+              "package": "doctrine/migrations"
             }
           ],
           "lane_note": "Laravel counterpart: PERS-001 (migration down()).",
@@ -482,7 +487,7 @@
           "family": "symfony-persistence",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Lifecycle state **MUST** be a string column mapped to a backed enum with an index, never a boolean flag.",
+          "rule": "Lifecycle state **MUST** be a string column mapped to a backed enum, never a boolean flag.",
           "applies_to": [
             "entities"
           ],
@@ -494,7 +499,7 @@
           },
           "examples": {
             "bad": "#[ORM\\Column]\nprivate bool $isActive = true;",
-            "good": "#[ORM\\Entity]\n#[ORM\\Index(columns: ['status'])]\nclass Subscription\n{\n    #[ORM\\Column(length: 20, enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n}"
+            "good": "#[ORM\\Entity]\nclass Subscription\n{\n    #[ORM\\Column(length: 20, enumType: SubscriptionStatus::class)]\n    private SubscriptionStatus $status;\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"

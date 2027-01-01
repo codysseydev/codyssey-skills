@@ -2782,7 +2782,8 @@
         "DB::transaction(",
         "beginTransaction(",
         "afterCommit(",
-        "ShouldDispatchAfterCommit"
+        "ShouldDispatchAfterCommit",
+        "ShouldHandleEventsAfterCommit"
       ]
     },
     {

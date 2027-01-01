@@ -7,7 +7,7 @@ Applies to: entities, value objects, read models, domain services, domain except
 ## Domain model
 
 - `SYM-064` Business logic **MUST** live in entity methods (invariants and state transitions), finders **MUST NOT** live on the entity, entities **SHOULD NOT** expose public setters that skip the rules, and logic spanning several aggregates **MUST** live in a handler.
-- `SYM-065` A command handler **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener on `event.bus` that reacts to a domain event dispatched with `DispatchAfterCurrentBusStamp` (`symfony/messenger`).
+- `SYM-065` A command handler **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener on `event.bus` that reacts to a domain event, dispatched with or without `DispatchAfterCurrentBusStamp` (`symfony/messenger`) as SYM-022 says.
 - `SYM-066` Collection associations **MUST** be typed `Collection` (`doctrine/collections`) with generics (`Collection<int, OrderLine>`).
 - `SYM-067` Entities and custom Doctrine types (`doctrine/dbal`) **MUST NOT** run queries or depend on `EntityManagerInterface` (`doctrine/orm`) or a repository; derived values **MUST** be computed from data already loaded.
 - `SYM-068` A read model **MUST** be read-only: a `final readonly` (PHP 8.2+) DTO built by a query handler, or an `#[ORM\Entity(readOnly: true)]` (`doctrine/orm`) over a table the module does not write; mutations belong to the write entity.
