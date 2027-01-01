@@ -186,6 +186,33 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOPERS-001 | SQL runs through the generated functions of the module | SYM-076 |
+| GOPERS-002 | HTTP and the database stay in separate files | SYM-070 |
+| GOPERS-003 | Each module has its own entry in `sqlc.yaml` | new |
+| GOPERS-004 | A lookup that finds nothing returns a named error | ORCH-006 |
+| GOPERS-005 | A shared query rule is one named query | MD-011 |
+| GOPERS-006 | A use case that reads does not write | MD-015 |
+| GOPERS-007 | No query per row of a list | MD-010 |
+| GOPERS-008 | The totals of a report come from a grouped query | PERF-006 |
+| GOPERS-009 | The database filters, sorts, limits and counts | PERF-001 |
+| GOPERS-010 | A filter on a related table is a `JOIN` or an `EXISTS` | PERF-002 |
+| GOPERS-011 | A query that only reads names its columns | PERF-005 |
+| GOPERS-012 | Writes that belong together share a transaction | MD-036 |
+| GOPERS-013 | No transaction around a use case call | MD-038 |
+| GOPERS-014 | One aggregate per transaction | MD-007 |
+| GOPERS-015 | A message is sent after the commit | MD-042 |
+| GOPERS-016 | A migration has a way back, or says why not | PERS-001 |
+| GOPERS-017 | A new required column lands in three steps | PERS-012 |
+| GOPERS-018 | A unique index guarantees uniqueness | PHP-059 |
+| GOPERS-019 | A bulk insert does not report a duplicate | new |
+| GOPERS-020 | A public id cannot be guessed by counting | MD-014 |
+| GOPERS-021 | A status column, not a boolean flag | MD-019 |
+| GOPERS-022 | A module changes no table of another module | ISO-006 |
+| GOPERS-023 | Data of another module is kept as a copy | ISO-008 |
+| GOPERS-024 | A value that never changes is copied once | ISO-016 |
+| GOPERS-025 | Caching is a wrapper around the use case | ORCH-033 |
+| GOPERS-026 | Cache keys and lifetimes have names | ORCH-034 |
+| GOPERS-027 | A shared cache entry is the same for every user | ORCH-035 |
 
 ### `go-concurrency.md`
 
