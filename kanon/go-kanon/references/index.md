@@ -150,6 +150,32 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOCASE-001 | An action is one file with its test file | ARCH-005 |
+| GOCASE-002 | The pieces of an action sit together | ARCH-006, ARCH-007 |
+| GOCASE-003 | No grouping package before about ten actions | ARCH-010 |
+| GOCASE-004 | No write action goes without a use case | ARCH-016 |
+| GOCASE-005 | A use case does more than record an event | ISO-013 |
+| GOCASE-006 | A use case coordinates, the domain decides | ORCH-001, ORCH-003 |
+| GOCASE-007 | Coordination may stay in the use case | ORCH-004 |
+| GOCASE-008 | A condition and its action are one method | ORCH-005 |
+| GOCASE-009 | A comparison has a name | ORCH-007 |
+| GOCASE-010 | A domain method may ask through an interface | MD-037 |
+| GOCASE-011 | A rule function takes values, not a row | MD-040 |
+| GOCASE-012 | A use case returns a typed result and an error | ORCH-020 |
+| GOCASE-013 | A use case does not change state and return data to show | PHP-008 |
+| GOCASE-014 | A decision does not rest on data made for display | PHP-065 |
+| GOCASE-015 | No branch on the id of one row | PHP-068 |
+| GOCASE-016 | A check on stored state does not run at the HTTP edge | PHP-070 |
+| GOCASE-017 | An input carries no row | ORCH-043 |
+| GOCASE-018 | An input has one typed field per value | ORCH-049 |
+| GOCASE-019 | The acting user is a field of the input | ORCH-021 |
+| GOCASE-020 | A session sits behind an interface of the module | ORCH-038 |
+| GOCASE-021 | The use case writes the event | ORCH-026 |
+| GOCASE-022 | An audit row comes from an event | ORCH-027 |
+| GOCASE-023 | Logging around a query use case sits in a wrapper | ORCH-036 |
+| GOCASE-024 | A worker or subcommand repeats no use case | ORCH-048 |
+| GOCASE-025 | A use case calls no other use case | PHP-064 |
+| GOCASE-026 | Code under `internal/` reads neither the clock nor the environment | SYM-003 |
 
 ### `go-http.md`
 
