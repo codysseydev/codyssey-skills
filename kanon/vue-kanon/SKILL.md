@@ -111,7 +111,7 @@ The packages below are add-ons. An add-on's rules load only when its package is 
 | Nuxt UI | `@nuxt/ui` | no rule file yet |
 | shadcn-vue | `shadcn-vue` | no rule file yet |
 | Tailwind CSS | `tailwindcss` | the conditional rules in `vue-ui.md` |
-| Nuxt Image | `@nuxt/image` | no rule file yet |
+| Nuxt Image | `@nuxt/image` | the conditional rules in `nuxt-page.md` of `nuxt-kanon` |
 | Nuxt Content | `@nuxt/content` | no rule file yet |
 | Mock Service Worker | `msw` | no rule file yet |
 | Storybook | `storybook` | no rule file yet |

@@ -1,0 +1,279 @@
+{
+  "family": "nuxt-page",
+  "title": "Nuxt pages: fonts, links, images, head tags and server handlers",
+  "paths": [
+    "app/**",
+    "app.vue",
+    "pages/**",
+    "layouts/**",
+    "components/**",
+    "composables/**",
+    "assets/**",
+    "server/**",
+    "nuxt.config.*"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Page rules that need a Nuxt module or a Nuxt built-in: fonts, link prefetch, images, head tags, structured data, and the caller check of a server handler. A rule that also holds in plain Vue is in `vue-ui.md` of `vue-kanon`.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.",
+    "A rule with a `Condition:` line applies only when that condition holds: the font and image rules when the module is installed, and most head tag rules when pages are rendered on a server or at build time."
+  ],
+  "sections": [
+    {
+      "heading": "Fonts",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTPAGE-001",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Fonts load only through the Nuxt Fonts module, and code uses them through a CSS variable.",
+          "rule": "Name each family once, in a `--font-*` custom property of the app's global stylesheet (with Tailwind 4, in `@theme`), and use that variable. The module reads the stylesheet, downloads the files at build time and serves them from the app. A family named in a variable that neither starts with `--font` nor ends in `-font-family` gets no font file. No font `<link>`, no `@font-face` in app code, and no font family name in a class or an inline style. A weight or a style that the defaults leave out is added under `fonts` in the Nuxt config. A local font file goes in the `public/` folder, under a file name that matches the family. Column widths in `ch` units are VUI-018. **SHOULD**.",
+          "condition": "Applies when `package.json` lists `@nuxt/fonts`.",
+          "why": "the module hosts the files itself and adds a fallback face with adjusted metrics, so the text shifts less when the font arrives; a font loaded another way gets no such fallback.",
+          "sources": [
+            "Nuxt Fonts, Configuration https://nuxt.com/modules/fonts/configuration (read 2027-01-02)",
+            "Nuxt Fonts, Advanced https://nuxt.com/modules/fonts/advanced (read 2027-01-02)"
+          ],
+          "from": "UI-043",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Links",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTPAGE-002",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "A `NuxtLink` inside a `v-for` prefetches on interaction, not when it becomes visible.",
+          "rule": "Set `prefetch-on=\"interaction\"` on it: the link then prefetches when the pointer reaches it, on focus or on press. The object form is merged with the default, so it has to switch the other trigger off: `:prefetch-on=\"{ visibility: false, interaction: true }\"`. The same object as the app-wide default in the Nuxt config (`experimental.defaults.nuxtLink.prefetchOn`) satisfies this rule for every link; a plain string does not work there. A list link with prefetching switched off is fine too. **SHOULD**.",
+          "why": "by default a link prefetches as soon as it is visible, so scrolling a long list downloads the code of every route it links to and, for a prerendered or cached route, the payload of each single page.",
+          "sources": [
+            "Nuxt, NuxtLink https://nuxt.com/docs/4.x/api/components/nuxt-link (read 2027-01-02)",
+            "nuxt/nuxt v4.7.1, nuxt-link.ts https://github.com/nuxt/nuxt/blob/v4.7.1/packages/nuxt/src/app/components/nuxt-link.ts (read 2027-01-02)"
+          ],
+          "from": "UI-049",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Images",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTPAGE-003",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Use `<NuxtImg>` or `<NuxtPicture>`, never `<img>`.",
+          "rule": "`<NuxtImg>` renders only what it is given: pass `width` and `height` so the browser reserves the box, and `format` for a modern format. `<NuxtPicture>` offers WebP with a fallback by itself. Test files and mocks are exempt. **MUST** for the component; **SHOULD** for the size and the format.",
+          "condition": "Applies when `package.json` lists `@nuxt/image`.",
+          "why": "a bare `<img>` sends the original file to every screen, while the components ask the image provider for a resized one.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "review; no guard row exists for this rule yet.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "<template>\n  <img src=\"/hero.png\" alt=\"Product screenshot\" width=\"800\" height=\"400\" />\n</template>\n",
+            "good": "<template>\n  <NuxtImg src=\"/hero.png\" alt=\"Product screenshot\" width=\"800\" height=\"400\" format=\"webp\" />\n</template>\n"
+          },
+          "sources": [
+            "Nuxt Image, NuxtImg https://nuxt.com/modules/image/usage/nuxt-img (read 2027-01-02)",
+            "Nuxt Image, NuxtPicture https://nuxt.com/modules/image/usage/nuxt-picture (read 2027-01-02)"
+          ],
+          "from": "UI-051",
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTPAGE-004",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "An image whose width follows the viewport sets `sizes`; content images take it from one shared constant.",
+          "rule": "`sizes` on `<NuxtImg>` gives a width per screen size, such as `sizes=\"sm:100vw md:50vw lg:400px\"`. An image of one fixed width sets `width` instead and gets a 1x and a 2x file. **SHOULD**.",
+          "condition": "Applies when `package.json` lists `@nuxt/image`.",
+          "why": "without `sizes`, `<NuxtImg>` offers only a 1x and a 2x version of `width`, so a phone downloads the file made for a desktop layout; without `width` as well, both are the original file.",
+          "sources": [
+            "Nuxt Image, NuxtImg https://nuxt.com/modules/image/usage/nuxt-img (read 2027-01-02)"
+          ],
+          "from": "UI-052",
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTPAGE-005",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Remote image hosts are an exact allowlist.",
+          "rule": "`image.domains` in the Nuxt config names each host exactly, such as `assets.example.com`. A wildcard or a parent domain matches no subdomain, so list each one. An image from a host that is not listed is served as it is, unoptimized and with no error, so check a new host in the rendered page. A host used only in development, such as a local API host, is added only when the build is not production. Some providers, such as Cloudflare, do not read this option: the allowlist then belongs in the provider's own settings. **SHOULD**.",
+          "condition": "Applies when `package.json` lists `@nuxt/image`.",
+          "why": "the allowlist keeps the image optimizer from fetching and resizing files from hosts the app did not choose, and an entry that matches nothing leaves the images of that host unoptimized without a word.",
+          "sources": [
+            "Nuxt Image, Configuration https://nuxt.com/modules/image/configuration (read 2027-01-02)"
+          ],
+          "from": "UI-054",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Page metadata",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTPAGE-006",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Every page sets its own head tags with `useSeoMeta` or `useHead`.",
+          "rule": "The call sits in the page's `<script setup>`, directly or through a composable of NUXTPAGE-007. A page that always redirects and renders nothing is exempt, because its head is never used. **SHOULD**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`. A route with `ssr: false` in `routeRules` is out.",
+          "why": "a page without its own tags ships the layout's title and description, so search results show the same snippet for many pages.",
+          "examples": {
+            "bad": "<script setup lang=\"ts\">\nimport PricingTable from '~/components/PricingTable.vue';\n</script>\n\n<template>\n  <PricingTable />\n</template>\n",
+            "good": "<script setup lang=\"ts\">\nimport PricingTable from '~/components/PricingTable.vue';\n\nuseSeoMeta({\n  title: 'Pricing for teams and solo makers | Example Shop',\n  description: 'Compare the Starter, Team and Business plans of Example Shop, see what each one includes per month, and pick the plan that fits your store.',\n});\n</script>\n\n<template>\n  <PricingTable />\n</template>\n"
+          },
+          "sources": [
+            "Nuxt, useSeoMeta https://nuxt.com/docs/4.x/api/composables/use-seo-meta (read 2027-01-02)",
+            "Nuxt, useHead https://nuxt.com/docs/4.x/api/composables/use-head (read 2027-01-02)"
+          ],
+          "from": "UI-056",
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTPAGE-007",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Build head tags with one composable per kind of page.",
+          "rule": "One wraps `useSeoMeta` for a static page, one for a detail page whose content comes from the API, and one for the fallback when that content could not be loaded. A value that arrives with the data is passed as a getter, so the tag follows it. A detail page whose content is not published yet follows VUI-056. The composables keep the `<title>` at or under 60 characters with the ` | <Site name>` suffix, and the description between 120 and 155 characters. **SHOULD**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`. A route with `ssr: false` in `routeRules` is out.",
+          "why": "Nuxt renders the head on the server, so the composables put titles and descriptions of the right length into the first HTML a crawler reads.",
+          "sources": [
+            "Nuxt, useSeoMeta https://nuxt.com/docs/4.x/api/composables/use-seo-meta (read 2027-01-02)"
+          ],
+          "from": "UI-057",
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTPAGE-008",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Private and per-visitor pages set `robots` to noindex",
+          "rule": "(sign-in, sign-up, dashboard, search, token links), with `useSeoMeta({ robots: 'noindex' })`. An embargoed detail page is noindex through VUI-056. **SHOULD**.",
+          "why": "these pages differ per visitor or carry a token, so an indexed copy is useless to searchers or leaks a link.",
+          "sources": [
+            "Nuxt, useSeoMeta https://nuxt.com/docs/4.x/api/composables/use-seo-meta (read 2027-01-02)"
+          ],
+          "from": "UI-059",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Structured data",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTPAGE-009",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "Emit JSON-LD through `useHead`, never as a `<script>` in a template.",
+          "rule": "Use a `script` entry with `type: 'application/ld+json'` and the object, or its JSON string, as `innerHTML`. For this type Unhead writes each `<` as its unicode escape, so text from the API cannot close the script. Write the type exactly so: a script of another type does not get that escape. No escape function of your own is needed, and a string that is already escaped is fine. `useHeadSafe` drops `innerHTML`. Any other inline script holds only a constant string: request or API data is never put into script code. **SHOULD**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`. A route with `ssr: false` in `routeRules` is out.",
+          "why": "the HTML parser ends a script at the first `</script>` before any JavaScript runs, so unescaped API text that holds it would break out of the script. Checked on 2027-01-02 with Unhead 2.0.12, 2.1.19 and 3.5.5: a string and an object that held `</script>` both came out escaped.",
+          "checks": [
+            {
+              "tool": "unit test",
+              "coverage": "a test that renders a page whose data holds `</script>` and finds that text only in its escaped form.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Unhead, useHead https://unhead.unjs.io/docs/head/api/composables/use-head (read 2027-01-02)",
+            "Unhead, useHeadSafe https://unhead.unjs.io/docs/head/api/composables/use-head-safe (read 2027-01-02)"
+          ],
+          "from": "UI-069",
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTPAGE-010",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "A detail page whose content comes from the API also registers JSON-LD",
+          "rule": "next to its head tags, with the object built by a shared function and written through NUXTPAGE-009. An embargoed page has none (VUI-056). **SHOULD**.",
+          "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`. A route with `ssr: false` in `routeRules` is out.",
+          "why": "structured data lets search engines show the page as a rich result, which the other head tags alone cannot.",
+          "from": "UI-070",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Server handlers",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTPAGE-011",
+          "family": "nuxt-page",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "A server handler that purges a cache or changes data checks its caller before it acts.",
+          "rule": "This covers every such handler under `server/api/` and `server/routes/`. When another server calls it, both sides hold a shared secret: one shared check compares the secret from the request in constant time and answers 404 when no secret is configured. The secret is a private `runtimeConfig` key, never one under `public`. `timingSafeEqual` from `node:crypto` throws when the byte lengths differ, so the check compares two hashes. A browser cannot hold a shared secret, so a handler that a browser calls checks the visitor's session and what that visitor may do. A handler that only passes the request on to an API that makes this check needs none of its own. A handler whose caller is not clear needs the check. **SHOULD**.",
+          "why": "a server route is a public URL that anyone can call; a constant-time compare gives nothing away through response timing, and a 404 keeps a handler with no secret shut without confirming that it exists.",
+          "checks": [
+            {
+              "tool": "unit test",
+              "coverage": "a test that calls the handler with no secret configured, with a wrong secret and with one of another length, and finds that nothing changed.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Nuxt, server directory https://nuxt.com/docs/4.x/directory-structure/server (read 2027-01-02)",
+            "Nuxt, Runtime config https://nuxt.com/docs/4.x/guide/going-further/runtime-config (read 2027-01-02)",
+            "Node.js, crypto.timingSafeEqual https://nodejs.org/api/crypto.html (read 2027-01-02)"
+          ],
+          "from": "ACCESS-012",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "What is NOT a violation",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "note": "A monospace font stack for code, and a font set on a generated image (NUXTPAGE-001)."
+        },
+        {
+          "note": "`<img>` in a test file or a mock (NUXTPAGE-003)."
+        },
+        {
+          "note": "A hand-written `useSeoMeta` call on a noindex page that is not embargoed; an embargoed page uses the teaser builder (NUXTPAGE-007, VUI-056)."
+        },
+        {
+          "note": "A handler that is public on purpose, such as sign-in or a contact form, with a comment that says so (NUXTPAGE-011)."
+        }
+      ]
+    }
+  ]
+}
