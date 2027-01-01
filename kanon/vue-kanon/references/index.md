@@ -170,6 +170,23 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VSTATE-001` | State that unrelated components share is in a Pinia store. | new |
+| `VSTATE-002` | State that one component owns stays in that component. | new |
+| `VSTATE-003` | A store is a setup store. | new |
+| `VSTATE-004` | One store per file, for one concern. | new |
+| `VSTATE-005` | A store id is unique in the app. | new |
+| `VSTATE-006` | A setup store returns all of its state. | new |
+| `VSTATE-007` | A store does not return what it does not own. | new |
+| `VSTATE-008` | A setup store that is reset has its own $reset. | new |
+| `VSTATE-009` | The promise of an async action is awaited, returned or handled. | new |
+| `VSTATE-010` | A getter only computes. | new |
+| `VSTATE-011` | A store calls another store in its setup function, or in an action before the first await. | new |
+| `VSTATE-012` | Two stores do not import each other. | new |
+| `VSTATE-013` | State and getters leave a store through storeToRefs. | new |
+| `VSTATE-014` | A component changes store state through an action. | new |
+| `VSTATE-015` | Outside a component, a store is called inside the function that needs it. | new |
+
+The entries are `candidate`. VSTATE-010 cites the Vue docs for now; it gets the id of the computed rule of `vue-reactivity.md` when #389 adds that rule.
 
 ### `vue-routing.md`
 
