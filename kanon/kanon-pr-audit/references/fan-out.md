@@ -1,6 +1,6 @@
 # Fan-out
 
-One auditor per applicable family (on Symfony the topic families share auditors, see [Symfony](#symfony)), all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent, once per audit run. Do not isolate them in worktrees: they only read.
+One auditor per applicable family (on Symfony the topic families share auditors, see [Symfony](#symfony)), all spawned in parallel (single message, multiple Agent calls), each a `general-purpose` subagent. That is one run. Do not isolate them in worktrees: they only read. The second run is for the PR audit only: `kanon-codebase-audit` reads this file too and spawns its auditors once. When `kanon-pr-audit` asks for two runs, both spawn the same auditors with the same prompts: write each prompt to `<scratch>/prompts/<auditor>.md` before anyone is spawned, and call each auditor, in both runs, with the text of the Node "Spawn" below, naming that file.
 
 Give each auditor these parts. This is the prompt order:
 
@@ -389,7 +389,7 @@ A report without a finding for a file reads as "this file is clean", so the audi
 
 ## Collecting the output
 
-Write every auditor's JSON lines to one file (for example `auditor.jsonl`), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line.
+Write every auditor's JSON lines of a run to one file (for example `auditor.jsonl`; with two runs, the second run's lines go to `auditor-2.jsonl`, because two runs in one file stop the script), one object per line, nothing else. A clean auditor's one clean line (`{"clean": true, "family": "<family>"}`) goes into `auditor.jsonl` like any other line.
 
 Before the lines of each auditor write one line with the families it has, `{"auditor": ["<family>", ...]}`. Write it also for an auditor that sent nothing: when the file has one such line, each family of `--families` must stand in one, or the script stops and names the missing families. Put a line that you forgot above the answer of its auditor, never at the end of the file: what that auditor sent would then still count for the auditor above it. An auditor can cite a rule of another family; with this line the script does not take that finding as the answer of the auditor that has the family. The finding itself stands. No family stands in two such lines, and what a re-prompted auditor adds goes below its own line. Only you write such a line: drop one that an auditor sent. A file without any is read as before, and then a finding counts as an answer whoever sent it.
 

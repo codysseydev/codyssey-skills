@@ -11,6 +11,7 @@ import {
   DATABASES,
   DATABASE_FRAMEWORKS,
   FRAMEWORK_FAMILIES,
+  MERGE_WINDOW,
   RUNTIMES,
   SCHEMA_PATH,
   buildFindings,
@@ -19,6 +20,7 @@ import {
   locationSpan,
   main,
   makeLineReader,
+  mergeRuns,
   moduleOf,
   nameSpan,
   proseText,
@@ -2802,4 +2804,327 @@ test('twins: a heading or a paragraph between a rule and a Duplicate of line end
   const parsed = parseRules([dir]);
   assert.equal(parsed.get('TEST-001').duplicate_of, undefined);
   assert.equal(parsed.get('TEST-002').duplicate_of, undefined);
+});
+
+// ---- two audit runs (#594) ------------------------------------------------------------------
+
+const merge = (first, second) => mergeRuns([twinRun(first), twinRun(second)], rules);
+const places = (result) => result.findings.map((f) => `${f.id}@${f.line}[${f.runs}]`);
+const orch8 = (line, extra = {}, file = 'app/X.php') => twin('ORCH-008', file, line, extra);
+
+test('two runs: the same finding at lines 40 and 42 is one finding of both runs, at lines 10 and 80 it is two', () => {
+  assert.equal(MERGE_WINDOW, 3);
+  const near = merge([orch8(40)], [orch8(42)]);
+  assert.deepEqual(places(near), ['ORCH-008@40[1,2]']);
+  assert.equal(near.findings.length, 1);
+  assert.deepEqual(places(merge([orch8(10)], [orch8(80)])), ['ORCH-008@10[1]', 'ORCH-008@80[2]']);
+  // At most 3 lines apart.
+  assert.deepEqual(places(merge([orch8(10)], [orch8(13)])), ['ORCH-008@10[1,2]']);
+  assert.deepEqual(places(merge([orch8(13)], [orch8(10)])), ['ORCH-008@13[1,2]']);
+  assert.deepEqual(places(merge([orch8(10)], [orch8(14)])), ['ORCH-008@10[1]', 'ORCH-008@14[2]']);
+  // The same rule in another file, or another rule in the same file, is another finding.
+  assert.deepEqual(places(merge([orch8(10)], [orch8(10, {}, 'app/A.php')])), ['ORCH-008@10[1]', 'ORCH-008@10[2]']);
+  assert.deepEqual(places(merge([orch8(10)], [twin('ORCH-007', 'app/X.php', 10)])), ['ORCH-008@10[1]', 'ORCH-007@10[2]']);
+});
+
+test('two runs: a finding of one run only keeps its mark, and the merged entry keeps the line of run 1', () => {
+  assert.deepEqual(places(merge([orch8(5)], [])), ['ORCH-008@5[1]']);
+  assert.deepEqual(places(merge([], [orch8(5)])), ['ORCH-008@5[2]']);
+  const both = merge([orch8(20, { why: 'one' })], [orch8(22, { why: 'two' })]);
+  assert.equal(both.findings[0].line, 20);
+  assert.equal(both.findings[0].why, 'one');
+});
+
+test('two runs: a match is one to one and never inside a run: run 1 {10} with run 2 {10, 12} are two findings', () => {
+  assert.deepEqual(places(merge([orch8(10)], [orch8(10), orch8(12)])), ['ORCH-008@10[1,2]', 'ORCH-008@12[2]']);
+  assert.deepEqual(places(merge([orch8(10), orch8(12)], [orch8(11)])), ['ORCH-008@10[1,2]', 'ORCH-008@12[1]']);
+  // Two findings of one run that stand next to each other stay two.
+  assert.deepEqual(places(merge([orch8(10), orch8(11)], [])), ['ORCH-008@10[1]', 'ORCH-008@11[1]']);
+});
+
+test('two runs: the exact line first, then the nearest, and the order of the lines changes nothing', () => {
+  const permutations = (list) => (list.length <= 1 ? [list] : list.flatMap((x, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
+  const expected = ['ORCH-008@10[1,2]', 'ORCH-008@12[1,2]', 'ORCH-008@14[2]', 'ORCH-008@20[1,2]'];
+  for (const one of permutations([10, 12, 20])) {
+    for (const two of permutations([11, 13, 14, 19])) {
+      assert.deepEqual(places(merge(one.map((n) => orch8(n)), two.map((n) => orch8(n)))).sort(), expected, `${one} ${two}`);
+    }
+  }
+  // An exact match wins over a nearer neighbour of the other finding.
+  assert.deepEqual(places(merge([orch8(10), orch8(11)], [orch8(11)])).sort(), ['ORCH-008@10[1]', 'ORCH-008@11[1,2]']);
+});
+
+test('two runs: a finding of one rating is replaced whole by the other run only when that one rated it higher', () => {
+  const should = 'ORCH-007';
+  assert.equal(rules.get(should).keyword, 'SHOULD');
+  const low = (line, why) => twin(should, 'app/X.php', line, { why, fix: `fix ${why}`, justification: `because ${why}` });
+  const med = (line, why) => twin(should, 'app/X.php', line, { why, fix: `fix ${why}` });
+  const up = merge([low(5, 'one')], [med(7, 'two')]).findings[0];
+  assert.deepEqual([up.line, up.severity, up.why, up.fix, up.justification, up.runs], [5, 'med', 'two', 'fix two', undefined, [1, 2]]);
+  assert.ok(!Object.hasOwn(up, 'justification'), 'run 2 had none, so the justification of run 1 does not stay');
+  const kept = merge([med(5, 'one')], [low(7, 'two')]).findings[0];
+  assert.deepEqual([kept.line, kept.severity, kept.why, kept.justification, kept.runs], [5, 'med', 'one', undefined, [1, 2]]);
+  const equal = merge([med(5, 'one')], [med(6, 'two')]).findings[0];
+  assert.equal(equal.why, 'one');
+  const both = merge([low(5, 'one')], [low(6, 'two')]).findings[0];
+  assert.deepEqual([both.why, both.justification, both.severity], ['one', 'because one', 'low']);
+  const gain = merge([med(5, 'one')], [twin(should, 'app/X.php', 6, { why: 'two', fix: 'f', justification: 'j' })]).findings[0];
+  assert.equal(gain.why, 'one', 'lower in run 2: run 1 stays');
+});
+
+test('two runs: equal dropped entries of both runs are one entry with both marks', () => {
+  const bad = (line) => twin('ZZZ-999', 'app/X.php', line);
+  const result = merge([bad(3), orch8(1)], [bad(3), bad(4), orch8(1)]);
+  assert.deepEqual(result.dropped.map((d) => [d.id, d.line, d.runs]), [['ZZZ-999', 3, [1, 2]], ['ZZZ-999', 4, [2]]]);
+  assert.deepEqual(merge([bad(3)], []).dropped.map((d) => d.runs), [[1]]);
+  assert.deepEqual(validate(schema(), { run: { mode: 'canon-first', mode_source: 's', framework: 'laravel', families_audited: [], base: 'a', head: 'b', notes: [] }, ...result }), []);
+});
+
+test('two runs: a twin of one run and its target in the other run are one finding, when they stand at most the window apart', () => {
+  const drop = (result) => result.dropped.map((d) => `${d.id}@${d.line}[${d.runs}]`);
+  const one = merge([twin('MD-030', 'app/X.php', 12)], [twin('ORCH-006', 'app/X.php', 12)]);
+  assert.deepEqual(places(one), ['MD-030@12[1]']);
+  assert.deepEqual(drop(one), ['ORCH-006@12[2]']);
+  assert.match(one.dropped[0].reason, /^ORCH-006 is a duplicate of MD-030, reported at app\/X\.php:12\. Twin why: w$/);
+  const apart = merge([twin('MD-030', 'app/X.php', 12)], [twin('ORCH-006', 'app/X.php', 15)]);
+  assert.deepEqual(places(apart), ['MD-030@12[1]']);
+  assert.match(apart.dropped[0].reason, /reported at app\/X\.php:12\./);
+  assert.deepEqual(places(merge([twin('ORCH-006', 'app/X.php', 12)], [twin('MD-030', 'app/X.php', 9)])), ['MD-030@9[2]']);
+  assert.deepEqual(places(merge([twin('MD-030', 'app/X.php', 12)], [twin('ORCH-006', 'app/X.php', 16)])), ['MD-030@12[1]', 'ORCH-006@16[2]']);
+  assert.deepEqual(places(merge([twin('MD-030', 'app/X.php', 12)], [twin('ORCH-006', 'app/A.php', 12)])), ['MD-030@12[1]', 'ORCH-006@12[2]']);
+  // They stay when they share a run, as in one run today: a twin and its target on different lines both stay.
+  assert.deepEqual(places(merge([twin('MD-030', 'app/X.php', 12), twin('ORCH-006', 'app/X.php', 14)], [])), ['MD-030@12[1]', 'ORCH-006@14[1]']);
+  assert.deepEqual(places(merge([twin('MD-030', 'app/X.php', 12)], [twin('MD-030', 'app/X.php', 12), twin('ORCH-006', 'app/X.php', 14)])), ['MD-030@12[1,2]', 'ORCH-006@14[2]']);
+  // Run 1 dropped its own twin. The twin that run 2 saw alone is then the twin of a target that no run shares with it.
+  const both = merge([twin('MD-030', 'app/X.php', 12), twin('ORCH-006', 'app/X.php', 12)], [twin('ORCH-006', 'app/X.php', 12)]);
+  assert.deepEqual(places(both), ['MD-030@12[1]']);
+  assert.deepEqual(drop(both), ['ORCH-006@12[1]', 'ORCH-006@12[2]']);
+});
+
+test('two runs: the schema takes old files and new ones, and the merged file is valid', () => {
+  const merged = { run: { mode: 'canon-first', mode_source: 's', framework: 'laravel', families_audited: [], base: 'a', head: 'b', notes: [], runs: 2, runs_why: 'why', cost: [{ tokens: 5, seconds: null }, { tokens: null, seconds: 7 }] }, ...merge([orch8(1)], [orch8(2), orch8(50)]) };
+  assert.deepEqual(validate(schema(), merged), []);
+  const { runs, runs_why: why, cost, ...old } = merged.run;
+  assert.deepEqual(validate(schema(), { ...merged, run: old, findings: merged.findings.map(({ runs: marks, ...finding }) => finding) }), []);
+  assert.ok(validate(schema(), { ...merged, run: { ...merged.run, runs: 3 } }).length > 0);
+  assert.ok(validate(schema(), { ...merged, findings: [{ ...merged.findings[0], runs: [3] }] }).length > 0);
+});
+
+// The command: two auditor files, the arguments of runs.mjs, and what came out.
+const duo = (t, inputs, { families = DI, args = ['--runs', '2', '--runs-why', 'test reason'], before = {}, outs } = {}) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-audit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = inputs.map((lines, i) => {
+    const file = path.join(dir, `auditor-${i + 1}.jsonl`);
+    writeFileSync(file, lines.map((line) => `${typeof line === 'string' ? line : JSON.stringify(line)}\n`).join(''));
+    return file;
+  });
+  const out = { json: path.join(dir, 'f.json'), report: path.join(dir, 'r.md'), ...outs?.(files) };
+  for (const file of Object.values(before)) writeFileSync(path.join(dir, file), 'old');
+  const r = spawnSync('node', [path.join(here, 'findings.mjs'), '--families', families, '--framework', 'laravel', '--references', coreRefs, '--references', phpRefs, '--references', laravelRefs,
+    '--base', 'b', '--head', 'h', '--worktree', '--repo', fixtureRepo, ...files.flatMap((file) => ['--input', file]), ...args.map((a) => (typeof a === 'function' ? a(dir, files) : a)),
+    '--out-json', out.json, '--out-report', out.report], { encoding: 'utf8' });
+  const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
+  const jsonOf = (text) => {
+    try {
+      return text === null ? null : JSON.parse(text);
+    } catch {
+      return null; // an output that names an input is that input
+    }
+  };
+  return { status: r.status, stderr: r.stderr, dir, files, json: jsonOf(read(out.json)), report: read(out.report), out };
+};
+const at = (id, file, line, extra = {}) => ({ id, file, line, why: 'w', fix: 'f', ...extra });
+const mine = (...rest) => [from(DI), ...rest];
+
+test('two runs: the report says two runs and why, and how many findings each run reported', (t) => {
+  const r = duo(t, [mine(at('ORCH-008', 'app/A.php', 10), at('ORCH-008', 'app/A.php', 30)), mine(at('ORCH-008', 'app/A.php', 12), at('ORCH-008', 'app/A.php', 20))]);
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.report.split('\n');
+  assert.ok(lines.includes('Runs: 2. Why: test reason'), r.report);
+  assert.ok(lines.includes('Reported by both runs: 1. By run 1 only: 1. By run 2 only: 1.'), r.report);
+  assert.match(r.report, /\*\*Verdict:\*\* 3 findings \(/);
+  assert.equal(lines.filter((l) => l.includes('`app/A.php:10`') && !l.includes('Reported by')).length, 1);
+  assert.ok(lines.some((l) => l.includes('`app/A.php:30`') && l.endsWith('Reported by run 1 only.')));
+  assert.ok(lines.some((l) => l.includes('`app/A.php:20`') && l.endsWith('Reported by run 2 only.')));
+  assert.ok(lines.indexOf('Runs: 2. Why: test reason') < lines.indexOf('### High (MUST violations)'));
+  assert.deepEqual(r.json.findings.map((f) => f.runs), [[1, 2], [1], [2]]);
+  assert.deepEqual([r.json.run.runs, r.json.run.runs_why], [2, 'test reason']);
+  assert.equal(r.json.run.cost, undefined);
+  assert.match(r.report, /Severity comes from the keyword of the rule/);
+});
+
+test('two runs: a finding of run 2 only is not grouped with a finding of both runs, and suggestions carry the mark too', (t) => {
+  const yml = "mode: project-first\noverlay:\n  - id: ORCH-008\n    effect: 'off'\n    evidence:\n      - CLAUDE.md:1\n";
+  const r = duo(t, [mine(at('ORCH-008', 'app/A.php', 10)), mine(at('ORCH-008', 'app/A.php', 10), at('ORCH-008', 'app/A.php', 30))], {
+    args: ['--runs', '2', '--runs-why', 'why', '--kanon-yml', (dir) => { writeFileSync(path.join(dir, 'kanon.yml'), yml); return path.join(dir, 'kanon.yml'); }],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const suggestions = r.report.split('### Suggestions (project rule wins)\n\n')[1].split('\n\n')[0].split('\n');
+  assert.equal(suggestions.length, 2);
+  assert.ok(suggestions[1].endsWith('Reported by run 2 only.'));
+  assert.ok(!suggestions[0].includes('Reported by'));
+  assert.match(r.report, /Reported by both runs: 0\. By run 1 only: 0\. By run 2 only: 0\./, 'suggestions are not counted');
+});
+
+test('two runs: --runs 1 says one run and why, with no split', (t) => {
+  const r = duo(t, [mine(at('ORCH-008', 'app/A.php', 10))], { args: ['--runs', '1', '--runs-why', 'the argument --runs 1 set the number of runs'] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.report.split('\n').includes('Runs: 1. Why: the argument --runs 1 set the number of runs'));
+  assert.doesNotMatch(r.report, /Reported by/);
+  assert.deepEqual(r.json.findings.map((f) => f.runs), [undefined]);
+  assert.deepEqual([r.json.run.runs, r.json.run.runs_why], [1, 'the argument --runs 1 set the number of runs']);
+});
+
+test('two runs: the cost line gives tokens and time for each run, and a total only when both are known', (t) => {
+  const cost = (...values) => values.flatMap((value) => ['--cost', value]);
+  const base = ['--runs', '2', '--runs-why', 'why'];
+  const line = (r) => r.report.split('\n').find((l) => l.startsWith('Cost: '));
+  const input = [mine(at('ORCH-008', 'app/A.php', 10)), mine(at('ORCH-008', 'app/A.php', 10))];
+  const known = duo(t, input, { args: [...base, ...cost('1507200,251', '1546251,278')] });
+  assert.equal(known.status, 0, known.stderr);
+  assert.equal(line(known), 'Cost: run 1: 1,507,200 tokens, 4 min 11 s; run 2: 1,546,251 tokens, 4 min 38 s; total: 3,053,451 tokens, 8 min 49 s (the run times added up, not elapsed time: the runs can overlap in time).');
+  assert.deepEqual(known.json.run.cost, [{ tokens: 1507200, seconds: 251 }, { tokens: 1546251, seconds: 278 }]);
+  const partly = duo(t, input, { args: [...base, ...cost('unknown,251', '1546251,45')] });
+  assert.equal(line(partly), 'Cost: run 1: tokens unknown, 4 min 11 s; run 2: 1,546,251 tokens, 45 s; total: tokens unknown, 4 min 56 s (the run times added up, not elapsed time: the runs can overlap in time).');
+  const none = duo(t, input, { args: [...base, ...cost('5,unknown', '6,unknown')] });
+  assert.equal(line(none), 'Cost: run 1: 5 tokens, time unknown; run 2: 6 tokens, time unknown; total: 11 tokens, time unknown (the run times added up, not elapsed time: the runs can overlap in time).');
+  assert.deepEqual(none.json.run.cost, [{ tokens: 5, seconds: null }, { tokens: 6, seconds: null }]);
+  const single = duo(t, [input[0]], { args: ['--runs', '1', '--runs-why', 'why', ...cost('100,60')] });
+  assert.equal(line(single), 'Cost: run 1: 100 tokens, 1 min 0 s.');
+  assert.equal(line(duo(t, input, { args: base })), undefined);
+});
+
+test('two runs: a family that one run left without an answer is named with its run, and the report keeps what the other run sent', (t) => {
+  const families = `${DI},${REL}`;
+  const run1 = [from(DI), at('ORCH-008', 'app/A.php', 10), from(REL)];
+  const run2 = [from(DI), at('ORCH-008', 'app/A.php', 10), from(REL), clean(REL)];
+  const r = duo(t, [run1, run2], { families });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /run 1: no answer for reliability from its own auditor/);
+  assert.doesNotMatch(r.stderr, /run 2/);
+  const note = r.report.split('\n').find((l) => l.startsWith('Note: '));
+  assert.equal(note, 'Note: No answer for reliability came in run 1, so what this report has for reliability comes from run 2.');
+  assert.doesNotMatch(r.report, /got no answer/);
+  assert.ok(r.json.run.notes.includes(note.slice(6)));
+  // The lines of a family that another auditor of that run sent are not the answer of its own auditor.
+  const cited = duo(t, [[from(DI), clean(DI), at('REL-001', 'app/A.php', 3), from(REL)], run2], { families });
+  assert.equal(cited.status, 0, cited.stderr);
+  assert.equal(cited.report.split('\n').find((l) => l.startsWith('Note: ')), 'Note: No answer for reliability came in run 1, so what this report has for reliability comes from run 2. What run 1 lists for reliability came from another auditor.');
+  assert.deepEqual(cited.json.findings.map((f) => [f.id, f.runs]), [['REL-001', [1]], ['ORCH-008', [2]]]);
+  // Silent in both runs: the verdict says so.
+  const silent = duo(t, [run1, run1], { families });
+  assert.match(silent.stderr, /run 1: no answer for reliability from its own auditor; run 2: no answer for reliability from its own auditor/);
+  assert.match(silent.report, /but 1 family got no answer \(reliability\), so this does not cover its rules/);
+  assert.ok(silent.report.split('\n').some((l) => l.startsWith('Note: No answer for reliability came from its own auditor')));
+  const nothing = duo(t, [[from(DI), from(REL)], [from(DI), from(REL)]], { families });
+  assert.match(nothing.report, /\*\*Verdict:\*\* no result: no family got an answer/);
+});
+
+test('two runs: the lines never shown are labelled by run, and the clause about an auditor shown nothing needs both runs', (t) => {
+  const shown = (unseen) => ({ families: [{ family: DI, transcript: true, added: 5, unseen, files: unseen === 0 ? [] : [{ file: 'app/A.php', unseen }] }] });
+  const given = (...list) => list.map((value, i) => (dir) => {
+    if (value === 'none') return 'none';
+    const file = path.join(dir, `shown-${i + 1}.json`);
+    writeFileSync(file, JSON.stringify(value));
+    return file;
+  });
+  const args = (...list) => ['--runs', '2', '--runs-why', 'why', ...given(...list).flatMap((f) => ['--shown-lines', f])];
+  const input = [mine(at('ORCH-008', 'app/A.php', 10)), mine(at('ORCH-008', 'app/A.php', 10))];
+  const blindOne = duo(t, input, { args: args(shown(5), shown(2)) });
+  assert.equal(blindOne.status, 0, blindOne.stderr);
+  assert.match(blindOne.report, /### Added lines never shown to an auditor\n/);
+  assert.match(blindOne.report, /^Run 1:$/m);
+  assert.match(blindOne.report, /^- orchestration-di: 5 of 5 added lines never shown/m);
+  assert.match(blindOne.report, /^Run 2:$/m);
+  assert.match(blindOne.report, /^- orchestration-di: 2 of 5 added lines never shown/m);
+  assert.doesNotMatch(blindOne.report, /was shown none of its counted added lines/);
+  const blindBoth = duo(t, input, { args: args(shown(5), shown(5)) });
+  assert.match(blindBoth.report, /but 1 auditor was shown none of its counted added lines \(orchestration-di\)/);
+  const noNumbers = duo(t, input, { args: args(shown(5), 'none') });
+  assert.equal(noNumbers.status, 0, noNumbers.stderr);
+  assert.match(noNumbers.report, /^Run 2: What the auditors were shown was not counted/m);
+  assert.doesNotMatch(noNumbers.report, /was shown none/);
+  // With no number for either run the section says that nobody counted.
+  const missing = duo(t, input);
+  assert.match(missing.report, /^Run 1: What the auditors were shown was not counted/m);
+  // None of it without a count: one input, one file, and a file named none is a file.
+  const one = duo(t, [input[0]], { args: ['--runs', '1', '--runs-why', 'why', '--shown-lines', 'none'] });
+  assert.equal(one.status, 2);
+  assert.match(one.stderr, /cannot read --shown-lines none/);
+});
+
+test('two runs: the arguments that cannot be right stop the run before any output is touched or after the old ones are gone', (t) => {
+  const input = [mine(at('ORCH-008', 'app/A.php', 10)), mine(at('ORCH-008', 'app/A.php', 10))];
+  const old = { json: 'f.json', report: 'r.md' };
+  const stale = (r) => [r.json, r.report];
+  // Counts that disagree: an ordinary error, and the old report is gone, so it cannot pass for a new one.
+  for (const [inputs, args, message] of [
+    [[input[0]], ['--runs', '2', '--runs-why', 'why'], /--runs 2 needs 2 --input files, got 1/],
+    [input, ['--runs', '1', '--runs-why', 'why'], /--runs 1 needs 1 --input file, got 2/],
+    [input, [], /--input given twice/],
+    [input, ['--runs', '2'], /--runs and --runs-why go together/],
+    [[input[0]], ['--runs-why', 'why'], /--runs and --runs-why go together/],
+    [input, ['--runs', '3', '--runs-why', 'why'], /--runs must be 1 or 2/],
+    [input, ['--runs', '2', '--runs-why', ''], /--runs-why must not be empty/],
+    [input, ['--runs', '2', '--runs-why', 'why', '--cost', '1,2'], /--cost: give it once for each --input/],
+    [input, ['--runs', '2', '--runs-why', 'why', '--cost', '1,2', '--cost', 'x,y'], /--cost x,y is not <tokens\|unknown>,<seconds\|unknown>/],
+    [input, ['--runs', '2', '--runs-why', 'why', '--shown-lines', 'none'], /--shown-lines: give it once for each --input/],
+    [[...input, input[0]], ['--runs', '2', '--runs-why', 'why'], /--runs 2 needs 2 --input files, got 3/],
+  ]) {
+    const r = duo(t, inputs, { args, before: old });
+    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
+    assert.match(r.stderr, message);
+    assert.deepEqual(stale(r.out).map((file) => existsSync(file)), [false, false], 'the old outputs are gone');
+  }
+});
+
+test('two runs: a path that two arguments share stops the run with nothing changed, for every input', (t) => {
+  const input = [mine(at('ORCH-008', 'app/A.php', 10)), mine(at('ORCH-008', 'app/A.php', 10))];
+  const same = duo(t, input, { args: ['--runs', '2', '--runs-why', 'why', '--input', (dir, files) => files[0]] });
+  assert.equal(same.status, 2);
+  assert.match(same.stderr, /--input names the same file twice .*nothing was changed/);
+  for (const [which, label] of [[0, 'first'], [1, 'second']]) {
+    for (const key of ['json', 'report']) {
+      const r = duo(t, input, { outs: (files) => ({ [key]: files[which] }) });
+      assert.equal(r.status, 2, `${label} input as ${key}`);
+      assert.match(r.stderr, /resolves to the same path as another file argument .*nothing was changed/);
+      assert.equal(readFileSync(r.files[which], 'utf8').includes('ORCH-008'), true, 'the input is intact');
+    }
+  }
+  const trial = duo(t, input, { args: ['--runs', '2', '--runs-why', 'why', '--trial', DI, '--trial-references', coreRefs, '--trial-input', (dir, files) => files[1]] });
+  assert.equal(trial.status, 2);
+  assert.match(trial.stderr, /--trial-input resolves to the same path as --input/);
+  assert.equal(readFileSync(trial.files[1], 'utf8').includes('ORCH-008'), true);
+});
+
+test('two runs: each input is read as its own file, so the auditor lines of the two do not clash', (t) => {
+  // Joined, the two files would name the family twice and stop.
+  const r = duo(t, [[from(DI), at('ORCH-008', 'app/A.php', 3)], [from(DI), at('ORCH-008', 'app/A.php', 9)]]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.json.findings.map((f) => f.runs), [[1], [2]]);
+  // A bad line names the input file that holds it.
+  const bad = duo(t, [[from(DI)], [from(DI), '{"id":']]);
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /auditor-2\.jsonl line 2: not valid JSON/);
+});
+
+
+test('two runs: a trial is read once, from its own file, and is not merged', (t) => {
+  const rulesDir = mkdtempSync(path.join(tmpdir(), 'kanon-trial-'));
+  t.after(() => rmSync(rulesDir, { recursive: true, force: true }));
+  const written = spawnSync('node', [path.join(here, 'trial.mjs'), '--families', 'mysql-migrations,sql-migrations', '--out', rulesDir], { encoding: 'utf8' });
+  assert.equal(written.status, 0, written.stderr);
+  const trialLine = (line) => ({ id: 'MYSQL-001', file: 'app/A.php', line, why: 'w', fix: 'f' });
+  const r = duo(t, [mine(at('ORCH-008', 'app/A.php', 3)), mine(at('ORCH-008', 'app/A.php', 4))], {
+    args: ['--runs', '2', '--runs-why', 'why', '--trial', 'mysql-migrations', '--trial-references', rulesDir, '--trial-input', (dir) => {
+      const file = path.join(dir, 'trial.jsonl');
+      writeFileSync(file, `${JSON.stringify(from('mysql-migrations'))}\n${JSON.stringify(trialLine(5))}\n`);
+      return file;
+    }],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.json.findings.map((f) => f.runs), [[1, 2]]);
+  assert.deepEqual(r.json.trial.findings.map((f) => [f.id, f.runs]), [['MYSQL-001', undefined]]);
+  assert.match(r.report, /### Trial of candidate rules/);
 });
