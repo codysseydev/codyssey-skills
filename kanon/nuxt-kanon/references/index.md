@@ -16,7 +16,7 @@ The globs start at the repo root. They do not match a Nuxt app in a subfolder su
 
 A rule of a lower layer is cited by its id and never restated here. A `vue-kanon` rule that reads differently in a Nuxt app gets a row in the Overrides table of `SKILL.md`.
 
-`node-kanon` is not a layer of this pack. Whether a rule for `server/` may cite its ids is open (#397).
+`node-kanon` is not a layer of this pack. It holds the rules for standalone Node services, and the rules for `server/` do not cite its ids.
 
 ## Files, families and prefixes
 
@@ -24,7 +24,7 @@ A rule of a lower layer is cited by its id and never restated here. A `vue-kanon
 |---|---|---|---|
 | `nuxt-structure.md` | `nuxt-structure` | `NUXT` | project layout, `nuxt.config.ts`, modules, layers, plugins, middleware, auto-import rules |
 | `nuxt-data.md` | `nuxt-data` | `NUXTDATA` | `useFetch`, `useAsyncData`, `$fetch`, `useState`, payload and cache keys |
-| `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, server middleware, server utils |
+| `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, repositories, imports, the boundary with `app/` and `shared/`, server middleware, Nitro plugins |
 | `nuxt-tooling.md` | `nuxt-tooling` | `NUXTTOOL` | Nuxt CLI, generated types and tsconfig, test utils, build and deploy settings |
 
 `guard-rows.md` is not a rule file. It holds the guard-test row for `process.env` in `server/`, and it is written by hand.
@@ -59,7 +59,7 @@ The generator prints an entry in this shape. The catalog field behind each line 
 
 ## Source policy
 
-A rule cites a public documentation page (nuxt.com, nitro.build, h3.dev, vuejs.org, vitest.dev, oxc.rs) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
+A rule cites a public documentation page (nuxt.com, v2.nitro.build, v1.h3.dev, vuejs.org, vitest.dev, oxc.rs) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
 
 ## Names rules may cite
 
@@ -83,6 +83,29 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `NUXTSRV-001` | A route file exports one event handler. | new |
+| `NUXTSRV-002` | A handler validates its input, calls one function and returns. | new |
+| `NUXTSRV-003` | The file name of a route holds its HTTP method. | new |
+| `NUXTSRV-004` | API routes are in server/api, and server/routes is for addresses without the prefix. | new |
+| `NUXTSRV-005` | No import from nuxt/server. | new |
+| `NUXTSRV-006` | createError holds no internal detail. | new |
+| `NUXTSRV-007` | A cached answer does not reach another user. | new |
+| `NUXTSRV-008` | Input is read with the validated helpers. | new |
+| `NUXTSRV-009` | The validator is a function that throws on bad input. | new |
+| `NUXTSRV-010` | No process.env in server and app code. | new |
+| `NUXTSRV-011` | A private or environment-specific setting is a declared runtimeConfig key. | new |
+| `NUXTSRV-012` | nuxt.config reads no private value from the environment. | new |
+| `NUXTSRV-013` | No secret in runtimeConfig.public or app.config. | new |
+| `NUXTSRV-014` | Only a repository touches the database or a store. | new |
+| `NUXTSRV-015` | Project code in server is imported with an import line. | new |
+| `NUXTSRV-016` | A function receives its dependencies as arguments. | new |
+| `NUXTSRV-017` | A value of one request is not kept at module level. | new |
+| `NUXTSRV-018` | The app and the server do not import each other. | new |
+| `NUXTSRV-019` | Shared code imports no Vue, Nuxt or Nitro code. | new |
+| `NUXTSRV-020` | What both sides use is declared once in shared. | new |
+| `NUXTSRV-021` | Server middleware holds only work that every request needs. | new |
+| `NUXTSRV-022` | Server middleware returns no value. | new |
+| `NUXTSRV-023` | A Nitro plugin registers hooks or opens a connection. | new |
 
 ### `nuxt-tooling.md`
 

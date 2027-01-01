@@ -158,12 +158,9 @@ values are listed there.
   audits a family once it holds an active rule; until then it reports its rules as not covered.
 - The Detection section of `node-kanon` does not name `nuxt` yet and sends a Nuxt app to
   `node-kanon`. #382 changes it. Until then, use the table in `../vue-kanon/SKILL.md`.
-- Not decided: where the handler functions in `server/` come from. Nuxt 4.6 added the
-  import `nuxt/server`. The auto-imported functions of the same names are the ones of h3,
-  the HTTP library under Nitro 2, and they behave differently in places, so the Nuxt docs
-  advise the explicit import
-  (https://nuxt.com/docs/4.x/guide/going-further/server-imports, read 2026-12-27). Mixing
-  the two fails at runtime: a `nuxt/server` helper such as `readValidatedBody` inside an
-  auto-imported `defineEventHandler` answers with a 500 and the code `NUXT_E8012`
-  (https://nuxt.com/docs/4.x/getting-started/upgrade, read 2026-12-27). The explicit
-  import goes against "framework APIs are auto-imported" above. #397 writes the rule.
+- Decided: the handler functions in `server/` are the auto-imported ones of h3, the HTTP
+  library under Nitro 2, and server code imports nothing from `nuxt/server`. `NUXTSRV-005`
+  holds the rule and shows how a mix of the two fails at runtime. The Nuxt docs advise the
+  explicit import from `nuxt/server`
+  (https://nuxt.com/docs/4.x/guide/going-further/server-imports, read 2026-12-27). That
+  move belongs with the rules for Nuxt 5.

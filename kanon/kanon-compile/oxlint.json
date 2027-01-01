@@ -5,6 +5,24 @@
     "vite-plus": "1.10.0"
   },
   "entries": {
+    "NUXTSRV-005": {
+      "draft": "A Nuxt check that holds for certain folders only: the proof runs one Example.tsx on Oxlint 1.94, so the Nuxt checks wait for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
+    "NUXTSRV-008": {
+      "draft": "A Nuxt check that holds for certain folders only: the proof runs one Example.tsx on Oxlint 1.94, so the Nuxt checks wait for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
+    "NUXTSRV-010": {
+      "draft": "A Nuxt check that holds for certain folders only: the proof runs one Example.tsx on Oxlint 1.94, so the Nuxt checks wait for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
+    "NUXTSRV-014": {
+      "draft": "A Nuxt check that holds for certain folders only: the proof runs one Example.tsx on Oxlint 1.94, so the Nuxt checks wait for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
+    "NUXTSRV-018": {
+      "draft": "A Nuxt check that holds for certain folders only: the proof runs one Example.tsx on Oxlint 1.94, so the Nuxt checks wait for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
+    "NUXTSRV-019": {
+      "draft": "A Nuxt check that holds for certain folders only: the proof runs one Example.tsx on Oxlint 1.94, so the Nuxt checks wait for the Vue stack of #400. It ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
+    },
     "TOOLING-005": {
       "jsPlugins": ["@tanstack/eslint-plugin-query"],
       "rules": {
