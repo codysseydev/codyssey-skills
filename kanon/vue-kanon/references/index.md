@@ -222,6 +222,19 @@ The entries are `candidate`.
 
 | id | title | From |
 |---|---|---|
+| `VSEC-001` | v-html shows only what the sanitizer returns. | new |
+| `VSEC-002` | No other code writes HTML. | new |
+| `VSEC-003` | HTML in an iframe srcdoc is sandboxed. | new |
+| `VSEC-004` | Content never becomes a component template. | new |
+| `VSEC-005` | A URL from content is checked before it loads a page or receives a form. | new |
+| `VSEC-006` | Content never supplies CSS text. | new |
+| `VSEC-007` | Content never supplies an attribute name or a handler. | new |
+| `VSEC-008` | Content picks a component only through a fixed map. | new |
+| `VSEC-009` | No code is built from a string. | new |
+| `VSEC-010` | The sanitizer also runs on the server. | new |
+| `VSEC-011` | State in the HTML is escaped by a serializer made for it. | new |
+
+The entries are `candidate`.
 
 ### `vue-testing.md`
 
