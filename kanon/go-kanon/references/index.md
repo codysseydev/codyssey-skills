@@ -150,6 +150,32 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOCASE-001 | An action is one file with its test file | ARCH-005 |
+| GOCASE-002 | The pieces of an action sit together | ARCH-006, ARCH-007 |
+| GOCASE-003 | No grouping package before about ten actions | ARCH-010 |
+| GOCASE-004 | No write action goes without a use case | ARCH-016 |
+| GOCASE-005 | A use case does more than record an event | ISO-013 |
+| GOCASE-006 | A use case coordinates, the domain decides | ORCH-001, ORCH-003 |
+| GOCASE-007 | Coordination may stay in the use case | ORCH-004 |
+| GOCASE-008 | A condition and its action are one method | ORCH-005 |
+| GOCASE-009 | A comparison has a name | ORCH-007 |
+| GOCASE-010 | A domain method may ask through an interface | MD-037 |
+| GOCASE-011 | A rule function takes values, not a row | MD-040 |
+| GOCASE-012 | A use case returns a typed result and an error | ORCH-020 |
+| GOCASE-013 | A use case does not change state and return data to show | PHP-008 |
+| GOCASE-014 | A decision does not rest on data made for display | PHP-065 |
+| GOCASE-015 | No branch on the id of one row | PHP-068 |
+| GOCASE-016 | A check on stored state does not run at the HTTP edge | PHP-070 |
+| GOCASE-017 | An input carries no row | ORCH-043 |
+| GOCASE-018 | An input has one typed field per value | ORCH-049 |
+| GOCASE-019 | The acting user is a field of the input | ORCH-021 |
+| GOCASE-020 | A session sits behind an interface of the module | ORCH-038 |
+| GOCASE-021 | The use case writes the event | ORCH-026 |
+| GOCASE-022 | An audit row comes from an event | ORCH-027 |
+| GOCASE-023 | Logging around a query use case sits in a wrapper | ORCH-036 |
+| GOCASE-024 | A worker or subcommand repeats no use case | ORCH-048 |
+| GOCASE-025 | A use case calls no other use case | PHP-064 |
+| GOCASE-026 | Code under `internal/` reads neither the clock nor the environment | SYM-003 |
 
 ### `go-http.md`
 
@@ -195,6 +221,33 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOPERS-001 | SQL runs through the generated functions of the module | SYM-076 |
+| GOPERS-002 | HTTP and the database stay in separate files | SYM-070 |
+| GOPERS-003 | Each module has its own entry in `sqlc.yaml` | new |
+| GOPERS-004 | A lookup that finds nothing returns a named error | ORCH-006 |
+| GOPERS-005 | A shared query rule is one named query | MD-011 |
+| GOPERS-006 | A use case that reads does not write | MD-015 |
+| GOPERS-007 | No query per row of a list | MD-010 |
+| GOPERS-008 | The totals of a report come from a grouped query | PERF-006 |
+| GOPERS-009 | The database filters, sorts, limits and counts | PERF-001 |
+| GOPERS-010 | A filter on a related table is a `JOIN` or an `EXISTS` | PERF-002 |
+| GOPERS-011 | A query that only reads names its columns | PERF-005 |
+| GOPERS-012 | Writes that belong together share a transaction | MD-036 |
+| GOPERS-013 | No transaction around a use case call | MD-038 |
+| GOPERS-014 | One aggregate per transaction | MD-007 |
+| GOPERS-015 | A message is sent after the commit | MD-042 |
+| GOPERS-016 | A migration has a way back, or says why not | PERS-001 |
+| GOPERS-017 | A new required column lands in three steps | PERS-012 |
+| GOPERS-018 | A unique index guarantees uniqueness | PHP-059 |
+| GOPERS-019 | A bulk insert does not report a duplicate | new |
+| GOPERS-020 | A public id cannot be guessed by counting | MD-014 |
+| GOPERS-021 | A status column, not a boolean flag | MD-019 |
+| GOPERS-022 | A module changes no table of another module | ISO-006 |
+| GOPERS-023 | Data of another module is kept as a copy | ISO-008 |
+| GOPERS-024 | A value that never changes is copied once | ISO-016 |
+| GOPERS-025 | Caching is a wrapper around the use case | ORCH-033 |
+| GOPERS-026 | Cache keys and lifetimes have names | ORCH-034 |
+| GOPERS-027 | A shared cache entry is the same for every user | ORCH-035 |
 
 ### `go-concurrency.md`
 
@@ -205,8 +258,40 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOTEST-001 | A change in behavior ships with its tests | TEST-007, TEST-009, TEST-015 |
+| GOTEST-002 | Errors are tested at the lowest layer, access at each endpoint | TEST-013, TEST-014 |
+| GOTEST-003 | A happy-path test compares the whole response body | TEST-008 |
+| GOTEST-004 | A test of a calculation asserts the exact value | TYPES-021 |
+| GOTEST-005 | A constant that repeats another file has a test | TYPES-032 |
+| GOTEST-006 | Several cases make a table test | new |
+| GOTEST-007 | A subtest name says what the code does | TYPES-031 |
+| GOTEST-008 | No assert library | new |
+| GOTEST-009 | A side effect is asserted | TEST-011, TEST-012 |
+| GOTEST-010 | A test checks the outcome, not the number of calls | PHP-066 |
+| GOTEST-011 | A vendor client is tested without the real network | SYM-122 |
+| GOTEST-012 | A domain test needs no database | TEST-002 |
+| GOTEST-013 | Each test package has a database of its own | TEST-004 |
+| GOTEST-014 | Test data comes from factory functions | TEST-005 |
+| GOTEST-015 | A write test reads the row back | TEST-010, TEST-016 |
+| GOTEST-016 | The clock of a test is fixed or fake | TEST-018 |
+| GOTEST-017 | Tests run with `-race` and `-shuffle=on` | new |
 
 ### `go-tooling.md`
 
 | id | title | From |
 |---|---|---|
+| GOTOOL-001 | The `toolchain` line names a newer release than the `go` line | TOOLING-009 |
+| GOTOOL-002 | sqlc, goose and govulncheck are pinned in `tools/go.mod` | new |
+| GOTOOL-003 | golangci-lint is a released binary at one exact version | new |
+| GOTOOL-004 | `go.mod` lists only modules that the code uses | TOOLING-001 |
+| GOTOOL-005 | An automated gate checks every change | PHP-078 |
+| GOTOOL-006 | golangci-lint runs twice, once per config file | PHP-078 |
+| GOTOOL-007 | CI reads the Go version from `go.mod` and watches live branches only | TOOLING-003 |
+| GOTOOL-008 | A workflow has read access only, stops superseded runs and installs once | TOOLING-008 |
+| GOTOOL-009 | No lint setting hides a fault to pass a check | PHP-077 |
+| GOTOOL-010 | A `//nolint` names its linter and gives a reason | PHP-077 |
+| GOTOOL-011 | The environment is read once, in `cmd/<app>/main.go` | PERS-007 |
+| GOTOOL-012 | No secret has a default value in Go code | PERS-007 |
+| GOTOOL-013 | A constructor takes typed config values and refuses a bad one | INT-013 |
+| GOTOOL-014 | A default address is the vendor's real production host | INT-012 |
+| GOTOOL-015 | The gate runs `govulncheck ./...` with its default output | new |
