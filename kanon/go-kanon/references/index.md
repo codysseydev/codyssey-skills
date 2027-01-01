@@ -170,8 +170,40 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOTEST-001 | A change in behavior ships with its tests | TEST-007, TEST-009, TEST-015 |
+| GOTEST-002 | Errors are tested at the lowest layer, access at each endpoint | TEST-013, TEST-014 |
+| GOTEST-003 | A happy-path test compares the whole response body | TEST-008 |
+| GOTEST-004 | A test of a calculation asserts the exact value | TYPES-021 |
+| GOTEST-005 | A constant that repeats another file has a test | TYPES-032 |
+| GOTEST-006 | Several cases make a table test | new |
+| GOTEST-007 | A subtest name says what the code does | TYPES-031 |
+| GOTEST-008 | No assert library | new |
+| GOTEST-009 | A side effect is asserted | TEST-011, TEST-012 |
+| GOTEST-010 | A test checks the outcome, not the number of calls | PHP-066 |
+| GOTEST-011 | A vendor client is tested without the real network | SYM-122 |
+| GOTEST-012 | A domain test needs no database | TEST-002 |
+| GOTEST-013 | Each test package has a database of its own | TEST-004 |
+| GOTEST-014 | Test data comes from factory functions | TEST-005 |
+| GOTEST-015 | A write test reads the row back | TEST-010, TEST-016 |
+| GOTEST-016 | The clock of a test is fixed or fake | TEST-018 |
+| GOTEST-017 | Tests run with `-race` and `-shuffle=on` | new |
 
 ### `go-tooling.md`
 
 | id | title | From |
 |---|---|---|
+| GOTOOL-001 | The `toolchain` line names a newer release than the `go` line | TOOLING-009 |
+| GOTOOL-002 | sqlc, goose and govulncheck are pinned in `tools/go.mod` | new |
+| GOTOOL-003 | golangci-lint is a released binary at one exact version | new |
+| GOTOOL-004 | `go.mod` lists only modules that the code uses | TOOLING-001 |
+| GOTOOL-005 | An automated gate checks every change | PHP-078 |
+| GOTOOL-006 | golangci-lint runs twice, once per config file | PHP-078 |
+| GOTOOL-007 | CI reads the Go version from `go.mod` and watches live branches only | TOOLING-003 |
+| GOTOOL-008 | A workflow has read access only, stops superseded runs and installs once | TOOLING-008 |
+| GOTOOL-009 | No lint setting hides a fault to pass a check | PHP-077 |
+| GOTOOL-010 | A `//nolint` names its linter and gives a reason | PHP-077 |
+| GOTOOL-011 | The environment is read once, in `cmd/<app>/main.go` | PERS-007 |
+| GOTOOL-012 | No secret has a default value in Go code | PERS-007 |
+| GOTOOL-013 | A constructor takes typed config values and refuses a bad one | INT-013 |
+| GOTOOL-014 | A default address is the vendor's real production host | INT-012 |
+| GOTOOL-015 | The gate runs `govulncheck ./...` with its default output | new |
