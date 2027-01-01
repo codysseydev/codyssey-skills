@@ -170,11 +170,51 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VSTATE-001` | State that unrelated components share is in a Pinia store. | new |
+| `VSTATE-002` | State that one component owns stays in that component. | new |
+| `VSTATE-003` | A store is a setup store. | new |
+| `VSTATE-004` | One store per file, for one concern. | new |
+| `VSTATE-005` | A store id is unique in the app. | new |
+| `VSTATE-006` | A setup store returns all of its state. | new |
+| `VSTATE-007` | A store does not return what it does not own. | new |
+| `VSTATE-008` | A setup store that is reset has its own $reset. | new |
+| `VSTATE-009` | The promise of an async action is awaited, returned or handled. | new |
+| `VSTATE-010` | A getter only computes. | new |
+| `VSTATE-011` | A store calls another store in its setup function, or in an action before the first await. | new |
+| `VSTATE-012` | Two stores do not import each other. | new |
+| `VSTATE-013` | State and getters leave a store through storeToRefs. | new |
+| `VSTATE-014` | A component changes store state through an action. | new |
+| `VSTATE-015` | Outside a component, a store is called inside the function that needs it. | new |
+
+The entries are `candidate`. VSTATE-010 cites the Vue docs for now; it gets the id of the computed rule of `vue-reactivity.md` when #389 adds that rule.
 
 ### `vue-routing.md`
 
 | id | title | From |
 |---|---|---|
+| `VROUTE-001` | One router, created in the router module. | new |
+| `VROUTE-002` | HTML5 history, with a server fallback. | new |
+| `VROUTE-003` | Route records are written by hand and typed. | new |
+| `VROUTE-004` | Every route that is navigated to has a unique name. | new |
+| `VROUTE-005` | Route meta fields are declared in RouteMeta. | new |
+| `VROUTE-006` | One catch-all record shows a not-found page. | new |
+| `VROUTE-007` | Redirects and aliases are in the route table. | new |
+| `VROUTE-008` | A guard returns its decision and declares no next. | new |
+| `VROUTE-009` | A guard that redirects skips its own target. | new |
+| `VROUTE-010` | One guard has one job. | new |
+| `VROUTE-011` | A guard is placed by what it protects. | new |
+| `VROUTE-012` | Component guards are called while the component is set up. | new |
+| `VROUTE-013` | The sign-in guard passes the wanted address in the query. | new |
+| `VROUTE-014` | A route component is loaded when its route is visited. | new |
+| `VROUTE-015` | A route component is not wrapped in defineAsyncComponent. | new |
+| `VROUTE-016` | Navigation uses a route name and params. | new |
+| `VROUTE-017` | A component gets the router from useRouter and useRoute. | new |
+| `VROUTE-018` | A component follows the param it depends on. | new |
+| `VROUTE-019` | A route param is converted and checked once. | new |
+| `VROUTE-020` | A navigation is awaited when later code depends on it. | new |
+| `VROUTE-021` | Data for a route loads in the component or in beforeResolve. | new |
+
+The entries are `candidate`.
 
 ### `vue-security.md`
 
