@@ -989,7 +989,7 @@ test('vue run: the line to copy comes first, and a .vue file is read by core onl
   assert.deepEqual(Object.keys(plan.families), SHARED_FAMILIES);
   assert.ok(!existsSync(path.join(out, 'prompts', 'vue-components.md')));
   const gap = noteOf(plan, 'Not covered: the Vue rules');
-  assert.match(gap, /^Not covered: the Vue rules of 9 of 9 families, which hold no active rule yet\. The script and the template of 1 changed \.vue file was read by core only: `src\/App\.vue`\.$/);
+  assert.match(gap, /^Not covered: the Vue rules of 10 of 10 families, which hold no active rule yet\. The script and the template of 1 changed \.vue file was read by core only: `src\/App\.vue`\.$/);
   // The files of each family are in plan.json, not in a note.
   assert.deepEqual(plan.not_covered['vue-components'], ['src/App.vue']);
   assert.ok(plan.not_covered['vue-ui'].includes('src/main.ts'));
@@ -1002,7 +1002,7 @@ test('vue run: a change with no .vue file, and one with only .js and .tsx files,
   const repo = repoWith({ 'package.json': APP, 'src/a.js': 'export const a = 1;\n', 'src/B.tsx': code, 'src/c.css': 'a{}\n' });
   commit(repo.dir, { 'src/a.js': 'export const a = 2;\n', 'src/B.tsx': 'export const a = 3;\n', 'src/c.css': 'a{b:c}\n' });
   const { plan } = vuePlan(repo, 'vue');
-  assert.match(noteOf(plan, 'Not covered: the Vue rules'), /^Not covered: the Vue rules of 9 of 9 families, which hold no active rule yet\.$/);
+  assert.match(noteOf(plan, 'Not covered: the Vue rules'), /^Not covered: the Vue rules of 10 of 10 families, which hold no active rule yet\.$/);
   // A .css file is read by no shared family, but the paths: of vue-ui name it, so it is not "unreviewed".
   assert.deepEqual(plan.unreviewed, []);
   assert.deepEqual(plan.not_covered['vue-ui'], ['src/c.css']);
@@ -1050,7 +1050,7 @@ test('vue run: no Vue app with a changed file is no run; a Nuxt app, a Vue 2 app
   const nuxt = vuePlan(repo, 'nuxt').plan;
   assert.deepEqual(kinds(nuxt), { 'apps/site': 'nuxt' });
   assert.deepEqual(familiesOf(nuxt, 'apps/site/app/app.vue'), ['core']);
-  assert.match(noteOf(nuxt, 'Not covered: the Nuxt rules'), /^Not covered: the Nuxt rules of 13 of 13 families/);
+  assert.match(noteOf(nuxt, 'Not covered: the Nuxt rules'), /^Not covered: the Nuxt rules of 14 of 14 families/);
   assert.ok(nuxt.not_covered['nuxt-structure'].includes('apps/site/app/app.vue'));
   const node = planOf(repo).plan;
   assert.match(noteOf(node, 'Not covered: not audited'), /a Vue app: see the Vue plan/);
@@ -1327,8 +1327,8 @@ test('the first active rule: its family is routed and gets an auditor, and the o
   assert.ok(existsSync(path.join(result.out, 'prompts', 'vue-components.md')));
   assert.match(readFileSync(path.join(result.out, 'prompts', 'vue-components.md'), 'utf8'), /VSFC-001/);
   assert.match(result.stdout, /--families core,[a-z,-]*vue-components /);
-  // 8 of 9 families still hold no rule; vue-components is not among the not covered ones.
-  assert.match(noteOf(result.plan, 'Not covered: the Vue rules'), /rules of 8 of 9 families/);
+  // 9 of 10 families still hold no rule; vue-components is not among the not covered ones.
+  assert.match(noteOf(result.plan, 'Not covered: the Vue rules'), /rules of 9 of 10 families/);
   assert.ok(!('vue-components' in result.plan.not_covered));
   // the family has a file in this change; one with none shows as applicable but idle
   assert.ok(!result.plan.notes.some((n) => /Applicable, not audited/.test(n)));
@@ -1455,7 +1455,7 @@ test('a .vue file is "read by core only" only when no active family reads it', (
   });
   const active = noteOf(planFrom(skills, repo, 'vue').plan, 'Not covered: the Vue rules');
   assert.doesNotMatch(active, /read by core only/);
-  assert.match(active, /rules of 8 of 9 families.* The TypeScript rules do not read the script of 1 changed \.vue file: `src\/App\.vue`\.$/);
+  assert.match(active, /rules of 9 of 10 families.* The TypeScript rules do not read the script of 1 changed \.vue file: `src\/App\.vue`\.$/);
 });
 
 test('the prompts say that a row of a clash table changes a rule, and nothing else', () => {
