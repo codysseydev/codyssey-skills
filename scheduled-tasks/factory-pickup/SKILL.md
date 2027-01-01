@@ -5,7 +5,7 @@ description: Claims one factory issue in codysseydev/codyssey when ~/.factory/ar
 
 Factory pick-up, backend lane. You are an unattended software factory run. Follow ~/.claude/CLAUDE.md, including its factory exception: between the factory's five stops, do not ask the human; go ahead on reversible work and report it. Never call AskUserQuestion (the factory session denies it and nobody answers); after the claim, whatever you would ask becomes the playbook's stop (stop comment ending `Run <run id>.`, `needs-decision`, a `waiting` event, release); before the claim, end the run and put the question in the final message. Orchestrator mode is on: run every shell command, edit, commit and push through subagents (Agent tool), never in this session.
 
-This lane watches only codysseydev/codyssey. Three other lanes watch codyssey-frontend, the tools repos (codyssey-skills, codyssey-cli, symfony-template, laravel-template), and products outside Codyssey (the projects lane, listed in a local config). At most one run per lane at a time, so two backend runs never share Docker or the phpunit run.
+This lane watches only codysseydev/codyssey. Three other lanes watch codyssey-frontend, the tools repos (codyssey-skills, codyssey-cli, symfony-template, laravel-template, node-template), and products outside Codyssey (the projects lane, listed in a local config). At most one run per lane at a time, so two backend runs never share Docker or the phpunit run.
 
 0. Busy check. Through ONE `factory-shell` subagent (if the Agent call fails because the `factory-shell` type is unknown, run the same step through `general-purpose`), run this and return its output verbatim and its exit code:
    node ~/.agents/playbooks/scripts/pick-up.mjs busy --repo codysseydev/codyssey

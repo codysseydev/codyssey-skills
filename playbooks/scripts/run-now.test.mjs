@@ -240,7 +240,7 @@ test('installAgent writes the plist, ignores a failing bootout and runs bootstra
     exec: (...a) => { execs.push(a); if (a[1][0] === 'bootout') throw new Error('not loaded'); },
   });
   const res = installAgent(d, {});
-  assert.equal(res.labels.repos.length, 6, 'install-agent ensures labels after loading');
+  assert.equal(res.labels.repos.length, 7, 'install-agent ensures labels after loading');
   assert.ok(existsSync(join(home, 'Library', 'LaunchAgents', `${AGENT_LABEL}.plist`)));
   assert.deepEqual(execs.map((e) => e[1][0]), ['bootout', 'bootstrap']);
   uninstallAgent(d, {});
@@ -610,9 +610,9 @@ test('wrapper fails for a repo in no lane and when claude cannot start, and stil
 test('ensure-labels creates every missing factory label in every lane repo, projects repos included', () => {
   const f = fake({ projects: PROJ });
   const out = ensureLaneLabels(f.d);
-  assert.deepEqual(out.repos.map((r) => r.repo), [BACK, FRONT, SKILLS, CLI, 'codysseydev/symfony-template', 'codysseydev/laravel-template', 'acme/tally']);
+  assert.deepEqual(out.repos.map((r) => r.repo), [BACK, FRONT, SKILLS, CLI, 'codysseydev/symfony-template', 'codysseydev/laravel-template', 'codysseydev/node-template', 'acme/tally']);
   assert.ok(out.repos.every((r) => r.created.includes('run-now') && r.created.length === 11));
-  assert.equal(f.calls.filter(([n]) => n === 'createLabel').length, 77);
+  assert.equal(f.calls.filter(([n]) => n === 'createLabel').length, 88);
 });
 
 test('ensure-labels --dry-run lists what is missing and writes nothing; a repo that fails is reported and the rest go on', () => {
