@@ -60,7 +60,7 @@ The generator prints an entry in this shape. The catalog field behind each line 
 
 ## Source policy
 
-A rule cites a public documentation page (nuxt.com, nitro.build, h3.dev, vuejs.org, vitest.dev, oxc.rs) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
+A rule cites a public documentation page (nuxt.com, nitro.build, h3.dev, vuejs.org, vitest.dev, oxc.rs, unhead.unjs.io, nodejs.org) or a page that is live on https://codyssey.dev/, by its URL. The text is paraphrased and never copied. The `main` branch of `nuxt/nuxt` holds the docs of Nuxt 5. A rule cites the pages under `https://nuxt.com/docs/4.x/` or a `v4` tag.
 
 ## Names rules may cite
 

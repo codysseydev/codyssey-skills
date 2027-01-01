@@ -195,7 +195,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "Emit JSON-LD through `useHead`, never as a `<script>` in a template.",
-          "rule": "Use a `script` entry with `type: 'application/ld+json'` and the object, or its JSON string, as `innerHTML`. For this type Unhead writes each `<` as its unicode escape, so text from the API cannot close the script. Write the type exactly so: a script of another type does not get that escape. No escape function of your own is needed, and a string that is already escaped is fine. `useHeadSafe` drops `innerHTML`. Any other inline script holds only a constant string: request or API data is never put into script code. **SHOULD**.",
+          "rule": "Use a `script` entry with `type: 'application/ld+json'` and the object, or its JSON string, as `innerHTML`. For this type Unhead writes each `<` as its unicode escape, so text from the API cannot close the script. Write the type exactly so: the escape is applied to JSON types only. No escape function of your own is needed, and a string that is already escaped is fine. `useHeadSafe` drops `innerHTML`. Any other inline script holds only a constant string: request or API data is never put into script code. **SHOULD**.",
           "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`. A route with `ssr: false` in `routeRules` is out.",
           "why": "the HTML parser ends a script at the first `</script>` before any JavaScript runs, so unescaped API text that holds it would break out of the script. Checked on 2027-01-02 with Unhead 2.0.12, 2.1.19 and 3.5.5: a string and an object that held `</script>` both came out escaped.",
           "checks": [
