@@ -1,0 +1,207 @@
+{
+  "family": "vue-design",
+  "title": "Vue design principles",
+  "paths": [
+    "**/*.vue",
+    "**/*.ts"
+  ],
+  "render_notes": true,
+  "intro": [
+    "Design principles for the code of a Vue 3 app, with or without Nuxt 4: one job per layer, one table for the moves of a status, composition through slots, imports that point one way, and display arrays that are only output.",
+    "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists.",
+    "Two design rules hold here through `core-kanon`: DESIGN-001 (tools, not rules) and DESIGN-011 (guard clauses). Eleven more hold through `typescript-kanon`: TSDESIGN-001 to TSDESIGN-011, and VDESIGN-006 says what they mean in Vue code."
+  ],
+  "sections": [
+    {
+      "heading": "Layers, composition and imports",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VDESIGN-001",
+          "family": "vue-design",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Separation of concerns by layer",
+          "rule": "Each layer does one job, and a file stays in its layer. A function that performs an effect (writes `window.location`, reads or writes storage, calls a third-party script) lives in a composable or in a small wrapper module. A pure rule stays in a module of pure functions, so a test can call it without a DOM. In Nuxt, `useFetch` and `useAsyncData` are composables, so a page or component that calls one of them is not a finding under this rule. **SHOULD**.",
+          "table": [
+            "| Layer | Files | Does | Does not |",
+            "| --- | --- | --- | --- |",
+            "| Components | `.vue` files | render, wire handlers | call the API client, parse, decide rules |",
+            "| Composables | `composables/` | join loaded data, store state, handlers and effects (browser APIs, storage, navigation) | render, call the API without a service |",
+            "| Services | the modules that call the API client | send the request, return typed data | hold UI state |",
+            "| Stores | `stores/` | hold client-only UI state and async flows, including optimistic updates, in a Pinia store | hold server data |",
+            "| Pure functions | the modules beside the types they are about | pure logic | import Vue, read browser globals, perform effects |"
+          ],
+          "items": [
+            "A Pinia store may own an async flow, including an optimistic update: one action applies the change, calls the service, and on failure undoes the change and shows a message, for example `toggleCompletion` in a lessons store. A store still holds no server data: the only server-derived value it keeps is the one of the update in flight. The owner of an optimistic update is one store action or one composable, never a component."
+          ],
+          "why": "a rule mixed into a component or a fetch can only be tested by rendering it or mocking the network, and a change to one job reaches code that does another. With one job per layer, the pure functions run in a plain Node test and a change to the API call stays in the service.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer asks which layer the file belongs to and whether the change gives it a second job.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Anemic Domain Model vs Rich Domain Model https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
+            "CQRS: Separate Models for Reads and Writes https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/cqrs-separate-models-for-reads-and-writes",
+            "Why Your Laravel Codebase Is Unmaintainable https://codyssey.dev/insights/why-your-laravel-codebase-is-unmaintainable",
+            "Vue guide, Composables https://vuejs.org/guide/reusability/composables.html (read 2027-01-02)",
+            "Vue guide, State Management https://vuejs.org/guide/scaling-up/state-management.html (read 2027-01-02)",
+            "Pinia, Actions https://pinia.vuejs.org/core-concepts/actions.html (read 2027-01-02)",
+            "Nuxt, Data Fetching https://nuxt.com/docs/4.x/getting-started/data-fetching (read 2027-01-02)"
+          ],
+          "from": "DESIGN-002",
+          "status": "candidate"
+        },
+        {
+          "id": "VDESIGN-002",
+          "family": "vue-design",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "One transition table for a status that gates UI actions",
+          "rule": "When two or more UI actions are gated by the same status field, the allowed moves live in one `Record<Status, readonly Status[]>` typed by the status union, next to the status type, and components and composables ask `canTransition({ from, to })` instead of comparing `status` literals. A comparison in a template, such as `v-if=\"post.status === 'draft'\"` on a button, counts too. A flow with effects (an optimistic update, a call that can fail) keeps its moves in one action of the Pinia store. The table is a hint for the UI: the API enforces the real transition, as it enforces access (VACCESS-007). **SHOULD**.",
+          "why": "when each button checks `status === 'draft' || status === 'scheduled'` on its own, the rule about which move is legal is owned by nothing and is copied across components. One table reads top to bottom, and a new status fails to compile until its row exists.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a status type compared with `===` or `!==` in two or more components (script or template) or composables outside its own module, with no transition table for it, is a finding.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The State Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
+          ],
+          "from": "DESIGN-005",
+          "status": "candidate"
+        },
+        {
+          "id": "VDESIGN-003",
+          "family": "vue-design",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Compose, do not configure",
+          "rule": "A component varies by what it is given to render (the default slot, a named slot, a smaller component), not by a growing list of boolean props. More than three boolean props on one component is a sign to split it or to open a slot. **SHOULD**.",
+          "items": [
+            "Passing one object through three components to reach one pair of buttons is the same smell: pass the buttons through a slot."
+          ],
+          "why": "each boolean prop doubles the states a component can be in, and most combinations are never rendered or tested. Parts passed in keep each variant in the caller that needs it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer counts the boolean props of the component and asks which of them only switch a part of the markup on or off.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Composition vs Inheritance https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance",
+            "Composition Over Inheritance https://codyssey.dev/quick-tips/composition-over-inheritance",
+            "Vue guide, Slots https://vuejs.org/guide/components/slots.html (read 2027-01-02)"
+          ],
+          "from": "DESIGN-014",
+          "status": "candidate"
+        },
+        {
+          "id": "VDESIGN-004",
+          "family": "vue-design",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Dependencies point one way",
+          "rule": "Imports follow one direction: the entry point and the pages import features, features import shared code, and shared code imports neither. Shared code is the components, composables, services, types and pure functions that more than one feature uses. An import from one feature into another has a reason in the pull request and creates no cycle. The course calls this idea honest dependencies: a module lists what it needs at its edge, and nothing hides behind a global. In Nuxt, a component or composable that is used through an auto-import is a dependency as well and follows the same direction. **SHOULD**.",
+          "why": "a shared layer that imports a feature can no longer be reused or tested alone, and a cycle between features means neither can be removed.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the imports of a changed shared file and looks for a feature or a page among them. In Nuxt the reviewer also looks at the auto-imported names.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Dependency Injection vs the Service Locator Pattern https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location",
+            "Nuxt, Auto-imports https://nuxt.com/docs/4.x/guide/concepts/auto-imports (read 2027-01-02)"
+          ],
+          "from": "DESIGN-016",
+          "status": "candidate"
+        },
+        {
+          "id": "VDESIGN-005",
+          "family": "vue-design",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A display array is output; code does not read it back",
+          "rule": "`metadata: string[]` and similar arrays are what a card prints. No code reads one by index or by value, and a pre-joined string is never an item. A caller that needs the date, the status or the topic gets it as its own field, and a mapper builds the array last, from typed fields. **SHOULD**.",
+          "why": "a display array has a slot order only its builder knows, so code that reads `metadata[2]` breaks without an error when a slot moves, and a second screen that wants the raw value has to parse the display text back.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for code that reads an item of a display array by index or compares it with a value.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Queries and Query Handlers https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/queries-and-query-handlers"
+          ],
+          "from": "DESIGN-018",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Shared TypeScript design rules",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "VDESIGN-006",
+          "family": "vue-design",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "The shared TypeScript design rules hold in a Vue project.",
+          "rule": "TSDESIGN-001 to TSDESIGN-011 hold in `.vue` and `.ts` files, each with its own keyword. A finding cites the TSDESIGN id, not this one. The list below says what some of them mean in Vue code; the others need no Vue form. **SHOULD**.",
+          "items": [
+            "TSDESIGN-001 (pure functions hold the rules): a condition about a piece of data is a function beside its type, not an expression repeated in templates and in the `computed` of each component. The `computed` calls the function: `const isLate = computed(() => isOverdue(props.invoice, now.value))`.",
+            "TSDESIGN-002 (do not mutate inputs): shared data is what comes from a store, a composable that loads data, or props (VSFC-021). A `computed` copies an array before it sorts or reverses it, for example `[...items.value].reverse()`, because `sort()` and `reverse()` change the source array.",
+            "TSDESIGN-003 (typed data at the boundary): the service is the boundary. A template has no `?.` chain that copes with an uncertain shape; a `?.` on a value that has not loaded yet is fine. An input limit in a form matches what the API accepts, such as a minimum length for a search query, so the service sends no request the API rejects.",
+            "TSDESIGN-004 (at most two property levels): a template expression is a reader like any other.",
+            "TSDESIGN-007 (honest dependencies): only a composable, a plugin or one wrapper module per global touches the clock, the browser or the environment. `localStorage`, `sessionStorage` and `window.location` are read there, never in a rule function. In plain Vue one module reads the `VITE_` variables from `import.meta.env`, which are public strings. In Nuxt a composable, a plugin or a server route reads `useRuntimeConfig()`. A rule function gets the value as an argument.",
+            "TSDESIGN-009 (a union for outcomes the input causes): a function that a data-fetching library or `useAsyncData` runs throws on failure and returns no such union, because the error state of the library sees only an error that was thrown."
+          ],
+          "why": "without this list a reader has to guess how a rule written for plain TypeScript applies to a template, a `computed` or a store. With server rendering the same component also runs on two machines whose clocks and time zones can differ, so a hidden `new Date()` gives two answers for one page.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: each cited rule has its own check in `typescript-kanon`, and a reviewer applies the Vue meaning given here.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, List Rendering https://vuejs.org/guide/essentials/list.html (read 2027-01-02)",
+            "Vite, Env Variables and Modes https://vite.dev/guide/env-and-mode (read 2027-01-02)",
+            "Nuxt, Runtime Config https://nuxt.com/docs/4.x/guide/going-further/runtime-config (read 2027-01-02)",
+            "Vue guide, Composables https://vuejs.org/guide/reusability/composables.html (read 2027-01-02)"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Considered and not proposed",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "note": "Branded id types, a small form of the value object in TSDESIGN-005: the ids are opaque strings used for URLs and display, so the payoff is low."
+        },
+        {
+          "note": "A repository or adapter layer over the API client: the services are already that boundary (VDESIGN-001), and adding one would be the \"chain of the same fields\" trap of DESIGN-001 (The Repository Pattern <https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-repository-pattern>)."
+        },
+        {
+          "note": "Factory classes: a frontend object rarely needs services plus a runtime choice to construct."
+        }
+      ]
+    }
+  ]
+}
