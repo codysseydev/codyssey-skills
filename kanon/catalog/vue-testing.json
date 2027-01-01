@@ -18,25 +18,561 @@
       "heading": "Vitest setup",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTEST-001",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Vitest with Vue Test Utils runs every unit and component test.",
+          "rule": "Every unit test and every component test runs in Vitest, and a component is mounted with `@vue/test-utils`. No other unit test runner is installed or imported: not Jest, not Mocha and not the runner of Node (`node:test`). End-to-end tests run in Playwright (VTEST-017). **MUST**.",
+          "why": "Vitest reads the Vite config, so a test loads a `.vue` file and resolves an alias in the same way as the app. For example `import UserCard from '@/components/UserCard.vue'` works in a test with no extra setup, and a second runner would need its own setup for both parts of that line.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vitest/no-import-node-test`, and `eslint/no-restricted-imports` with `jest`, `@jest/globals`, `mocha` and `node:test` (Oxlint 1.98.0 and 1.100.0). The first reports a static import of `node:test` and misses a dynamic one. The second reports both, and also a type import and a re-export. Neither sees `require('mocha')` or a `jest.fn()` with no import. Both rules go in an `overrides` block for `**/*.{test,spec}.ts` in the one lint config (VTOOL-009). The options of a rule in an override replace the options that the same rule has at the top level, and nothing is added up. So the override repeats the base entries: the `defineComponent` ban of VSFC-001 for `eslint/no-restricted-imports`, when the project has it at the top level and not only for `.vue` files, and the three matchers of TSTEST-001 for `vitest/no-restricted-matchers`. This entry, VTEST-010 and VTEST-012 share one `paths` list. `vitest` is in `plugins`: without it the rules of that plugin are off, and Oxlint prints no message. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Testing, unit testing recommendation https://vuejs.org/guide/scaling-up/testing.html#recommendation",
+            "Oxlint, Configuration https://oxc.rs/docs/guide/usage/linter/config.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-002",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The Vitest config builds on the Vite config.",
+          "rule": "The test settings are in `vite.config.ts`, or in a `vitest.config.ts` that passes the Vite config and its own settings to `mergeConfig`. A `vitest.config.ts` that does not merge is not used. **MUST**.",
+          "why": "when both files exist, Vitest reads only `vitest.config.ts`. A config that does not merge replaces the Vite config and loses all its options, the Vue plugin included. For example, a spec that imports `HelloWorld.vue` stopped in Vitest 5.1.2 with \"Install @vitejs/plugin-vue to handle .vue files\".",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `mergeConfig` in `vitest.config.ts`. When the Vue plugin is missing, the run itself fails at the first import of a `.vue` file.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vitest, Configuring Vitest https://vitest.dev/config/#configuring-vitest",
+            "create-vue, the Vitest config template https://github.com/vuejs/create-vue/blob/main/template/config/vitest/vitest.config.js.ejs"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-003",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Component tests run in jsdom, set once in the Vitest config.",
+          "rule": "`test.environment` is `'jsdom'` in the Vitest config, once for the whole suite. A file that tests plain logic may start with `// @vitest-environment node`. A file that names any other environment gives the reason in a comment. In a Nuxt app `nuxt-kanon` sets the environment, not this rule. **MUST**.",
+          "why": "a fake DOM is not a browser, and two fake DOMs give two answers to one test, so the suite uses one. This pack picks jsdom because happy-dom let more through: with happy-dom 21.0.4 a native `.click()` on a button in a `<fieldset disabled>` ran its handler, and a click on `<a href=\"/next\">` changed `location.href` for the later tests of the file. jsdom 31.3.0 did neither. The choice has a price: jsdom has no `showModal()` for a `<dialog>`, which happy-dom has, and happy-dom was faster in all three runs of one small suite (5.0 to 6.4 seconds, against 7.0 to 9.1).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads `environment` in the Vitest config and every `@vitest-environment` comment. The environments differ without a message. `trigger('click')` of Vue Test Utils ran the handler of that disabled button in both, so a test of a disabled fieldset uses the native `.click()`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vitest guide, Test Environment https://vitest.dev/guide/environment#test-environment",
+            "Vitest, environment https://vitest.dev/config/environment#environment",
+            "jsdom, README, unimplemented parts of the web platform https://github.com/jsdom/jsdom#unimplemented-parts-of-the-web-platform"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-004",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Mounted components are unmounted after each test.",
+          "rule": "One setup file, listed in `test.setupFiles` of the Vitest config, calls `enableAutoUnmount(afterEach)` from `@vue/test-utils`. A test file does not call it again. This is the Vue form of TSTEST-005. **SHOULD**.",
+          "why": "Vue Test Utils does not unmount a component by itself, so the cleanup in `onUnmounted` never runs. For example a component that listens to `keydown` on `document` still counted a key press in the next test, which mounted nothing. With the setup file that count was 0.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the setup file and the Vitest config, because a missing call gives no message. A second call does: Vue Test Utils 2.6.0 throws \"enableAutoUnmount cannot be called more than once\". With `isolate: false` the setup file itself throws it from the second test file on.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Test Utils API, enableAutoUnmount https://test-utils.vuejs.org/api/#enableAutoUnmount",
+            "Vitest, setupFiles https://vitest.dev/config/setupfiles"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-005",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The guard test runs together with the component tests.",
+          "rule": "The guard test `test/architectureRules.test.ts` is part of the same `vitest run` as the component tests, which is a gate of VTOOL-015. It is not moved to a separate command, and no `include`, `exclude` or project filter leaves it out. TSTEST-004 says how its allowlists change. **MUST**.",
+          "why": "a guard test that does not run reports nothing, and the run stays green. For example `include: ['src/**/*.spec.ts']` leaves the file out, because it is in `test/` and ends with `.test.ts`. The default `include` of Vitest finds it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for the file in the output of `vitest run`, and reads `include`, `exclude` and the projects of the Vitest config.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vitest, include https://vitest.dev/config/include",
+            "Vitest, Command Line Interface https://vitest.dev/guide/cli"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-006",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A test file is in a `__tests__` folder beside the code it tests.",
+          "rule": "A test file is in a `__tests__` folder beside the code and has the name of that code with `.spec.ts`: `src/components/__tests__/UserCard.spec.ts` tests `src/components/UserCard.vue`. The guard test keeps its own place and name, `test/architectureRules.test.ts`. Playwright tests are in `e2e/`. **SHOULD**.",
+          "why": "the `tsconfig.vitest.json` of `create-vue` includes `src/**/__tests__/*`, so a file in such a folder is typechecked with the settings for tests. A spec in another folder, such as `test/`, is not typechecked until the folder is added (VTOOL-004), and no message says so: with the configs of `create-vue`, `vue-tsc --build` did not report a string passed to a prop of type `number` in a spec in `test/`. A spec directly beside the component is checked with the settings of the app.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vitest/consistent-test-filename` with the `pattern` `(__tests__/[^/]+\\.spec|test/architectureRules\\.test|e2e/.+\\.spec)\\.ts$` (Oxlint 1.98.0 and 1.100.0). Oxlint compares the pattern with the path, so it checks the folder and the ending. It reported `src/components/UserCard.spec.ts`, `src/stores/cart.test.ts`, `test/cart.spec.ts` and a `UserCard.test.ts` in `__tests__`, and it accepted the guard test, a spec in `__tests__` and the specs in `e2e/`. It does not check that the name matches a component, and it reads only names that end with `.test` or `.spec`. A pattern that starts with `/` is read as a regex literal with flags. The override and `plugins` are as in VTEST-001. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "create-vue, tsconfig.vitest.json https://github.com/vuejs/create-vue/blob/main/template/tsconfig/vitest/tsconfig.vitest.json",
+            "create-vue, the Playwright config template https://github.com/vuejs/create-vue/blob/main/template/config/playwright/playwright.config.js",
+            "Vue guide, Testing, component testing https://vuejs.org/guide/scaling-up/testing.html#component-testing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Component tests",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTEST-007",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A component test uses props, slots and events, and checks the output.",
+          "rule": "A component test passes props and slots, acts through DOM events (`trigger`, `setValue`), and asserts the rendered output and the emitted events (`wrapper.emitted()`). **MUST**.",
+          "why": "props, slots, events and output are what a parent and a user meet, so the test stays green when only the inside of the component changes. For example a test that clicks a button and reads the number on the page still passes after the counter moves to a composable.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer asks of each assertion whether a parent component or a person at the screen could see it. VTEST-008 has the part that a tool can check.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Test Utils guide, Write components that are easy to test https://test-utils.vuejs.org/guide/essentials/easy-to-test.html#Do-not-test-implementation-details",
+            "Vue guide, Testing, component testing https://vuejs.org/guide/scaling-up/testing.html#component-testing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-008",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A test does not read or write private state.",
+          "rule": "A test does not read a private `ref` or call a private function through `wrapper.vm`, and it does not call `setData`. Private means declared in `<script setup>` and not exposed. A prop, or a method that the component gives to `defineExpose`, may be used (VSFC-024). **MUST NOT**.",
+          "why": "a test that depends on private code breaks when that code is rewritten, although the page still works. Privacy is the reason, because nothing stops such a test when it runs: in Vue Test Utils 2.6.0 `wrapper.vm` reads and writes the private state of `<script setup>`. For example `await wrapper.setData({ count: 4 })` changes a `count` that no parent can reach.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-properties` with the property `setData` (Oxlint 1.98.0 and 1.100.0). It reports `wrapper.setData(...)` and `const { setData } = wrapper`. It looks at the name only, so it also reports `chart.setData(...)` and `event.dataTransfer.setData(...)`. `allowObjects: [\"chart\"]` allows the call on a variable with that name, and does not help where the object is a longer expression, such as `event.dataTransfer`. The override is as in VTEST-001. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "vue-tsc",
+              "coverage": "TS2339 on `wrapper.vm.count` when `count` is private, also through `findComponent(StepCounter).vm`. A prop and an exposed method pass. It reports neither `(wrapper.vm as any).count` nor `setData`, and it does not read a spec that no `tsconfig` includes (VTOOL-004). Ran on a planted read with `vue-tsc` 3.4.5 on TypeScript 6.0.3.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// src/components/__tests__/StepCounter.spec.ts; `count` is a private ref of StepCounter.vue\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\n\nimport StepCounter from '../StepCounter.vue';\n\nit('adds one', async () => {\n  const wrapper = mount(StepCounter);\n\n  await wrapper.setData({ count: 4 });\n  await wrapper.get('button').trigger('click');\n\n  expect(wrapper.vm.count).toBe(5);\n});\n",
+            "good": "// src/components/__tests__/StepCounter.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\n\nimport StepCounter from '../StepCounter.vue';\n\nit('adds the step on each click', async () => {\n  const wrapper = mount(StepCounter, { props: { step: 2 } });\n\n  await wrapper.get('button').trigger('click');\n  await wrapper.get('button').trigger('click');\n\n  expect(wrapper.get('output').text()).toBe('4');\n  expect(wrapper.emitted('change')).toEqual([[2], [4]]);\n});\n"
+          },
+          "sources": [
+            "Vue guide, Testing, component testing https://vuejs.org/guide/scaling-up/testing.html#component-testing",
+            "Vue Test Utils guide, Component Instance https://test-utils.vuejs.org/guide/advanced/component-instance.html#A-Simple-Example",
+            "Vue Test Utils API, setData https://test-utils.vuejs.org/api/#setData",
+            "Vue API, SFC script setup, defineExpose https://vuejs.org/api/sfc-script-setup.html#defineexpose"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-009",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "An element is found by what the user meets.",
+          "rule": "A test finds an element by its tag and text, by its label (`[aria-label=\"Close\"]`, or the `id` that a `<label for>` names) or by a `role` attribute in the template. When none of these fits, the element gets a `data-testid`. A styling class or a position, as in `findAll('button')[1]`, is not used. `get` finds an element that must exist, and `find(...).exists()` checks that one is absent. **SHOULD**.",
+          "why": "a class or a position changes with the design, and a text or a label changes when the user meets something else. Vue Test Utils has no query for a role, a label or a text: `find` takes a CSS selector, so `[role=\"button\"]` does not match a native `<button>`. The test compares the text itself, for example `findAll('button').find((b) => b.text() === 'Save')`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the selectors of a new test. No tool can tell a styling class from another class. In `findAll('button').find(...)?.trigger('click')` nothing happens when no button matches, so the test asserts a result after the click.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Test Utils API, find https://test-utils.vuejs.org/api/#find",
+            "Vue Test Utils API, get https://test-utils.vuejs.org/api/#get",
+            "Vue Test Utils guide, A Crash Course https://test-utils.vuejs.org/guide/essentials/a-crash-course.html#The-first-test-a-todo-is-rendered"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-010",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component is mounted with its children.",
+          "rule": "A test uses `mount`, which renders the child components too. A child, the router or a store is stubbed only when it is slow, external or outside what the test checks, and a comment in the test gives the reason. **SHOULD**.",
+          "why": "a stub accepts any prop and any event, so the test does not see that a parent and its child no longer fit together. For example a parent passed `name` to a child whose prop is `userName`, and listened to `removed` where the child emits `remove`. Its tests passed with `shallowMount` and failed with `mount`.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-imports` with `importNames: [\"shallowMount\"]` for `@vue/test-utils` (Oxlint 1.98.0 and 1.100.0). It reports the import, also under another name. It misses `mount(UserRow, { shallow: true })` and `global.stubs`, and it reports `import * as VTU from '@vue/test-utils'` when the file uses only `mount`. The entry goes in the `paths` list of the override in VTEST-001. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `shallow: true` and `global.stubs`, and for the reason beside them.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Test Utils guide, Stubs and Shallow Mount https://test-utils.vuejs.org/guide/advanced/stubs-shallow-mount.html#mount-shallow-and-stubs-which-one-and-when-",
+            "Vue guide, Testing, component testing https://vuejs.org/guide/scaling-up/testing.html#component-testing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-011",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Every DOM update is awaited.",
+          "rule": "A test awaits `trigger`, `setValue`, `setProps` and `router.push`. After any other change of reactive state it awaits `nextTick()`. For a promise that Vue does not know, such as a request, it awaits `flushPromises()`. **MUST**.",
+          "why": "Vue updates the DOM in the next tick, so without `await` the assertion reads the old page. For example a counter still shows `0` right after a click that is not awaited.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `typescript/no-floating-promises` and `vitest/valid-expect` (Oxlint 1.98.0 and 1.100.0). The first is type-aware: it runs on `.ts` files only, needs `options.typeAware` and `oxlint-tsgolint` (VTOOL-007), and says nothing when `typeAware` is off. It reports `trigger`, `setValue`, `setProps`, `router.push`, `nextTick` and `flushPromises` without `await`. It misses `wrapper.vm.$nextTick()`, unless the project has a `declare module '*.vue'` line, which VTOOL-005 advises against. It also misses a `flushPromises()` that the test should have and does not. The second reports `resolves` and `rejects` without `await`. It misses `expect.poll`, which the first reports, and it also reports an assertion that is stored and awaited later. The override and `plugins` are as in VTEST-001. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/components/__tests__/StepCounter.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\n\nimport StepCounter from '../StepCounter.vue';\n\nit('adds one', () => {\n  const wrapper = mount(StepCounter);\n\n  wrapper.get('button').trigger('click');\n\n  // fails: the page still shows 0\n  expect(wrapper.get('output').text()).toBe('1');\n});\n",
+            "good": "// src/components/__tests__/StepCounter.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\n\nimport StepCounter from '../StepCounter.vue';\n\nit('adds one', async () => {\n  const wrapper = mount(StepCounter);\n\n  await wrapper.get('button').trigger('click');\n\n  expect(wrapper.get('output').text()).toBe('1');\n});\n\n// src/components/__tests__/UserName.spec.ts; UserName.vue requests the name in onMounted\nimport { flushPromises, mount } from '@vue/test-utils';\nimport { expect, it, vi } from 'vitest';\n\nimport UserName from '../UserName.vue';\n\nconst { fetchUserName } = vi.hoisted(() => ({\n  fetchUserName: vi.fn<(id: number) => Promise<string>>(),\n}));\n\nvi.mock('@/services/users', () => ({ fetchUserName }));\n\nit('shows the name when the request is done', async () => {\n  fetchUserName.mockResolvedValue('Ana');\n  const wrapper = mount(UserName, { props: { id: 1 } });\n\n  await flushPromises();\n\n  expect(wrapper.text()).toBe('Ana');\n});\n"
+          },
+          "sources": [
+            "Vue Test Utils guide, Asynchronous Behavior, updating with trigger https://test-utils.vuejs.org/guide/advanced/async-suspense.html#A-Simple-Example-Updating-with-trigger",
+            "Vue Test Utils guide, Asynchronous Behavior, other asynchronous behavior https://test-utils.vuejs.org/guide/advanced/async-suspense.html#Resolving-Other-Asynchronous-Behavior",
+            "Vitest, Migration Guide, unawaited asynchronous assertions https://vitest.dev/guide/migration/#unawaited-asynchronous-assertions-fail-the-test"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-012",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A test does not sleep for a fixed time.",
+          "rule": "A test does not wait for a set time, as in `await new Promise((resolve) => setTimeout(resolve, 500))`. Code with a timer is tested with fake timers (`vi.useFakeTimers()`), which the test restores (TSTEST-005). A wait of unknown length uses `vi.waitFor` or `await expect.poll(...)`. **MUST NOT**.",
+          "why": "a fixed time is too short on a slow machine, where the test fails, and too long on every other one. For example a search field that waits 300 ms for more input is tested by moving the fake clock forward by 300 ms, which takes no real time.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-imports` with `node:timers/promises` and the same module without the `node:` prefix (Oxlint 1.98.0 and 1.100.0). It reports the import, for example of `setTimeout` under the name `sleep`. This is a part of the rule only: a sleep with the global `setTimeout` passes. Both names go in the `paths` list of the override in VTEST-001. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `setTimeout` inside a promise. A lint ban on the global name also reported `ReturnType<typeof setTimeout>` and other code that does not wait, so this pack does not use one.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vitest guide, Timers https://vitest.dev/guide/mocking/timers#timers",
+            "Vitest API, vi.waitFor https://vitest.dev/api/vi#vi-waitfor",
+            "Vitest API, expect.poll https://vitest.dev/api/expect#poll"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-013",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD NOT",
+          "title": "The HTML of a component is not kept in a snapshot file.",
+          "rule": "A test does not write the HTML of a component to a file with `toMatchSnapshot` or `toMatchFileSnapshot`. It asserts the text, the attribute or the event that matters. An inline snapshot is allowed within VTEST-014. **SHOULD NOT**.",
+          "why": "the expected HTML is in another file, so the test does not say what must be true, and `vitest -u` accepts whatever the component renders now. For example a new class on a button changes every snapshot file with that button in it, and a real fault in the same change is easy to miss.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vitest/no-restricted-matchers` with the keys `toMatchSnapshot` and `toMatchFileSnapshot` (Oxlint 1.98.0 and 1.100.0). A key covers only the plain form. `not.toMatchSnapshot`, and the forms with `resolves.`, `resolves.not.`, `rejects.`, `rejects.not.`, `soft.` and `poll.` in front, each need a key of their own, and so does `toThrowErrorMatchingSnapshot`. The rule cannot tell HTML from another value, so it also reports the snapshot of a plain object. `vitest/no-large-snapshots` is no help here, because it never reads a `.snap` file. The override repeats the three matchers of TSTEST-001, as VTEST-001 says. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vitest guide, Snapshot, how snapshot files work https://vitest.dev/guide/snapshot#use-snapshots",
+            "Vue guide, Testing, component testing https://vuejs.org/guide/scaling-up/testing.html#component-testing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-014",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "An inline snapshot is small and is not the only assertion.",
+          "rule": "An inline snapshot (`toMatchInlineSnapshot`) has a few lines and no interpolated value, and the test also has an assertion that names what must be true. **SHOULD**.",
+          "why": "a snapshot shows that the output did not change, not that it is right. For example a snapshot that was taken while a total was wrong passes on every later run.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `vitest/no-large-snapshots` and `vitest/no-interpolation-in-snapshots` (Oxlint 1.98.0 and 1.100.0). The first reads inline snapshots only. Its default limit is 50 lines and includes the line of the opening quote, so a snapshot with 50 lines of content is reported. `inlineMaxSize` sets a lower limit. The second reports a template literal with `${total}` in it and misses `'Total: ' + total`. The override and `plugins` are as in VTEST-001. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a test whose only assertion is a snapshot. The Oxlint rule of TSTEST-001 for tests with no assertion accepts it, because a snapshot counts as one.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Testing, component testing https://vuejs.org/guide/scaling-up/testing.html#component-testing",
+            "Vitest guide, Snapshot, inline snapshots https://vitest.dev/guide/snapshot#inline-snapshots"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-015",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "The shared TypeScript test rules hold for component and composable tests.",
+          "rule": "TSTEST-001, TSTEST-002, TSTEST-003, TSTEST-005, TSTEST-006 and TSTEST-007 hold in a Vue project, each with its own keyword. VTEST-004 is the Vue form of TSTEST-005, and VTEST-016 says which module a test replaces when it follows TSTEST-002. **SHOULD**.",
+          "why": "without this list a reader has to guess whether a rule about functions also holds for a component. For example a component that shows a total falls under TSTEST-001 in the same way as the function that calculates it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the cited rules have their checks in `typescript-kanon`, where they have one, and a reviewer applies them to the specs of components and composables.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Testing, unit testing https://vuejs.org/guide/scaling-up/testing.html#unit-testing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Test boundaries",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTEST-016",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A request is replaced at the HTTP client or at fetch.",
+          "rule": "A test that must not reach the network replaces the module of the HTTP client, or `fetch`. The component, its composables and its store stay real. TSTEST-002 says how a module is mocked. **SHOULD**.",
+          "why": "the code between the click and the request then runs in the test. For example a test that replaces the `load` function of the component stays green when `load` asks for the wrong URL or ignores an error.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads each `vi.mock` and asks whether the mocked module is the one that sends the request.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Test Utils guide, Making HTTP requests https://test-utils.vuejs.org/guide/advanced/http-requests.html#HTTP-requests-from-Vuex"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-017",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component test covers one component, and a flow is a Playwright test.",
+          "rule": "A component test covers the contract of one component: its props, slots, events and output. A flow across routes, a behavior that needs a real browser event, and anything that depends on layout or size is tested with Playwright in `e2e/`. **SHOULD**.",
+          "why": "a fake DOM has no layout. For a box of 100 by 50 pixels, jsdom 31.3.0 and happy-dom 21.0.4 both returned 0 for the width and the height. For example a test that a menu opens above its button when there is no room below it proves nothing there.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a component test that sets sizes by hand, for example on `getBoundingClientRect`, and for one that goes through several pages.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue guide, Testing, E2E testing https://vuejs.org/guide/scaling-up/testing.html#e2e-testing",
+            "Vue guide, Testing, component testing recommendation https://vuejs.org/guide/scaling-up/testing.html#recommendation-1",
+            "jsdom, README, unimplemented parts of the web platform https://github.com/jsdom/jsdom#unimplemented-parts-of-the-web-platform"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-018",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A composable that needs a component is tested inside one.",
+          "rule": "A composable that uses only reactivity functions is called directly in the test. One that uses a lifecycle hook or `inject` runs in the `setup` of a small host component, which the test unmounts (VTEST-004 does it after each test). One that is called directly and has a watcher or `onScopeDispose` runs in an `effectScope()` that the test stops. **SHOULD**.",
+          "why": "a lifecycle hook belongs to a component. Without one, `onMounted` prints a warning and its callback never runs, so a composable that reads `window.innerWidth` there still returns its first value, `0`. A watcher has the same problem at the end: outside a component or a scope nothing stops it. With Vue 3.5.49, `scope.stop()` did.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads which Vue functions the composable calls. The warning \"onMounted is called when there is no active component instance\" in the output shows the wrong form, and it does not fail the test by itself.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/composables/__tests__/useWindowWidth.spec.ts; the composable reads the width in onMounted\nimport { expect, it } from 'vitest';\n\nimport { useWindowWidth } from '../useWindowWidth';\n\nit('reads the window width', () => {\n  const { width } = useWindowWidth();\n\n  // fails: onMounted did not run, and the width is still 0\n  expect(width.value).toBe(1024);\n});\n",
+            "good": "// src/composables/__tests__/useWindowWidth.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\nimport { h, nextTick } from 'vue';\n\nimport { useWindowWidth } from '../useWindowWidth';\n\nit('reads the window width', async () => {\n  const wrapper = mount({\n    setup() {\n      const { width } = useWindowWidth();\n      return () => h('p', width.value);\n    },\n  });\n  await nextTick();\n\n  expect(wrapper.text()).toBe('1024');\n\n  wrapper.unmount();\n});\n\n// src/composables/__tests__/useTermHistory.spec.ts; the composable has a watcher and no hook\nimport { expect, it } from 'vitest';\nimport { effectScope, nextTick, ref } from 'vue';\n\nimport { useTermHistory } from '../useTermHistory';\n\nit('records each new term', async () => {\n  const term = ref('');\n  const scope = effectScope();\n  const history = scope.run(() => useTermHistory(term));\n\n  term.value = 'vue';\n  await nextTick();\n\n  expect(history?.terms.value).toEqual(['vue']);\n\n  scope.stop();\n});\n"
+          },
+          "sources": [
+            "Vue guide, Testing, testing composables https://vuejs.org/guide/scaling-up/testing.html#testing-composables",
+            "Vue Test Utils guide, Reusability and Composition https://test-utils.vuejs.org/guide/advanced/reusability-composition.html#Testing-composables",
+            "Vue API, Reactivity API: Advanced, effectScope https://vuejs.org/api/reactivity-advanced.html#effectscope"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Stores and routers in tests",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VTEST-019",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Every test gets a fresh Pinia.",
+          "rule": "A test of a store calls `setActivePinia(createPinia())` in `beforeEach`. A test of a component passes a new `createPinia()` in `global.plugins`. The tests of a file do not share one Pinia. **MUST**.",
+          "why": "a Pinia instance keeps the state of its stores. For example, when a file has one instance, the book that the first test puts in the cart is still there in the second, and a test that expects an empty cart fails.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `createPinia()` at the top level of a test file. A test with no Pinia at all throws, and a shared one gives no message.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/stores/__tests__/cart.spec.ts\nimport { createPinia, setActivePinia } from 'pinia';\nimport { expect, it } from 'vitest';\n\nimport { useCartStore } from '../cart';\n\nsetActivePinia(createPinia());\n\nit('adds an item', () => {\n  const cart = useCartStore();\n\n  cart.add('book');\n\n  expect(cart.items).toEqual(['book']);\n});\n\nit('starts empty', () => {\n  // fails: the book of the first test is still in the cart\n  expect(useCartStore().items).toEqual([]);\n});\n",
+            "good": "// src/stores/__tests__/cart.spec.ts\nimport { createPinia, setActivePinia } from 'pinia';\nimport { beforeEach, expect, it } from 'vitest';\n\nimport { useCartStore } from '../cart';\n\nbeforeEach(() => {\n  setActivePinia(createPinia());\n});\n\nit('adds an item', () => {\n  const cart = useCartStore();\n\n  cart.add('book');\n\n  expect(cart.items).toEqual(['book']);\n});\n\nit('starts empty', () => {\n  expect(useCartStore().items).toEqual([]);\n});\n\n// src/components/__tests__/CartButton.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { createPinia } from 'pinia';\nimport { expect, it } from 'vitest';\n\nimport CartButton from '../CartButton.vue';\n\nit('counts the added item', async () => {\n  const wrapper = mount(CartButton, { global: { plugins: [createPinia()] } });\n\n  await wrapper.get('button').trigger('click');\n\n  expect(wrapper.text()).toBe('Cart: 1');\n});\n"
+          },
+          "sources": [
+            "Pinia, Testing stores, unit testing a store https://pinia.vuejs.org/cookbook/testing.html#Unit-testing-a-store"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-020",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component test uses the real store.",
+          "rule": "A component test mounts with the real store, and the request under the store is replaced (VTEST-016). A stubbed store is for a store outside what the test checks, with the reason in the test (VTEST-010). `createTestingPinia` makes one. It comes from the separate package `@pinia/testing` and stubs every action by default. **SHOULD**.",
+          "why": "with a stubbed action the test shows that the action was called, and not that the page is right after it. For example, with `createTestingPinia` of `@pinia/testing` 2.0.3, a call of `increment()` left the count at 0, in the store and on the page.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `createTestingPinia` and for the reason beside it. `stubActions: false` runs the real actions.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Pinia, Testing stores, unit testing components https://pinia.vuejs.org/cookbook/testing.html#Unit-testing-components",
+            "Pinia, Testing stores, customizing behavior of actions https://pinia.vuejs.org/cookbook/testing.html#Customizing-behavior-of-actions",
+            "Vue Test Utils guide, Testing Vuex, the limits of a mock store https://test-utils.vuejs.org/guide/advanced/vuex.html#Testing-with-a-Mock-Store"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-021",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A component that needs the router gets a real one.",
+          "rule": "Each test creates its own router with `createMemoryHistory()` and the routes it needs. It awaits `router.push` with the start route and then `router.isReady()`, and only then mounts with the router in `global.plugins`. After a click on a link it awaits `flushPromises()`. `RouterLinkStub` is enough when only the target of a link matters. **SHOULD**.",
+          "why": "navigation is asynchronous. For example a page that is mounted right after a `push` without `await` has an empty `<RouterView>`, and after an awaited click on a link the page still shows the old route until `flushPromises()`. Memory history is the choice of this pack: it does not touch the URL, so a test leaves no address behind for the next one.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a router that several tests share, and for a `mount` before `router.isReady()`. `typescript/no-floating-promises` (VTEST-011) reports a `push` without `await`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// src/__tests__/App.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\nimport { createMemoryHistory, createRouter } from 'vue-router';\n\nimport App from '../App.vue';\nimport { routes } from '../router';\n\nconst router = createRouter({ history: createMemoryHistory(), routes });\n\nit('shows the order of the route', () => {\n  router.push('/orders/7');\n  const wrapper = mount(App, { global: { plugins: [router] } });\n\n  // fails: the navigation is not done, and there is no h1 yet\n  expect(wrapper.get('h1').text()).toBe('Order 7');\n});\n",
+            "good": "// src/__tests__/App.spec.ts; App.vue has a link to /orders/8 and a RouterView\nimport { flushPromises, mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\nimport { createMemoryHistory, createRouter } from 'vue-router';\n\nimport App from '../App.vue';\nimport { routes } from '../router';\n\nit('goes from one order to the next', async () => {\n  const router = createRouter({ history: createMemoryHistory(), routes });\n  await router.push('/orders/7');\n  await router.isReady();\n  const wrapper = mount(App, { global: { plugins: [router] } });\n\n  expect(wrapper.get('h1').text()).toBe('Order 7');\n\n  await wrapper.get('a').trigger('click');\n  await flushPromises();\n\n  expect(wrapper.get('h1').text()).toBe('Order 8');\n});\n"
+          },
+          "sources": [
+            "Vue Test Utils guide, Testing Vue Router, using a real router https://test-utils.vuejs.org/guide/advanced/vue-router.html#Using-a-Real-Router",
+            "Vue Router guide, Different History modes, memory mode https://router.vuejs.org/guide/essentials/history-mode.html#Memory-mode",
+            "Vue Test Utils API, RouterLinkStub https://test-utils.vuejs.org/api/#RouterLinkStub"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VTEST-022",
+          "family": "vue-testing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A navigation guard is tested as a function.",
+          "rule": "A test calls a navigation guard as a function, with plain route objects, and asserts what it returns. Or the test goes through a router as in VTEST-021. **SHOULD**.",
+          "why": "a guard takes the target route and the current route and returns a decision, so the test needs no page. For example a guard that sends a visitor without a session to `/login` is one call and one `toBe`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer asks for a test of each result of a new guard. A guard that is written inside the route table cannot be imported, so its test goes through the router.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html",
+            "Vue Router API, createMemoryHistory https://router.vuejs.org/api/functions/createMemoryHistory.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }

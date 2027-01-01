@@ -116,6 +116,30 @@
     "VSFC-022": {
       "draft": "A Vue check on `.vue` files: the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.99.0 (see the entry)."
     },
+    "VTEST-001": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-006": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-008": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-010": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-011": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-012": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-013": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
+    "VTEST-014": {
+      "draft": "A Vue check on test files (`.ts`): the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. They ran on planted faults and correct code in Oxlint 1.98.0 and 1.100.0 (see the entry)."
+    },
     "VTOOL-007": {
       "draft": "A Vue check on `.vue` files: the proof runs one Example.tsx on Oxlint 1.94, so the Vue checks wait for the Vue stack of #400. It ran on planted faults in Oxlint 1.100.0 (see the entry)."
     }
