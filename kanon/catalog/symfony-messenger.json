@@ -1191,12 +1191,12 @@
           "family": "symfony-messenger",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "A production worker **SHOULD** run `messenger:consume` (`symfony/messenger` 4.3+) with at least one of `--time-limit`, `--memory-limit` and `--limit`, so it ends by itself and the process manager starts a fresh PHP process. The worker checks a limit between messages, so a limit does not interrupt a handler. `--failure-limit` alone does not count, because a worker without failures never reaches it. Not a violation: a worker started by hand in development, and a run with `--stop-when-empty` (8.2+), which ends when the transports are empty.",
+          "rule": "A production worker **SHOULD** run `messenger:consume` (`symfony/messenger` 4.3+) with at least one of `--time-limit`, `--memory-limit` and `--limit`, because services such as Doctrine's entity manager use more memory the longer the process lives. At the limit the worker ends by itself and the process manager starts a fresh PHP process. The worker checks a limit between messages, so a limit does not interrupt a handler. `--failure-limit` alone does not count, because a worker without failures never reaches it. Not a violation: a worker started by hand in development, and a run with `--stop-when-empty` (8.2+), which ends when the transports are empty.",
           "applies_to": [
             "Process manager configuration",
             "Worker start commands"
           ],
-          "why": "so it ends by itself and the process manager starts a fresh PHP process",
+          "why": "because services such as Doctrine's entity manager use more memory the longer the process lives",
           "detect": {
             "paths": [
               "**/*.conf",
@@ -1421,8 +1421,8 @@
             }
           ],
           "examples": {
-            "bad": "# compose.yaml\nservices:\n  billing-worker:\n    command: php bin/console messenger:consume async --time-limit=1800 --no-reset",
-            "good": "# compose.yaml\nservices:\n  billing-worker:\n    command: php bin/console messenger:consume async --time-limit=1800\n  import-worker:\n    # a reset after each message took 30 ms, and the handler itself takes 5 ms\n    command: php bin/console messenger:consume import --time-limit=1800 --no-reset=50"
+            "bad": "# compose.yaml\nservices:\n  billing-worker:\n    command: php bin/console messenger:consume async --time-limit=1800 --no-reset\n    restart: always",
+            "good": "# compose.yaml\nservices:\n  billing-worker:\n    command: php bin/console messenger:consume async --time-limit=1800\n    restart: always\n  import-worker:\n    # a reset after each message took 30 ms, and the handler itself takes 5 ms\n    command: php bin/console messenger:consume import --time-limit=1800 --no-reset=50\n    restart: always"
           },
           "provenance": [
             {
@@ -1532,7 +1532,7 @@
           "family": "symfony-messenger",
           "scope": "symfony",
           "keyword": "MUST",
-          "rule": "Where a deploy relies on `messenger:stop-workers` (`symfony/messenger` 4.3+), the command and every running worker **MUST** read the same app cache, because the stop signal is an entry in a cache pool whose parent is `cache.app`. With workers on more than one host, or in containers of their own, `cache.app` uses a shared adapter such as Redis. With a new directory for each release, `framework.cache.prefix_seed` has a fixed value and the cache store is one that the old and the new release share. The default filesystem store is not, unless the deploy shares its directory between releases: it sits under `%kernel.share_dir%` (`symfony/framework-bundle` 7.4+; `%kernel.cache_dir%` before), which is inside the release by default. Not a violation: one host with one fixed project directory, and a deploy that restarts the workers through the process manager or the platform.",
+          "rule": "Where a deploy relies on `messenger:stop-workers` (`symfony/messenger` 4.3+), the command and every running worker **MUST** read the same app cache, because the stop signal is an entry in a cache pool whose parent is `cache.app`. With workers on more than one host, or in containers of their own, `cache.app` uses a shared adapter such as Redis, or a cache directory that all of them mount. With a new directory for each release, `framework.cache.prefix_seed` has a fixed value and the cache store is one that the old and the new release share. The default filesystem store is not, unless the deploy shares its directory between releases: it sits under `%kernel.share_dir%` (`symfony/framework-bundle` 7.4+; `%kernel.cache_dir%` before), which is inside the release by default. Otherwise the command reports success and the old workers keep running. Not a violation: one host with one fixed project directory, and a deploy that restarts the workers through the process manager or the platform.",
           "applies_to": [
             "config/packages/cache.*",
             "config/packages/framework.*",
@@ -1557,7 +1557,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "Where a deploy script runs `messenger:stop-workers`, read `framework.cache` in the `prod` environment. A violation is the filesystem or APCu adapter for `cache.app` with workers on several hosts or in containers of their own, or a new directory for each release with no fixed `prefix_seed` or with a cache directory that the releases do not share. A search does not see how many hosts there are, whether two hosts reach the same cache server, or which directories the deploy tool links into each release.",
+              "coverage": "Where a deploy script runs `messenger:stop-workers`, read `framework.cache` in the `prod` environment. A violation is the APCu adapter for `cache.app`, the filesystem adapter with workers on several hosts or in containers of their own that do not mount the same cache directory, or a new directory for each release with no fixed `prefix_seed` or with a cache directory that the releases do not share. A search does not see how many hosts there are, whether two hosts reach the same cache server, or which directories the deploy tool links into each release.",
               "status": "draft"
             }
           ],
