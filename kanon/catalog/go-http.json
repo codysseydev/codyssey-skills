@@ -43,7 +43,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Each user intent has one route.",
-          "rule": "Each user intent **MUST** have one route of its own. No HTTP handler picks its action from the request body, and no intent can be reached by two routes, such as a status in a `PATCH` beside a route that cancels.",
+          "rule": "Each user intent **MUST** have one route of its own. No HTTP handler reads from the body which action to take, and no intent can be reached by two routes, such as a status in a `PATCH` beside a route that cancels.",
           "why": "one route for several intents forces one authorization check to fit all of them, and with two routes for one intent a check that is added to one is missing in the other. Wrong: `mux.Handle(\"PATCH /bookings/{id}\", signIn.Require(http.HandlerFunc(a.change)))`, where `a.change` holds `switch req.Action { case \"cancel\":`. Right: `mux.Handle(\"POST /bookings/{id}/cancel\", signIn.Require(http.HandlerFunc(a.cancel)))`.",
           "checks": [
             {
@@ -64,8 +64,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Webhook routes sit behind a signature check.",
-          "rule": "Webhook routes, the ones that the server of a vendor calls, **MUST** have a registration function of their own and a wrapper that checks the signature, and they sit outside user authentication and outside `http.CrossOriginProtection`. A signature that covers the body is checked against the raw bytes, and the wrapper then puts the body back for the next HTTP handler. A signature that our code computes is compared with `hmac.Equal`. Three cases differ: an SDK of the vendor may do these checks when it gets the raw body, a public-key signature goes through a verify function, and for a vendor that signs something other than the raw body the code signs what the vendor documents. The age of a message is the topic of GOHTTP-035.",
-          "why": "no user is signed in, so the signature is what proves the sender, and `http.CrossOriginProtection` is a check for browsers. A body that is parsed and encoded again can differ from the signed bytes, and then a genuine message is refused. A comparison with `==` can take longer the more bytes fit, which helps somebody who guesses. Wrong: `encoded, err := json.Marshal(event)` and `if string(signature) == string(h.sign(sentAt, encoded)) {`. Right, for a vendor that signs the time of sending and the body: `raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))`, `if err != nil || !hmac.Equal(signature, h.sign(sentAt, raw)) {` and, before the next HTTP handler, `r.Body = io.NopCloser(bytes.NewReader(raw))`.",
+          "rule": "Webhook routes, the ones that the server of a vendor calls, **MUST** have a registration function of their own and a wrapper that checks the signature, and they sit outside user authentication and outside `http.CrossOriginProtection`. A signature that covers the body is checked against the raw bytes, and the wrapper then puts the body back for the next HTTP handler. A signature that our code computes is compared with `hmac.Equal`. Three cases differ: an SDK of the vendor may do these checks when it gets the raw body, a public-key signature goes through a verify function, and where a vendor signs other data, such as selected fields, the code signs what the vendor documents. The age of a message is the topic of GOHTTP-035.",
+          "why": "no user is signed in, so the signature is what proves the sender, and `http.CrossOriginProtection` is a check for browsers. Parsing and encoding again can change a space or the order of the keys, and the check then refuses a message that is genuine. A comparison with `==` can take longer the more bytes fit, which helps somebody who guesses. Wrong: `encoded, err := json.Marshal(event)` and `if string(signature) == string(h.sign(sentAt, encoded)) {`. Right, for a vendor that signs the time of sending and the body: `raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))`, `if err != nil || !hmac.Equal(signature, h.sign(sentAt, raw)) {` and, before the next HTTP handler, `r.Body = io.NopCloser(bytes.NewReader(raw))`.",
           "checks": [
             {
               "tool": "review",
@@ -120,7 +120,7 @@
           "keyword": "MUST NOT",
           "title": "An HTTP handler does not call another one.",
           "rule": "An HTTP handler **MUST NOT** call another HTTP handler. Work that two of them share moves into a use case that both call. A wrapper that calls the next HTTP handler is not such a call.",
-          "why": "the second one finds a body that the first has already read, and it writes a status and a body of its own that the first cannot take back. Wrong, in the HTTP handler that moves a booking to another room: `a.cancel(w, r)`, followed by `a.place(w, r)`. Right: `id, err := a.bookings.Rebook(r.Context(), in)`.",
+          "why": "each of them writes a status, and only the first one that is written reaches the client. Two that read the body do not work either, because it can be read only once. Wrong, in the HTTP handler that moves a booking to another room: `a.cancel(w, r)`, followed by `a.place(w, r)`, whose 201 is lost behind the 204 of the cancellation. Right: `id, err := a.bookings.Rebook(r.Context(), in)`.",
           "checks": [
             {
               "tool": "review",
@@ -162,7 +162,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A wrapper adds authentication.",
-          "rule": "An HTTP handler that changes state, or that reads data which belongs to somebody, **MUST** sit behind a wrapper function that authenticates the caller. The registration function puts the wrapper around each such route. A sensitive action, such as a payment, also asks for a verified email address. Four kinds of route stay outside: a read that is public, a signed or token link that meets GOHTTP-030, a webhook (GOHTTP-003), and an endpoint that by its nature has no signed-in user yet, such as register, sign-in and password reset.",
+          "rule": "An HTTP handler that changes state, or that reads data which belongs to somebody, **MUST** sit behind a wrapper function that authenticates the caller. The registration function puts the wrapper around each such route. A sensitive action, such as a payment, also asks for a verified email address. Four kinds of route stay outside: a read that is public, a link that meets GOHTTP-030, a webhook (GOHTTP-003), and an endpoint that by its nature has no signed-in user yet, such as register, sign-in and password reset.",
           "why": "`ServeMux` has no groups of routes, so nothing adds the wrapper to a route that is registered without it, and one look at the registration function shows the gap. Wrong: `mux.HandleFunc(\"POST /bookings/{id}/cancel\", a.cancel)`. Right: `mux.Handle(\"POST /bookings/{id}/cancel\", signIn.Require(http.HandlerFunc(a.cancel)))`.",
           "checks": [
             {
@@ -190,8 +190,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Each write action has its own request struct and parse function.",
-          "rule": "Each write action that reads request input, which means the body, the query string or an uploaded file, **MUST** have a request struct of its own and one parse function. The parse function turns the request into the input struct of the use case, or returns one error that lists every wrong field with a message, and that error answers 422. A body that the decoder cannot read answers 400. No parse function serves two actions, and no struct tag holds a validation rule. A write that reads no such input, such as a delete, takes only the id from the path and the signed-in user.",
-          "why": "the request struct has the shape that the client sends, the input struct has the types that the use case works with, and the compiler checks the step between them. A validation tag is text that the compiler does not read. Wrong: ``RoomID string `json:\"room_id\" validate:\"required\"` ``. Right: `func parsePlace(r *http.Request, guestID int64) (PlaceInput, error)`, which fills a `placeRequest`, holds checks such as `if req.RoomID == \"\" { invalid.add(\"room_id\", \"is required\") }`, and then returns the error with `if len(invalid.Fields) > 0 { return PlaceInput{}, &invalid }`.",
+          "rule": "A write action that takes data from the client, in the body, in the query string or as a file, **MUST** have a request struct of its own and one parse function. The parse function turns the request into the input struct of the use case, or returns one error that lists every wrong field with a message, and that error answers 422. A body that the decoder cannot read answers 400. No parse function serves two actions, and no struct tag holds a validation rule. A write without such data, for example a delete, gets only the id from the path and the signed-in user.",
+          "why": "the request struct has the shape that the client sends, the input struct has the types that the use case works with, and the compiler checks the step between them. A validation tag is text that the compiler does not read. Wrong: ``RoomID string `json:\"room_id\" validate:\"required\"` ``. Right: `func parsePlace(w http.ResponseWriter, r *http.Request, guestID int64) (PlaceInput, error)`, which fills a `placeRequest`, holds checks such as `if req.RoomID == \"\" { invalid.add(httpjson.FieldError{Field: \"room_id\", Message: \"is required\"}) }`, and then returns the error with `if len(invalid.Fields) > 0 { return PlaceInput{}, &invalid }`.",
           "checks": [
             {
               "tool": "review",
@@ -212,7 +212,7 @@
           "keyword": "MUST",
           "title": "A missing field is never taken for a value.",
           "rule": "A parse function **MUST** settle every field that the use case reads: it refuses a request without a required field, it passes an optional field on as a pointer or with a set-flag (GOHTTP-010), or it fills in a default that stands in the code. A required field whose zero value is also a valid value, such as a `bool` or a count that may be 0, is a pointer in the request struct, and the input struct gets the plain value.",
-          "why": "a field that is missing from the JSON keeps its zero value and the decoder returns no error, so a request that forgot the children is stored as a booking without any. Wrong: `Children: req.Children`, from a field `Children int`. Right: `if req.Children == nil { invalid.add(\"children\", \"is required\") }` and then `Children: *req.Children`. Right, for a default: `board := BoardRoomOnly // a request that names no board is for the room alone`.",
+          "why": "a field that is missing from the JSON keeps its zero value and the decoder returns no error, so a request that forgot the children is stored as a booking without any. Wrong: `Children: req.Children`, from a field `Children int`. Right: `if req.Children == nil { invalid.add(httpjson.FieldError{Field: \"children\", Message: \"is required\"}) }` and then `Children: *req.Children`. Right, for a default: `board := BoardRoomOnly // a request that names no board is for the room alone`.",
           "checks": [
             {
               "tool": "review",
@@ -248,7 +248,7 @@
           "keyword": "SHOULD",
           "title": "An unknown JSON field is refused.",
           "rule": "A parse function that reads JSON from our own clients **SHOULD** refuse a field that it does not know, with `DisallowUnknownFields`, and the answer is 400. A field that the use case no longer reads leaves the request struct, so that it is refused as well. A webhook is the exception: its body comes from a vendor, who may add a field at any time.",
-          "why": "by default the decoder skips such a field without a word, so a client that sends `late_arrival` gets a 204 and believes that it is stored. The decoder names the field only in the text of its error, which is why the answer is a 400 and not a 422 with a list of fields. Wrong: `if err := json.NewDecoder(r.Body).Decode(&req); err != nil {`. Right: `dec := json.NewDecoder(r.Body)`, `dec.DisallowUnknownFields()` and `if err := dec.Decode(&req); err != nil { return PlaceInput{}, fmt.Errorf(\"%w: %v\", ErrBodyUnreadable, err) }`.",
+          "why": "by default the decoder skips such a field without a word, so a client that sends `late_arrival` gets a 204 and believes that it is stored. The decoder names the field only in the text of its error, which is why the answer is a 400 and not a 422 with a list of fields. Wrong: `if err := json.NewDecoder(r.Body).Decode(&req); err != nil {`, which also reads a body of any size. Right: `dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))`, `dec.DisallowUnknownFields()` and `if err := dec.Decode(&req); err != nil { return PlaceInput{}, fmt.Errorf(\"%w: %v\", ErrBodyUnreadable, err) }`.",
           "checks": [
             {
               "tool": "review",
@@ -269,7 +269,7 @@
           "keyword": "MUST",
           "title": "A date is read with a named layout.",
           "rule": "A date or a time from a client **MUST** be text in the request struct, and the parse function reads it with `time.Parse` and one named layout: `time.DateOnly` for a calendar day and `time.RFC3339` for an instant.",
-          "why": "03/04 is a day in March in one country and a day in April in another. A `time.Time` field takes only RFC 3339, so the decoder refuses the day `2026-03-01` with an error that does not name the field. `time.Parse` also refuses a day that does not exist, such as 30 February. Wrong: ``CheckIn time.Time `json:\"check_in\"` ``. Right: ``CheckIn string `json:\"check_in\"` `` and `checkIn, err := time.Parse(time.DateOnly, req.CheckIn)`, followed by `if err != nil { invalid.add(\"check_in\", \"must be a day such as 2026-03-01\") }`.",
+          "why": "03/04 is a day in March in one country and a day in April in another. A `time.Time` field takes only RFC 3339, so the decoder refuses the day `2026-03-01` with an error that does not name the field. `time.Parse` also refuses a day that does not exist, such as 30 February. Wrong: ``CheckIn time.Time `json:\"check_in\"` ``. Right: ``CheckIn string `json:\"check_in\"` `` and `checkIn, err := time.Parse(time.DateOnly, req.CheckIn)`, followed by `if err != nil { invalid.add(httpjson.FieldError{Field: \"check_in\", Message: \"must be a day such as 2026-03-01\"}) }`.",
           "checks": [
             {
               "tool": "review",
@@ -312,7 +312,7 @@
           "keyword": "MUST",
           "title": "A wire word becomes a typed constant before the use case.",
           "rule": "The parse function **MUST** turn a word of a closed set into its typed constant (GOLANG-006) before the use case runs. The input struct holds the named type, never the bare text, and a word outside the set is a field error.",
-          "why": "Go converts any text to the named type, so a word that nobody checked ends up in the database. Wrong: `Board: Board(req.Board)`. Right: `func parseBoard(s string) (Board, bool) { switch board := Board(s); board { case BoardRoomOnly, BoardBreakfast: return board, true }; return \"\", false }`, and in the parse function `if !ok { invalid.add(\"board\", \"must be room_only or breakfast\") }`.",
+          "why": "Go converts any text to the named type, so a word that nobody checked ends up in the database. Wrong: `Board: Board(req.Board)`. Right: `func parseBoard(s string) (Board, bool) { switch board := Board(s); board { case BoardRoomOnly, BoardBreakfast: return board, true }; return \"\", false }`, and in the parse function `if !ok { invalid.add(httpjson.FieldError{Field: \"board\", Message: \"must be room_only or breakfast\"}) }`.",
           "checks": [
             {
               "tool": "review",
@@ -330,7 +330,7 @@
           "keyword": "MUST",
           "title": "The parse function keeps its own check of a field.",
           "rule": "A check of a field **MUST** stay in the parse function, with its message, also when the constructor of a domain type makes the same check (GOLANG-010).",
-          "why": "the constructor guards every way into the domain, but it knows no field names, so its error alone gives the client no field, and a 500 when the mapping function does not know it. Wrong, as the only check: `stay, err := NewStay(in.CheckIn, in.CheckOut)` in the use case. Right, in the parse function and beside that constructor: `if !checkOut.After(checkIn) { invalid.add(\"check_out\", \"must be after check_in\") }`.",
+          "why": "the constructor guards every way into the domain, but it knows no field names, so its error alone gives the client no field, and a 500 when the mapping function does not know it. Wrong, as the only check: `stay, err := NewStay(in.CheckIn, in.CheckOut)` in the use case. Right, in the parse function and beside that constructor: `if !checkOut.After(checkIn) { invalid.add(httpjson.FieldError{Field: \"check_out\", Message: \"must be after check_in\"}) }`.",
           "checks": [
             {
               "tool": "review",
@@ -347,8 +347,8 @@
           "scope": "go",
           "keyword": "MUST NOT",
           "title": "The request struct is no database struct.",
-          "rule": "The request struct **MUST NOT** be a params struct that sqlc generates or a struct that holds a row of a table, and it is not converted to one as a whole. The use case fills each column by name from its input struct. One field may fill one column that holds JSON, whatever the client puts inside it.",
-          "why": "every field of such a struct becomes a column that the client can write, and the decoder ignores upper and lower case when it matches names, so a body with `\"publicid\"` changes the booking of another guest. Wrong: `var params db.SetBookingDetailsParams` and `err := json.NewDecoder(r.Body).Decode(&params)`. Right: `err := s.q.SetBookingDetails(ctx, db.SetBookingDetailsParams{PublicID: in.BookingID, Guests: guests, Note: note})`.",
+          "rule": "The request struct **MUST NOT** be a params struct that sqlc generates or a struct that holds a row of a table, and it is not converted to one as a whole. The use case fills each column by name from its input struct. A column that holds JSON may still take the content of one field as the client sent it.",
+          "why": "every field of such a struct becomes a column that the client can write, and the decoder ignores upper and lower case when it matches names, so a body with `\"publicid\"` and `\"guestid\"` changes the booking of another guest. Wrong: `var params db.SetBookingDetailsParams` and `err := json.NewDecoder(r.Body).Decode(&params)`. Right: `err := s.q.SetBookingDetails(ctx, db.SetBookingDetailsParams{PublicID: in.BookingID, GuestID: in.GuestID, Guests: guests, Note: note})`, where the guest is the signed-in one (GOHTTP-029).",
           "checks": [
             {
               "tool": "review",
@@ -366,7 +366,7 @@
           "keyword": "MUST",
           "title": "A list endpoint has a default and a maximum limit.",
           "rule": "An endpoint that returns a list **MUST** bound it: the parse function uses a default when the client sends no limit, and a limit outside the range from 1 to the maximum is a field error. The query always gets a limit.",
-          "why": "a list grows with the business, and `?limit=1000000` reads all of it into memory. Wrong: `limit, _ := strconv.Atoi(r.URL.Query().Get(\"limit\")) //nolint:errcheck // zero means all rows`. Right: `const ( defaultLimit = 25; maxLimit = 100 )`, `limit := defaultLimit` and, when the client sends one, `if err != nil || n < 1 || n > maxLimit { invalid.add(\"limit\", \"must be a number from 1 to 100\") }`.",
+          "why": "a list grows with the business, and `?limit=1000000` reads all of it into memory. Wrong: `limit, _ := strconv.Atoi(r.URL.Query().Get(\"limit\")) //nolint:errcheck // zero means all rows`. Right: `const ( defaultLimit = 25; maxLimit = 100 )`, `limit := defaultLimit` and, when the client sends one, `if err != nil || n < 1 || n > maxLimit { invalid.add(httpjson.FieldError{Field: \"limit\", Message: \"must be a number from 1 to 100\"}) }`.",
           "checks": [
             {
               "tool": "review",
@@ -630,11 +630,11 @@
           "keyword": "MUST",
           "title": "An outbound call has a timeout and a deadline.",
           "rule": "An outbound call **MUST** use an `http.Client` with `Timeout` set and a context that carries a deadline, never `http.DefaultClient` or the package-level `http.Get`.",
-          "why": "`http.DefaultClient`, which `http.Get` uses, has no timeout, so a vendor that hangs holds our request with it. `Timeout` is the limit of the client for every call, and the context gives one call its own limit and ends it when the guest goes away. Retry rules belong to `ORCH-031`. Wrong: `resp, err := http.Get(g.baseURL + \"/v1/charges/\" + invoiceID)`. Right: `&http.Client{Timeout: 2 * acmePayTimeout}`, and for each call `callCtx, cancel := context.WithTimeout(ctx, acmePayTimeout)`, `defer cancel()` and `http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+\"/v1/charges/\"+invoiceID, http.NoBody)`.",
+          "why": "`http.DefaultClient`, which `http.Get` uses, has no timeout, so a vendor that hangs holds our request with it. `Timeout` is the limit of the client for every call, and the context gives one call its own limit and ends it when the guest goes away. Retry rules belong to `ORCH-031`. Wrong: `resp, err := http.Get(g.baseURL + \"/v1/charges/\" + invoiceID)`. Right, in `cmd/api/main.go` (GOISO-017): `Client: &http.Client{Timeout: acmePayTimeout}`, and in the gateway for each call: `callCtx, cancel := context.WithTimeout(ctx, acmePayCallTimeout)`, `defer cancel()` and `http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+\"/v1/charges/\"+invoiceID, http.NoBody)`.",
           "checks": [
             {
               "tool": "golangci-lint",
-              "coverage": "noctx, which has no settings, reports `http.NewRequest`, `http.Get` and `client.Get`, because these calls take no context; contextcheck, which has none either, reports `context.Background()` or `context.TODO()` that is passed on, also through a helper, and in an HTTP handler that has the context of the request. noctx does not look at `slog`, neither sees a `Timeout` left at zero or a deadline that does not fit, and contextcheck does not see a helper itself when it takes no context.",
+              "coverage": "noctx, which has no settings, reports `http.NewRequest`, `http.Get` and `client.Get`, because these calls take no context; contextcheck, which has none either, reports `context.Background()` or `context.TODO()` that is passed on, also through a helper, and in an HTTP handler that has the context of the request. noctx does not look at `slog`. Neither sees a `Timeout` left at zero or a deadline that does not fit, and contextcheck does not see a helper itself when it takes no context.",
               "status": "draft"
             },
             {
@@ -682,7 +682,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A lookup of owned data is scoped in the SQL.",
-          "rule": "A lookup of data that belongs to somebody **MUST** be scoped by the actor inside the SQL: the query takes the id and the actor, and the use case returns the not-found error of the module when no row comes back. The answer is 404, the same as for a record that does not exist. To fetch by id and compare afterwards is not scoping. One exception: a route without a signed-in user may find a record by a link whose signature the server verifies, or by a token from a secure random source, such as `rand.Text`. The public id of the record is not such a token, though a signed link may contain it. The link opens only what it was issued for, and it expires or can be revoked. A link that opens no private data and does one harmless thing, such as unsubscribe, needs neither.",
+          "rule": "A lookup of data that belongs to somebody **MUST** be scoped by the actor inside the SQL: the query takes the id and the actor, and the use case returns the not-found error of the module when no row comes back. The answer is 404, the same as for a record that does not exist. To fetch by id and compare afterwards is not scoping. One exception: a route without a signed-in user may find a record by a link whose signature the server verifies, or by a token that a secure generator made, such as `rand.Text`. A public id alone is no token, but it may be part of a signed link. Such a link opens nothing beyond its purpose, and it has an end date or can be withdrawn. Only a harmless one that shows no private data, such as a link to unsubscribe, may live forever.",
           "why": "the id in a path is easy to change, and with the same answer for both cases a guest cannot learn which ids exist. A check after the lookup is one line that the next use case forgets. A public id stands in addresses, mails and logs, so it is no secret, even though it is random. Wrong: `SELECT id, guest_id, status FROM invoices WHERE public_id = ?;` and then `if invoice.GuestID != in.GuestID {`. Right: `SELECT id, status FROM invoices WHERE public_id = ? AND guest_id = ?;`, with `if errors.Is(err, sql.ErrNoRows) { return ErrInvoiceNotFound }`.",
           "checks": [
             {
@@ -740,7 +740,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Each surface has its own sign-in.",
-          "rule": "Each surface **MUST** have its own authentication wrapper and its own credential store, and its wrapper also checks that the account may enter. A surface is a set of routes for another group of users than the customers, such as staff. An admin screen inside the customer app, behind the same login, is not one.",
+          "rule": "Each surface **MUST** have its own authentication wrapper and its own credential store, and its wrapper also checks that the account may enter. Routes make a surface when they serve people other than the customers, such as the staff. Admin pages that customers reach with their usual login belong to the customer app and need no second one.",
           "why": "one mistake in the roles of the guests would otherwise open the back office, and a stolen guest session would work there too. Wrong: `mux.Handle(\"GET /desk/bookings\", guests.Require(http.HandlerFunc(list)))`, with a check for a role `staff` on the guest account. Right, in `cmd/backoffice/main.go`: `desk.RegisterRoutes(mux, staff.NewService(db))`, where the staff module has a table of staff accounts and sessions of its own.",
           "checks": [
             {
@@ -758,14 +758,17 @@
           "scope": "go",
           "keyword": "MUST NOT",
           "title": "Register and sign-in do not reveal an account.",
-          "rule": "Register and sign-in **MUST NOT** show whether an email address has an account. Register answers a new and a taken address with the same status and the same body, so it sends no new id and no 409: here it is the exception to GOHTTP-019 and GOHTTP-023. Sign-in gives the same answer for an unknown address and for a wrong password.",
-          "why": "otherwise anybody with a list of addresses learns who is a guest of the hotel. The owner of the address learns the rest by mail. Wrong: `case errors.Is(err, ErrEmailTaken): return httpjson.NewProblem(http.StatusConflict, \"This address is taken.\")`. Right, in the use case: `if _, taken := s.guests[in.Email]; taken { return s.mails.SendAlreadyRegistered(ctx, in.Email) }`, then for both `w.WriteHeader(http.StatusAccepted)`, and at sign-in: `if !ok || !g.hasPassword(in.Password) { return \"\", ErrSignInFailed }`.",
+          "rule": "Register and sign-in **MUST NOT** show whether an email address has an account. Both do the same work in each case, such as hashing the password, so the time of the answer does not tell either. Register answers a new and a taken address with the same status and the same body, so it sends no new id and no 409: here it is the exception to GOHTTP-019 and GOHTTP-023. Sign-in gives the same answer for an unknown address and for a wrong password.",
+          "why": "otherwise anybody with a list of addresses learns who is a guest of the hotel. A password hash is slow on purpose, so an answer without one comes back visibly sooner. The owner of the address learns the rest by mail, which a worker sends from the outbox after the answer (GOISO-018). Wrong, at register: `case errors.Is(err, ErrEmailTaken): return httpjson.NewProblem(http.StatusConflict, \"This address is taken.\")`. Wrong, at sign-in: `if errors.Is(err, sql.ErrNoRows) { return \"\", ErrSignInFailed }`, before the hash. Right, at register, after the hash: `err = s.q.InsertGuest(ctx, db.InsertGuestParams{Email: in.Email, Salt: salt, Hash: hash})`, then `if isDuplicateKey(err) { row, err = outboxRow(accountevents.KindRegisterRepeated, accountevents.RegisterRepeated{Email: in.Email}) }`, and in both cases `s.q.InsertOutboxRow(ctx, row)` and `w.WriteHeader(http.StatusAccepted)`. Right, at sign-in: `g, err := s.q.FindGuestByEmail(ctx, in.Email); found := err == nil`, `if errors.Is(err, sql.ErrNoRows) { g, err = s.nobody, nil }`, where `nobody` holds a fixed salt and hash, then `hash, err := s.hash(in.Password, g.Salt)`, and only after it `if fits := subtle.ConstantTimeCompare(hash, g.Hash) == 1; !found || !fits { return \"\", ErrSignInFailed }`.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks what differs between the answers for a known and an unknown address, status and body.",
+              "coverage": "no deterministic check: the reviewer asks what differs between a known and an unknown address in the status, in the body and in the work that takes time.",
               "status": "draft"
             }
+          ],
+          "sources": [
+            "Package crypto/subtle, ConstantTimeCompare https://pkg.go.dev/crypto/subtle#ConstantTimeCompare"
           ],
           "from": "HTTP-034",
           "status": "candidate"
@@ -776,7 +779,7 @@
           "scope": "go",
           "keyword": "SHOULD",
           "title": "An old webhook message is refused.",
-          "rule": "When the vendor signs the time of sending with each message, the signature check **SHOULD** refuse a message that is older than a tolerance which the project sets, and the default of the vendor's SDK counts as one. The signature is checked first, because it covers the time as well. A date that says when the event happened, such as `created_at` in the body, is not the time of sending. For a vendor that signs no time of sending there is nothing to check.",
+          "rule": "When the signature of the vendor covers the time of sending, the signature check **SHOULD** refuse a message that is older than a tolerance which the project sets, and the default of the vendor's SDK counts as one. The signature is checked first, because nothing else proves the time. The time of sending is not the time of the event: a `created_at` in the body does not count. Where the vendor gives no signed time, there is nothing to check.",
           "why": "somebody who has captured a message can send it again later, and its signature is still valid. A vendor that tries again sends the same `created_at`, so a check of that date would refuse a genuine message. The clock is a function that `cmd/` passes in (`go-usecases.md`). Wrong: `if h.now().Sub(event.CreatedAt) > webhookTolerance {`. Right, after the signature check of GOHTTP-003: `if h.now().Sub(time.Unix(seconds, 0)) > webhookTolerance { h.fail(w, r, ErrWebhookTooOld); return }`, where `seconds` is the signed time of sending.",
           "checks": [
             {
