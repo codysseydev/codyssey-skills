@@ -22,7 +22,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Each module registers its own routes.",
-          "rule": "A module **MUST** register its routes in one function of its own package, such as `booking.RegisterRoutes`, and only a program under `cmd/` calls it. A module with webhooks has a second such function (GOHTTP-003). A module cannot import the module that signs users in (GOISO-002), so `cmd/` passes in the authentication wrapper and the way to read the signed-in user, behind a small interface that the module declares (GOISO-011).",
+          "rule": "A module **MUST** register its routes in one function of its own package, such as `booking.RegisterRoutes`, and only a program under `cmd/` or a test of the module calls it. A module with webhooks has a second such function (GOHTTP-003). A module cannot import the module that signs users in (GOISO-002), so `cmd/` passes in the authentication wrapper and the way to read the signed-in user, behind a small interface that the module declares (GOISO-011).",
           "why": "the routes of a module then stand beside the code that answers them, and `main` does not grow with every endpoint. Wrong, in `cmd/api/main.go`: `mux.HandleFunc(\"POST /bookings\", placeBooking)`. Right, in `internal/booking/http.go`: `type SignIn interface { Require(next http.Handler) http.Handler; GuestID(ctx context.Context) (int64, error) }` and `func RegisterRoutes(mux *http.ServeMux, bookings *Service, signIn SignIn, log *slog.Logger)`, and in `cmd/api/main.go`: `booking.RegisterRoutes(mux, bookings, guests, logger)`.",
           "checks": [
             {
@@ -65,7 +65,7 @@
           "keyword": "MUST",
           "title": "Webhook routes sit behind a signature check.",
           "rule": "Webhook routes, the ones that the server of a vendor calls, **MUST** have a registration function of their own and a wrapper that checks the signature, and they sit outside user authentication and outside `http.CrossOriginProtection`. A signature that covers the body is checked against the raw bytes, and the wrapper then puts the body back for the next HTTP handler. A signature that our code computes is compared with `hmac.Equal`. Three cases differ: an SDK of the vendor may do these checks when it gets the raw body, a public-key signature goes through a verify function, and where a vendor signs other data, such as selected fields, the code signs what the vendor documents. The age of a message is the topic of GOHTTP-035.",
-          "why": "no user is signed in, so the signature is what proves the sender, and `http.CrossOriginProtection` is a check for browsers. Parsing and encoding again can change a space or the order of the keys, and the check then refuses a message that is genuine. A comparison with `==` can take longer the more bytes fit, which helps somebody who guesses. Wrong: `encoded, err := json.Marshal(event)` and `if string(signature) == string(h.sign(sentAt, encoded)) {`. Right, for a vendor that signs the time of sending and the body: `raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))`, `if err != nil || !hmac.Equal(signature, h.sign(sentAt, raw)) {` and, before the next HTTP handler, `r.Body = io.NopCloser(bytes.NewReader(raw))`.",
+          "why": "no user is signed in, so the signature is what proves the sender, and `http.CrossOriginProtection` is a check for browsers. Parsing and encoding again can change a space or the order of the keys, and the check then refuses a message that is genuine. A comparison with `==` can take longer the more bytes fit, which helps somebody who guesses. Wrong: `encoded, err := json.Marshal(event)` and `if string(signature) == string(h.sign(sentAt, encoded)) {`. Right, for a vendor that signs the time of sending and the body: `raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBytes))`, `if err != nil { h.fail(w, r, fmt.Errorf(\"%w: %v\", ErrWebhookUnreadable, err)); return }`, `sentAt := r.Header.Get(\"AcmePay-Sent-At\")`, `signature, err := hex.DecodeString(r.Header.Get(\"AcmePay-Signature\"))`, `if err != nil || !hmac.Equal(signature, h.sign(sentAt, raw)) { h.fail(w, r, ErrWebhookUnsigned); return }` and, before the next HTTP handler, `r.Body = io.NopCloser(bytes.NewReader(raw))`.",
           "checks": [
             {
               "tool": "review",
@@ -212,7 +212,7 @@
           "keyword": "MUST",
           "title": "A missing field is never taken for a value.",
           "rule": "A parse function **MUST** settle every field that the use case reads: it refuses a request without a required field, it passes an optional field on as a pointer or with a set-flag (GOHTTP-010), or it fills in a default that stands in the code. A required field whose zero value is also a valid value, such as a `bool` or a count that may be 0, is a pointer in the request struct, and the input struct gets the plain value.",
-          "why": "a field that is missing from the JSON keeps its zero value and the decoder returns no error, so a request that forgot the children is stored as a booking without any. Wrong: `Children: req.Children`, from a field `Children int`. Right: `if req.Children == nil { invalid.add(httpjson.FieldError{Field: \"children\", Message: \"is required\"}) }` and then `Children: *req.Children`. Right, for a default: `board := BoardRoomOnly // a request that names no board is for the room alone`.",
+          "why": "a field that is missing from the JSON keeps its zero value and the decoder returns no error, so a request that forgot the children is stored as a booking without any. Wrong: `Children: req.Children`, from a field `Children int`. Right: `if req.Children == nil { invalid.add(httpjson.FieldError{Field: \"children\", Message: \"is required\"}) }` and, after the return for wrong fields (GOHTTP-008), `Children: *req.Children`. Right, for a default: `board := BoardRoomOnly // a request that names no board is for the room alone`.",
           "checks": [
             {
               "tool": "review",
@@ -291,7 +291,7 @@
           "keyword": "MUST",
           "title": "A sort or a filter goes through an allow-list.",
           "rule": "A sort or a filter that the client chooses **MUST** go through an allow-list in the parse function, which turns each word that the client may send into a typed constant, and the module picks the query and its columns by that constant. No Go code builds the text of an `ORDER BY` or a column name from a request. A word that is not on the list is a field error (GOHTTP-008).",
-          "why": "a column name cannot be a query parameter, so the text of the client would become part of the SQL, and a client could sort by a column that it must not see. Wrong: `query += \" ORDER BY \" + r.URL.Query().Get(\"sort\")`. Right, in `parseSort`: `switch sort := BookingSort(s); sort { case SortCheckIn, SortCreated: return sort, true }`, followed by `return \"\", false`, and in the use case: `case SortCreated: rows, err = s.q.ListBookingsByCreated(ctx, params)`.",
+          "why": "a column name cannot be a query parameter, so the text of the client would become part of the SQL, and a client could sort by a column that it must not see. Wrong: `query += \" ORDER BY \" + r.URL.Query().Get(\"sort\")`. Right, in `parseSort`: `switch sort := BookingSort(s); sort { case SortCheckIn, SortCreated: return sort, true }`, followed by `return \"\", false`, and in the use case: `case SortCreated: rows, err = s.q.ListBookingsByCreated(ctx, params)`, with the error, and a sort that no case names (GOLANG-008), handled after the `switch`.",
           "checks": [
             {
               "tool": "review",
@@ -312,7 +312,7 @@
           "keyword": "MUST",
           "title": "A wire word becomes a typed constant before the use case.",
           "rule": "The parse function **MUST** turn a word of a closed set into its typed constant (GOLANG-006) before the use case runs. The input struct holds the named type, never the bare text, and a word outside the set is a field error.",
-          "why": "Go converts any text to the named type, so a word that nobody checked ends up in the database. Wrong: `Board: Board(req.Board)`. Right: `func parseBoard(s string) (Board, bool) { switch board := Board(s); board { case BoardRoomOnly, BoardBreakfast: return board, true }; return \"\", false }`, and in the parse function `if !ok { invalid.add(httpjson.FieldError{Field: \"board\", Message: \"must be room_only or breakfast\"}) }`.",
+          "why": "Go converts any text to the named type, so a word that nobody checked ends up in the database. Wrong: `Board: Board(req.Board)`. Right: `func parseBoard(s string) (Board, bool) { switch board := Board(s); board { case BoardRoomOnly, BoardBreakfast: return board, true }; return \"\", false }`, and in the parse function `parsed, ok := parseBoard(req.Board)` and `if !ok { invalid.add(httpjson.FieldError{Field: \"board\", Message: \"must be room_only or breakfast\"}) }`, then `board = parsed`.",
           "checks": [
             {
               "tool": "review",
@@ -330,7 +330,7 @@
           "keyword": "MUST",
           "title": "The parse function keeps its own check of a field.",
           "rule": "A check of a field **MUST** stay in the parse function, with its message, also when the constructor of a domain type makes the same check (GOLANG-010).",
-          "why": "the constructor guards every way into the domain, but it knows no field names, so its error alone gives the client no field, and a 500 when the mapping function does not know it. Wrong, as the only check: `stay, err := NewStay(in.CheckIn, in.CheckOut)` in the use case. Right, in the parse function and beside that constructor: `if !checkOut.After(checkIn) { invalid.add(httpjson.FieldError{Field: \"check_out\", Message: \"must be after check_in\"}) }`.",
+          "why": "the constructor guards every way into the domain, but it knows no field names, so its error alone gives the client no field, and a 500 when the mapping function does not know it. Wrong, as the only check: `stay, err := NewStay(in.CheckIn, in.CheckOut)` in the use case. Right, beside that constructor, in the parse function once both days could be read: `if !checkOut.After(checkIn) { invalid.add(httpjson.FieldError{Field: \"check_out\", Message: \"must be after check_in\"}) }`.",
           "checks": [
             {
               "tool": "review",
@@ -366,7 +366,7 @@
           "keyword": "MUST",
           "title": "A list endpoint has a default and a maximum limit.",
           "rule": "An endpoint that returns a list **MUST** bound it: the parse function uses a default when the client sends no limit, and a limit outside the range from 1 to the maximum is a field error. The query always gets a limit.",
-          "why": "a list grows with the business, and `?limit=1000000` reads all of it into memory. Wrong: `limit, _ := strconv.Atoi(r.URL.Query().Get(\"limit\")) //nolint:errcheck // zero means all rows`. Right: `const ( defaultLimit = 25; maxLimit = 100 )`, `limit := defaultLimit` and, when the client sends one, `if err != nil || n < 1 || n > maxLimit { invalid.add(httpjson.FieldError{Field: \"limit\", Message: \"must be a number from 1 to 100\"}) }`.",
+          "why": "a list grows with the business, and `?limit=1000000` reads all of it into memory. Wrong: `limit, _ := strconv.Atoi(r.URL.Query().Get(\"limit\")) //nolint:errcheck // zero means all rows`. Right: `const ( defaultLimit = 25; maxLimit = 100 )`, `limit := defaultLimit` and, when the client sends one, `n, err := strconv.Atoi(s)`, `if err != nil || n < 1 || n > maxLimit { invalid.add(httpjson.FieldError{Field: \"limit\", Message: \"must be a number from 1 to 100\"}) }` and `limit = n`. A wrong one is never used, because the parse function returns the field error.",
           "checks": [
             {
               "tool": "review",
@@ -414,7 +414,7 @@
           "keyword": "MUST",
           "title": "A create answers 201, a change answers 204.",
           "rule": "An HTTP handler that creates something **MUST** answer 201 with the new id, which the use case returns. A state change and a delete answer 204 with no body, and a read answers 200. Register is the one exception (GOHTTP-034).",
-          "why": "the status alone tells the client what happened, and the id leads it to the new booking without a second request for the list. Wrong, after a create: `w.WriteHeader(http.StatusOK)`. Right: `id, err := a.bookings.Place(r.Context(), in)` and `a.respond(w, r, http.StatusCreated, httpjson.Body[placeResponse]{Data: placeResponse{ID: id}})`, and after a cancellation `w.WriteHeader(http.StatusNoContent)`.",
+          "why": "the status alone tells the client what happened, and the id leads it to the new booking without a second request for the list. Wrong, after a create: `w.WriteHeader(http.StatusOK)`. Right: `id, err := a.bookings.Place(r.Context(), in)`, `if err != nil { a.fail(w, r, err); return }` and `a.respond(w, r, http.StatusCreated, httpjson.Body[placeResponse]{Data: placeResponse{ID: id}})`, and after a cancellation `w.WriteHeader(http.StatusNoContent)`.",
           "checks": [
             {
               "tool": "review",
@@ -435,7 +435,7 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Each endpoint has its own response struct.",
-          "rule": "Each endpoint **MUST** have a response struct of its own that names every field with a `json` tag. A row of a table and a map built by hand are never encoded. A field that is not always there is a pointer with `omitempty`, or a `time.Time` with `omitzero`.",
+          "rule": "Each endpoint that answers with a body **MUST** have a response struct of its own that names every field with a `json` tag. A row of a table and a map built by hand are never encoded. A field that is not always there is a pointer with `omitempty`, or a `time.Time` with `omitzero`.",
           "why": "an encoded row sends every column that is added later, a password hash included, and nothing checks the keys of a map. `omitempty` also leaves out `false` and 0, so a field where these are answers is a pointer, and it does not leave out a zero `time.Time`, which `omitzero` does. Wrong: `a.respond(w, r, http.StatusOK, row)` and `a.respond(w, r, http.StatusOK, map[string]any{\"id\": row.PublicID})`. Right: a `showResponse` with the fields ``ID string `json:\"id\"` ``, ``Note *string `json:\"note,omitempty\"` `` and ``CancelledAt time.Time `json:\"cancelled_at,omitzero\"` ``.",
           "checks": [
             {
@@ -535,7 +535,7 @@
           "keyword": "MUST NOT",
           "title": "A vendor status is never passed on.",
           "rule": "An answer to our client **MUST NOT** carry the status of a vendor. The gateway turns a failed call into a named error of the module (GOERR-006, GOISO-016), and the mapping function answers that error with 502.",
-          "why": "a 401 of the vendor says that our secret is wrong, but our client takes it for the end of its own session and signs the guest out. Wrong: `return httpjson.NewProblem(resp.StatusCode, \"The payment failed.\")`. Right, in the gateway: `return fmt.Errorf(\"%w: status %d\", ErrPaymentsFailed, resp.StatusCode)`, and in the mapping function: `case errors.Is(err, ErrPaymentsFailed): return httpjson.NewProblem(http.StatusBadGateway, \"The payment provider does not answer.\")`.",
+          "why": "a 401 of the vendor says that our secret is wrong, but our client takes it for the end of its own session and signs the guest out. Wrong: `return httpjson.NewProblem(resp.StatusCode, \"The payment failed.\")`. Right, in the gateway, when the status of the vendor is not a success: `return fmt.Errorf(\"%w: status %d\", ErrPaymentsFailed, resp.StatusCode)`, and in the mapping function: `case errors.Is(err, ErrPaymentsFailed): return httpjson.NewProblem(http.StatusBadGateway, \"The payment provider reported a fault.\")`.",
           "checks": [
             {
               "tool": "review",
@@ -555,12 +555,12 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A refused right is a named error that answers 403.",
-          "rule": "The gate, which is the wrapper or the use case that checks a right, **MUST** hand out a named error of the module when the user may see the record but has no right to the action, and the mapping function answers that error with 403. No HTTP handler builds a 403, and neither does a wrapper. A record that the user may not see is a 404 (GOHTTP-030).",
-          "why": "each way to the action then gives the same answer, and a worker that calls the use case gets an error that it can test. Wrong, in an HTTP handler: `http.Error(w, \"forbidden\", http.StatusForbidden)`. Right, in the use case: `return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrCancelForbidden)`, and in the mapping function: `case errors.Is(err, ErrCancelForbidden): return httpjson.NewProblem(http.StatusForbidden, \"Only the guest who made the booking can cancel it.\")`.",
+          "rule": "The gate, which is the wrapper or the use case that checks a right, **MUST** hand out a named error of the module when the user has no right to the action, and the mapping function answers that error with 403. No HTTP handler builds a 403, and neither does a wrapper. In a use case that has looked up a record, this holds for a record that the user may see, and any other is a 404 (GOHTTP-030). A wrapper that checks a capability runs before any lookup, so it gives the same 403 for every id (GOHTTP-032).",
+          "why": "each way to the action then gives the same answer, and a worker that calls the use case gets an error that it can test. Wrong, in an HTTP handler: `http.Error(w, \"forbidden\", http.StatusForbidden)`. Right, in the use case, for a booking that the guest may see: `if b.BookedBy != in.GuestID { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrCancelForbidden) }`, and in the mapping function: `case errors.Is(err, ErrCancelForbidden): return httpjson.NewProblem(http.StatusForbidden, \"Only the guest who made the booking can cancel it.\")`.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks where each 403 is written, and whether the user may see the record that it speaks of.",
+              "coverage": "no deterministic check: the reviewer asks where each 403 is written, and, where it follows a lookup, whether the user may see the record that it speaks of.",
               "status": "draft"
             }
           ],
@@ -577,7 +577,7 @@
           "keyword": "MUST",
           "title": "An error response is a problem details object.",
           "rule": "An error response that our code writes **MUST** be an RFC 9457 problem details object: content type `application/problem+json`, with `type`, `title`, `status` and `detail`. A validation failure adds an extension member that lists each field and its message. The plain text 404 and 405 that `ServeMux` writes itself stay as they are.",
-          "why": "a client then reads every error of ours with the same code. With the type `about:blank` the title is the text of the status. A catch-all route `/` that turns the 404 into a problem would take the 405 away, because it also matches a request with the wrong method. Wrong: `http.Error(w, \"room_id is required\", http.StatusUnprocessableEntity)`. Right: `return Problem{Type: \"about:blank\", Title: http.StatusText(status), Status: status, Detail: detail}`, and for a validation failure the body `{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"Some fields are not valid.\",\"errors\":[{\"field\":\"room_id\",\"message\":\"is required\"}]}`.",
+          "why": "a client then reads every error of ours with the same code. With the type `about:blank` the title is the text of the status. For 422 `http.StatusText` still gives the older phrase Unprocessable Entity, and that is fine. A catch-all route `/` that turns the 404 into a problem would take the 405 away, because it also matches a request with the wrong method. Wrong: `http.Error(w, \"room_id is required\", http.StatusUnprocessableEntity)`. Right: `return Problem{Type: \"about:blank\", Title: http.StatusText(status), Status: status, Detail: detail}`, and for a validation failure the body `{\"type\":\"about:blank\",\"title\":\"Unprocessable Entity\",\"status\":422,\"detail\":\"Some fields are not valid.\",\"errors\":[{\"field\":\"room_id\",\"message\":\"is required\"}]}`.",
           "checks": [
             {
               "tool": "review",
@@ -629,8 +629,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "An outbound call has a timeout and a deadline.",
-          "rule": "An outbound call **MUST** use an `http.Client` with `Timeout` set and a context that carries a deadline, never `http.DefaultClient` or the package-level `http.Get`.",
-          "why": "`http.DefaultClient`, which `http.Get` uses, has no timeout, so a vendor that hangs holds our request with it. `Timeout` is the limit of the client for every call, and the context gives one call its own limit and ends it when the guest goes away. Retry rules belong to `ORCH-031`. Wrong: `resp, err := http.Get(g.baseURL + \"/v1/charges/\" + invoiceID)`. Right, in `cmd/api/main.go` (GOISO-017): `Client: &http.Client{Timeout: acmePayTimeout}`, and in the gateway for each call: `callCtx, cancel := context.WithTimeout(ctx, acmePayCallTimeout)`, `defer cancel()` and `http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+\"/v1/charges/\"+invoiceID, http.NoBody)`.",
+          "rule": "An outbound call **MUST** use an `http.Client` with `Timeout` set and a context that carries a deadline, never `http.DefaultClient` or the package-level `http.Get`. Code that repeats a failed call states how many times it tries and how long it waits.",
+          "why": "`http.DefaultClient`, which `http.Get` uses, has no timeout, so a vendor that hangs holds our request with it. `Timeout` is the limit of the client for every call, and the context gives one call its own limit and ends it when the guest goes away. The attempts of a worker are the topic of `go-concurrency.md`. Wrong: `resp, err := http.Get(g.baseURL + \"/v1/charges/\" + invoiceID)`. Right, in `cmd/api/main.go` (GOISO-017): `Client: &http.Client{Timeout: acmePayTimeout}`, and in the gateway for each call: `callCtx, cancel := context.WithTimeout(ctx, acmePayCallTimeout)`, `defer cancel()`, `req, err := http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+\"/v1/charges/\"+invoiceID, http.NoBody)` and, after the check of that error, `resp, err := g.client.Do(req)`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -639,7 +639,7 @@
             },
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether each client sets `Timeout`, and where the deadline of each call is set.",
+              "coverage": "no deterministic check: the reviewer asks whether each client sets `Timeout`, where the deadline of each call is set, and whether a repeated call states its attempts and its waits.",
               "status": "draft"
             }
           ],
@@ -665,7 +665,7 @@
           "keyword": "MUST",
           "title": "Identity comes from the verified user.",
           "rule": "An authorization decision **MUST** rest on the user that the authentication wrapper has verified, never on the request. A user id, a team id or a role that the client writes into the body, the query string or a header proves nothing. A signed or token link that meets GOHTTP-030 takes the place of the user.",
-          "why": "a client can write any id into a body, so a use case that trusts it lets one guest act as another. Wrong: `in := CancelInput{GuestID: req.GuestID, BookingID: id}`. Right: `guestID, err := a.signIn.GuestID(r.Context())` and then `CancelInput{GuestID: guestID, BookingID: id}`.",
+          "why": "a client can write any id into a body, so a use case that trusts it lets one guest act as another. Wrong: `in := CancelInput{GuestID: req.GuestID, BookingID: id}`. Right: `guestID, err := a.signIn.GuestID(r.Context())`, `if err != nil { a.fail(w, r, err); return }` and then `CancelInput{GuestID: guestID, BookingID: id}`.",
           "checks": [
             {
               "tool": "review",
@@ -683,7 +683,7 @@
           "keyword": "MUST",
           "title": "A lookup of owned data is scoped in the SQL.",
           "rule": "A lookup of data that belongs to somebody **MUST** be scoped by the actor inside the SQL: the query takes the id and the actor, and the use case returns the not-found error of the module when no row comes back. The answer is 404, the same as for a record that does not exist. To fetch by id and compare afterwards is not scoping. One exception: a route without a signed-in user may find a record by a link whose signature the server verifies, or by a token that a secure generator made, such as `rand.Text`. A public id alone is no token, but it may be part of a signed link. Such a link opens nothing beyond its purpose, and it has an end date or can be withdrawn. Only a harmless one that shows no private data, such as a link to unsubscribe, may live forever.",
-          "why": "the id in a path is easy to change, and with the same answer for both cases a guest cannot learn which ids exist. A check after the lookup is one line that the next use case forgets. A public id stands in addresses, mails and logs, so it is no secret, even though it is random. Wrong: `SELECT id, guest_id, status FROM invoices WHERE public_id = ?;` and then `if invoice.GuestID != in.GuestID {`. Right: `SELECT id, status FROM invoices WHERE public_id = ? AND guest_id = ?;`, with `if errors.Is(err, sql.ErrNoRows) { return ErrInvoiceNotFound }`.",
+          "why": "the id in a path is easy to change, and with the same answer for both cases a guest cannot learn which ids exist. A check after the lookup is one line that the next use case forgets. A public id stands in addresses, mails and logs, so it is no secret, even though it is random. Wrong: `SELECT id, guest_id, status FROM invoices WHERE public_id = ?;` and then `if invoice.GuestID != in.GuestID {`. Right: `SELECT id, status FROM invoices WHERE public_id = ? AND guest_id = ?;`, with `if errors.Is(err, sql.ErrNoRows) { return ErrInvoiceNotFound }`, and any other error goes on as GOERR-006 says.",
           "checks": [
             {
               "tool": "review",
@@ -705,7 +705,7 @@
           "keyword": "MUST",
           "title": "The ownership check runs before any state check.",
           "rule": "The ownership check **MUST** run before any check of the state, and so does the check of the right to the action (GOHTTP-025). A stranger gets the same 404 for a cancelled booking as for one that does not exist, and never a 409.",
-          "why": "a 409 for a stranger says that the booking exists and what state it is in. Wrong: `if Status(b.Status) == StatusCancelled {`, on a booking that was found by its id alone, before `if b.BookedBy != in.GuestID {`. Right: first `b, err := s.q.FindBookingForGuest(ctx, db.FindBookingForGuestParams{PublicID: id, GuestID: guestID})`, then `if b.BookedBy != in.GuestID { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrCancelForbidden) }`, and last `if Status(b.Status) == StatusCancelled { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrAlreadyCancelled) }`.",
+          "why": "a 409 for a stranger says that the booking exists and what state it is in. Wrong: `if Status(b.Status) == StatusCancelled {`, on a booking that was found by its id alone, before `if b.BookedBy != in.GuestID {`. Right: first `b, err := s.q.FindBookingForGuest(ctx, db.FindBookingForGuestParams{PublicID: in.BookingID, GuestID: in.GuestID})`, with `if errors.Is(err, sql.ErrNoRows) { return ErrBookingNotFound }` and `if err != nil { return fmt.Errorf(\"find booking %s: %v\", in.BookingID, err) }` (a context that has ended comes before that, see GOERR-006), then `if b.BookedBy != in.GuestID { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrCancelForbidden) }`, and last `if Status(b.Status) == StatusCancelled { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, ErrAlreadyCancelled) }`.",
           "checks": [
             {
               "tool": "review",
@@ -759,7 +759,7 @@
           "keyword": "MUST NOT",
           "title": "Register and sign-in do not reveal an account.",
           "rule": "Register and sign-in **MUST NOT** show whether an email address has an account. Both do the same work in each case, such as hashing the password, so the time of the answer does not tell either. Register answers a new and a taken address with the same status and the same body, so it sends no new id and no 409: here it is the exception to GOHTTP-019 and GOHTTP-023. Sign-in gives the same answer for an unknown address and for a wrong password.",
-          "why": "otherwise anybody with a list of addresses learns who is a guest of the hotel. A password hash is slow on purpose, so an answer without one comes back visibly sooner. The owner of the address learns the rest by mail, which a worker sends from the outbox after the answer (GOISO-018). Wrong, at register: `case errors.Is(err, ErrEmailTaken): return httpjson.NewProblem(http.StatusConflict, \"This address is taken.\")`. Wrong, at sign-in: `if errors.Is(err, sql.ErrNoRows) { return \"\", ErrSignInFailed }`, before the hash. Right, at register, after the hash: `err = s.q.InsertGuest(ctx, db.InsertGuestParams{Email: in.Email, Salt: salt, Hash: hash})`, then `if isDuplicateKey(err) { row, err = outboxRow(accountevents.KindRegisterRepeated, accountevents.RegisterRepeated{Email: in.Email}) }`, and in both cases `s.q.InsertOutboxRow(ctx, row)` and `w.WriteHeader(http.StatusAccepted)`. Right, at sign-in: `g, err := s.q.FindGuestByEmail(ctx, in.Email); found := err == nil`, `if errors.Is(err, sql.ErrNoRows) { g, err = s.nobody, nil }`, where `nobody` holds a fixed salt and hash, then `hash, err := s.hash(in.Password, g.Salt)`, and only after it `if fits := subtle.ConstantTimeCompare(hash, g.Hash) == 1; !found || !fits { return \"\", ErrSignInFailed }`.",
+          "why": "otherwise anybody with a list of addresses learns who is a guest of the hotel. A password hash is slow on purpose, so an answer without one comes back visibly sooner. The owner of the address learns the rest by mail, which a worker sends from the outbox after the answer (GOISO-018). Wrong, at register: `case errors.Is(err, ErrEmailTaken): return httpjson.NewProblem(http.StatusConflict, \"This address is taken.\")`. Wrong, at sign-in: `if errors.Is(err, sql.ErrNoRows) { return \"\", ErrSignInFailed }`, before the hash. Right, at register, in the use case, after the hash and its error check: `tx, err := s.db.BeginTx(ctx, nil)`, `if err != nil { return fmt.Errorf(\"register guest: %v\", err) }`, `defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to roll back`, `q := db.New(tx)`, and with `row` as the outbox row of `accountevents.KindRegistered`: `err = q.InsertGuest(ctx, db.InsertGuestParams{Email: in.Email, Salt: salt, Hash: hash})`, `if isDuplicateKey(err) { row, err = outboxRow(accountevents.KindRegisterRepeated, accountevents.RegisterRepeated{Email: in.Email}) }`, `if err != nil { return fmt.Errorf(\"store guest: %v\", err) }`, and in both cases `if err := q.InsertOutboxRow(ctx, row); err != nil { return fmt.Errorf(\"store event: %v\", err) }` and `if err := tx.Commit(); err != nil { return fmt.Errorf(\"register guest: %v\", err) }`. On PostgreSQL the first insert needs a savepoint (GOERR-007). The HTTP handler then writes `w.WriteHeader(http.StatusAccepted)`. Right, at sign-in: `g, err := s.q.FindGuestByEmail(ctx, in.Email)`, `found := err == nil`, `if errors.Is(err, sql.ErrNoRows) { g, err = s.nobody, nil }`, where `nobody` holds a fixed salt and hash, and `if err != nil { return \"\", fmt.Errorf(\"find guest: %v\", err) }`. Then `hash, err := s.hash(in.Password, g.Salt)`, and only after the hash and its own error check the decision: `if fits := subtle.ConstantTimeCompare(hash, g.Hash) == 1; !found || !fits { return \"\", ErrSignInFailed }`. In both, GOERR-006 covers a context that has ended.",
           "checks": [
             {
               "tool": "review",
@@ -780,7 +780,7 @@
           "keyword": "SHOULD",
           "title": "An old webhook message is refused.",
           "rule": "When the signature of the vendor covers the time of sending, the signature check **SHOULD** refuse a message that is older than a tolerance which the project sets, and the default of the vendor's SDK counts as one. The signature is checked first, because nothing else proves the time. The time of sending is not the time of the event: a `created_at` in the body does not count. Where the vendor gives no signed time, there is nothing to check.",
-          "why": "somebody who has captured a message can send it again later, and its signature is still valid. A vendor that tries again sends the same `created_at`, so a check of that date would refuse a genuine message. The clock is a function that `cmd/` passes in (`go-usecases.md`). Wrong: `if h.now().Sub(event.CreatedAt) > webhookTolerance {`. Right, after the signature check of GOHTTP-003: `if h.now().Sub(time.Unix(seconds, 0)) > webhookTolerance { h.fail(w, r, ErrWebhookTooOld); return }`, where `seconds` is the signed time of sending.",
+          "why": "somebody who has captured a message can send it again later, and its signature is still valid. A vendor that tries again sends the same `created_at`, so a check of that date would refuse a genuine message. The clock is a function that `cmd/` passes in (`go-usecases.md`). Wrong: `if h.now().Sub(event.CreatedAt) > webhookTolerance {`. Right, after the signature check of GOHTTP-003: `seconds, err := strconv.ParseInt(sentAt, 10, 64)`, `if err != nil { h.fail(w, r, ErrWebhookUnsigned); return }` and `if h.now().Sub(time.Unix(seconds, 0)) > webhookTolerance { h.fail(w, r, ErrWebhookTooOld); return }`, where `sentAt` is the signed time of sending.",
           "checks": [
             {
               "tool": "review",
