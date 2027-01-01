@@ -14,31 +14,518 @@
       "heading": "Slices",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCASE-001",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An action is one file with its test file.",
+          "rule": "Each action of a module **MUST** start as one file in the package of the module, with its test file beside it, such as `cancel.go` and `cancel_test.go` in `internal/booking/`. The file holds the use case and its input struct; a use case that needs no values, such as a fixed list, has no input struct. The HTTP handler of the action may sit beside it in `cancel_http.go`; an action that no HTTP request starts has none. SQL sits in `queries/`. The service type and its constructor sit in a file that is not an action, `internal/booking/booking.go`. A file that grows too long is split into files of the same package. No folder collects the tests of a module, and a test of two modules follows GOISO-003.",
+          "why": "a change to one action then stays in files that stand next to each other, and a missing test shows in the file list. Go does not ask for a file per type, so the input struct and the use case share one. Wrong: `internal/booking/service.go` with every use case in it, and `internal/booking/tests/cancel_test.go`. Right: `internal/booking/cancel.go` and `internal/booking/cancel_test.go`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each new action has its own file and a test file beside it, in the package of its module.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Google Go Style Best Practices, Package size https://google.github.io/styleguide/go/best-practices#package-size"
+          ],
+          "from": "ARCH-005",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-002",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The pieces of an action sit together.",
+          "rule": "The pieces of an action **MUST** sit together in the package of their module, and so do a domain type, its constants and its errors: in one file or in neighbouring files. A module has no package or folder for a technical kind, such as `controllers`, `models` or `errors`. The nested `internal/`, the events package, `queries/`, `migrations/` and `testdata/` are the exceptions.",
+          "why": "a reader finds the limit and the error of a stay where the stay is, and a package per kind would spread every change over several folders and force names to be exported. Wrong: `internal/booking/models/stay.go` and `internal/booking/errors/errors.go`. Right: `internal/booking/stay.go` with `type Stay struct {`, `const maxNights = 28` and `var ErrStayEmpty = errors.New(\"a stay has at least one night\")`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a package or a folder is named for a technical kind, and whether the constants and errors of a type stand near it.",
+              "status": "draft"
+            }
+          ],
+          "from": "ARCH-006, ARCH-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-003",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "SHOULD NOT",
+          "title": "No grouping package before about ten actions.",
+          "rule": "A module **SHOULD NOT** have a package for a part of its domain, such as `internal/booking/lifecycle/`, before it has more than about ten actions. The nested `internal/`, the events package, `queries/`, `migrations/` and `testdata/` are no such groups and do not count. A group that comes later holds each of its actions complete, with the test file. For these actions the package of the group takes the place of the package of the module in GOCASE-001 and GOCASE-002.",
+          "why": "a folder in Go is a package, so a group splits the module: what both halves use has to be exported, and the two packages cannot import each other. Wrong: `internal/booking/lifecycle/cancel.go` in a module of four actions. Right: `internal/booking/cancel.go`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks how many actions the module has when a new package appears inside it, and what the package is for.",
+              "status": "draft"
+            }
+          ],
+          "from": "ARCH-010",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-004",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No write action goes without a use case.",
+          "rule": "An action that writes **MUST NOT** go without a use case because its work looks like infrastructure, such as a session or a cache. The HTTP handler calls the use case, and the use case calls the infrastructure, which sits in a type of its own, or behind an interface of the module where GOLANG-018 allows one. An action that only reads has a query use case.",
+          "why": "a second caller, such as a worker, otherwise finds no use case to call and copies the work out of the HTTP handler. Wrong, in `internal/booking/hold_room_http.go`: `err := a.holds.Put(r.Context(), Hold{RoomID: roomID, UserID: userID})`. Right, in the same file: `err := a.bookings.HoldRoom(r.Context(), HoldRoomInput{RoomID: roomID, UserID: userID})`, and the use case calls `s.holds.Put`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether an HTTP handler that changes something calls a use case or does the work itself.",
+              "status": "draft"
+            }
+          ],
+          "from": "ARCH-016",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-005",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A use case does more than record an event.",
+          "rule": "A use case **MUST NOT** consist only of writing an event to the outbox. It changes state first, or does work through a type or an interface of its module; otherwise it does not exist. An action that writes still keeps its use case (GOCASE-004), so there the missing work is added.",
+          "why": "an event says that something has happened, and here nothing has. Wrong, as the whole body of `Cancel`: `return s.recordCancelled(ctx, in.BookingID)`, which only inserts the outbox row. Right: `if err := b.Cancel(s.now()); err != nil {`, then the update of the row, then the outbox row (GOISO-018).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what has changed before a use case writes an event.",
+              "status": "draft"
+            }
+          ],
+          "from": "ISO-013",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Use case shape",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCASE-006",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A use case coordinates, the domain decides.",
+          "rule": "A use case **MUST** coordinate and leave the decisions to the domain. One that changes a domain struct, such as a booking, opens the transaction, loads the struct and calls a method of it. It then stores the result and, when the change has an event, writes the outbox row. A business calculation, the check of a business rule and the choice of a status belong to a domain struct, to a value type and its constructor, or to a rule function (GOCASE-011). Infrastructure, such as HTTP calls, files and mail, sits in types of its own.",
+          "why": "a rule in a domain struct is tested without a database, and every use case that needs it gets the same one. Wrong, in `Cancel`: `if row.Status == \"cancelled\" || !s.now().Before(row.CheckIn) { return ErrStayStarted }`. Right, in `Cancel`: `if err := b.Cancel(s.now()); err != nil { return fmt.Errorf(\"cancel booking %s: %w\", in.BookingID, err) }`, between the query that loads the booking and the one that stores it.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a use case calculates, checks a business rule or picks a status itself, and whether it talks to the outside without a type in between.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-001, ORCH-003",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-007",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "Coordination may stay in the use case.",
+          "rule": "Three kinds of steps **MAY** stay in the use case, because none of them is a business rule. They are a guard on coordination data, such as an empty list; the parsing of raw input into a value type; and the choice of the domain method for a kind of message. The payload of a vendor is decoded in its gateway (GOISO-016).",
+          "why": "a type that only hides such a step is one more file to read and protects no rule. Without it: `if NewConfirmBatch(in.BookingIDs).IsEmpty() { return nil }`. With it: `if len(in.BookingIDs) == 0 { return nil }`, and in an unexported function of the same file: `switch kind { case PaymentPaid: return b.Confirm(); case PaymentRefused: return b.Release() }`, followed by `return fmt.Errorf(\"payment kind %q: %w\", kind, ErrPaymentKindUnknown)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the condition is about the message and its shape, or about the business.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-008",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A condition and its action are one method.",
+          "rule": "A condition on a domain struct and the change of the same struct that depends on it **MUST** be one method of that struct, such as `b.Cancel(now)`. A use case does not look at the state first and then change it, and it assigns no field of a domain struct.",
+          "why": "the next use case that cancels cannot forget the condition. The compiler does not help here: a use case and a domain struct share a package, so the use case can write to unexported fields. Wrong, in a use case: `if s.now().Before(b.stay.checkIn) { b.status = StatusCancelled }`. Right, in the use case: `if err := b.Cancel(s.now()); err != nil {`, and in `func (b *Booking) Cancel(now time.Time) error`: `if !now.Before(b.stay.checkIn) { return ErrStayStarted }`, then `b.status = StatusCancelled`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a use case assigns a field of a domain struct, or calls a method of it only after an `if` on its state.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-005",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-009",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A comparison has a name.",
+          "rule": "A comparison of domain values **SHOULD** be a method of the type that owns them, named for what it answers, such as `stay.Overlaps(other)`, and not a bare comparison of fields in a use case. A simple check of one basic value, such as `in.Guests < 1`, may stay where it is. A condition that leads to a change follows GOCASE-008.",
+          "why": "the name says what the comparison means, and a boundary such as `<` or `<=` is decided once. Wrong, in a use case: `if stay.checkIn.Before(other.checkOut) && other.checkIn.Before(stay.checkOut) {`. Right: `if stay.Overlaps(other) {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a use case compares fields of domain types directly.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-007",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-010",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "A domain method may ask through an interface.",
+          "rule": "A method of a domain struct **MAY** take an interface that its module defines (GOISO-011) as a parameter, when its rule needs the answer of another module. The interface only answers a question; a sender or a database handle is not passed in this way (GOCASE-021).",
+          "why": "the domain struct asks for what its rule needs, so no use case has to fetch the answer first. Without it, in a use case: `active, err := s.bookings.CountActive(ctx, row.ID)`, the handling of `err`, and `err = room.Close(active)`. With it: `if err := room.Close(ctx, s.bookings); err != nil {`, and `func (r *Room) Close(ctx context.Context, bookings Bookings) error` asks and decides.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the interface belongs to the module of the domain struct, and whether its methods only answer questions.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-037",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-011",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A rule function takes values, not a row.",
+          "rule": "A function that holds a business rule, such as the calculation of a price, **MUST NOT** take a row struct that sqlc generates. It takes the values or value types that it computes from, and the code that loaded the row passes them in. A constructor that only turns a row into a domain type, such as `NewBookingFromRow`, may take the row (GOLANG-003).",
+          "why": "the signature then shows what the price depends on, a test needs no row, and a renamed column does not reach the rule. Wrong: `func PriceOfStay(row db.Booking) Amount`. Right: `func PriceOfStay(stay Stay, perNight Amount) Amount`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a function with a business rule has a parameter of a generated type; a constructor that only turns a row into a domain type is no finding.",
+              "status": "draft"
+            }
+          ],
+          "from": "MD-040",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-012",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A use case returns a typed result and an error.",
+          "rule": "A use case **MUST** return a typed result and an error, or only an error when it has nothing to return. The result is a basic type, a type of the standard library such as `time.Time`, or a type that the module declares, and a list is a slice of such a type. A use case that creates something with an id of its own returns the new public id, a string; a hold in a cache or a session has none, and the use case returns only an error. No use case returns a `map[string]any` or a row struct that sqlc generates.",
+          "why": "the compiler then checks what each caller reads, and a renamed column stays inside the module. The id is the public one because the HTTP handler sends it to the client, and a number that the database counts up lets anybody guess the next one. How a table keeps both ids belongs to `go-persistence.md`. Wrong: `func (s *Service) Place(ctx context.Context, in PlaceInput) (map[string]any, error)`. Right: `func (s *Service) Place(ctx context.Context, in PlaceInput) (string, error)`, which makes the id with `publicID := rand.Text()` of `crypto/rand` and ends with `return publicID, nil`. Right, for a list: `func (s *Service) Arrivals(ctx context.Context, in ArrivalsInput) ([]Arrival, error)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the result of each use case is a basic type, a type of the standard library or a type of the module, and whether an id that it returns can be guessed.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package crypto/rand, Text https://pkg.go.dev/crypto/rand#Text"
+          ],
+          "from": "ORCH-020",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-013",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "SHOULD NOT",
+          "title": "A use case does not change state and return data to show.",
+          "rule": "A use case **SHOULD NOT** both change state and return data for display. One that changes state may return the id that it created (GOCASE-012) or the outcome of the change, such as the number of holds that it released. A page gets its data from a query use case.",
+          "why": "a worker that only needs the change would also pay for the queries of the page, and somebody who only wants to show the page would change something. Wrong: `func (s *Service) Cancel(ctx context.Context, in CancelInput) (BookingDetails, error)`. Right: `func (s *Service) Cancel(ctx context.Context, in CancelInput) error` and `func (s *Service) Details(ctx context.Context, in DetailsInput) (BookingDetails, error)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a use case that writes returns more than an id or the outcome of the change.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-008",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-014",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A decision does not rest on data made for display.",
+          "rule": "A use case that changes state **MUST NOT** decide on the result of a read query of its own module, the kind that is made for display. What it decides about the data of its own module rests on the rows that it loads for the change, in its own transaction. A query use case does not load domain structs; it reads through read queries that return what is shown. Data of another module, read through an interface that this module defines (GOISO-012, GOISO-013), may feed a decision.",
+          "why": "data for display can come from a cache or leave rows out, and another request can change the booking between the read and the write. Wrong, in `Cancel`: `details, err := s.readDetails(ctx, in.BookingID)`, then `if !details.CanCancel {`. Right, in `Cancel`: `row, err := q.GetBookingForUpdate(ctx, db.GetBookingForUpdateParams{PublicID: in.BookingID, UserID: in.UserID})`, with `q := db.New(tx)`, and then `b.Cancel(s.now())` on the booking that is built from the row.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where the data behind each decision was read, and whether a query use case builds domain structs.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-065",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-015",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No branch on the id of one row.",
+          "rule": "Business code **MUST NOT** branch on the id of one specific row, such as one guest or one hotel. What is special about the row is stored with it, as a column, a capability or a setting, and the code asks for that.",
+          "why": "the same id is another row in the test database, and the next hotel with the same wish needs a release. Wrong: `if in.HotelID == 42 {`. Right: `if hotel.AllowsLateCheckout() {`, which reads a stored setting.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether an id is compared with a number or a text that is written in the code; a check for a missing id, against `0` or `\"\"`, is no finding.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-068",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-016",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A check on stored state does not run at the HTTP edge.",
+          "rule": "A business check that needs stored state, such as whether a room is free, **MUST NOT** run in an HTTP handler or in the function that parses the request. It runs in the use case or the domain code that every caller goes through. Uniqueness that an index guarantees belongs to `go-persistence.md`.",
+          "why": "a worker or a subcommand never passes the HTTP edge, so it would skip the check, and the room can be taken between the check and the write. Wrong, in `internal/booking/place_http.go`: `free, err := a.rooms.IsFree(r.Context(), body.RoomID)`. Right, in `internal/booking/place.go`: `if err := calendar.Reserve(in.Stay); err != nil { return \"\", fmt.Errorf(\"room %s: %w\", in.RoomID, err) }`, with a calendar that was loaded in the same transaction.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether an HTTP handler or a parse function reads stored state to decide about the business.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-070",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Input structs",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCASE-017",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "An input carries no row.",
+          "rule": "An input struct **MUST NOT** carry a row struct that sqlc generates or a domain struct that was loaded from the database. It carries ids, basic values and value types such as `Stay`, and the use case loads the rest itself. An id that a client sends is the public one, a string.",
+          "why": "a row that the caller loaded can be out of date when the use case runs, and a worker that knows only the id could not fill the input. Wrong: `type CancelInput struct { Booking db.Booking }`. Right: `type CancelInput struct { BookingID string; UserID int64 }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a field of an input struct has a generated type or the type of a loaded domain struct.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-043",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-018",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "An input has one typed field per value.",
+          "rule": "An input struct **MUST** have one typed field for each value that the use case needs, and the caller fills the fields by name. No field holds a `map[string]any`, a JSON body that is not decoded, or the `*http.Request`. A list is one field with a typed slice, such as `BookingIDs []string`, and the content of an uploaded file may be an `io.Reader`.",
+          "why": "a map takes any key, so a misspelled one, or one that the client made up, reaches the use case without an error, while the compiler refuses an unknown field. Wrong: `type PlaceInput struct { Values map[string]any }`. Right: `type PlaceInput struct { UserID int64; RoomID string; Stay Stay }`, filled with `PlaceInput{UserID: userID, RoomID: body.RoomID, Stay: stay}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each field of an input struct is one value, or one list, with its own type, and whether the caller names each field.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-049",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "The acting user",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCASE-019",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The acting user is a field of the input.",
+          "rule": "The acting user **MUST** reach a use case as a field of its input struct, and so does the id of any other user or subject that it writes. A use case never reads the user from the context. The HTTP handler reads the verified user and fills the field, never from a value that the client chooses, such as the body, the path, the query or a header. A use case that is reached through a signed link or a token has no acting user. Its input holds what the link carries: the record id from a link with a verified signature, or the token that finds the record.",
+          "why": "a worker and a subcommand have no signed-in user, and a user that is missing from the context shows up only when the code runs. Wrong, in a use case: `userID, ok := auth.UserFrom(ctx)`. Right: `type CancelInput struct { BookingID string; UserID int64 }`, and in the HTTP handler: `err := a.bookings.Cancel(r.Context(), CancelInput{BookingID: r.PathValue(\"id\"), UserID: userID})`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where each use case gets the acting user from, and where the HTTP handler gets the value for the field.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-021",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-020",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MAY",
+          "title": "A session sits behind an interface of the module.",
+          "rule": "A use case **MAY** check, start or end a session through an interface that its module defines, such as `Sessions`, and an adapter in `cmd/` implements it. The adapter holds the session store. It keeps nothing between calls (GOLANG-022), so its methods find the session of the request through `ctx`. The acting user still comes from the input (GOCASE-019). A use case that starts or ends a session runs only from an HTTP request.",
+          "why": "signing out stays a use case like any other, and its test needs a small fake and no cookie. Without it, in the use case: `http.SetCookie(w, expired)`. With it, in `internal/account/account.go`: `type Sessions interface { Start(ctx context.Context, accountID int64) error; End(ctx context.Context) error }`, and in the use case: `if err := s.sessions.End(ctx); err != nil {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether the interface belongs to the module, whether the use case reads the user from it, and who calls a use case that starts or ends a session.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-038",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Orchestration",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCASE-021",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The use case writes the event.",
+          "rule": "The use case **MUST** write the outbox row of an event, in the transaction of the change (GOISO-018). The domain struct only returns what it decided, as a value or an error, and gets no sender and no database handle. When several use cases repeat the steps that decide and write an event, one unexported function is better than copies.",
+          "why": "a domain struct without a sender is tested with plain values, and the event and the change are stored together or not at all. Wrong: `func (b *Booking) Cancel(ctx context.Context, sender Sender) error`. Right, in the use case: `if err := b.Cancel(s.now()); err != nil {`, and then, before `tx.Commit()`, `err = q.InsertOutboxRow(ctx, db.InsertOutboxRowParams{Kind: bookingevents.KindCancelled, Payload: payload})`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a domain struct or one of its methods gets something that can send or store, and which code writes the outbox row.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-026",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-022",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "An audit row comes from an event.",
+          "rule": "A use case, a job or a domain method **MUST NOT** write an audit or history record beside the change that it makes: a consumer of the event of that change writes the record. One exception: history rows that the application itself reads back to decide a later change, such as ledger entries that a balance is counted from, are state. They are written in the same transaction as the change. Rows that are only read to show, report, export, prune or archive them do not fall under the exception.",
+          "why": "each use case would otherwise have to remember its record, and a fault in the record would stop the change. State is different: after a crash the change and its ledger entry are both there or both missing. Wrong, in `Cancel`: `err = q.InsertAuditRow(ctx, db.InsertAuditRowParams{BookingID: b.id, Entry: \"cancelled\"})`. Right, in a consumer: `func (r *AuditRecorder) RecordCancelled(ctx context.Context, e bookingevents.Cancelled) error`, which inserts the row.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each history row that is written with a change, which code reads it back to decide something.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-027",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-023",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "Logging around a query use case sits in a wrapper.",
+          "rule": "Logging around a query use case **SHOULD** sit in a wrapper, a type with the same method that calls the use case and logs, and not in the use case. A use case may still log a decision of the domain that only it knows. The logger is a `*slog.Logger` that a constructor receives, never the default logger behind `slog.Info` and `slog.Default`.",
+          "why": "the query reads without log lines, and `cmd/` decides whether it is logged. The default logger is shared by the whole program, so a test cannot give one service its own. Wrong, in `Arrivals`: `slog.Info(\"arrivals read\", \"count\", len(arrivals))`. Right: `type LoggedArrivals struct { next *Service; log *slog.Logger }`, whose method `Arrivals` has the lines `arrivals, err := l.next.Arrivals(ctx, in)`, `l.log.InfoContext(ctx, \"arrivals read\", \"count\", len(arrivals), \"err\", err)` and `return arrivals, err`. The HTTP handler takes an interface with the method `Arrivals`, so `cmd/` can pass either type (GOLANG-018).",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "forbidigo with `analyze-types: true`, the pattern `^slog\\.(Debug|Info|Warn|Error|Log|LogAttrs|DebugContext|InfoContext|WarnContext|ErrorContext|Default)$`, `pkg: \"^log/slog$\"` and a `msg` that starts with `GOCASE-023` reports a use of the default logger. The exclusion rule `{ linters: [forbidigo], path-except: \"^internal/\" }` with `run.relative-path-mode: gomod` limits it to `internal/`. It does not see where the logging sits, nor `slog.New`, `slog.With`, `slog.SetDefault`, the package `log` or a helper outside `internal/`, so the reviewer looks for those.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package log/slog, Default https://pkg.go.dev/log/slog#Default",
+            "golangci-lint, forbidigo https://golangci-lint.run/docs/linters/configuration/#forbidigo"
+          ],
+          "from": "ORCH-036",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-024",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A worker or subcommand repeats no use case.",
+          "rule": "A worker or a subcommand **MUST NOT** hold a copy of the logic of a use case: it calls the same use case as the HTTP handler. Claiming, retrying and marking its rows is the worker's own work, not use case logic. GOISO-022 says what a subcommand may hold.",
+          "why": "two copies drift apart, and a booking that the worker cancels then follows other rules than one that the guest cancels. Wrong, in a worker: `b.Cancel(now)` and its own query that stores the booking. Right: `err := w.bookings.Cancel(ctx, CancelInput{BookingID: job.BookingID, UserID: job.UserID})`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a worker or a subcommand calls a domain method or a query for work that a use case already does.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-048",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-025",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A use case calls no other use case.",
+          "rule": "A use case **MUST NOT** call another use case: a follow-up goes through the outbox, and a worker calls the next use case. Two use cases may share a method of a domain struct or an unexported function, and a use case may ask another module through an interface (GOISO-013). A wrapper around a use case (GOCASE-023) calls the one that it wraps.",
+          "why": "each use case has its own transaction, so the inner one can commit and the outer one still fail, and then half of the work is stored. Wrong, in `Cancel`: `return s.OfferRoom(ctx, OfferRoomInput{RoomID: b.roomID})`. Right: `Cancel` writes the outbox row of `bookingevents.Cancelled`, and the worker that reads the row calls `OfferRoom`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a method with an input struct calls another one of the module, and is no wrapper around it (GOCASE-023).",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-064",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCASE-026",
+          "family": "go-usecases",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "Code under `internal/` reads neither the clock nor the environment.",
+          "rule": "Code under `internal/`, test files included, **MUST NOT** read the clock or the environment. It neither calls `time.Now` or `os.Getenv` nor passes them on as values, and the same holds for functions that do the same work, such as `time.Since` and `os.LookupEnv`. Waiting is not reading: a timer, a ticker and `context.WithTimeout` are allowed. A program under `cmd/` passes the function `time.Now` to the constructor once, and the configuration as arguments. The service keeps the function as `now func() time.Time`, and the use case hands the result of `s.now()` to the domain method; HTTP code gets the time in the same way. A subcommand that runs once may put the time in its input (GOISO-022). One exception: inside `synctest.Test`, where time is fake, a test may read the clock and pass `time.Now` on, and each `time.Now` there carries `//nolint:forbidigo // <reason>`. A test that needs a setting, such as the address of the test database, gets it from a helper package at the root of the Go module (GOISO-006), and the helper reads the environment.",
+          "why": "a test then chooses the time, and `cmd/` shows every setting that the program reads. Wrong, in a use case: `if err := b.Cancel(time.Now()); err != nil {`. Right, in `cmd/api/main.go`: `bookings := booking.NewService(db, time.Now)`, and in the use case: `if err := b.Cancel(s.now()); err != nil {`. Right, inside `synctest.Test`: `start := time.Now() //nolint:forbidigo // time is fake inside synctest.Test`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "forbidigo with `analyze-types: true` and the patterns `^time\\.Now$` with `pkg: \"^time$\"` and `^os\\.Getenv$` with `pkg: \"^os$\"`, each with a `msg` that starts with `GOCASE-026`, reports a call, also under an import alias, as a value and in a test file. The exclusion rule `{ linters: [forbidigo], path-except: \"^internal/\" }` with `run.relative-path-mode: gomod` limits it to `internal/`. It does not see `time.Since`, `os.LookupEnv` or a helper outside `internal/`, and it cannot tell a call inside `synctest.Test` from another one.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package testing/synctest, Time https://pkg.go.dev/testing/synctest#hdr-Time",
+            "golangci-lint, forbidigo https://golangci-lint.run/docs/linters/configuration/#forbidigo"
+          ],
+          "from": "SYM-003",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
