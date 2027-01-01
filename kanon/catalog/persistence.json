@@ -15,7 +15,7 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, because a `down()` that drops a column also drops the data written to it since the deploy.",
+          "rule": "A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, `migrate:reset` or `migrate:refresh`, because a `down()` that drops a column also drops the data written to it since the deploy.",
           "detect": {
             "paths": [
               "**/migrations/**",
@@ -153,7 +153,7 @@
             ]
           },
           "examples": {
-            "bad": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL: a 26-character key is copied into every index of the table\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->ulid('id')->primary();\n            $table->string('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};",
+            "bad": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL: the 26-character key is stored again in every other index of the table\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->ulid('id')->primary();\n            $table->string('number');\n            $table->index('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};",
             "good": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL, for a table whose id appears in a URL or an API payload\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->id();\n            $table->ulid('public_id')->unique();\n            $table->string('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};\n\n// On PostgreSQL the first form is allowed too:\n//\n//     $table->ulid('id')->primary();"
           },
           "sources": [

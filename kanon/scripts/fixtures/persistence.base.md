@@ -5,7 +5,7 @@ tasks.
 
 ## Migrations
 
-- A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, because a `down()` that drops a column also drops the data written to it since the deploy.
+- A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, `migrate:reset` or `migrate:refresh`, because a `down()` that drops a column also drops the data written to it since the deploy.
 - PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, morph
   types); use plain string identifiers and a morph map.
 - Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), never a `boolean('is_active')`-style flag (see `models-domain.md`).

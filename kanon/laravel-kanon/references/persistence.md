@@ -6,7 +6,7 @@ Applies to: migrations, model factories, config files, service providers, schedu
 
 ## Migrations
 
-- `PERS-001` A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, because a `down()` that drops a column also drops the data written to it since the deploy.
+- `PERS-001` A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, `migrate:reset` or `migrate:refresh`, because a `down()` that drops a column also drops the data written to it since the deploy.
 - `PERS-002` PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, morph types); use plain string identifiers and a morph map.
 - `PERS-003` Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), never a `boolean('is_active')`-style flag (see `models-domain.md`).
 - `PERS-004` Cross-module references **MUST** be plain id columns with no foreign key (`->foreign()`, `->constrained()`). A reference to a table of the same module **SHOULD** have a foreign key, so the database refuses a row that points to nothing. A migration **MUST NOT** touch a table owned by another module (see `isolation.md`).
