@@ -15,37 +15,388 @@
       "heading": "What to test",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTEST-001",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A change in behavior ships with its tests.",
+          "rule": "A change in behavior **MUST** ship with tests of the happy path, the failures and the edge cases. Each rule of a parse function has a case that breaks it. A change of state is tested from every state it can start in, those that refuse it included. An endpoint, a use case or a rule without a test is unfinished work, not a follow-up.",
+          "why": "a state that no test starts from is one where nobody knows what the code does: when `Cancel` accepts a booking that is already cancelled, a test that starts only from a held booking still passes. Wrong, as the only case: `{\"cancels a held booking\", StatusHeld, nil}`. Right, one case per state: `{\"cancels a held booking\", StatusHeld, nil}, {\"cancels a confirmed booking\", StatusConfirmed, nil}, {\"refuses a cancelled booking\", StatusCancelled, ErrBookingCancelled}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which test fails when each new branch is taken out, whether each parse rule has a case that breaks it, and whether each state has a case. `go test` runs the tests that exist and does not miss the others.",
+              "status": "draft"
+            }
+          ],
+          "from": "TEST-007, TEST-009, TEST-015",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-002",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Errors are tested at the lowest layer, access at each endpoint.",
+          "rule": "Each named error of a module (GOERR-004) **MUST** have a test that triggers it, once, at the lowest layer that enforces the rule: the domain type or the use case. Each slice also has one thin HTTP test of the status and the message that its errors turn into. That test does not check the business rule again, except where the HTTP answer itself is the rule, such as the same answer for a taken and a new email address. Each endpoint that needs a signed-in user has a test that answers 401 without one. Each endpoint of a resource that somebody owns has a test in which another user is refused; an endpoint that is reached through a signed link or a link with a token has a test with an invalid link instead.",
+          "why": "a rule that is tested at every layer breaks many tests with one change, and a missing owner check shows in no test that signs in as the owner. Wrong, as the only case: `{\"shows the booking to its owner\", \"Bearer guest-42\", http.StatusOK}`. Right, beside it: `{\"refuses a request without a token\", \"\", http.StatusUnauthorized}, {\"refuses a guest who does not own the booking\", \"Bearer guest-43\", http.StatusForbidden}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which one test triggers each named error, and whether each endpoint has a test without a user and one with a user who is not the owner.",
+              "status": "draft"
+            }
+          ],
+          "from": "TEST-013, TEST-014",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-003",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A happy-path test compares the whole response body.",
+          "rule": "The happy-path test of an endpoint **MUST** compare the whole response body, not a few fields of it. It decodes the body into `any`, not into the response struct of the production code, and compares the result with the wanted value through `cmp.Diff` (GOTEST-008).",
+          "why": "the production struct carries the JSON names of both directions, so a renamed key is written and read under the new name and the test passes while every client breaks. Wrong: `var got bookingResponse`. Right: `want := map[string]any{\"data\": map[string]any{\"id\": \"b7x2kq\", \"nights\": 2.0, \"status\": \"held\"}}`, `var got any` and `if diff := cmp.Diff(want, got); diff != \"\" {`. In `any` a JSON number is a `float64`, so two whole numbers above 2^53 can compare as equal; a `json.Decoder` with `UseNumber` keeps them apart, and the wanted value then holds a `json.Number` too.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a test of the endpoint fails when a key of the body is renamed, added or removed.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package encoding/json, Decoder.UseNumber https://pkg.go.dev/encoding/json#Decoder.UseNumber"
+          ],
+          "from": "TEST-008",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-004",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A test of a calculation asserts the exact value.",
+          "rule": "A test of a calculation or a decision **SHOULD** assert the exact value, the boundary case included. A check that there is a result, that it is above zero or that no error came back is never the only check of such a test.",
+          "why": "a check that a tax is above zero passes for nearly every wrong formula, one that cuts off half a cent included. Wrong: `if got := TaxRate(5).On(250); got <= 0 {`. Right, on both sides of the boundary: `{\"rounds half a cent up\", 5, 250, 13}, {\"rounds less than half a cent down\", 5, 249, 12}`, compared with `if got := tc.rate.On(tc.netMinor); got != tc.want {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each test of a calculation names the exact result, and whether a case stands on each side of the boundary.",
+              "status": "draft"
+            }
+          ],
+          "from": "TYPES-021",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-005",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A constant that repeats another file has a test.",
+          "rule": "A constant or a list in Go that repeats a value from another file **MUST** have a test that reads the other file and compares the two. A list that a later migration can change, such as the statuses in a `CHECK` constraint, is read from the migrated test database (`information_schema.check_constraints`), not from one migration file, and is compared in both directions.",
+          "why": "nothing ties a copy to its original, so the next change of one of them goes unnoticed. Wrong, because it repeats the value a third time: `if maxNights != 28 {`. Right, in `internal/booking/`: `raw, err := os.ReadFile(\"../../web/limits.json\")`, then `if web.MaxNights != maxNights {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each constant that repeats a value of another file has a test that reads that file. Such a test does not see a constant that is missing from its own list, because Go cannot list the constants of a type.",
+              "status": "draft"
+            }
+          ],
+          "from": "TYPES-032",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Table tests",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTEST-006",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "Several cases make a table test.",
+          "rule": "A test that checks several cases of one behavior **SHOULD** be a table test: a slice of cases inside the test function (GOLANG-021), one loop, and a call of `t.Run` with the name of the case, which runs the case as a test of its own, a subtest. Cases that need different steps stay separate test functions.",
+          "why": "a new case is one new line, and each case is reported by name and can be run alone. Without `t.Run` the first `t.Fatalf` ends the whole loop, so the cases after it never run. Wrong: `for _, tc := range cases { if got := tc.stay.Nights(); got != tc.want { t.Fatalf(\"Nights() = %d, want %d\", got, tc.want) } }`. Right: the same check inside `for _, tc := range cases { t.Run(tc.name, func(t *testing.T) {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether tests that differ only in their values are one table, and whether the loop calls `t.Run`. gochecknoglobals (GOLANG-021) reports a table that is kept in a package-level variable.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, TableDrivenTests https://go.dev/wiki/TableDrivenTests",
+            "Go wiki, Go Test Comments, Table-Driven Tests vs Multiple Test Functions https://go.dev/wiki/TestComments#table-driven-tests-vs-multiple-test-functions"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-007",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A subtest name says what the code does.",
+          "rule": "The name that is passed to `t.Run` **SHOULD** be a sentence in the present tense that says what the code does. This is the Go form of TYPES-031. `go test` prints the spaces as underscores, and `-run` finds the subtest with either.",
+          "why": "the name is the first thing that a failed run shows, and `should_fail` or `case_2` sends the reader to the code. Wrong: `{\"should fail\", false}`. Right: `{\"rejects a booking for yesterday\", false}`, which is printed as `TestPlace/rejects_a_booking_for_yesterday`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each subtest name tells, without the code, what the program does in that case.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Go Test Comments, Choose Human-Readable Subtest Names https://go.dev/wiki/TestComments#choose-human-readable-subtest-names"
+          ],
+          "from": "TYPES-031",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-008",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No assert library.",
+          "rule": "A test **MUST NOT** use an assert library such as testify. It compares with an `if` and reports with `t.Errorf`, or with `t.Fatalf` when it cannot go on. Structs, slices and maps are compared with `cmp.Diff(want, got)` of go-cmp, and the message says `(-want +got)`; a single plain value may be compared with `!=`. For a type with unexported fields (GOLANG-010) the test passes `cmp.AllowUnexported(T{})`. The type gets no `Equal` method only for a test.",
+          "why": "`cmp.Diff` prints the fields that differ, and it treats the same instant in two time zones as equal, where `assert.Equal` reports a difference. Without the option it panics on an unexported field, even when both values are equal. Wrong: `assert.Equal(t, want, got)`. Wrong, for a `Stay` with unexported fields: `if diff := cmp.Diff(want, got); diff != \"\" {`. Right: `if diff := cmp.Diff(want, got, cmp.AllowUnexported(Stay{})); diff != \"\" { t.Errorf(\"NewStay() mismatch (-want +got):\\n%s\", diff) }`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "gomodguard_v2 with `blocked[].module` set to `github.com/stretchr/testify` and a `reason` that names GOTEST-008 reports each import of testify, also when `go.mod` marks it `// indirect`. It does not see another assert library, a requirement in `go.mod` that no file imports, or a struct that is compared field by field.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Go Test Comments, Assert Libraries https://go.dev/wiki/TestComments#assert-libraries",
+            "Package cmp, AllowUnexported https://pkg.go.dev/github.com/google/go-cmp/cmp#AllowUnexported",
+            "golangci-lint, gomodguard_v2 https://golangci-lint.run/docs/linters/configuration/#gomodguard_v2"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Fakes",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTEST-009",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A side effect is asserted.",
+          "rule": "A test of a use case that has a side effect, such as a mail, a payment or an event, **MUST** check that effect with all its fields. For a call through an interface the test passes a fake: a small type in the test file, written by hand, that has the methods of the interface and keeps what it was given. For an event the test reads the outbox row, its kind and its payload (GOISO-018). No mock generator is used.",
+          "why": "a use case that forgets to send the mail still returns no error. Wrong, as the only check: `if err := s.Pay(t.Context(), PayInput{InvoiceID: 7}); err != nil { t.Fatal(err) }`. Right, with the fake `type fakeMailer struct{ sent []Mail }` and `func (f *fakeMailer) Send(_ context.Context, m Mail) error { f.sent = append(f.sent, m); return nil }`: `want := []Mail{{To: \"ana@example.com\", Subject: \"Invoice 7 is paid\"}}` and `if diff := cmp.Diff(want, mailer.sent); diff != \"\" {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks which test fails when the call that sends, charges or writes the event is taken out.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Interfaces https://go.dev/wiki/CodeReviewComments#interfaces"
+          ],
+          "from": "TEST-011, TEST-012",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-010",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A test checks the outcome, not the number of calls.",
+          "rule": "A test **SHOULD** check an outcome: the returned value, the stored row, or the content of what a fake was given. It does not count calls, and it does not test an unexported function for its own sake. A check of the calls and their order fits only where that sequence is the contract, such as a hold that has to come before the charge.",
+          "why": "a count of one says that something was charged, not that the amount was right, and a test of an unexported function breaks when the code is rearranged and still does the same. Wrong: `if len(payments.charges) != 1 {`. Right: `want := []ChargeInput{{InvoiceID: 7, Minor: 13250, Currency: \"EUR\"}}` and `if diff := cmp.Diff(want, payments.charges); diff != \"\" {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each test would still pass after a rewrite that keeps the behavior, and whether a wrong amount or address would make it fail.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-066",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-011",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A vendor client is tested without the real network.",
+          "rule": "The tests of a type that calls a vendor over HTTP (GOISO-017) **MUST** answer its requests themselves, with a server from `httptest` or a fake `http.RoundTripper`, the interface through which an `http.Client` sends a request. They never use the real network. They check the request that was sent and what the type made of the answer. A test of the code above that type fakes the interface that the use case depends on, not HTTP.",
+          "why": "a test that calls the vendor fails when the vendor is down, and it can charge real money. `httptest.NewTestServer`, new in Go 1.27, keeps the traffic in memory and closes itself at the end of the test, but only the client from `srv.Client()` reaches it. `srv.URL` is empty before the first call of `srv.Client()` and `http://example.com` after it, an address that any other client looks for on the real network. Wrong, where `own` is an `http.Client` that the test built itself: `NewAcmePay(AcmePayConfig{BaseURL: srv.URL, Secret: \"test\", Client: own})`. Right: `NewAcmePay(AcmePayConfig{BaseURL: \"https://acmepay.test\", Secret: \"test\", Client: srv.Client()})`, and after the call `if diff := cmp.Diff(want, sent); diff != \"\" {` on the requests that the server was sent.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where the `http.Client` of each such test comes from, and whether the test checks the method, the path and the body of the request.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package net/http/httptest, NewTestServer https://pkg.go.dev/net/http/httptest#NewTestServer",
+            "Package net/http/httptest, Server https://pkg.go.dev/net/http/httptest#Server",
+            "Package net/http, RoundTripper https://pkg.go.dev/net/http#RoundTripper"
+          ],
+          "from": "SYM-122",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "The test database",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTEST-012",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A domain test needs no database.",
+          "rule": "A test of pure domain code, such as a value type, a calculation or a decision on plain values, **SHOULD** run without a database and without a server. It sits beside the code and has no build tag, the `//go:build` line that leaves a file out of a normal run.",
+          "why": "such a test needs no setup and runs on a machine where nothing is started. A plain `go test` does not mention a file that a build tag leaves out, so its test can be broken for weeks. Wrong: `//go:build integration` at the top of the test file. Right: `if _, err := NewStay(day, day); !errors.Is(err, ErrStayEmpty) {`, in a file without a tag.",
+          "checks": [
+            {
+              "tool": "go test",
+              "coverage": "`go test ./...` on a machine without a database fails a domain test that opens one. It does not see such a test where a database is up, a test file behind a build tag, or a test that is missing.",
+              "status": "draft"
+            }
+          ],
+          "from": "TEST-002",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-013",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Each test package has a database of its own.",
+          "rule": "Each test package that uses the database **MUST** have a database of its own on the MySQL service of Docker Compose. `TestMain`, the function that Go runs once for all test files of a folder, creates it, applies the migrations of the module and drops it at the end. The code for that sits in a helper package at the root of the Go module, such as `testdb/`, and each test gets its connection from it, never from a package-level variable (GOLANG-021). The tests of a package share the database and run in any order: a test creates rows with keys of its own, removes them with `t.Cleanup`, truncates no table and counts no rows that it did not create. When no database is running, `TestMain` carries on and each test that opens the database fails with a message that says so; no test is skipped.",
+          "condition": "The database is MySQL 8.4.",
+          "why": "`go test ./...` runs the test programs of several packages at the same time, so a package that empties a shared table takes away the rows of another. A transaction that is rolled back after each test does not help, because the use case opens its own. If `TestMain` stops without a database, the domain tests of the folder do not run either (GOTEST-012). Wrong: `db.ExecContext(t.Context(), \"TRUNCATE TABLE bookings\")`. Right, in `internal/booking/main_test.go`: `func TestMain(m *testing.M) { os.Exit(testdb.Run(m, \"migrations\")) }`. Right, in a test: `db := testdb.Open(t)`, and after the insert `t.Cleanup(func() { if _, err := db.ExecContext(context.WithoutCancel(t.Context()), \"DELETE FROM bookings WHERE id = ?\", id); err != nil { t.Errorf(\"delete booking %d: %v\", id, err) } })`. Inside `t.Cleanup` the context of the test is already cancelled, hence `context.WithoutCancel`. Cleanups run last in, first out, so a connection that is opened first is closed last.",
+          "checks": [
+            {
+              "tool": "go test",
+              "coverage": "`go test ./...` fails where no database is up, and where packages that share a database break each other. It does not see rows that a test leaves behind as long as no other test trips over them, a shared database whose tests happen not to meet, or a test that is missing.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package testing, Main https://pkg.go.dev/testing#hdr-Main",
+            "Package testing, T.Context https://pkg.go.dev/testing#T.Context",
+            "Command go, Test packages https://pkg.go.dev/cmd/go#hdr-Test_packages"
+          ],
+          "from": "TEST-004",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-014",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Test data comes from factory functions.",
+          "rule": "Data that more than one test needs **MUST** come from a factory function: a plain function in a test file that returns one filled, valid value (TYPES-024). A variant that tests need again has a function with a name of its own, which starts from the first one. A test changes only the field that it is about. A factory of a type with a constructor calls the constructor, and a factory for a row leaves the id to the database or takes it from the test (GOTEST-013).",
+          "why": "a field that is added later is then filled in one place, and a test shows only what matters to it. Wrong, in each test: `in := PlaceInput{GuestID: 42, RoomID: 7, CheckIn: day(1), CheckOut: day(31)}`. Right: `func placeInput() PlaceInput { return PlaceInput{GuestID: 42, RoomID: 7, CheckIn: day(10), CheckOut: day(12)} }` and the variant `func longStayInput() PlaceInput { in := placeInput(); in.CheckOut = in.CheckIn.AddDate(0, 0, maxNights+1); return in }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether two tests fill the same type by hand, and whether the name of each variant says what is special about it.",
+              "status": "draft"
+            }
+          ],
+          "from": "TEST-005",
+          "status": "candidate"
+        },
+        {
+          "id": "GOTEST-015",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A write test reads the row back.",
+          "rule": "A test of code that creates, changes or deletes data **MUST** read the row back from the database and compare every column that the code writes with its exact value, also when the HTTP response already reports success. After a delete it checks that the row is gone. A test of a history or audit row compares the recorded content, such as who did it and the old and the new value, not only that a row exists. A test file may hold its own short SQL to read back and to delete its own rows; whether other Go files may hold SQL is a matter of the persistence file (`go-persistence.md`).",
+          "why": "a count says that something was written, not that it is right: a history row that holds the new status twice passes it. Wrong: `if err := db.QueryRowContext(t.Context(), \"SELECT COUNT(*) FROM booking_history WHERE booking_id = ?\", id).Scan(&n); err != nil {`, then `if n != 1 {`. Right: `if err := db.QueryRowContext(t.Context(), \"SELECT actor_id, old_status, new_status FROM booking_history WHERE booking_id = ?\", id).Scan(&got.Actor, &got.Old, &got.New); err != nil {`, then `want := history{Actor: 42, Old: StatusHeld, New: StatusCancelled}` and `if diff := cmp.Diff(want, got); diff != \"\" {`. Right, after a delete: `if err := db.QueryRowContext(t.Context(), \"SELECT status FROM bookings WHERE id = ?\", id).Scan(&status); !errors.Is(err, sql.ErrNoRows) {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a test reads back every row that the change writes, and which columns it compares.",
+              "status": "draft"
+            }
+          ],
+          "from": "TEST-010, TEST-016",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "The fake clock",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTEST-016",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "The clock of a test is fixed or fake.",
+          "rule": "A test of a value that depends on time **MUST** use a fixed instant: it passes `func() time.Time { return fixed }` to the constructor, or a fixed `time.Time` to the domain method or in the input. A test of a timer, a backoff or a timeout runs inside `synctest.Test` of `testing/synctest`, where time is fake and moves on when every goroutine waits. No test calls `time.Sleep`; inside `synctest.Test` it waits with `synctest.Sleep`, new in Go 1.27. The ban on `time.Now` in the use case file (`go-usecases.md`) holds for test files too, except inside `synctest.Test`, where the line carries `//nolint:forbidigo // <reason>`. A test that needs MySQL stays outside `synctest.Test`: it uses the fixed instant, and a fake for the part that waits.",
+          "why": "a second call of `time.Now` gives a later instant than the one the code used. `synctest.Sleep` also lets the other goroutines finish their step, while after a plain `time.Sleep` the check can run before the timer's function does. A goroutine that waits for the real network keeps the fake time from moving, and the test hangs. Wrong: `want := time.Now().Add(holdTime)`. Right: `fixed := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)` and `s := NewService(db, func() time.Time { return fixed })`. The instant is no finer than the column stores: a MySQL `DATETIME` column rounds to whole seconds. Right, for a hold that ends by itself: `synctest.Test(t, func(t *testing.T) { var released atomic.Bool; StartHold(func() { released.Store(true) }); synctest.Sleep(holdTime - time.Nanosecond); if released.Load() { t.Error(\"the hold ended too early\") }; synctest.Sleep(time.Nanosecond); if !released.Load() { t.Error(\"the hold did not end\") } })`.",
+          "checks": [
+            {
+              "tool": "go test",
+              "coverage": "a test body inside `synctest.Test` shows a wrong timer, backoff or timeout without a real wait, and a fixed instant shows a wrong date on every run. `go test` does not see a call of `time.Sleep` or `time.Now` in a test, and a test that waits for the real network inside `synctest.Test` only shows as a timeout of the run.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package synctest https://pkg.go.dev/testing/synctest",
+            "Package synctest, Sleep https://pkg.go.dev/testing/synctest#Sleep",
+            "The Go Blog, Testing Time https://go.dev/blog/testing-time",
+            "MySQL 8.4 Reference Manual, Fractional Seconds in Time Values https://dev.mysql.com/doc/refman/8.4/en/fractional-seconds.html"
+          ],
+          "from": "TEST-018",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "The race detector",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOTEST-017",
+          "family": "go-testing",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Tests run with `-race` and `-shuffle=on`.",
+          "rule": "Every run of the whole test suite **MUST** use the flags `-race` and `-shuffle=on`. `-race` turns on the race detector, which reports two goroutines that use the same memory without a lock. `-shuffle=on` runs the tests of a package in a random order. The gate entry of the tooling file (`go-tooling.md`) runs the command.",
+          "why": "two goroutines that add to one counter without a lock pass a normal run and lose a count in production, and a test that needs the rows of the test before it passes until somebody runs it alone. Wrong: `go test ./...`. Right: `go test -race -shuffle=on ./...`. A failed package prints its seed, and `go test -shuffle=<seed>` repeats that order. Outside macOS the race detector needs a C compiler, so the CI image has one.",
+          "checks": [
+            {
+              "tool": "go test",
+              "coverage": "`go test -race -shuffle=on ./...` reports memory that two goroutines use without a lock, in code that a test runs, and a test that depends on the order, on a seed that shows it. It does not see a race on a path that no test runs, a goroutine that never ends, or an order that was not drawn.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go, Data Race Detector https://go.dev/doc/articles/race_detector",
+            "Command go, Testing flags https://pkg.go.dev/cmd/go#hdr-Testing_flags"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
