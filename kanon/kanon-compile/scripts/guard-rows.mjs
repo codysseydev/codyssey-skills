@@ -24,20 +24,103 @@ export function tsBlocks(markdown) {
 
 const isCommentLine = (line) => /^\s*(?:\/\/|\/\*|\*)/.test(line) || line.trim() === '';
 
+// For each line of a block: `continued` when it starts inside a template literal or a block comment (so it belongs to the
+// statement above, whatever its first character), and `comment` when it holds nothing but comments and blanks.
+function lineFlags(block) {
+  const stack = [];
+  let inBlock = false;
+  let prev = '';
+  return block.split('\n').map((line) => {
+    const top = () => stack.at(-1);
+    const continued = inBlock || stack.length > 0;
+    let code = stack.length > 0;
+    let i = 0;
+    while (i < line.length) {
+      const c = line[i];
+      if (inBlock) {
+        const end = line.indexOf('*/', i);
+        if (end === -1) i = line.length;
+        else {
+          inBlock = false;
+          i = end + 2;
+        }
+      } else if (top()?.kind === 'template') {
+        code = true;
+        if (c === '\\') i += 2;
+        else if (c === '`') {
+          stack.pop();
+          prev = 'a';
+          i += 1;
+        } else if (c === '$' && line[i + 1] === '{') {
+          stack.push({ kind: 'expression', depth: 0 });
+          prev = '(';
+          i += 2;
+        } else i += 1;
+      } else if (c === '/' && line[i + 1] === '/') break;
+      else if (c === '/' && line[i + 1] === '*') {
+        inBlock = true;
+        i += 2;
+      } else {
+        if (!/\s/.test(c)) code = true;
+        if (c === '"' || c === "'") {
+          let j = i + 1;
+          while (j < line.length && line[j] !== c) j += line[j] === '\\' ? 2 : 1;
+          prev = 'a';
+          i = j + 1;
+        } else if (c === '`') {
+          stack.push({ kind: 'template' });
+          i += 1;
+        } else if (c === '/' && (prev === '' || '(,=:[!&|?{};~^%*+-<>'.includes(prev))) {
+          let j = i + 1;
+          let inClass = false;
+          while (j < line.length && (line[j] !== '/' || inClass)) {
+            if (line[j] === '\\') j += 1;
+            else if (line[j] === '[') inClass = true;
+            else if (line[j] === ']') inClass = false;
+            j += 1;
+          }
+          if (j < line.length) {
+            prev = 'a';
+            i = j + 1;
+          } else {
+            prev = c;
+            i += 1;
+          }
+        } else {
+          if (top()?.kind === 'expression') {
+            if (c === '{') top().depth += 1;
+            else if (c === '}') {
+              if (top().depth === 0) stack.pop();
+              else top().depth -= 1;
+            }
+          }
+          if (!/\s/.test(c)) prev = c;
+          i += 1;
+        }
+      }
+    }
+    return { continued, comment: !code };
+  });
+}
+
 // One block as top-level statements: a statement starts at a line with a first character in column 0 that is not a closing
-// bracket. Comment lines before it stay with it, and blank lines after it stay with it, so joining the texts with a line
-// break gives the block back.
+// bracket and that does not continue a template literal or a block comment. Comment lines before it stay with it, and blank
+// lines after it stay with it, so joining the texts with a line break gives the block back.
 export function splitStatements(block) {
+  const flags = lineFlags(block);
   const segments = [];
-  for (const line of block.split('\n')) {
-    const starts = line !== '' && !/^\s/.test(line) && !/^[)}\]]/.test(line);
-    if (starts || segments.length === 0) segments.push([line]);
-    else segments.at(-1).push(line);
-  }
+  block.split('\n').forEach((line, index) => {
+    const starts = line !== '' && !/^\s/.test(line) && !/^[)}\]]/.test(line) && !flags[index].continued;
+    if (starts || segments.length === 0) segments.push({ lines: [line], comment: flags[index].comment });
+    else {
+      segments.at(-1).lines.push(line);
+      segments.at(-1).comment &&= flags[index].comment;
+    }
+  });
   const merged = [];
   let pending = [];
-  for (const lines of segments) {
-    if (lines.every(isCommentLine) && lines.some((l) => l.trim() !== '')) {
+  for (const { lines, comment } of segments) {
+    if (comment && lines.some((l) => l.trim() !== '')) {
       pending.push(...lines);
       continue;
     }
@@ -53,6 +136,7 @@ export function splitStatements(block) {
 const KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'typeof', 'new', 'import', 'await', 'async', 'super',
   'this', 'of', 'in', 'instanceof', 'void', 'delete', 'throw', 'else', 'do', 'case', 'default', 'yield', 'const', 'let', 'var', 'class',
   'type', 'interface', 'enum', 'export', 'from', 'as', 'extends', 'implements', 'true', 'false', 'null', 'undefined', 'satisfies', 'is', 'keyof']);
+const METHOD_MODIFIERS = new Set(['async', 'static', 'get', 'set', 'public', 'private', 'protected', 'readonly', 'override', 'abstract']);
 const BEFORE_REGEX = new Set(['(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '~', '^', '%', '*', '+', '-', '<', '>']);
 const WORD = /[A-Za-z_$][\w$]*/y;
 
@@ -139,35 +223,115 @@ export function tokenize(code) {
   return tokens;
 }
 
-// What a statement declares at the top level: `const`, `let`, `var`, `function`, `class`, `type`, `interface`, `enum` and the
+const isP = (token, s) => token?.t === 'p' && token.s === s;
+
+// The index of the first `,`, `;` or closing bracket at depth 0 from `k`. In `types` mode `<` and `>` nest too (a generic), except
+// in `=>`, and an `=` ends the type. Outside it a `<` after a name nests when its `>` is followed by `(` (a call's type arguments).
+function skipExpression(tokens, k, types = false) {
+  let depth = 0;
+  let angle = 0;
+  for (; k < tokens.length; k += 1) {
+    const token = tokens[k];
+    if (token.t !== 'p') continue;
+    if ('([{'.includes(token.s)) depth += 1;
+    else if (')]}'.includes(token.s)) {
+      if (depth === 0) return k;
+      depth -= 1;
+    } else if (depth === 0 && angle === 0 && (token.s === ',' || token.s === ';')) return k;
+    else if (token.s === '=' && depth === 0 && angle === 0 && types && !isP(tokens[k + 1], '>')) return k;
+    else if (token.s === '<' && (types || (tokens[k - 1]?.t === 'id' && genericCall(tokens, k)))) angle += 1;
+    else if (token.s === '>' && angle > 0 && !isP(tokens[k - 1], '=')) angle -= 1;
+  }
+  return k;
+}
+
+// Whether the `<` at `k` opens type arguments: a `>` closes it and a `(` follows.
+function genericCall(tokens, k) {
+  let angle = 0;
+  for (let j = k; j < tokens.length; j += 1) {
+    if (isP(tokens[j], '<')) angle += 1;
+    else if (isP(tokens[j], '>') && !isP(tokens[j - 1], '=')) {
+      angle -= 1;
+      if (angle === 0) return isP(tokens[j + 1], '(');
+    } else if (tokens[j].t === 'p' && ';)}'.includes(tokens[j].s)) return false;
+  }
+  return false;
+}
+
+// Reads a binding target at `k` (a name, or an object or array pattern), adds the names it binds to `names` and returns the
+// index after it. A default value or a computed key is skipped, so `{ a = DEFAULT_X }` binds `a` only.
+function bindingTarget(tokens, k, names) {
+  const token = tokens[k];
+  if (token?.t === 'id') {
+    names.push(token.s);
+    return k + 1;
+  }
+  if (isP(token, '{')) {
+    k += 1;
+    while (k < tokens.length && !isP(tokens[k], '}')) {
+      if (isP(tokens[k], '.') && isP(tokens[k + 1], '.') && isP(tokens[k + 2], '.')) k = bindingTarget(tokens, k + 3, names);
+      else {
+        const key = tokens[k];
+        if (isP(key, '[')) k = skipExpression(tokens, k + 1) + 1;
+        else k += 1;
+        if (isP(tokens[k], ':')) k = bindingTarget(tokens, k + 1, names);
+        else if (key.t === 'id') names.push(key.s);
+        if (isP(tokens[k], '=')) k = skipExpression(tokens, k + 1);
+      }
+      if (isP(tokens[k], ',')) k += 1;
+    }
+    return k + 1;
+  }
+  if (isP(token, '[')) {
+    k += 1;
+    while (k < tokens.length && !isP(tokens[k], ']')) {
+      if (isP(tokens[k], ',')) {
+        k += 1;
+        continue;
+      }
+      if (isP(tokens[k], '.') && isP(tokens[k + 1], '.') && isP(tokens[k + 2], '.')) k += 3;
+      k = bindingTarget(tokens, k, names);
+      if (isP(tokens[k], '=')) k = skipExpression(tokens, k + 1);
+    }
+    return k + 1;
+  }
+  return k + 1;
+}
+
+// The names of every declarator of a `const`, `let` or `var` whose keyword is just before `k`: `const a = 3, b = 4;` binds both.
+function declarators(tokens, k, names) {
+  while (k < tokens.length) {
+    k = bindingTarget(tokens, k, names);
+    if (isP(tokens[k], '!')) k += 1;
+    if (isP(tokens[k], ':')) k = skipExpression(tokens, k + 1, true);
+    if (isP(tokens[k], '=')) k = skipExpression(tokens, k + 1);
+    if (!isP(tokens[k], ',')) break;
+    k += 1;
+  }
+  return k;
+}
+
+const DECLARING = ['function', 'class', 'type', 'interface', 'enum', 'namespace'];
+
+// What a statement declares at the top level: every declarator of `const`, `let` and `var`, and a `function`, `class`
+// (`abstract` too), `type`, `interface`, `enum` (`const enum` too) or `namespace`, with `export`, `export default` and `declare` in front, and the
 // names of an `import`. Comments before the first word are skipped.
 export function declaredNames(statement) {
   const tokens = tokenize(statement);
   let at = 0;
   const word = (k) => (tokens[k]?.t === 'id' ? tokens[k].s : undefined);
   if (word(at) === 'export') at += 1;
-  if (word(at) === 'declare') at += 1;
-  if (word(at) === 'async') at += 1;
+  if (word(at) === 'default') at += 1;
+  while (['declare', 'abstract', 'async'].includes(word(at))) at += 1;
+  if (word(at) === 'const' && word(at + 1) === 'enum') at += 1;
   const head = word(at);
   const names = [];
-  if (['function', 'class', 'type', 'interface', 'enum'].includes(head)) {
+  if (DECLARING.includes(head)) {
     let k = at + 1;
     if (tokens[k]?.t === 'p' && tokens[k].s === '*') k += 1;
     if (word(k)) names.push(word(k));
   } else if (['const', 'let', 'var'].includes(head)) {
-    const open = tokens[at + 1];
-    if (open?.t === 'id') names.push(open.s);
-    else if (open?.t === 'p' && (open.s === '{' || open.s === '[')) {
-      let depth = 0;
-      for (let k = at + 1; k < tokens.length; k += 1) {
-        const token = tokens[k];
-        if (token.t === 'p' && '{['.includes(token.s)) depth += 1;
-        else if (token.t === 'p' && '}]'.includes(token.s)) {
-          depth -= 1;
-          if (depth === 0) break;
-        } else if (token.t === 'id' && tokens[k + 1]?.s !== ':') names.push(token.s);
-      }
-    }
+    declarators(tokens, at + 1, names);
   } else if (head === 'import') {
     for (let k = at + 1; k < tokens.length && word(k) !== 'from'; k += 1) {
       if (tokens[k].t === 'id' && !['type', 'as'].includes(tokens[k].s) && tokens[k + 1]?.s !== 'as') names.push(tokens[k].s);
@@ -195,6 +359,21 @@ export function usedNames(statement) {
     }
     return -1;
   };
+  // The index of the `)` of a method shorthand (`name(a, b) {` or `name(a): T {` after `{`, `,`, `;`, `}` or modifiers), else -1.
+  const methodClose = (k) => {
+    let p = k - 1;
+    while (p >= 0 && (isP(tokens[p], '*') || (tokens[p].t === 'id' && METHOD_MODIFIERS.has(tokens[p].s)))) p -= 1;
+    if (p < 0 || !(tokens[p].t === 'p' && '{,;}'.includes(tokens[p].s))) return -1;
+    let depth = 0;
+    for (let j = k + 1; j < tokens.length; j += 1) {
+      if (isP(tokens[j], '(')) depth += 1;
+      else if (isP(tokens[j], ')')) {
+        depth -= 1;
+        if (depth === 0) return isP(tokens[j + 1], '{') || isP(tokens[j + 1], ':') ? j : -1;
+      }
+    }
+    return -1;
+  };
   const bindGroup = (from, to) => {
     for (let k = from; k < to; k += 1) if (tokens[k].t === 'id') bound.add(tokens[k].s);
   };
@@ -209,19 +388,18 @@ export function usedNames(statement) {
       return;
     }
     used.add(token.s);
-    if (next?.t === 'p' && next.s === '(' && !KEYWORDS.has(token.s)) calls.add(token.s);
-    if (['const', 'let', 'var', 'function', 'class', 'catch'].includes(token.s)) {
+    if (next?.t === 'p' && next.s === '(' && !KEYWORDS.has(token.s)) {
+      const close = methodClose(k);
+      if (close === -1) calls.add(token.s);
+      else bindGroup(k + 2, close);
+    }
+    if (['const', 'let', 'var'].includes(token.s)) {
+      const names = [];
+      declarators(tokens, k + 1, names);
+      for (const name of names) bound.add(name);
+    }
+    if (['function', 'class', 'catch'].includes(token.s)) {
       if (next?.t === 'id') bound.add(next.s);
-      else if (next?.t === 'p' && '{['.includes(next.s)) {
-        let depth = 0;
-        for (let j = k + 1; j < tokens.length; j += 1) {
-          if (tokens[j].t === 'p' && '{['.includes(tokens[j].s)) depth += 1;
-          else if (tokens[j].t === 'p' && '}]'.includes(tokens[j].s)) {
-            depth -= 1;
-            if (depth === 0) break;
-          } else if (tokens[j].t === 'id') bound.add(tokens[j].s);
-        }
-      }
       if (token.s === 'function' || token.s === 'catch') {
         const open = tokens.findIndex((t, j) => j > k && t.t === 'p' && t.s === '(');
         if (open !== -1) bindGroup(open, tokens.findIndex((t, j) => j > open && t.t === 'p' && t.s === ')'));
@@ -270,6 +448,11 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
   if (problems.length > 0) return { ts: '', problems };
   const helperBlock = all.filter((s) => s.file === helper && s.block === 0);
   if (helperBlock.length === 0) return { ts: '', problems: [`${helper}: has no ts block for the helper`] };
+  for (const statement of all) {
+    if ((statement.file === helper && statement.block === 0) || statement.row !== undefined || statement.names.length > 0) continue;
+    const first = statement.text.split('\n').find((line) => !isCommentLine(line));
+    if (first !== undefined) problems.push(`${statement.file}: a top-level statement is no declaration, import or row and would be dropped: ${first.trim()}`);
+  }
   const declaredBy = new Map();
   for (const statement of all.filter((s) => s.row === undefined)) for (const name of statement.names) declaredBy.set(name, statement);
   const rowsById = new Map();
@@ -345,7 +528,7 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
   return { ts: `${GUARD_HEADER.join('\n')}\n${pieces.join('\n\n')}\n`, problems: [] };
 }
 
-const quote = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+const quote = (s) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
 
 // The allowlists file: `{ "<ID>": [{ key, reason }] }`. A problem for each entry of the wrong shape, or with a blank reason.
 export function checkAllowlists(value) {

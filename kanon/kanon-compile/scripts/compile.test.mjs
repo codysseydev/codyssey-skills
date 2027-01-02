@@ -12,7 +12,7 @@ import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf }
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveNodeOxlint, proveOxlintEntry, renderOxlint, runOxlint, textOf } from './oxlint.mjs';
 import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, writeProject } from './example-project.mjs';
 import { checkTscSpec, parseTsc, renderTsc } from './tsconfig.mjs';
-import { buildGuardFile, checkAllowlists, checkVitestSpec, judgeFile, parseVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
+import { buildGuardFile, checkAllowlists, checkVitestSpec, declaredNames as declaredTsNames, judgeFile, parseVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
 import {
   EXPRESSIONS,
   becauseText,
@@ -4518,6 +4518,80 @@ test('guard rows: a missing row, an undeclared name, a repeated ID and a missing
   assert.deepEqual(one('X-003', 'gone.md').problems, ['gone.md: no such file']);
   assert.equal(one('X-001').ts, '');
   assert.deepEqual(usedNames("guardRow({ id: 'x', judge: (m) => ok ? (a && NAME) : c, files: SOURCE });").free.sort(), ['NAME', 'SOURCE', 'guardRow'], 'a name in a ternary branch counts, and a lowercase name that is not called does not');
+});
+
+test('guard rows: a statement is not split inside a template literal or a block comment that has text in column 0', () => {
+  const block = ['const a = `', 'const b = 1;', 'function c() {}', '${1 +', '2}', '`;', 'const d = 2;', '/*', 'const e = 3;', '*/', 'const f = 4;'].join('\n');
+  const parts = splitStatements(block);
+  assert.equal(parts.length, 3, JSON.stringify(parts));
+  assert.equal(parts.join('\n'), block);
+  assert.deepEqual(parts.map((s) => declaredTsNames(s)), [['a'], ['d'], ['f']]);
+  assert.deepEqual(splitStatements("const s = '`';\nconst t = 1;").length, 2);
+  assert.deepEqual(splitStatements('const r = /`/;\nconst t = `x`;\nconst u = 1;').length, 3);
+});
+
+test('guard rows: declaredNames reads every declarator, enums, abstract classes, default exports, namespaces and destructuring defaults', () => {
+  const names = (code) => declaredTsNames(code).sort();
+  assert.deepEqual(names('const a = 3, b = 4;'), ['a', 'b']);
+  assert.deepEqual(names('let x, y;'), ['x', 'y']);
+  assert.deepEqual(names('const a: Map<string, number> = new Map(), b = [1, 2], c = (1, 2);'), ['a', 'b', 'c']);
+  assert.deepEqual(names('const f = (p: number, q: number) => p + q, g = 1;'), ['f', 'g']);
+  assert.deepEqual(names('const enum E { A }'), ['E']);
+  assert.deepEqual(names('export const enum E { A }'), ['E']);
+  assert.deepEqual(names('declare const enum E { A }'), ['E']);
+  assert.deepEqual(names('abstract class C {}'), ['C']);
+  assert.deepEqual(names('export abstract class C {}'), ['C']);
+  assert.deepEqual(names('export default function f() {}'), ['f']);
+  assert.deepEqual(names('export default class K {}'), ['K']);
+  assert.deepEqual(names('export default async function* g() {}'), ['g']);
+  assert.deepEqual(names('namespace N { export const x = 1; }'), ['N']);
+  assert.deepEqual(names('export declare namespace M {}'), ['M']);
+  assert.deepEqual(names('const { a = DEFAULT_X } = o;'), ['a']);
+  assert.deepEqual(names('const { a: { b = F(1, 2) }, c: [d, e = G], ...rest } = o, z = 1;'), ['b', 'd', 'e', 'rest', 'z']);
+  assert.deepEqual(names("const { 'k': k2, [KEY]: k3, k4 } = o;"), ['k2', 'k3', 'k4']);
+  assert.deepEqual(usedNames('const { a = DEFAULT_X } = o;').free, ['DEFAULT_X']);
+});
+
+test('guard rows: a method shorthand in an object or a class is not a call', () => {
+  assert.deepEqual(usedNames("guardRow({ id: 'x', judge(match, file) { return helper(match, file); } });").free.sort(), ['guardRow', 'helper']);
+  assert.deepEqual(usedNames('class K { run(a: number): boolean { return other(a); } static make(b) { return b; } async *gen() {} get v() { return 1; } }').free.sort(), ['other']);
+  assert.deepEqual(usedNames('const o = { a: cond ? f(x) : g(y), h(z) { return z; } };').free.sort(), ['f', 'g']);
+  assert.deepEqual(usedNames('const o = [1, f(x), g(y)];').free.sort(), ['f', 'g']);
+});
+
+test('guard rows: top-level code that is no declaration, import or row is a problem and not dropped', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-stray-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fence = '```';
+  const block = (...lines) => [`${fence}ts`, ...lines, fence, ''];
+  writeFileSync(path.join(dir, 'a.md'), [
+    '# rows', '',
+    ...block('type GuardRow = { id: string };', 'function guardRow(row: GuardRow): void {', '  void row;', '}', 'guardRow({ id: "H-000" });'),
+    ...block('const SOURCE = 1;', '// a comment alone is fine', 'console.log(SOURCE);', "guardRow({ id: 'X-001', files: SOURCE });"),
+    ...block("guardRow({ id: 'X-002', files: SOURCE });", 'if (SOURCE) {', '  guardRow(other);', '}'),
+    ...block('guardRow(nothing);'),
+    ...block('// only a comment'),
+  ].join('\n'));
+  const built = buildGuardFile(dir, 'a.md', [{ id: 'X-001', text: 'X-001: t.', rows: 'a.md' }]);
+  assert.equal(built.ts, '');
+  assert.equal(built.problems.length, 3, built.problems.join('\n'));
+  assert.match(built.problems.join('\n'), /a\.md: a top-level statement is no declaration, import or row and would be dropped: console\.log\(SOURCE\);/);
+  assert.match(built.problems.join('\n'), /if \(SOURCE\)/);
+  assert.match(built.problems.join('\n'), /guardRow\(nothing\)/);
+});
+
+test('guard rows: quoted allowlist text escapes a carriage return', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-compile-q-'));
+  try {
+    const fence = '```';
+    writeFileSync(path.join(dir, 'a.md'), ['# rows', '', `${fence}ts`, 'type GuardRow = { id: string; allowlist: unknown[] };', 'function guardRow(row: GuardRow): void {', '  void row;', '}', fence, '', `${fence}ts`, "guardRow({ id: 'X-001', allowlist: [], });", fence, ''].join('\n'));
+    const built = buildGuardFile(dir, 'a.md', [{ id: 'X-001', text: 'X-001: t.', rows: 'a.md' }], { 'X-001': [{ key: 'a\rb\nc', reason: "it's\\" }] });
+    assert.deepEqual(built.problems, []);
+    assert.ok(built.ts.includes("key: 'a\\rb\\nc'"), built.ts);
+    assert.equal(built.ts.includes('\r'), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('guard rows: allowlists go into the row, and a blank reason, a wrong shape and an unknown ID are problems', () => {
