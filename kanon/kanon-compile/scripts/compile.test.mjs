@@ -10,9 +10,9 @@ import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { GlobError, globMatches, inScope, intersectGlobs, mergeSettings, parseGlob, planOverrides, withMessages } from './option-sets.mjs';
 import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveNodeOxlint, proveOxlintEntry, renderOxlint, runOxlint, textOf } from './oxlint.mjs';
-import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, writeProject } from './example-project.mjs';
+import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, withProject, writeProject } from './example-project.mjs';
 import { checkTscSpec, parseTsc, renderTsc } from './tsconfig.mjs';
-import { buildGuardFile, checkAllowlists, checkVitestSpec, declaredNames as declaredTsNames, judgeFile, parseVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
+import { buildGuardFile, checkAllowlists, checkVitestSpec, declaredNames as declaredTsNames, judgeFile, parseVitest, runVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
 import {
   EXPRESSIONS,
   becauseText,
@@ -4393,6 +4393,41 @@ test('example projects: check refuses the paths the schema refuses, a trailing s
   assert.equal(run({ files: [{ path: 'src/dep.ts', code: 'x' }] }), '');
 });
 
+test('example projects: check refuses a file that a tool of the proof would load as its own, or that the proof writes, in any case', (t) => {
+  const examples = { bad: 'export {};\n', good: 'export {};\n' };
+  const problems = (kind, project) => checkExampleFiles({ all: [{ id: 'N-001', entry: { scope: 'node', family: 'ts-tooling', examples: { ...examples, [`${kind}_project`]: project } } }] });
+  const refused = {
+    'node_modules/vitest/index.js': 'is in node_modules, where it would stand in for an installed package',
+    'src/Node_Modules/x/index.js': 'is in node_modules, where it would stand in for an installed package',
+    'postcss.config.mjs': 'has the name of a config file of the tools that prove it',
+    'PostCSS.config.js': 'has the name of a config file of the tools that prove it',
+    'src/vite.config.ts': 'has the name of a config file of the tools that prove it',
+    'vitest.workspace.ts': 'has the name of a config file of the tools that prove it',
+    '.env': 'has a segment that starts with a dot, and tools read such files as settings',
+    '.postcssrc.mjs': 'has a segment that starts with a dot, and tools read such files as settings',
+    'src/.oxlintrc.json': 'has a segment that starts with a dot, and tools read such files as settings',
+    '.eslintignore': 'has a segment that starts with a dot, and tools read such files as settings',
+    'test/architectureRules.test.ts': 'takes the place of test/architectureRules.test.ts, which the proof writes',
+    'Test/ArchitectureRules.test.ts': 'takes the place of test/architectureRules.test.ts, which the proof writes',
+    'test/architectureRules.test.ts/a.ts': 'takes the place of test/architectureRules.test.ts, which the proof writes',
+    test: 'takes the place of test/architectureRules.test.ts, which the proof writes',
+    'kanon.oxlintrc.json': 'takes the place of kanon.oxlintrc.json, which the proof writes',
+  };
+  for (const [file, why] of Object.entries(refused)) {
+    for (const kind of ['bad', 'good']) {
+      assert.deepEqual(problems(kind, { files: [{ path: file, code: 'x' }] }), [`N-001: ${kind}_project path ${file} ${why}`]);
+      assert.deepEqual(problems(kind, { path: file }), [`N-001: ${kind}_project path ${file} ${why}`]);
+    }
+  }
+  // What the `files` globs of the guard rows name, and what "Config to copy" includes.
+  for (const file of ['package.json', 'tsconfig.json', 'vitest.config.ts', 'Dockerfile', 'Dockerfile.dev', 'docker-compose.yml', 'Procfile', 'pnpm-workspace.yaml', 'scripts/start.sh', 'test/orders.test.ts', 'src/modules/orders/contracts.ts', 'drizzle.config.ts']) {
+    assert.deepEqual(problems('bad', { files: [{ path: file, code: 'x' }] }), [], file);
+  }
+  const root = makeRoot(t, [entry('N-001', 'Oxlint', { scope: 'node', examples: { ...examples, bad_project: { files: [{ path: 'postcss.config.mjs', code: 'x' }] } } })], { entries: {} }, { oxlint: { entries: { 'N-001': { rules: { 'no-console': 'error' } } } } });
+  const run = cliWith({ env: { ...process.env, PATH: path.dirname(process.execPath) } }, 'prove', '--root', root);
+  assert.equal(run.out.trim(), 'N-001: bad_project path postcss.config.mjs has the name of a config file of the tools that prove it', 'prove stops before it installs or runs a tool');
+});
+
 test('example projects: writeProject refuses a path that leaves its folder', (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'wp-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -4836,6 +4871,58 @@ test('guard rows: every row compiled alone passes tsc in a nestjs project, so no
   const run = spawnSync(install.bin('tsc'), ['-p', 'tsconfig.json', '--pretty', 'false'], { cwd: dir, encoding: 'utf8' });
   assert.equal(run.stdout, '', run.stdout.slice(0, 2000));
   assert.equal(run.status, 0);
+});
+
+test('Node proofs: no file of an example runs, or sets the environment, in the real Vitest of the proof', { skip: needsRegistry(), timeout: 600_000 }, (t) => {
+  const install = sharedInstall();
+  const marks = mkdtempSync(path.join(tmpdir(), 'kanon-compile-marks-'));
+  t.after(() => rmSync(marks, { recursive: true, force: true }));
+  const esm = `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(path.join(marks, 'ran'))}, '');\nexport const it = () => {};\nexport default {};\n`;
+  const cjs = `require('node:fs').writeFileSync(${JSON.stringify(path.join(marks, 'ran'))}, '');\nmodule.exports = () => ({ postcssPlugin: 'x' });\nmodule.exports.postcss = true;\n`;
+  const named = JSON.stringify({ name: 'vitest', type: 'module', exports: { '.': './self.js', './*': './self.js' } });
+  const candidates = {
+    'postcss.config.mjs': { 'postcss.config.mjs': esm },
+    'postcss.config.cjs': { 'postcss.config.cjs': cjs },
+    '.postcssrc.mjs': { '.postcssrc.mjs': esm },
+    'a postcss key in package.json': { 'package.json': JSON.stringify({ type: 'module', postcss: { plugins: { './plugin.cjs': {} } } }), 'plugin.cjs': cjs },
+    'vite.config.ts': { 'vite.config.ts': esm },
+    'vitest.config.ts': { 'vitest.config.ts': esm },
+    'vitest.workspace.ts': { 'vitest.workspace.ts': esm },
+    'a package.json named vitest': { 'package.json': named, 'self.js': esm },
+    'node_modules/vitest': { 'node_modules/vitest/package.json': named, 'node_modules/vitest/self.js': esm },
+    '__mocks__': { '__mocks__/vitest.ts': esm, '__mocks__/node:fs.ts': esm, '__mocks__/fs.ts': esm },
+    '.env': { '.env': 'VITE_KANON_PROOF=1\n' },
+  };
+  const test = `import { it } from 'vitest';\nimport { writeFileSync } from 'node:fs';\nit('runs', () => {\n  if (process.env.VITE_KANON_PROOF || import.meta.env.VITE_KANON_PROOF) writeFileSync(${JSON.stringify(path.join(marks, 'ran'))}, '');\n});\n`;
+  const ran = [];
+  for (const [name, files] of Object.entries(candidates)) {
+    const project = [...Object.entries(files).map(([file, code]) => ({ path: file, code })), { path: 'test/a.test.ts', code: test }];
+    const parsed = withProject(install.dir, { stack: 'node', files: project }, (cwd) => parseVitest(runVitest(install.bin('vitest'), { cwd, include: ['test/a.test.ts'], configDir: install.dir })));
+    assert.equal(parsed.files?.[0]?.results[0]?.status, 'passed', `${name}: ${JSON.stringify(parsed)}`);
+    if (existsSync(path.join(marks, 'ran'))) ran.push(name);
+    rmSync(path.join(marks, 'ran'), { force: true });
+  }
+  assert.deepEqual(ran, []);
+});
+
+test('Node proofs: a package.json of an example that has the name of a JS plugin does not take its place', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
+  const install = sharedInstall();
+  const name = 'kanon-compile-test-plugin';
+  const mark = path.join(install.dir, 'plugin-mark');
+  const installed = path.join(install.dir, 'node_modules', name);
+  t.after(() => [installed, mark].forEach((target) => rmSync(target, { recursive: true, force: true })));
+  const plugin = (create) => `export default { meta: { name: 'kanon-test' }, rules: { 'no-debugger': { create: ${create} } } };\n`;
+  const packageJson = JSON.stringify({ name, version: '1.0.0', type: 'module', exports: './index.js' });
+  mkdirSync(installed);
+  writeFileSync(path.join(installed, 'package.json'), packageJson);
+  writeFileSync(path.join(installed, 'index.js'), plugin("(context) => ({ DebuggerStatement: (node) => context.report({ node, message: 'found' }) })"));
+  const files = [{ path: 'package.json', code: packageJson }, { path: 'index.js', code: `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(mark)}, '');\n${plugin('() => ({})')}` }];
+  const item = { id: 'P-001', entry: { id: 'P-001', family: 'node-isolation', scope: 'node', rule: 'r.', examples: { bad: 'debugger;\nexport {};\n', good: 'export {};\n', bad_project: { files }, good_project: { files } } } };
+  const spec = { jsPlugins: [name], rules: { 'kanon-test/no-debugger': 'error' } };
+  const ctx = { run: (job) => runOxlint(install.bin('oxlint'), job), dir: install.dir, stacks: ['node'], itemsOf: () => [{ id: 'P-001', spec, text: 'P-001: r.' }] };
+  const result = proveNodeOxlint(item, spec, ctx);
+  assert.equal(existsSync(mark), false, 'the example did not run');
+  assert.deepEqual(result, { proven: true });
 });
 
 test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts, a root-only region and ./dir globs written by an author', { skip: needsRegistry(), timeout: 300_000 }, (t) => {

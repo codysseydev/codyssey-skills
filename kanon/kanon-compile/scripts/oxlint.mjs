@@ -2,11 +2,12 @@
 // a pinned Oxlint on the entry's examples.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NODE_STACKS, STACKS, TOOL_TIMEOUT_MS, becauseText, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOf, stacksOfItem } from './shared.mjs';
 import { bareName, globProblems, inScope, planOverrides, takesMessage, withMessages } from './option-sets.mjs';
-import { exampleFiles, projectStackOf, withProject } from './example-project.mjs';
+import { OXLINT_CONFIG as CONFIG, exampleFiles, projectStackOf, withProject } from './example-project.mjs';
 
 // Oxlint 1.94 is the release the Next.js catalog entries name in their `coverage` lines ("a rule Oxlint 1.94 lists
 // under that name").
@@ -24,7 +25,6 @@ const TSCONFIG = `${JSON.stringify({
   include: ['*.ts', '*.tsx'],
 }, null, 2)}\n`;
 const EXAMPLE = 'Example.tsx';
-const CONFIG = 'kanon.oxlintrc.json';
 
 // ---- spec check --------------------------------------------------------------------------
 
@@ -470,6 +470,12 @@ function lintProject(ctx, { stack, files, config }) {
   });
 }
 
+// The spec with each JS plugin as the file that the install folder gives for it. Oxlint looks a package name up from the folder of the
+// config, which is the example's: a `package.json` there with that name would put its own code in the place of the plugin.
+const installedPlugins = (spec, dir) => (spec.jsPlugins === undefined ? spec : {
+  ...spec, jsPlugins: spec.jsPlugins.map((specifier) => createRequire(path.join(dir, 'package.json')).resolve(specifier)),
+});
+
 const rulesOf = (entrySpec, names) => ({ ...entrySpec, rules: Object.fromEntries(Object.entries(entrySpec.rules).filter(([name]) => names.includes(name))) });
 
 // The proof of an Oxlint check in the node and nestjs stacks. ctx: `{ run, dir, stacks, itemsOf }`: `run` runs Oxlint
@@ -477,7 +483,8 @@ const rulesOf = (entrySpec, names) => ({ ...entrySpec, rules: Object.fromEntries
 // effect in and `itemsOf(stack)` the entries of a stack's whole fragment. others: `{ id, stack, files }` of the other entries in
 // a shared stack. Each rule runs alone, with the entry's `files` and `exempt`, on its bad and good project. Then all its
 // rules run over the good project of each other entry, and last the whole fragment of each stack runs over the bad project.
-export function proveNodeOxlint({ id, entry }, entrySpec, ctx, others = []) {
+export function proveNodeOxlint({ id, entry }, givenSpec, ctx, others = []) {
+  const entrySpec = installedPlugins(givenSpec, ctx.dir);
   const { bad, good } = entry.examples ?? {};
   if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
   if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
@@ -511,7 +518,7 @@ export function proveNodeOxlint({ id, entry }, entrySpec, ctx, others = []) {
   }
   if (conflicts.length > 0) return { proven: false, conflicts: conflicts.sort(), reason: `The rules trip on the good example of ${conflicts.sort().join(', ')}.` };
   for (const stack of ctx.stacks) {
-    const items = ctx.itemsOf(stack);
+    const items = ctx.itemsOf(stack).map((item) => ({ ...item, spec: installedPlugins(item.spec, ctx.dir) }));
     if (!items.some((item) => item.id === id)) items.push({ id, spec: entrySpec, text, message });
     const { json, problems } = fragmentOf(items.sort((a, b) => (a.id < b.id ? -1 : 1)), { proof: true });
     if (problems.length > 0) return unproven(`The whole ${stack} fragment cannot be written: ${problems.join('; ')}`);

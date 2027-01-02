@@ -43,6 +43,11 @@ export const COMPILER_OPTIONS = {
 };
 export const INCLUDE = ['src', 'test', 'scripts', 'vitest.config.ts'];
 
+// The files that a proof writes into the project folder itself.
+export const GUARD_TEST = 'test/architectureRules.test.ts';
+export const OXLINT_CONFIG = 'kanon.oxlintrc.json';
+const PROOF_FILES = [GUARD_TEST, OXLINT_CONFIG];
+
 // `nestjs` for an entry that is in the nestjs stack only (its example may use decorators), `node` for any other.
 export const projectStackOf = (stacks) => (stacks.includes('node') || !stacks.includes('nestjs') ? 'node' : 'nestjs');
 
@@ -55,9 +60,21 @@ export function effectiveStacks(id, entry, supersededIn) {
 // The schema's own pattern for a project path, read from the file so the two cannot drift.
 const PATH_PATTERN = new RegExp(JSON.parse(readFileSync(new URL('../../catalog/schema.json', import.meta.url), 'utf8')).$defs.project_path.pattern);
 
-// One line per example project path that the catalog check must refuse: a path the schema refuses, a trailing slash, a
-// path named twice, a path that is a file and also the folder of another, and a file at the default path of the text
-// (`bad` or `good`) when the project gives that text no path of its own.
+// Why an example may not hold a file of this name, or undefined. An example is data: no tool of a proof may load a file of it as its
+// own config or package. No guard row reads one of these names. The case is ignored, as the file system of macOS and Windows does.
+function refusedName(file) {
+  const name = file.toLowerCase();
+  const segments = name.split('/');
+  if (segments.includes('node_modules')) return 'is in node_modules, where it would stand in for an installed package';
+  if (segments.some((segment) => segment.startsWith('.'))) return 'has a segment that starts with a dot, and tools read such files as settings';
+  if (/^(?:postcss|vite)\.config\.|^vitest\.workspace\./.test(segments.at(-1))) return 'has the name of a config file of the tools that prove it';
+  const taken = PROOF_FILES.find((own) => `${own.toLowerCase()}/`.startsWith(`${name}/`) || name.startsWith(`${own.toLowerCase()}/`));
+  return taken && `takes the place of ${taken}, which the proof writes`;
+}
+
+// One line per example project path that the catalog check must refuse: a path the schema refuses, a name that `refusedName`
+// refuses, a trailing slash, a path named twice, a path that is a file and also the folder of another, and a file at the default
+// path of the text (`bad` or `good`) when the project gives that text no path of its own.
 export function checkExampleFiles(catalog) {
   const problems = [];
   for (const { id, entry } of catalog.all ?? []) {
@@ -71,6 +88,10 @@ export function checkExampleFiles(catalog) {
         }
         for (const file of new Set(named.filter((p) => typeof p === 'string' && PATH_PATTERN.test(p) && p.endsWith('/')))) {
           problems.push(`${where} path ${file} has a trailing slash, so it names a folder`);
+        }
+        for (const file of new Set(named.filter((p) => typeof p === 'string' && PATH_PATTERN.test(p)))) {
+          const why = refusedName(file);
+          if (why) problems.push(`${where} path ${file} ${why}`);
         }
       }
       const defaults = typeof entry.examples?.[kind] === 'string' && project?.path === undefined
