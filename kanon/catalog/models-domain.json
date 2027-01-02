@@ -909,25 +909,42 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A handler **MUST** dispatch domain events after its transaction has committed, never from inside the transaction closure.",
+          "rule": "A handler **MUST** dispatch domain events after its transaction has committed, never from inside the transaction closure. One exception: when a listener of the event queues work on a jobs table (the `database` queue driver) on the same database connection as the handler's writes, the event **MUST** be dispatched inside the closure, after the writes. Its class does not implement `ShouldDispatchAfterCommit`, which would hold it back until after the commit. The job row then belongs to the transaction: both are stored or neither is, and a worker sees the job only after the commit. Dispatched after the commit, the job is lost when the process stops in between. So a handler that saves even one row and queues such work opens a transaction for both, and a job, mailable or notification that the handler queues itself goes inside too, with nothing that holds it back until after the commit. A listener that runs at once and only queues a job, a mailable or a notification on that table is treated like a queued listener: its insert belongs to the transaction too, so nothing in it waits for the commit. Every other listener of that event that runs at once implements `ShouldHandleEventsAfterCommit`, so it still runs after the commit. Same connection means the same connection name: `connection` of the queue in `config/queue.php` has the name of the connection that the handler writes on, or is null, which is the default connection. A second name for the same database does not count. Redis, SQS and a jobs table under another connection name are not part of the transaction, so for them the event stays after the commit. What the queued listener implements is ORCH-042.",
           "detect": {
             "signals": [
               "->transaction(",
               "DB::transaction(",
               "beginTransaction(",
               "afterCommit(",
-              "ShouldDispatchAfterCommit"
+              "ShouldDispatchAfterCommit",
+              "ShouldHandleEventsAfterCommit",
+              "ShouldQueueAfterCommit",
+              "$afterCommit",
+              "beforeCommit("
+            ],
+            "paths": [
+              "**/*CommandHandler.php",
+              "**/*Listener.php"
             ]
           },
           "checks": [
             {
               "tool": "grep",
-              "coverage": "Grep `->dispatch(` or `event(` inside a `transaction(` closure, and review events dispatched before the handler leaves the transaction.",
+              "coverage": "Read the queue first. The queue connection of a listener, job, mailable or notification is its `viaConnection()` or `onConnection()`, its `#[Connection]` attribute, its `$connection`, a notification's `viaConnections()` (per channel) or a `Queue::route()` entry, and without these the default in `config/queue.php` and `QUEUE_CONNECTION` in `.env.example`. A Compose or deploy file wins over `.env.example`, and `sync` there does not show the queue of production. A jobs table is on the connection that `connection` of its queue names (`DB_QUEUE_CONNECTION`), or on the default one. The handler writes on the connection it injects or the `$connection` of its models, or on the default one. The exception holds for an event that has a listener which queues on a jobs table on the handler's connection, and for a job, mailable or notification that the handler queues there itself. There a violation is: the handler writes rows and sends it after the `transaction(` closure or without one; the event class implements `ShouldDispatchAfterCommit`; the job, mailable or notification waits for the commit; another listener of that event runs at once and does not implement `ShouldHandleEventsAfterCommit`; a listener that runs at once and only queues work there implements `ShouldHandleEventsAfterCommit`, or the work it queues waits for the commit. Work waits for the commit through `ShouldQueueAfterCommit`, `afterCommit()`, `$afterCommit = true` or `after_commit` of the queue connection. `$afterCommit = false`, or `beforeCommit()` called last, wins over `after_commit`, and on a job also over `ShouldQueueAfterCommit`, but not on a mailable or a notification. For every other event, also one without a queued listener, a violation is a dispatch (`->dispatch(` or `event(`) inside a `transaction(` closure. Other work that goes to another queue inside the closure is not reported. When the repository does not show which queue production uses, the reviewer says so and reports nothing.",
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order\\Order;\nuse Illuminate\\Contracts\\Events\\Dispatcher;\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(\n        private ConnectionInterface $connection,\n        private Dispatcher $events,\n    ) {}\n\n    public function handle(CancelOrderCommand $command): void\n    {\n        // config/queue.php: the `database` driver on the default connection. A queued listener mails the customer.\n        $this->connection->transaction(function () use ($command): void {\n            Order::query()->findOrFail($command->orderId)->cancel();\n        });\n\n        // A crash here keeps the cancelled order and loses the job.\n        $this->events->dispatch(new OrderCancelled($command->orderId));\n    }\n}",
+            "good": "namespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order\\Order;\nuse Illuminate\\Contracts\\Events\\Dispatcher;\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class CancelOrderCommandHandler\n{\n    public function __construct(\n        private ConnectionInterface $connection,\n        private Dispatcher $events,\n    ) {}\n\n    public function handle(CancelOrderCommand $command): void\n    {\n        // config/queue.php: the `database` driver on the default connection. A queued listener mails the customer.\n        $this->connection->transaction(function () use ($command): void {\n            Order::query()->findOrFail($command->orderId)->cancel();\n            $this->events->dispatch(new OrderCancelled($command->orderId));\n        });\n        // With Redis or SQS the dispatch comes after transaction() returns.\n    }\n}\n\nnamespace App\\Orders\\CancelOrder;\n\nuse App\\Orders\\Order\\OrderHistory;\nuse Illuminate\\Contracts\\Events\\ShouldHandleEventsAfterCommit;\n\n// A listener that runs at once still runs after the commit.\nfinal readonly class RecordOrderCancelledListener implements ShouldHandleEventsAfterCommit\n{\n    public function handle(OrderCancelled $event): void\n    {\n        OrderHistory::query()->create(['order_id' => $event->orderId, 'text' => 'Order cancelled']);\n    }\n}"
+          },
           "sources": [
-            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow"
+            "Why Your Laravel App Is Slow https://codyssey.dev/insights/why-your-laravel-app-is-slow",
+            "Laravel, Jobs & Database Transactions https://laravel.com/docs/13.x/queues#jobs-and-database-transactions",
+            "Laravel 13, Events\\Dispatcher (ShouldHandleEventsAfterCommit) https://github.com/laravel/framework/blob/v13.50.0/src/Illuminate/Events/Dispatcher.php",
+            "Laravel 13, config/queue.php of a new project https://github.com/laravel/laravel/blob/13.x/config/queue.php",
+            "PostgreSQL, Transaction Isolation https://www.postgresql.org/docs/current/transaction-iso.html",
+            "MySQL 8.4, Consistent Nonlocking Reads https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html"
           ],
           "status": "active"
         }

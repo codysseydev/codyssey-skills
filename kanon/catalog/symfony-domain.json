@@ -50,7 +50,7 @@
           "family": "symfony-domain",
           "scope": "symfony",
           "keyword": "SHOULD",
-          "rule": "A command handler **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener on `event.bus` that reacts to a domain event dispatched with `DispatchAfterCurrentBusStamp` (`symfony/messenger`).",
+          "rule": "A command handler **SHOULD** save one aggregate; other aggregates **SHOULD** be updated by a listener on `event.bus` that reacts to a domain event, dispatched with or without `DispatchAfterCurrentBusStamp` (`symfony/messenger`) as SYM-022 says.",
           "applies_to": [
             "command handlers"
           ],
@@ -61,7 +61,7 @@
           },
           "examples": {
             "bad": "public function __invoke(PlaceOrderCommand $command): void\n{\n    $order = Order::place($command->orderId, $command->customerId);\n    $customer = $this->customers->get($command->customerId);\n    $customer->recordOrder($order->id());\n    $this->orders->add($order);\n}",
-            "good": "public function __invoke(PlaceOrderCommand $command): void\n{\n    $this->orders->add(Order::place($command->orderId, $command->customerId));\n    $this->eventBus->dispatch(\n        new OrderPlaced($command->orderId, $command->customerId),\n        [new DispatchAfterCurrentBusStamp()],\n    );\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordOrderOnCustomerListener\n{\n    public function __invoke(OrderPlaced $event): void\n    {\n        $this->commandBus->dispatch(new RecordCustomerOrderCommand($event->customerId, $event->orderId));\n    }\n}"
+            "good": "public function __invoke(PlaceOrderCommand $command): void\n{\n    $this->orders->add(Order::place($command->orderId, $command->customerId));\n    // OrderPlaced is not routed, so it carries the stamp (SYM-022)\n    $this->eventBus->dispatch(\n        new OrderPlaced($command->orderId, $command->customerId),\n        [new DispatchAfterCurrentBusStamp()],\n    );\n}\n\n#[AsMessageHandler(bus: 'event.bus')]\nfinal readonly class RecordOrderOnCustomerListener\n{\n    public function __invoke(OrderPlaced $event): void\n    {\n        $this->commandBus->dispatch(new RecordCustomerOrderCommand($event->customerId, $event->orderId));\n    }\n}"
           },
           "provenance": [
             {

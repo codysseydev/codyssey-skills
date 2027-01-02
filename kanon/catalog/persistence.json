@@ -15,7 +15,7 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note.",
+          "rule": "A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, `migrate:reset` or `migrate:refresh`, because a `down()` that drops a column also drops the data written to it since the deploy.",
           "detect": {
             "paths": [
               "**/migrations/**",
@@ -37,6 +37,9 @@
             "bad": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('invoice_labels', function (Blueprint $table): void {\n            $table->id();\n            $table->string('name');\n        });\n    }\n\n    public function down(): void\n    {\n    }\n};",
             "good": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('invoice_labels', function (Blueprint $table): void {\n            $table->id();\n            $table->string('name');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoice_labels');\n    }\n};\n\n// Or, for a migration that cannot be reversed, a down() whose body says so:\n//\n//     public function down(): void\n//     {\n//         // Irreversible: the merged rows cannot be split back.\n//     }"
           },
+          "sources": [
+            "Laravel, Rolling Back Migrations https://laravel.com/docs/13.x/migrations#rolling-back-migrations"
+          ],
           "status": "active"
         },
         {
@@ -63,7 +66,7 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), with an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).",
+          "rule": "Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), never a `boolean('is_active')`-style flag (see `models-domain.md`).",
           "detect": {
             "signals": [
               "status",
@@ -85,13 +88,23 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Cross-module references **MUST** be plain id columns with no `->foreign()`; a same-module foreign key **MAY** exist. A migration **MUST NOT** touch a table owned by another module (see `isolation.md`).",
+          "rule": "Cross-module references **MUST** be plain id columns with no foreign key (`->foreign()`, `->constrained()`). A reference to a table of the same module **SHOULD** have a foreign key, so the database refuses a row that points to nothing. A migration **MUST NOT** touch a table owned by another module (see `isolation.md`).",
           "allowed_in": [
             "a same-module foreign key"
           ],
           "detect": {
+            "paths": [
+              "**/migrations/**",
+              "**/Migrations/**"
+            ],
             "signals": [
-              "->foreign()"
+              "->foreign()",
+              "foreignId(",
+              "foreignUlid(",
+              "foreignUuid(",
+              "->constrained(",
+              "foreignIdFor(",
+              "->references("
             ]
           },
           "checks": [
@@ -99,13 +112,20 @@
               "tool": "PHPStan",
               "coverage": "Flags a ->foreign() call in a migration that references a table owned by another module.",
               "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "Reads every migration for three things. A foreign key to a table of another module, in any form (`->constrained()`, `->foreign()`, `->references()->on()`), is a violation. So is a migration that changes a table of another module. A new column that refers to a table of the same module, such as `foreignId()`, `foreignIdFor()` or `unsignedBigInteger('author_id')`, without a foreign key is reported as a SHOULD; a polymorphic reference (`morphs()`) cannot have one and is not reported. This part does not cover tables that Laravel's own migrations create, such as `sessions`. When the repository does not show which module owns a table, the reviewer says so and reports nothing about it.",
+              "status": "draft"
             }
           ],
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",
             "https://codyssey.dev/code-reviews/ergodnc-laravel-query-handlers",
-            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/modular-monolith-module-boundaries",
+            "PostgreSQL, Foreign Keys https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK",
+            "MySQL 8.4, Using FOREIGN KEY Constraints https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html"
           ],
           "status": "active"
         },
@@ -141,14 +161,27 @@
           "family": "persistence",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "New domain tables **MUST** use primary keys consistent with the project's non-enumerable public-id strategy (ULID/UUIDv7/snowflake).",
+          "rule": "A new domain table **MUST** have a primary key that fits the database engine. On MySQL the key is a `bigint`, such as `$table->id()`. InnoDB stores the primary key in every other index of the table, so a long key costs space in each. A table whose id appears in a URL or an API payload also has a separate public id that nobody can count through (MD-014), such as a ULID or UUIDv7 in a unique column. A snowflake is a `bigint` too, so it may be both the key and the public id. On PostgreSQL either form is allowed: this one, or a ULID, UUIDv7 or snowflake as the key.",
           "detect": {
             "signals": [
               "Schema::create("
             ]
           },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Read the engine first: `database` in `.ai/kanon.yml`, then `DB_CONNECTION` in `.env.example`, `config/database.php`, and the Compose or deploy files. The `sqlite` default of a new project does not show it. The check covers new tables of the domain, not at the tables that Laravel's own migrations create (such as `sessions`, `cache`, `job_batches`, `password_reset_tokens`) and not at a pivot table without an id of its own. On MySQL a violation is a primary key that is not a `bigint`. On PostgreSQL a violation is a key that is none of `bigint`, ULID, UUIDv7 and snowflake, such as `increments()` or a UUIDv4. A `uuid` column whose version the repository does not show is not reported. An exposed id that can be counted through is reported under MD-014, so it is one finding. When the repository does not show the engine of production, the reviewer says so and reports nothing about the form of the key.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL: the 26-character key is stored again in every other index of the table\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->ulid('id')->primary();\n            $table->string('number');\n            $table->index('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};",
+            "good": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL, for a table whose id appears in a URL or an API payload\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->id();\n            $table->ulid('public_id')->unique();\n            $table->string('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};\n\n// On PostgreSQL the first form is allowed too:\n//\n//     $table->ulid('id')->primary();"
+          },
           "sources": [
-            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code"
+            "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
+            "MySQL 8.4, Clustered and Secondary Indexes https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html",
+            "PostgreSQL, UUID Type https://www.postgresql.org/docs/current/datatype-uuid.html"
           ],
           "status": "active"
         },

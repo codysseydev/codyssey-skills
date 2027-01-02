@@ -1026,7 +1026,7 @@
             "bad": "final class Reservation\n{\n    public bool $isActive = true;\n}",
             "good": "final class Reservation\n{\n    public ReservationStatus $status = ReservationStatus::PENDING;\n}"
           },
-          "lane_note": "Laravel counterpart: MD-019. Symfony counterpart: SYM-082 (its mapping half: a string column mapped to a backed enum with an index). This entry is the modeling half only. MD-019's per-state `isActive()`-style helpers on the model and its `is_active` column ban stay in MD-019, and the column mapping stays in SYM-082.",
+          "lane_note": "Laravel counterpart: MD-019. Symfony counterpart: SYM-082 (its mapping half: a string column mapped to a backed enum). This entry is the modeling half only. MD-019's per-state `isActive()`-style helpers on the model and its `is_active` column ban stay in MD-019, and the column mapping stays in SYM-082.",
           "status": "candidate"
         },
         {

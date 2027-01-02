@@ -5,17 +5,13 @@ tasks.
 
 ## Migrations
 
-- A migration **MUST** have a `down()` that actually reverses it, or a clearly
-  intentional irreversible note.
+- A migration **MUST** have a `down()` that actually reverses it, or a clearly intentional irreversible note. `down()` is for local work. Production goes forward only: a new migration repairs a mistake, never `php artisan migrate:rollback`, `migrate:reset` or `migrate:refresh`, because a `down()` that drops a column also drops the data written to it since the deploy.
 - PHP FQCNs **MUST NOT** be stored in database columns (defaults, seeds, morph
   types); use plain string identifiers and a morph map.
-- Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), with an index, never a `boolean('is_active')`-style flag (see `models-domain.md`).
-- Cross-module references **MUST** be plain id columns with no `->foreign()`; a
-  same-module foreign key **MAY** exist. A migration **MUST NOT** touch a table
-  owned by another module (see `isolation.md`).
+- Lifecycle state **MUST** be a string column cast to a backed enum, usually named `status` (the name follows the domain's word), never a `boolean('is_active')`-style flag (see `models-domain.md`).
+- Cross-module references **MUST** be plain id columns with no foreign key (`->foreign()`, `->constrained()`). A reference to a table of the same module **SHOULD** have a foreign key, so the database refuses a row that points to nothing. A migration **MUST NOT** touch a table owned by another module (see `isolation.md`).
 - A new required column on a populated table **SHOULD** land in three steps: add it nullable, backfill it (a one-off command when the data sits in another module's table), then make it required. With a constant default that is right for the existing rows, one step is enough.
-- New domain tables **MUST** use primary keys consistent with the project's
-  non-enumerable public-id strategy (ULID/UUIDv7/snowflake).
+- A new domain table **MUST** have a primary key that fits the database engine. On MySQL the key is a `bigint`, such as `$table->id()`. InnoDB stores the primary key in every other index of the table, so a long key costs space in each. A table whose id appears in a URL or an API payload also has a separate public id that nobody can count through (MD-014), such as a ULID or UUIDv7 in a unique column. A snowflake is a `bigint` too, so it may be both the key and the public id. On PostgreSQL either form is allowed: this one, or a ULID, UUIDv7 or snowflake as the key.
 - Facades, helpers, and `Schema`/`DB` are fine inside migrations.
 
 ## Factories

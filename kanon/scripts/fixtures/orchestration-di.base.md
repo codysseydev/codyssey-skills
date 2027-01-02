@@ -131,8 +131,7 @@ jobs, application services, middleware.
   via an injected `Mailer`, never the `Mail` facade and never inline from a command
   handler. Email is a side effect of a domain event. A queued mailable **MUST**
   carry ids or a small DTO, never an Eloquent model, like a queued job.
-- A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never
-  runs before the transaction commits.
+- A queued listener **MUST** implement `ShouldQueueAfterCommit`, so it never runs before the transaction commits. One exception: when its jobs go to a jobs table (the `database` queue driver) on the same database connection as the handler's writes, it **MUST** implement `ShouldQueue` and not `ShouldQueueAfterCommit`, `$afterCommit` on the listener is not `true`, and `after_commit` of the queue connection in `config/queue.php` is not `true`. `after_commit` may be `true` when such a listener sets `$afterCommit = false`, because its own value wins over the config. The job row is then inserted inside the handler's transaction (MD-042), so a worker sees it only after the commit, and a crash cannot separate the two. With `ShouldQueueAfterCommit` the row is inserted after the commit, and a crash in between loses the job.
 
 ## Queues and slow work
 
