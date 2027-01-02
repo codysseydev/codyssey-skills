@@ -14,25 +14,325 @@
       "heading": "Context",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCONC-001",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "The context is the first parameter.",
+          "rule": "A function that does I/O or waits **SHOULD** take a `context.Context` as its first parameter, named `ctx`. An HTTP handler is the usual exception: it reads the context from the request with `r.Context()` and passes it on.",
+          "why": "the caller then decides how long the work may take, and the signature shows that the call can be cut short: when a guest closes the page, the context of the request ends and the query stops. Wrong: `func (s *Service) Details(in DetailsInput) (BookingDetails, error)`. Right: `func (s *Service) Details(ctx context.Context, in DetailsInput) (BookingDetails, error)`, and in an HTTP handler: `details, err := a.bookings.Details(r.Context(), in)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether each function that does I/O or waits takes `ctx` first, and for what reason one does not.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Contexts https://go.dev/wiki/CodeReviewComments#contexts",
+            "Package context, Overview https://pkg.go.dev/context#pkg-overview",
+            "Google Go Style Decisions, Contexts https://google.github.io/styleguide/go/decisions#contexts"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-002",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A context is passed on, not replaced.",
+          "rule": "A function that has a `ctx`, or an `*http.Request` that holds one, **MUST** pass it, or a context made from it, to every call that can take one. It starts no fresh one with `context.Background()` or `context.TODO()`: that is for the root context in `main`, and a test uses `t.Context()`. Work that has to finish although `ctx` is cancelled, such as recording a result (GOCONC-005), gets `context.WithTimeout(context.WithoutCancel(ctx), limit)`, always with a limit except in the cleanup of a test.",
+          "why": "cancellation and deadlines travel in the context, so a fresh one cuts the chain, and the query runs on after the guest has left. The exception is needed because a cancelled context stops the finishing work too: a mail that was sent cannot be recorded as sent and goes out again, and `srv.Shutdown(ctx)` returns without waiting for the open requests. Wrong: `row, err := q.GetBookingDetails(context.Background(), in.BookingID)` and `resp, err := http.Get(url)`. Right: `row, err := q.GetBookingDetails(ctx, in.BookingID)`, and for finishing work: `finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageLimit)` and `defer cancel()`, which frees the timer.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "noctx reports a call made without a context, such as `http.Get`, `http.NewRequest`, `db.Exec`, `db.Begin` and `exec.Command`; contextcheck reports `context.Background()` or `context.TODO()` passed on by a function that has a context, also through a helper and in an HTTP handler. Both have no settings. Neither reports a `slog` call without a context, a function that takes no context and should, `context.WithoutCancel` without a time limit, or a limit that does not fit.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each fresh context whether none was at hand, and for each `context.WithoutCancel` whether the work has to finish after a cancel and, outside the cleanup of a test, has a time limit.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Contexts https://go.dev/wiki/CodeReviewComments#contexts",
+            "Package context, WithoutCancel https://pkg.go.dev/context#WithoutCancel",
+            "Package net/http, Server.Shutdown https://pkg.go.dev/net/http#Server.Shutdown"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-003",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "No context in a struct field.",
+          "rule": "A struct **MUST NOT** have a field of type `context.Context`: each method that needs a context takes it as a parameter. There are two exceptions: an existing API that has to support contexts and cannot change its method signatures, as `http.Request` did, and a type whose methods must match an interface that has no context, such as an `io.Reader` that stops when a context ends. Both carry `//nolint:containedctx // <reason>`.",
+          "why": "one stored context serves every call, so a caller can neither set a deadline for one call nor cancel it, and nobody sees whose cancellation ends the work. Wrong: `type InvoiceExport struct { ctx context.Context; db *sql.DB }`. Right: `type InvoiceExport struct { db *sql.DB }` with `func (e *InvoiceExport) Run(ctx context.Context, month time.Month) error`. Right, in a type with the method `Read` of `io.Reader`: `ctx context.Context //nolint:containedctx // Read of io.Reader takes no context`.",
+          "checks": [
+            {
+              "tool": "golangci-lint",
+              "coverage": "containedctx, which has no settings, reports a struct field of type `context.Context`, also embedded or in a nested struct. It does not see a field of an alias of that type, of a pointer to it or of a slice of it, or a context that a closure keeps.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "The Go Blog, Contexts and structs https://go.dev/blog/context-and-structs#storing-context-in-structs-leads-to-confusion",
+            "The Go Blog, Contexts and structs, Exception to the rule https://go.dev/blog/context-and-structs#exception-to-the-rule-preserving-backwards-compatibility",
+            "Go wiki, Contexts https://go.dev/wiki/CodeReviewComments#contexts"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Goroutine lifetime",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCONC-004",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Every goroutine has an owner.",
+          "rule": "Every goroutine that the code starts **MUST** have an owner: the function or type that starts it also waits for it, for example with the `Go` and `Wait` methods of a `sync.WaitGroup`, or stops it, for example by ending a context that it obeys. Work that goes on after the response of a request is no goroutine of that request: it goes to an outbox worker, a goroutine that reads messages from a database table and sends them (GOCONC-007).",
+          "why": "a goroutine that nobody waits for is cut off when the process ends, and one that is blocked on a channel stays in memory for as long as the process runs. Its error reaches nobody either. Wrong, in a use case: `go s.sendReceipt(ctx, in.BookingID)`. Right: `var wg sync.WaitGroup; wg.Go(func() { day.Arrivals, arrivalsErr = s.readArrivals(ctx, in.Day) }); wg.Go(func() { day.Departures, departuresErr = s.readDepartures(ctx, in.Day) }); wg.Wait()`, and then `if err := errors.Join(arrivalsErr, departuresErr); err != nil {`. The method `Go` of a `sync.WaitGroup` exists since Go 1.25.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each `go` statement and each `wg.Go` who waits for the goroutine or stops it, and whether it can block for ever.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Go wiki, Goroutine Lifetimes https://go.dev/wiki/CodeReviewComments#goroutine-lifetimes",
+            "Google Go Style Decisions, Goroutine lifetimes https://google.github.io/styleguide/go/decisions#goroutine-lifetimes",
+            "Package sync, WaitGroup.Go https://pkg.go.dev/sync#WaitGroup.Go"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-005",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A worker stops when its context ends.",
+          "rule": "A worker that runs as long as the process **MUST** stop when its context ends: it claims no new message, finishes the one in hand and records the result within a fixed time limit. `main` ends that context on a stop signal with `signal.NotifyContext`, and it waits for the worker before it returns, with a `sync.WaitGroup` or a channel that the worker closes. The time limit covers the runs of all consumers of the message (GOCONC-007), each of which has a shorter limit of its own, and it is shorter than the time that the platform waits before it kills the process.",
+          "why": "a deploy stops the process, and a worker that is cut off between the send and its record sends the message again after the restart. The worker claims with `ctx`, but sends and records with a context that the signal does not cancel (GOCONC-002). With a limit of its own, a slow consumer leaves time for the next one and for the record. Wrong, in `main`: `go outbox.Run(context.Background())`. Right, in `main`: `ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)`, `workers.Go(func() { outbox.Run(ctx) })` and, before `main` returns, `stop()` and then `workers.Wait()`: without `stop()` a server that could not start leaves `main` waiting for ever. Right, in the worker, after the claim: `finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageLimit)`, and around each consumer: `runCtx, cancel := context.WithTimeout(finishCtx, consumerLimit)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks what ends the context of each worker, what the worker does with the message in hand, how long that may take with all its consumers, and where `main` waits.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Package os/signal, NotifyContext https://pkg.go.dev/os/signal#NotifyContext",
+            "Package context, WithoutCancel https://pkg.go.dev/context#WithoutCancel",
+            "Google Go Style Decisions, Goroutine lifetimes https://google.github.io/styleguide/go/decisions#goroutine-lifetimes",
+            "Package sync, WaitGroup.Go https://pkg.go.dev/sync#WaitGroup.Go"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Shared state",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCONC-006",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Shared state has a lock or one owner.",
+          "rule": "State that several goroutines use at the same time, and that at least one of them changes, **MUST** have a lock such as `sync.Mutex`, be a value of `sync/atomic`, or belong to one goroutine that the others reach through a channel. Three things need none of these: data that nobody changes, a value whose type is documented as safe for concurrent use, such as `*sql.DB`, and a slice in which each goroutine writes only its own element and that is read after all of them have ended.",
+          "why": "two goroutines that append to one slice at the same moment can lose a room, and it happens rarely enough to pass every test without the race detector. Wrong: `wg.Go(func() { if isFree(room) { free = append(free, room) } })`. Right: `wg.Go(func() { if isFree(room) { mu.Lock(); free = append(free, room); mu.Unlock() } })`.",
+          "checks": [
+            {
+              "tool": "go test",
+              "coverage": "the race detector, `go test -race`, reports two goroutines that use the same memory at the same time without a lock, a channel or `sync/atomic` between them, when one of them writes. It sees only code that a test runs, so not a race on any other path, and it does not see a leaked goroutine. Outside macOS it needs a C compiler.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Data Race Detector https://go.dev/doc/articles/race_detector#How_To_Use",
+            "The Go Memory Model, Advice https://go.dev/ref/mem#advice",
+            "Package database/sql, DB https://pkg.go.dev/database/sql#DB"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Outbox workers",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "GOCONC-007",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Effects and slow work leave the request.",
+          "rule": "A mail, a notification, every other outbound effect of a change, and slow work **MUST** run in an outbox worker, not while a request waits: the use case writes an event (GOISO-018), and a consumer, a function that the worker runs for that event, does the work. A request may call a vendor only when its response cannot be given without the answer, such as whether a card was accepted. That call goes through the gateway of GOISO-016 and has a time limit, a context with a deadline.",
+          "why": "a guest then does not wait for a mail server, and a booking does not fail because that server is down. The worker tries again, and an effect can be replayed or removed without a change to the use case. Wrong, in the use case: `if err := s.sms.Notify(ctx, in.BookingID); err != nil {`. Right: the use case writes the row of GOISO-018, and the worker runs `func (c *ConfirmationSMS) Handle(ctx context.Context, msg Message) error`. Right, for a card: `chargeCtx, cancel := context.WithTimeout(ctx, chargeLimit)` and `status, err := s.payments.Charge(chargeCtx, charge)`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each vendor call in a request whether the response needs the answer and whether the call has a time limit, and whether any other slow step runs in a request.",
+              "status": "draft"
+            }
+          ],
+          "from": "INT-015, ORCH-029",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-008",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A mail is sent by the worker.",
+          "rule": "A mail **MUST** be sent by a consumer that an outbox worker runs, through an interface such as `Mailer` that the constructor of the consumer receives. No use case and no HTTP handler sends a mail.",
+          "why": "the response to a request never needs the mail, so the exception of GOCONC-007 does not apply, and a mail sent before the commit tells a guest about a booking that may be rolled back. With the interface a test uses a fake and sends nothing. Wrong, in the use case: `if err := s.mailer.Send(ctx, mail); err != nil {`. Right: `type Mailer interface { Send(ctx context.Context, mail Mail) error }`, `func NewConfirmationMail(db *sql.DB, mailer Mailer) *ConfirmationMail`, and in its `Handle` method: `if err := c.mailer.Send(ctx, mail); err != nil {`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks who calls the mailer, and whether it comes in through the constructor.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-028",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-009",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A worker learns of a message from the table.",
+          "rule": "A worker **MUST** learn of a message only by reading the outbox table, never through a channel or a call inside the transaction that writes the row. The use case writes the row with the change (GOISO-018, ORCH-026), and the read by the worker is the dispatch after the commit that MD-042 asks for.",
+          "why": "the query of the worker does not return the row before the commit, so the worker never acts on a change that is rolled back, and a message survives a restart of the process, which a channel does not. Wrong, before `tx.Commit()`: `s.confirmed <- in.BookingID`. Right, in the worker: `row, err := q.LockClaimableRow(ctx, sql.NullTime{Time: w.now(), Valid: true})`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks how each worker gets its messages, and whether anything inside a transaction calls a worker or sends to a channel that one reads.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-042",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-010",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "SHOULD",
+          "title": "A message is claimed first and sent after the commit.",
+          "rule": "A worker **SHOULD** claim a message in a short transaction and send it after the commit. The transaction selects a row that is due with `FOR UPDATE SKIP LOCKED`, marks it claimed, and stores a value that identifies this claim, such as the attempt number, and the end of its lease, the time until which no other worker takes the row. The lease is longer than the time limit of the message (GOCONC-005). Afterwards the worker marks the row sent or failed, or due again later, but only if its claim still holds. A row whose lease has run out can be claimed again, so a message can go out twice (GOCONC-013).",
+          "condition": "the database is MySQL 8.4, as in the fixed stack.",
+          "why": "a transaction that is open during the send keeps the row locked, and a database connection busy, for as long as the provider takes. `SKIP LOCKED` gives a second worker the next row instead of letting it wait. Without the check of the claim, a worker that was slower than its lease overwrites the result of the next one. In the example one column, `claimable_at`, holds both times: the use case sets it to now when it writes the row, and the claim moves it to the end of the lease. The column has an index: without one the `SELECT` locks every row of the table, so until the commit a second worker finds none and a new row has to wait. Wrong: `if err := w.mailer.Send(ctx, mail); err != nil {` before `tx.Commit()`. Right, in `queries/`: `SELECT id, kind, payload, status, attempts FROM booking_outbox WHERE claimable_at <= ? ORDER BY claimable_at LIMIT 1 FOR UPDATE SKIP LOCKED;`, then `UPDATE booking_outbox SET status = 'claimed', attempts = attempts + 1, claimable_at = sqlc.arg(lease_ends_at) WHERE id = ?;` and, after the send, `UPDATE booking_outbox SET status = 'sent', claimable_at = NULL WHERE id = ? AND status = 'claimed' AND attempts = ?;`. Right, in the worker: `changed, err = q.MarkOutboxRowSent(ctx, db.MarkOutboxRowSentParams{ID: msg.ID, Attempts: msg.Attempt})`, where `if changed == 0 {` means that the claim was lost.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a network call runs inside the claiming transaction, whether the lease is longer than the time limit of the message with all its consumers, and what happens to the result of a worker that lost its claim.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "MySQL 8.4 Reference Manual, Locking Read Concurrency with NOWAIT and SKIP LOCKED https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html#innodb-locking-reads-nowait-skip-locked",
+            "MySQL 8.4 Reference Manual, Locks Set by Different SQL Statements in InnoDB https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-011",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A worker declares its attempts and delays.",
+          "rule": "A worker **MUST** declare its number of attempts, its first delay and its longest delay as named values, such as constants, never as defaults of a library. The delay grows with each attempt up to the longest one. An attempt is counted when the row is claimed. A message that has used up its attempts is marked failed, also when the lease of its last attempt ran out, and it stays in the table with its attempt count and its last error.",
+          "why": "a provider that is down gets time to recover, and somebody can read why a message failed and send it again. A message that crashes the process never reaches the line that records a failure, so an attempt that is counted there is never counted, and the message is claimed for ever. Wrong: `for c.mailer.Send(ctx, mail) != nil { }`. Right: `const ( maxAttempts = 8; firstDelay = time.Minute; longestDelay = time.Hour )`, `delay = min(2*delay, longestDelay)`, and in the claim: `if row.Attempts >= maxAttempts {`, which marks the row failed.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks where the attempts and delays of each worker are declared, when an attempt is counted, and what is left in the table of a message that failed.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-031",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-012",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "A message that no retry can fix fails at once.",
+          "rule": "A message **MUST** be marked failed at once when a retry can fix none of its errors, and retried when it can fix at least one of them (GOCONC-011). A retry cannot fix a payload that cannot be decoded, or a named error of the worker's module (GOERR-003) that the worker lists as permanent and finds with `errors.Is`. It may fix every other error, also a context that has ended, a panic, and a kind of message that is not registered with the worker (GOLANG-009). Every consumer of the message runs, also when one before it has failed, and a `recover` stands around each run (GOERR-008, PHP-056).",
+          "why": "a booking without a mail address has none an hour later either, and retries only delay the moment when somebody sees it. An error that nobody has thought of may pass, so it is retried. A kind that this worker does not know may be known to the next release, and a kind that nobody handles is registered with no consumer. One consumer does not cost another its work: when the mail has failed for good and the invoice met a database that was down, the message is retried until the invoice is written or the attempts are used up. Then it is marked failed with the error of the mail, so that somebody sees it. A consumer that is done does nothing on a retry (GOCONC-013), and one that joins several errors returns a permanent one only when all of them are permanent. For a consumer of another module, the adapter in `cmd/` turns the error of that module into one of the worker's module (GOISO-021). Wrong, because `errors.Is` finds one permanent error among others: `if isPermanent(errors.Join(errs...)) {`. Right: `handlers, ok := w.consumers[msg.Kind]; if !ok { return []error{fmt.Errorf(\"kind %q: %w\", msg.Kind, errKindUnknown)} }`, `for _, handle := range handlers { if err := w.run(finishCtx, handle, msg); err != nil { errs = append(errs, err) } }`, and then `case canRetry(errs) && msg.Attempt < maxAttempts:`, with `func canRetry(errs []error) bool { return slices.ContainsFunc(errs, func(err error) bool { return !isPermanent(err) }) }`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each error on the permanent list why a retry cannot fix it, whether every other error is retried, whether a consumer still runs when one before it fails or panics, and what happens to a kind that is not registered.",
+              "status": "draft"
+            }
+          ],
+          "from": "ORCH-046",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-013",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST",
+          "title": "Repeated work does nothing the second time.",
+          "rule": "Work that can arrive twice, such as an outbox message or a webhook, **MUST** have a key in a tracking table: the code that does the work inserts it under a unique index in the same transaction as its change, and a key that exists ends the work with nothing done. The key of an outbox message is the message id together with the name of the consumer, and that name is used for one outbox table only. A transaction covers no mail and no vendor call: there the key is looked up before the call, passed to a provider that accepts one, and stored after the call has succeeded. Work whose repeat changes nothing, such as deleting a row by its id, needs no key; a write that could undo a later change, such as setting a status, needs one.",
+          "why": "a look-up before the work is not enough: two deliveries at the same moment both pass it, but only one insert succeeds. The other waits for the first transaction and, once that has committed, fails on the duplicate key. With the message id alone, the second consumer of a message would find the key of the first and skip its work. Two outbox tables can hold the same id, so work that runs for events of two modules has a name for each. When a provider accepts no key, a crash between the call and the insert still causes a rare duplicate. For a webhook the key is the id that its sender gives the event. Wrong, as the only guard: `handled, err := q.CountHandledMessage(ctx, messageID)`, and then the insert of the invoice under `if handled == 0 {`. Right, as the first statement of the transaction: `err = q.InsertHandledMessage(ctx, db.InsertHandledMessageParams{MessageID: messageID, Consumer: consumerName})`, then `if isDuplicateKey(err) { return nil }`. Right, for a mail: `if err := c.mailer.Send(ctx, mail); err != nil {` with the key in `mail.Key`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks for each consumer and each webhook what happens when the same message arrives twice, also at the same moment, whether the key is stored together with the change, and, where there is no key, why a repeat changes nothing.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "MySQL 8.4 Reference Manual, Locks Set by Different SQL Statements in InnoDB https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html"
+          ],
+          "from": "HTTP-028",
+          "status": "candidate"
+        },
+        {
+          "id": "GOCONC-014",
+          "family": "go-concurrency",
+          "scope": "go",
+          "keyword": "MUST NOT",
+          "title": "A consumer calls no other consumer.",
+          "rule": "A consumer, the function that a worker runs for one event, **MUST NOT** call another consumer. Two effects of one event are two consumers, and `cmd/` registers both with the worker. Work that has a fixed order, or that has to succeed or fail as a whole, stays in one use case.",
+          "why": "a consumer that calls the next one hides that step from the list of consumers, and when the second one fails, the retry finds the key of the first one (GOCONC-013), ends there and never runs the second one again. Wrong, in the consumer that writes the invoice: `return c.mail.Handle(ctx, msg)`. Right, in `cmd/api/main.go`: `bookingevents.KindConfirmed: {mails.Handle, invoiceConsumer(invoices)}`.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: the reviewer asks whether a consumer calls another consumer, and whether two consumers rely on the order in which they run.",
+              "status": "draft"
+            }
+          ],
+          "from": "PHP-063",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }

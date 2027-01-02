@@ -253,6 +253,20 @@ One section per file. The rows come from the rule stages.
 
 | id | title | From |
 |---|---|---|
+| GOCONC-001 | The context is the first parameter | new |
+| GOCONC-002 | A context is passed on, not replaced | new |
+| GOCONC-003 | No context in a struct field | new |
+| GOCONC-004 | Every goroutine has an owner | new |
+| GOCONC-005 | A worker stops when its context ends | new |
+| GOCONC-006 | Shared state has a lock or one owner | new |
+| GOCONC-007 | Effects and slow work leave the request | INT-015, ORCH-029 |
+| GOCONC-008 | A mail is sent by the worker | ORCH-028 |
+| GOCONC-009 | A worker learns of a message from the table | ORCH-042 |
+| GOCONC-010 | A message is claimed first and sent after the commit | new |
+| GOCONC-011 | A worker declares its attempts and delays | ORCH-031 |
+| GOCONC-012 | A message that no retry can fix fails at once | ORCH-046 |
+| GOCONC-013 | Repeated work does nothing the second time | HTTP-028 |
+| GOCONC-014 | A consumer calls no other consumer | PHP-063 |
 
 ### `go-testing.md`
 
