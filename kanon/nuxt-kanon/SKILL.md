@@ -75,7 +75,8 @@ proposed, not yet confirmed by the owner.
 
 | `vue-kanon` id | What changes in a Nuxt app | Nuxt rule |
 |---|---|---|
-| `VSFC-005` | The file name alone has the two words, because the folder is not part of the name: `components/base/BaseButton.vue`, not `components/base/Button.vue`. | `NUXT-008` |
+| `VSFC-004` | A layout file is named in kebab-case, not in PascalCase: `app/layouts/admin-side.vue`. A page file is exempt in `VSFC-004` itself, and `NUXT-009` names it. | `NUXT-010` |
+| `VSFC-005` | The file name alone has the two words, because the folder is not part of the name: `components/base/BaseButton.vue`, not `components/base/Button.vue`. This demand on the file name is a SHOULD, where `VSFC-005` is a MUST. | `NUXT-008` |
 | `VSFC-009` | The file name carries the prefix of the parent also inside a folder, because the folder does not add it: `components/todo/TodoListItem.vue`, not `components/todo/list/Item.vue`. | `NUXT-008` |
 
 ## Layout the rules may name

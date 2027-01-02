@@ -12,6 +12,22 @@ paths:
   - 'modules/**'
   - 'layers/**'
   - 'public/**'
+  - 'pages/**'
+  - 'components/**'
+  - 'composables/**'
+  - 'layouts/**'
+  - 'middleware/**'
+  - 'plugins/**'
+  - 'utils/**'
+  - 'assets/**'
+  - 'stores/**'
+  - 'app.vue'
+  - 'error.vue'
+  - 'app.config.*'
+  - 'test/**'
+  - 'tests/**'
+  - 'e2e/**'
+  - '__tests__/**'
 ---
 
 # Nuxt structure
