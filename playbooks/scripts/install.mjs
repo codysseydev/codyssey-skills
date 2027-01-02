@@ -76,6 +76,8 @@ export const KANON_SKILLS = ['core-kanon', 'go-kanon', 'kanon-codebase-audit', '
 export const MOVED_FILES = [
   'laravel-kanon/references/php-core.md',
   'laravel-kanon/references/reliability.md',
+  'standards-discovery/kanon/laravel-kanon/references/php-core.md',
+  'standards-discovery/kanon/laravel-kanon/references/reliability.md',
   'symfony-kanon/references/symfony.md',
   'standards-discovery/kanon/symfony-kanon/references/symfony.md',
   'standards-discovery/kanon/catalog/symfony.json',

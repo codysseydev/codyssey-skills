@@ -879,12 +879,13 @@ test('the repo factory-shell agent loads only Bash and omits CLAUDE.md', () => {
 
 const MOVED = ['laravel-kanon/references/php-core.md', 'laravel-kanon/references/reliability.md'];
 const SPLIT = ['standards-discovery/kanon/catalog/symfony.json', 'standards-discovery/kanon/symfony-kanon/references/symfony.md', 'symfony-kanon/references/symfony.md'];
+const SNAPSHOT_MOVED = ['standards-discovery/kanon/laravel-kanon/references/php-core.md', 'standards-discovery/kanon/laravel-kanon/references/reliability.md'];
 const seedLaravelRefs = (f) => {
   for (const name of ['php-core.md', 'reliability.md', 'testing.md']) put(f.skillsDir, `laravel-kanon/references/${name}`, `old ${name}\n`);
 };
 
-test('MOVED_FILES names exactly the two files that moved to php-kanon and the three copies of the split Symfony family', () => {
-  assert.deepEqual([...MOVED_FILES].sort(), [...MOVED, ...SPLIT].sort());
+test('MOVED_FILES names exactly the two files that moved to php-kanon, their snapshot copies and the three copies of the split Symfony family', () => {
+  assert.deepEqual([...MOVED_FILES].sort(), [...MOVED, ...SNAPSHOT_MOVED, ...SPLIT].sort());
 });
 
 test('the install deletes the installed copies of the Symfony family that was split, and keeps departures.md', () => {
@@ -911,6 +912,18 @@ test('the install deletes the two moved files from laravel-kanon, keeps the rest
   assert.equal(second.code, 0);
   assert.deepEqual(second.out.removed, []);
   assert.deepEqual(second.out.changed, []);
+});
+
+test('the install deletes the two moved files from the standards-discovery snapshot and keeps the rest', () => {
+  const f = fixture();
+  const kept = 'standards-discovery/kanon/laravel-kanon/references/testing.md';
+  for (const p of [...SNAPSHOT_MOVED, kept]) put(f.skillsDir, p, 'old\n');
+  const { code, out } = f.run('--source', f.source, '--ref', 'HEAD');
+  assert.equal(code, 0);
+  assert.deepEqual([...out.removed].sort(), SNAPSHOT_MOVED.map((p) => join(f.skillsDir, p)));
+  for (const p of SNAPSHOT_MOVED) assert.ok(!existsSync(join(f.skillsDir, p)), `${p} removed`);
+  assert.equal(read(f.skillsDir, kept), 'old\n');
+  assert.equal(read(f.skillsDir, 'standards-discovery/kanon/php-kanon/references/php-core.md'), 'php-core v1\n');
 });
 
 test('a symlinked laravel-kanon folder is refused and the link target keeps its files', () => {
