@@ -225,6 +225,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nfinal readonly class ParcelWeight\n{\n    public function __construct(public int $grams)\n    {\n        assert($grams > 0);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nuse InvalidArgumentException;\n\nfinal readonly class ParcelWeight\n{\n    public function __construct(public int $grams)\n    {\n        if ($grams <= 0) {\n            throw new InvalidArgumentException('A parcel weighs at least one gram.');\n        }\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/guard-clauses-and-defensive-programming"
           ],
@@ -320,6 +324,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nenum ShippingMethod: string\n{\n    case STANDARD = 'standard';\n    case EXPRESS = 'express';\n    case PICKUP = 'pickup';\n\n    private const int STANDARD_TRANSIT_DAYS = 7;\n    private const int EXPRESS_TRANSIT_DAYS = 2;\n    private const int PICKUP_TRANSIT_DAYS = 0;\n\n    public function label(): string\n    {\n        return match ($this) {\n            self::STANDARD => 'Standard delivery',\n            self::EXPRESS => 'Express delivery',\n            self::PICKUP => 'Pickup at the depot',\n        };\n    }\n\n    public function longestTransitInDays(): int\n    {\n        return match ($this) {\n            self::STANDARD => self::STANDARD_TRANSIT_DAYS,\n            self::EXPRESS => self::EXPRESS_TRANSIT_DAYS,\n            default => self::PICKUP_TRANSIT_DAYS,\n        };\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nenum ShippingMethod: string\n{\n    case STANDARD = 'standard';\n    case EXPRESS = 'express';\n    case PICKUP = 'pickup';\n\n    private const int STANDARD_TRANSIT_DAYS = 7;\n    private const int EXPRESS_TRANSIT_DAYS = 2;\n    private const int PICKUP_TRANSIT_DAYS = 0;\n\n    public function label(): string\n    {\n        return match ($this) {\n            self::STANDARD => 'Standard delivery',\n            self::EXPRESS => 'Express delivery',\n            self::PICKUP => 'Pickup at the depot',\n        };\n    }\n\n    public function longestTransitInDays(): int\n    {\n        return match ($this) {\n            self::STANDARD => self::STANDARD_TRANSIT_DAYS,\n            self::EXPRESS => self::EXPRESS_TRANSIT_DAYS,\n            self::PICKUP => self::PICKUP_TRANSIT_DAYS,\n        };\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/result-pattern",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-state-pattern"
@@ -380,6 +388,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Orders\\Shipping\\DispatchParcel;\n\nuse DateTime;\n\nfinal readonly class ParcelDispatched\n{\n    public function __construct(\n        public string $parcelId,\n        public DateTime $dispatchedAt,\n    ) {}\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Orders\\Shipping\\DispatchParcel;\n\nuse DateTimeImmutable;\n\nfinal readonly class ParcelDispatched\n{\n    public function __construct(\n        public string $parcelId,\n        public DateTimeImmutable $dispatchedAt,\n    ) {}\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/immutable-objects"
           ],
@@ -750,6 +762,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nreadonly class TrackingCodeFormatter\n{\n    private const int SEQUENCE_DIGITS = 8;\n\n    public function __construct(private string $carrierPrefix) {}\n\n    public function format(int $sequence): string\n    {\n        return sprintf('%s-%0'.self::SEQUENCE_DIGITS.'d', $this->carrierPrefix, $sequence);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nfinal readonly class TrackingCodeFormatter\n{\n    private const int SEQUENCE_DIGITS = 8;\n\n    public function __construct(private string $carrierPrefix) {}\n\n    public function format(int $sequence): string\n    {\n        return sprintf('%s-%0'.self::SEQUENCE_DIGITS.'d', $this->carrierPrefix, $sequence);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/composition-vs-inheritance"
           ],
@@ -1286,6 +1302,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nfinal readonly class WarehouseAccount\n{\n    public function __construct(\n        public string $id,\n        public bool $hasPriorityHandling,\n    ) {}\n}\n\nfinal readonly class DispatchDeadline\n{\n    private const int PRIORITY_HOURS = 4;\n    private const int STANDARD_HOURS = 48;\n\n    public function hoursToDispatch(WarehouseAccount $account): int\n    {\n        if ($account->id === '01J9Z3K8M2Q7V5R1T4XB6N0WCD') {\n            return self::PRIORITY_HOURS;\n        }\n\n        return self::STANDARD_HOURS;\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nfinal readonly class WarehouseAccount\n{\n    public function __construct(\n        public string $id,\n        public bool $hasPriorityHandling,\n    ) {}\n}\n\nfinal readonly class DispatchDeadline\n{\n    private const int PRIORITY_HOURS = 4;\n    private const int STANDARD_HOURS = 48;\n\n    public function hoursToDispatch(WarehouseAccount $account): int\n    {\n        if ($account->hasPriorityHandling) {\n            return self::PRIORITY_HOURS;\n        }\n\n        return self::STANDARD_HOURS;\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/recording-the-why"
           ],
@@ -2025,6 +2045,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nfinal readonly class TrackingHistory\n{\n    /** @param list<string> $trackingCodes */\n    public function latestCode(array $trackingCodes): string\n    {\n        // @phpstan-ignore return.type\n        return end($trackingCodes);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Orders\\Shipping;\n\nfinal readonly class TrackingHistory\n{\n    /** @param list<string> $trackingCodes */\n    public function latestCode(array $trackingCodes): ?string\n    {\n        return array_last($trackingCodes);\n    }\n}"
+          },
           "sources": [
             "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
           ],

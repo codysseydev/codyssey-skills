@@ -119,6 +119,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nuse Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('loans', function (Blueprint $table): void {\n            $table->id();\n            $table->ulid('public_id')->unique();\n            $table->foreignId('member_id')->constrained('members'); // members belongs to this module\n            $table->foreignId('book_id')->constrained('books'); // books belongs to the Catalog module\n            $table->timestamp('borrowed_at');\n            $table->timestamps();\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('loans');\n    }\n};",
+            "good": "declare(strict_types=1);\n\nuse Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        Schema::create('loans', function (Blueprint $table): void {\n            $table->id();\n            $table->ulid('public_id')->unique();\n            $table->foreignId('member_id')->constrained('members'); // members belongs to this module\n            $table->unsignedBigInteger('book_id')->index(); // books belongs to the Catalog module: no foreign key\n            $table->timestamp('borrowed_at');\n            $table->timestamps();\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('loans');\n    }\n};"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",

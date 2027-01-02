@@ -159,6 +159,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\Mailing;\n\nuse App\\Billing\\Sendgrid\\SendgridConnector;\nuse App\\Billing\\Sendgrid\\SendMailRequest;\n\ninterface SendgridMailer\n{\n    public function send(string $recipient, string $subject): void;\n}\n\nfinal readonly class SendgridInvoiceMailer implements SendgridMailer\n{\n    public function __construct(private SendgridConnector $connector) {}\n\n    #[\\Override]\n    public function send(string $recipient, string $subject): void\n    {\n        $this->connector->send(new SendMailRequest($recipient, $subject));\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\Mailing;\n\nuse App\\Billing\\Sendgrid\\SendgridConnector;\nuse App\\Billing\\Sendgrid\\SendMailRequest;\n\ninterface InvoiceMailer\n{\n    public function send(string $recipient, string $subject): void;\n}\n\nfinal readonly class SendgridInvoiceMailer implements InvoiceMailer\n{\n    public function __construct(private SendgridConnector $connector) {}\n\n    #[\\Override]\n    public function send(string $recipient, string $subject): void\n    {\n        $this->connector->send(new SendMailRequest($recipient, $subject));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-foundations/naming-things-by-intent"
           ],
@@ -190,6 +194,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Shipping\\Carrier;\n\nuse App\\Shipping\\ShippingException;\nuse Throwable;\n\nfinal class CarrierUnavailableException extends ShippingException\n{\n    public function __construct(private readonly int $vendorStatus, Throwable $previous)\n    {\n        parent::__construct('The carrier could not be reached.', 0, $previous);\n    }\n\n    #[\\Override]\n    protected function status(): int\n    {\n        return $this->vendorStatus;\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Shipping\\Carrier;\n\nuse App\\Shipping\\ShippingException;\nuse Symfony\\Component\\HttpFoundation\\Response;\nuse Throwable;\n\nfinal class CarrierUnavailableException extends ShippingException\n{\n    public function __construct(Throwable $previous)\n    {\n        parent::__construct('The carrier could not be reached.', 0, $previous);\n    }\n\n    #[\\Override]\n    protected function status(): int\n    {\n        return Response::HTTP_BAD_GATEWAY;\n    }\n}"
+          },
           "sources": [
             "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code"
           ],
