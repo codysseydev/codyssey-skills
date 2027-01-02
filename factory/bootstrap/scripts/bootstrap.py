@@ -2,7 +2,7 @@
 """Bootstrap a factory product: its brain vault, its event model journey setup, its code repo or repos.
 
 Usage: python3 bootstrap.py --name "Sample Product" --slug sample-product --pitch "One line." \\
-           --modules Billing,Catalog --stack laravel|symfony|none --root ~/Code [--frontend nextjs] \\
+           --modules Billing,Catalog --stack laravel|symfony|node|none --root ~/Code [--frontend nextjs] \\
            [--brain-template PATH_OR_URL] [--pack PATH_OR_URL] [--frontend-pack PATH_OR_URL] [--date YYYY-MM-DD] [--dry-run]
 
 Creates <root>/<slug>-docs and <root>/<slug>, writes and commits the repo's .factory/playbook.md,
@@ -15,7 +15,7 @@ import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.abspath(os.path.join(HERE, "..", ".."))
 DEFAULT_BRAIN = os.environ.get("FACTORY_BRAIN_TEMPLATE", "https://github.com/codysseydev/brain-template")
-PACK_ENV = {"laravel": "FACTORY_LARAVEL_PACK", "symfony": "FACTORY_SYMFONY_PACK"}
+PACK_ENV = {"laravel": "FACTORY_LARAVEL_PACK", "symfony": "FACTORY_SYMFONY_PACK", "node": "FACTORY_NODE_PACK"}
 FRONTEND_PACK_ENV = {"nextjs": "FACTORY_NEXTJS_PACK"}
 
 
