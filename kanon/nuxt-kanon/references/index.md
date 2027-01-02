@@ -112,6 +112,23 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `NUXTTOOL-001` | The Nuxt CLI develops and builds the app. | new |
+| `NUXTTOOL-002` | nuxt prepare runs after every install. | new |
+| `NUXTTOOL-003` | Generated folders are in .gitignore. | new |
+| `NUXTTOOL-004` | The root tsconfig.json only points to the generated configs. | new |
+| `NUXTTOOL-005` | nuxt typecheck is the typecheck, and CI requires it. | new |
+| `NUXTTOOL-006` | The app itself pins TypeScript 6 and vue-tsc. | new |
+| `NUXTTOOL-007` | The strict compiler flags are set once, in nuxt.config.ts. | new |
+| `NUXTTOOL-008` | Tests, scripts and config files are in the typecheck. | new |
+| `NUXTTOOL-009` | Vitest has a unit project and a nuxt project, and the folder of a test decides. | new |
+| `NUXTTOOL-010` | A test that needs Nuxt goes in test/nuxt, and every other test in test/unit. | new |
+| `NUXTTOOL-011` | End-to-end tests use Playwright, in test/e2e. | new |
+| `NUXTTOOL-012` | Oxlint and Oxfmt check a Nuxt app, without the ESLint module. | new |
+| `NUXTTOOL-013` | The deploy preset is written in nuxt.config.ts. | new |
+| `NUXTTOOL-014` | The folder that the build writes is what is deployed. | new |
+| `NUXTTOOL-015` | Nuxt stays on the 4.x line. | new |
+| `NUXTTOOL-016` | pnpm-workspace.yaml answers the install script of esbuild. | new |
+| `NUXTTOOL-017` | CI runs the gates of a Nuxt app in one order. | new |
 
 ### `nuxt-page.md`
 
@@ -131,18 +148,18 @@ One section per file. Each rule issue fills only its own table.
 
 ## Clashes with the layers below
 
-What a Nuxt app needs where a lower layer reads differently. Each row is a `candidate`: the Nuxt rule that settles it is not written yet.
+What a Nuxt app needs where a lower layer reads differently. A `settled` row names the Nuxt rules that settle it. In a `candidate` row the Nuxt rule is not written yet.
 
 | # | lower layer | what it says | what a Nuxt app has | settled by | status |
 |---|---|---|---|---|---|
-| a | TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. The files for `app/`, `shared/` and the config files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`, and leave out the other four flags. The file for `server/` turns on `noUncheckedIndexedAccess` only, because Nitro 2 writes it, so five of the six flags are missing there. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | #398 | candidate |
+| a | TS-013 in `typescript-kanon`, and row TYPES-016 of its extraction map | `tsconfig.json` holds six extra strictness flags. The map leaves `verbatimModuleSyntax` to the stack skill. | Nuxt generates one `tsconfig` for each of `app/`, `server/`, `shared/` and the config files, and the root `tsconfig.json` only references them. The files for `app/`, `shared/` and the config files turn on `verbatimModuleSyntax`, `noImplicitOverride` and `noUncheckedIndexedAccess`, and leave out the other four flags. The file for `server/` turns on `noUncheckedIndexedAccess` only, because Nitro 2 writes it, so five of the six flags are missing there. TypeScript 6.0.3 applies `noUncheckedSideEffectImports` by default, so that flag holds in all four files without a line. The Nuxt docs say to set options in `nuxt.config.ts`, not in `tsconfig.json`. | `NUXTTOOL-004`, `NUXTTOOL-007` | settled |
 | b | the `vue-kanon` rules that will name `import { ref } from 'vue'` (none is written yet) | a file imports what it uses from `vue` | framework APIs are auto-imported (owner decision 2026-12-18) | the Overrides table in `SKILL.md`, #395 | candidate |
-| c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. With the pins only in an isolated package it exits 1. Recommended for #398, not decided by the owner: pin `vue-tsc` and `typescript` 6.0.3 exactly in the `package.json` of the Nuxt app, and use `tsc` 7 only in `.ts`-only packages. | #398 | candidate |
+| c | the fixed stack of `vue-kanon` | `vue-tsc` 3.4.x on TypeScript 6.0.3, in an isolated package | `nuxt typecheck` looks up `typescript` and `vue-tsc` from the folder of the Nuxt app. With the pins only in an isolated package it works through the packages that pnpm hoists, and it exits 1 with `hoist: false`. So the `package.json` of the Nuxt app pins `vue-tsc` and `typescript` 6.0.3 exactly, and `tsc` 7 is used only in `.ts`-only packages. | `NUXTTOOL-006` | settled |
 
 Sources, read on 2026-12-27:
 
-- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27. A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and the other two need it in `sharedTsConfig` and `nodeTsConfig`.
-- Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`, and runs of `nuxt typecheck` in a Nuxt 4.7.1 app on 2026-12-27.
+- Row a: `packages/kit/src/template.ts` in `nuxt/nuxt` at `v4.7.1`, https://nuxt.com/docs/4.x/directory-structure/tsconfig, and the files that `nuxt prepare` 4.7.1 generated on 2026-12-27. A flag set in `typescript.tsConfig` reaches all four files, except `noUncheckedSideEffectImports`: it reaches the files for `app/` and `server/`, and a value for the other two goes in `sharedTsConfig` and `nodeTsConfig`. On TypeScript 6.0.3 no line is needed, because the flag is on by default: https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/, read on 2027-01-02, and runs of `nuxt typecheck` and `vue-tsc` without the flag on 2027-01-01.
+- Row c: `packages/nuxt-cli/src/commands/typecheck.ts` in `nuxt/cli` at `v4.2.0`, and runs of `nuxt typecheck` in a Nuxt 4.7.1 app on 2026-12-27. The runs in a pnpm workspace, with and without `hoist: false`, are of 2027-01-01.
 
 ## Upstream statements a rule could contradict
 

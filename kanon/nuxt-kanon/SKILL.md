@@ -149,10 +149,10 @@ values are listed there.
 
 ## Status
 
-- The five rule files are generated from the catalog and show no rule yet. #395, #396 and
-  #398 add the entries of three families to the catalog, #397 added the `nuxt-server`
-  entries as `candidate`, and #387 added the eleven `nuxt-page` entries as `candidate`. A
-  rule shows in its file once its entry is `active`.
+- The five rule files are generated from the catalog and show no rule yet. #395 and #396
+  add the entries of two families to the catalog. #397, #398 and #387 added the
+  `nuxt-server`, `nuxt-tooling` and `nuxt-page` entries as `candidate`. A rule shows in its
+  file once its entry is `active`.
 - `vue-kanon` holds no rules yet either (#388 to #394). A Nuxt app gets the rules of
   `typescript-kanon` and `core-kanon` today.
 - `kanon-pr-audit` plans a Nuxt run (#399). It reads the rule files of this skill and

@@ -2,15 +2,28 @@
   "family": "nuxt-tooling",
   "title": "Nuxt tooling",
   "paths": [
-    "nuxt.config.ts",
+    "nuxt.config.*",
+    ".nuxtrc",
+    ".gitignore",
     "package.json",
     "tsconfig*.json",
+    "vitest.config.*",
+    "playwright.config.*",
+    ".oxlintrc.json",
+    ".oxfmtrc.json",
+    "eslint.config.*",
+    "knip.json",
+    "test/**",
+    ".github/**",
     "pnpm-workspace.yaml",
-    ".github/**"
+    "pnpm-lock.yaml",
+    ".nvmrc",
+    "scripts/**",
+    "Dockerfile"
   ],
   "render_notes": true,
   "intro": [
-    "Tooling of a Nuxt app: the Nuxt CLI, the generated types and `tsconfig` files, the typecheck, the test utils, and the build and deploy settings.",
+    "Tooling of a Nuxt app: the Nuxt CLI, the generated types and `tsconfig` files, the typecheck, the test setup, lint and format, the build and deploy settings, versions and CI. The tooling rules of `vue-kanon` hold too; a rule here says only what Nuxt changes.",
     "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
   ],
   "sections": [
@@ -18,31 +31,550 @@
       "heading": "Nuxt CLI",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTTOOL-001",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The Nuxt CLI develops and builds the app.",
+          "rule": "`package.json` has the scripts `dev` (`nuxt dev`), `build` (`nuxt build`) and `preview` (`nuxt preview`). It has `generate` (`nuxt generate`) only in an app that NUXTTOOL-013 calls static. VTOOL-001 does not apply, and the permission of VTOOL-014 does not reach a Nuxt app: `vite-plus` is not installed, and no script or workflow calls `vite` or `vp`. The scripts call `oxlint`, `oxfmt` and `vitest` directly. **MUST**.",
+          "why": "`vp dev` starts plain Vite. In a Nuxt app it printed that it was ready and answered 404 on every route tried, the home page and an API route. `vp build` stopped, because there is no `index.html`. `vp check` with its default settings exited 0 with a type error in a component and one in a server route. Seen with Vite+ 1.12.0.",
+          "tags": [
+            "cli"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "`grep -nE '\"vite-plus\"|\"vp ' package.json` prints nothing. A planted `vite-plus` package and a planted `vp dev` script were reported, and a clean file was not. It misses `vp` after `&&` and a script that calls `vite`, and it does not read workflows, so review reads those.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"scripts\": {\n    \"dev\": \"vp dev\",\n    \"build\": \"vp build\",\n    \"lint\": \"vp check\"\n  }\n}\n",
+            "good": "{\n  \"scripts\": {\n    \"dev\": \"nuxt dev\",\n    \"build\": \"nuxt build\",\n    \"preview\": \"nuxt preview\",\n    \"lint\": \"oxlint --max-warnings 0\",\n    \"format:check\": \"oxfmt --check\",\n    \"test\": \"vitest run\"\n  }\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/commands/dev",
+            "https://nuxt.com/docs/4.x/api/commands/build",
+            "https://viteplus.dev/guide/dev"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Generated types",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTTOOL-002",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "nuxt prepare runs after every install.",
+          "rule": "The script `postinstall` in `package.json` runs `nuxt prepare`. Another command may run before or after it, joined with `&&`. An install that skips scripts (`--ignore-scripts`) is followed by a `nuxt prepare` step of its own. Somebody who deletes `.nuxt/` runs it by hand, because an install that has nothing to do does not run `postinstall`. **MUST**.",
+          "why": "`.nuxt/` holds the types of the auto-imported functions. Without the folder, type-aware Oxlint exits 0 and misses a promise without `await` when the function is auto-imported. After `nuxt prepare` it reports the same line. `vue-tsc --build` stops without the folder, because the configs that the root `tsconfig.json` names do not exist.",
+          "tags": [
+            "cli"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "`grep -nE '\"postinstall\": \"([^\"]*&& *)?nuxt prepare( *&&[^\"]*)?\"' package.json` finds the script. It accepted `nuxt prepare` alone and with another command before it, after it and on both sides. A file without the script and the misspelled `nuxt preparex` were reported. It also reports a correct script that joins the commands with `;`, that gives `nuxt prepare` an option or that has a quoted text before it. It does not see an install with `--ignore-scripts`, so review reads the workflows and the Dockerfile.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"scripts\": {\n    \"dev\": \"nuxt dev\",\n    \"build\": \"nuxt build\"\n  }\n}\n",
+            "good": "{\n  \"scripts\": {\n    \"dev\": \"nuxt dev\",\n    \"build\": \"nuxt build\",\n    \"postinstall\": \"nuxt prepare\"\n  }\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/commands/prepare",
+            "https://nuxt.com/docs/4.x/directory-structure/package"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-003",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Generated folders are in .gitignore.",
+          "rule": "`.gitignore` lists `.nuxt`, `.output`, `.data`, `.nitro`, `.cache` and `dist`, and none of them is committed. `dist` is written without a slash at the end, because `nuxt generate` makes it a symbolic link. Oxlint and Oxfmt need no ignore list of their own for these folders. **MUST**.",
+          "why": "Oxlint and Oxfmt read `.gitignore`. With the folders listed, both skipped them. Without them, after a build, Oxlint printed over 1,000 findings from generated code and Oxfmt reported 64 generated files. `dist/` with a slash did not ignore the link, because that form matches folders only.",
+          "tags": [
+            "cli",
+            "lint-format"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "the lines of `.gitignore`. The check has to find `.nuxt` and `.output` as two lines, since a match on one of them alone is not enough. It does not see a folder that was committed before it was listed, so review looks for generated files in the repository.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# .gitignore\nnode_modules\ndist/\n",
+            "good": "# .gitignore\nnode_modules\n.nuxt\n.output\n.data\n.nitro\n.cache\ndist\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/directory-structure/gitignore",
+            "https://oxc.rs/docs/guide/usage/linter/ignore-files.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-004",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The root tsconfig.json only points to the generated configs.",
+          "rule": "The root `tsconfig.json` has `\"files\": []` and `references` to `./.nuxt/tsconfig.app.json`, `./.nuxt/tsconfig.server.json`, `./.nuxt/tsconfig.shared.json` and `./.nuxt/tsconfig.node.json`, and no `compilerOptions`. A compiler option is set under `typescript` in `nuxt.config.ts` (NUXTTOOL-007). **MUST**.",
+          "why": "Nuxt writes one config for each part of the app, and no generated config extends the root file. `noUnusedLocals` in the root file reached none of the four, and the typecheck passed with an unused constant.",
+          "tags": [
+            "typecheck"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the root `tsconfig.json`. An option in that file has no effect, and no tool reports it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"files\": [],\n  \"compilerOptions\": {\n    \"noUnusedLocals\": true\n  },\n  \"references\": [\n    { \"path\": \"./.nuxt/tsconfig.app.json\" },\n    { \"path\": \"./.nuxt/tsconfig.server.json\" },\n    { \"path\": \"./.nuxt/tsconfig.shared.json\" },\n    { \"path\": \"./.nuxt/tsconfig.node.json\" }\n  ]\n}\n",
+            "good": "{\n  \"files\": [],\n  \"references\": [\n    { \"path\": \"./.nuxt/tsconfig.app.json\" },\n    { \"path\": \"./.nuxt/tsconfig.server.json\" },\n    { \"path\": \"./.nuxt/tsconfig.shared.json\" },\n    { \"path\": \"./.nuxt/tsconfig.node.json\" }\n  ]\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/directory-structure/tsconfig"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Typecheck",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTTOOL-005",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "nuxt typecheck is the typecheck, and CI requires it.",
+          "rule": "The script `typecheck` is `nuxt typecheck`, and CI runs it as its own step. This is the Nuxt form of VTOOL-004. Plain `vue-tsc --noEmit` is not used. **MUST**.",
+          "why": "`nuxt build` exits 0 with a type error in a component and with one in `server/`. `vue-tsc --noEmit` at the root also exits 0 once `.nuxt/` exists, because the root config lists no files. `nuxt typecheck` reports both errors, and it generates the types itself when `.nuxt/` is missing.",
+          "tags": [
+            "typecheck"
+          ],
+          "checks": [
+            {
+              "tool": "nuxt typecheck",
+              "coverage": "a planted type error in a component, in `server/api/`, in `shared/`, in `nuxt.config.ts` and in `test/nuxt/` was reported each time with a non-zero exit. It does not read the files of NUXTTOOL-008 until they are included, and nothing reports that the CI step is missing, so review reads the workflow.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"scripts\": {\n    \"typecheck\": \"vue-tsc --noEmit\"\n  }\n}\n",
+            "good": "{\n  \"scripts\": {\n    \"typecheck\": \"nuxt typecheck\"\n  }\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/commands/typecheck",
+            "https://nuxt.com/docs/4.x/guide/concepts/typescript"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-006",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The app itself pins TypeScript 6 and vue-tsc.",
+          "rule": "The `package.json` of the Nuxt app lists `typescript` at exactly `6.0.3` and `vue-tsc` at one exact 3.4.x version, both in `devDependencies`. There is no separate typecheck package: here the Nuxt rule takes the place of the layout in VTOOL-003, and the reason for TypeScript 6 is the one given there. A package without `.vue` files keeps `tsc` 7 (VTOOL-005). When knip runs (TSTOOL-003), `knip.json` lists `vue-tsc` under `ignoreDependencies`. **MUST**.",
+          "why": "`nuxt typecheck` looks for both packages from the folder of the app. With the pins only in a separate package it found them through the packages that pnpm hoists, and with `hoist: false` it exited 1. knip 6.59.0 reports `vue-tsc` as unused, because only the Nuxt CLI calls it.",
+          "tags": [
+            "typecheck",
+            "pins"
+          ],
+          "checks": [
+            {
+              "tool": "repo guard test",
+              "coverage": "guard-test row `VTOOL-003`. It passed on the two exact pins next to `nuxt` and reported `^6.0.3`. It does not report an app that lists no `vue-tsc`. When no copy is hoisted either, `nuxt typecheck` exits 1 and names the missing checker.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"devDependencies\": {\n    \"typescript\": \"^6.0.3\",\n    \"vue-tsc\": \"^3.4.5\"\n  }\n}\n",
+            "good": "{\n  \"devDependencies\": {\n    \"typescript\": \"6.0.3\",\n    \"vue-tsc\": \"3.4.5\"\n  }\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/guide/concepts/typescript",
+            "https://pnpm.io/settings/node-modules"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-007",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The strict compiler flags are set once, in nuxt.config.ts.",
+          "rule": "`typescript.tsConfig.compilerOptions` sets `noUnusedLocals` and `noUnusedParameters` (VTOOL-006), `noFallthroughCasesInSwitch`, `noImplicitReturns` and `noImplicitOverride` (TS-013), and `verbatimModuleSyntax`. Nuxt already turns on `strict` and `noUncheckedIndexedAccess`, and no option turns one of them off. `noUncheckedSideEffectImports` of TS-013 needs no line, because TypeScript 6.0.3 applies it by default. **MUST**.",
+          "why": "the flags named here reach all four generated configs from that one place. `typescript.sharedTsConfig`, `typescript.nodeTsConfig` and `typescript.serverTsConfig` each reach one. `noImplicitOverride` and `verbatimModuleSyntax` are on by default except in the config of `server/`, so a file in `server/plugins/` passes with a missing `override`.",
+          "tags": [
+            "typecheck"
+          ],
+          "checks": [
+            {
+              "tool": "nuxt typecheck",
+              "coverage": "with the flags set, an unused local was reported in a component, a server route, a shared util and `nuxt.config.ts`, and a missing return in a util of `app/`, `server/` and `shared/` and in `nuxt.config.ts`. It reports nothing when a flag is missing, so review reads the config.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// nuxt.config.ts\nexport default defineNuxtConfig({\n  typescript: {\n    strict: false,\n  },\n});\n",
+            "good": "// nuxt.config.ts\nexport default defineNuxtConfig({\n  typescript: {\n    tsConfig: {\n      compilerOptions: {\n        noUnusedLocals: true,\n        noUnusedParameters: true,\n        noFallthroughCasesInSwitch: true,\n        noImplicitReturns: true,\n        noImplicitOverride: true,\n        verbatimModuleSyntax: true,\n      },\n    },\n  },\n});\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/directory-structure/tsconfig",
+            "https://devblogs.microsoft.com/typescript/announcing-typescript-6-0/"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-008",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Tests, scripts and config files are in the typecheck.",
+          "rule": "`typescript.nodeTsConfig` in `nuxt.config.ts` includes `../test/unit/**/*.ts`, `../test/e2e/**/*.ts`, `../test/*.ts`, `../scripts/**/*.ts` and `../*.config.ts`. The paths start at `.nuxt/`. Its `compilerOptions` set `types: ['node']` and `erasableSyntaxOnly: true`. This is the Nuxt form of the last part of VTOOL-004, and of TSTOOL-008, which VTOOL-016 brings in. The generated config already allows the `.ts` extension that a script uses in an import. The setting covers the one that `guard-rows.md` of `nuxt-kanon` gives for the guard test. **MUST**.",
+          "why": "Nuxt includes `test/nuxt/` by itself. Without the setting, a type error in each of the other places passed `nuxt typecheck` with exit 0, all six planted at once. Node runs a script by erasing its types and stops at an enum. Without `erasableSyntaxOnly` an enum in `scripts/` passed the typecheck too.",
+          "tags": [
+            "typecheck",
+            "tests"
+          ],
+          "checks": [
+            {
+              "tool": "nuxt typecheck",
+              "coverage": "with the setting, one planted error at a time was reported in `test/unit/`, `test/e2e/`, the guard test, `scripts/`, `vitest.config.ts` and `playwright.config.ts`. A planted enum was reported (TS1294) in the same six places, in `nuxt.config.ts` and in a file of `shared/` that a unit test imports. An enum in `test/nuxt/`, `app/` or `server/` is not reported while no file on the list imports it. A folder that nobody included stays silent, so review compares the list with the folders that hold `.ts` files.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// nuxt.config.ts, the tests and the config files are left out\nexport default defineNuxtConfig({\n  typescript: {\n    nodeTsConfig: {\n      include: ['../scripts/**/*.ts'],\n    },\n  },\n});\n",
+            "good": "// nuxt.config.ts\nexport default defineNuxtConfig({\n  typescript: {\n    nodeTsConfig: {\n      include: [\n        '../test/unit/**/*.ts',\n        '../test/e2e/**/*.ts',\n        '../test/*.ts',\n        '../scripts/**/*.ts',\n        '../*.config.ts',\n      ],\n      compilerOptions: { types: ['node'], erasableSyntaxOnly: true },\n    },\n  },\n});\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/testing",
+            "https://nuxt.com/docs/4.x/directory-structure/tsconfig",
+            "https://nodejs.org/api/typescript.html"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Test utils",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTTOOL-009",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Vitest has a unit project and a nuxt project, and the folder of a test decides.",
+          "rule": "`vitest.config.ts` lists two `projects`. `unit` runs in the environment `node` and includes `test/unit/**/*.spec.ts` and the guard test, `test/architectureRules.test.ts` (VTEST-005). `nuxt` comes from `defineVitestProject` of `@nuxt/test-utils/config`, runs in the environment `nuxt` and includes `test/nuxt/**/*.spec.ts`. That function loads the Vite config of Nuxt, so it takes the place of `mergeConfig` in VTEST-002. The `nuxt` project sets `environmentOptions.nuxt.domEnvironment` to `'jsdom'`, and `jsdom` is a dev dependency and `happy-dom` is not: this is the Nuxt form of VTEST-003. Its `setupFiles` lists `test/nuxt/setup.ts`, which calls `enableAutoUnmount(afterEach)` (VTEST-004), and `@vue/test-utils` is a dev dependency. Each Vitest file matches exactly one project, and no file sets its environment in a comment. `.nuxtrc`, which `@nuxt/test-utils` writes on the first run, is committed. **MUST**.",
+          "why": "a file that no project includes is skipped without a message. With only `test/unit/` in the `unit` project, `vitest run` left out the guard test `test/architectureRules.test.ts` and exited 0. Without `domEnvironment` the package uses happy-dom, which VTEST-003 rejects, and it did so with jsdom installed too. Without the setup file, a component that `mountSuspended` had mounted still got a key press in the next test.",
+          "tags": [
+            "tests"
+          ],
+          "checks": [
+            {
+              "tool": "unit test",
+              "coverage": "when `happy-dom` is not installed and `domEnvironment` is missing, no test of the `nuxt` project starts: `vitest run` exits 1 with `Could not resolve \"happy-dom\"`. With both packages installed the same config passes and runs in happy-dom, so review looks for `happy-dom` in `package.json`.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check for the rest: a reviewer compares the files under `test/` with the `include` globs, and reads `setupFiles` and the setup file. A run that skips a file, or that has no setup file, is green. The lint rule in NUXTTOOL-010 reports a file name that no project includes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// vitest.config.ts, the guard test is in no project, and the DOM is happy-dom\nimport { defineVitestProject } from '@nuxt/test-utils/config';\nimport { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n    projects: [\n      {\n        test: {\n          name: 'unit',\n          environment: 'node',\n          include: ['test/unit/**/*.spec.ts'],\n        },\n      },\n      await defineVitestProject({\n        test: {\n          name: 'nuxt',\n          environment: 'nuxt',\n          include: ['test/nuxt/**/*.spec.ts'],\n        },\n      }),\n    ],\n  },\n});\n",
+            "good": "// vitest.config.ts\nimport { defineVitestProject } from '@nuxt/test-utils/config';\nimport { defineConfig } from 'vitest/config';\n\nexport default defineConfig({\n  test: {\n    projects: [\n      {\n        test: {\n          name: 'unit',\n          environment: 'node',\n          include: ['test/unit/**/*.spec.ts', 'test/architectureRules.test.ts'],\n        },\n      },\n      await defineVitestProject({\n        test: {\n          name: 'nuxt',\n          environment: 'nuxt',\n          include: ['test/nuxt/**/*.spec.ts'],\n          environmentOptions: { nuxt: { domEnvironment: 'jsdom' } },\n          setupFiles: ['./test/nuxt/setup.ts'],\n        },\n      }),\n    ],\n  },\n});\n\n// test/nuxt/setup.ts\nimport { enableAutoUnmount } from '@vue/test-utils';\nimport { afterEach } from 'vitest';\n\nenableAutoUnmount(afterEach);\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/testing",
+            "https://vitest.dev/guide/projects",
+            "https://vitest.dev/config/setupfiles",
+            "https://test-utils.vuejs.org/api/#enableAutoUnmount"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-010",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "A test that needs Nuxt goes in test/nuxt, and every other test in test/unit.",
+          "rule": "A component test, and a test of code that calls an auto-imported function such as `useState`, is in `test/nuxt/`. A component is mounted with `mountSuspended` from `@nuxt/test-utils/runtime`, which mounts through Vue Test Utils, so VTEST-001 holds. Logic that needs no Nuxt is a plain function with explicit imports (TSTEST-003), and its test is in `test/unit/`. A test file has the name of the code with `.spec.ts`, as in VTEST-006: `test/nuxt/UserCard.spec.ts` tests `app/components/UserCard.vue`. The guard test keeps its name, `test/architectureRules.test.ts`. **SHOULD**.",
+          "why": "outside the Nuxt environment the auto-imported names do not exist. A test of a composable stopped with `ReferenceError: useState is not defined`, and `nuxt typecheck` reported TS2304 in the same case. A plain function is tested by a call, with nothing to mount. The ending matters, because the projects of NUXTTOOL-009 include `.spec.ts`: `vitest run` skipped a `test/unit/x.test.ts` and exited 0.",
+          "tags": [
+            "tests"
+          ],
+          "checks": [
+            {
+              "tool": "unit test",
+              "coverage": "a test in the `unit` project that calls such a composable fails with the `ReferenceError`, and `mountSuspended` fails there too. Nothing reports a plain test in `test/nuxt/`, so review looks for those.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "a reviewer reads the folder and the ending of each test file. A project can let Oxlint do a part of that: `vitest/consistent-test-filename` with the `pattern` `(^|/)(test/(unit|nuxt|e2e)/.+\\.spec|test/architectureRules\\.test)\\.ts$` (Oxlint 1.100.0), in an `overrides` block for `**/*.{test,spec}.ts`, with `vitest` in `plugins`. It reported `test/unit/x.test.ts`, `test/x.spec.ts` and `app/components/__tests__/X.spec.ts`, and it accepted the guard test and the specs in `test/unit/`, `test/nuxt/` and `test/e2e/`. The pattern in VTEST-006 is for a plain Vue app and does not apply here. Oxlint compares the pattern with the full path, so it accepts a spec in any folder when the repository itself is in a folder named `test/unit`. It does not check that the name matches the code, or which of the three folders is right. The pattern ran on planted faults and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// app/composables/useCounter.ts\nexport function useCounter(start: number) {\n  const count = useState<number>('count', () => start);\n\n  return { count };\n}\n\n// test/unit/useCounter.spec.ts, where useState does not exist\nimport { expect, it } from 'vitest';\n\nimport { useCounter } from '../../app/composables/useCounter';\n\nit('starts at the given number', () => {\n  const { count } = useCounter(2);\n\n  expect(count.value).toBe(2);\n});\n",
+            "good": "// app/composables/useCounter.ts\nexport function useCounter(start: number) {\n  const count = useState<number>('count', () => start);\n\n  return { count };\n}\n\n// test/nuxt/useCounter.spec.ts\nimport { expect, it } from 'vitest';\n\nimport { useCounter } from '../../app/composables/useCounter';\n\nit('starts at the given number', () => {\n  const { count } = useCounter(2);\n\n  expect(count.value).toBe(2);\n});\n\n// shared/utils/double.ts\nexport const double = (value: number): number => value * 2;\n\n// test/unit/double.spec.ts\nimport { expect, it } from 'vitest';\n\nimport { double } from '../../shared/utils/double';\n\nit('doubles a number', () => {\n  expect(double(2)).toBe(4);\n});\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/testing",
+            "https://oxc.rs/docs/guide/usage/linter/rules/vitest/consistent-test-filename.html"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-011",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "End-to-end tests use Playwright, in test/e2e.",
+          "rule": "A test that drives the running app in a browser is a Playwright test, `test/e2e/*.spec.ts`. VTEST-017 says which tests those are and leaves the folder to this rule. The file imports `expect` and `test` from `@nuxt/test-utils/playwright`, `testDir` in `playwright.config.ts` is `./test/e2e`, and no Vitest project includes the folder. A test file never imports both `@nuxt/test-utils/runtime` and `@nuxt/test-utils/e2e`. **MUST**.",
+          "why": "the runtime helpers work only inside the Nuxt environment, and the end-to-end helpers only outside it. In the `nuxt` project a file that imports `@nuxt/test-utils/e2e` stopped with a bundling error, and in the `unit` project `mountSuspended` failed.",
+          "tags": [
+            "tests"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads `testDir`, the `include` globs of the Vitest projects and the imports of the files in `test/e2e/`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// test/e2e/home.spec.ts, helpers of two environments in one file\nimport { $fetch, setup } from '@nuxt/test-utils/e2e';\nimport { mountSuspended } from '@nuxt/test-utils/runtime';\nimport { expect, it } from 'vitest';\n\nimport App from '../../app/app.vue';\n\nawait setup({ server: true });\n\nit('shows the counter', async () => {\n  const wrapper = await mountSuspended(App);\n\n  expect(await $fetch('/')).toContain(wrapper.text());\n});\n",
+            "good": "// test/e2e/home.spec.ts\nimport { expect, test } from '@nuxt/test-utils/playwright';\n\ntest('shows the counter', async ({ page, goto }) => {\n  await goto('/', { waitUntil: 'hydration' });\n\n  await expect(page.getByRole('button')).toBeVisible();\n});\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/testing",
+            "https://playwright.dev/docs/test-configuration"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Lint and format",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTTOOL-012",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Oxlint and Oxfmt check a Nuxt app, without the ESLint module.",
+          "rule": "VTOOL-007, VTOOL-009 and VTOOL-010 hold in a Nuxt app, and the guard rows check the templates. The lint config is `.oxlintrc.json` and the format config is `.oxfmtrc.json`, as in a plain Vite project, because a Nuxt app has no Vite+ (NUXTTOOL-001). `@nuxt/eslint`, which the Nuxt docs recommend, is not in `modules` and not in `package.json`. Lint runs after `nuxt prepare` (NUXTTOOL-002). **MUST**.",
+          "why": "the module brings ESLint back. pnpm installed it as a peer although `package.json` did not list it, and `nuxt prepare` wrote an `eslint.config.mjs` in the project root. The project then has two linters with two configs.",
+          "tags": [
+            "lint-format"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for the module in `package.json` and `nuxt.config.ts`, and for a second lint config in the project root.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// nuxt.config.ts\nexport default defineNuxtConfig({\n  modules: ['@nuxt/eslint'],\n});\n",
+            "good": "// package.json, and nuxt.config.ts lists no lint module\n{\n  \"scripts\": {\n    \"lint\": \"oxlint --max-warnings 0\",\n    \"format:check\": \"oxfmt --check\"\n  }\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/guide/concepts/code-style",
+            "https://oxc.rs/docs/guide/usage/linter.html"
+          ],
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Build and deploy",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "NUXTTOOL-013",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The deploy preset is written in nuxt.config.ts.",
+          "rule": "`nitro.preset` names the preset of the hosting target, such as `node-server`. An app whose pages are all generated at build time sets a static preset, `static` or the static preset of its provider, and builds with `nuxt generate`. An app with a server preset has no `generate` script, and its build has no `--prerender`. No workflow, script or hosting setting sets `NITRO_PRESET`, `SERVER_PRESET`, `--preset` or `--target`, because each of them wins over the file. **MUST**.",
+          "why": "without a preset Nuxt picks one from the variables of the build machine. The same build wrote `.output/` on a plain machine, `dist/` with `CF_PAGES=1` and `.vercel/output/` with `VERCEL=1`. Each exited 0, and the log named the target in one line without a warning. With the preset in the file the build ignored both variables. With `node-server` in the file, `nuxt generate` exits 0 and writes no `index.html` and no server. The Nitro docs recommend the variable `NITRO_PRESET` for CI. This rule keeps the choice in the file, so a build gives the same output on every machine.",
+          "tags": [
+            "deploy"
+          ],
+          "checks": [
+            {
+              "tool": "grep",
+              "coverage": "`grep -n 'preset:' nuxt.config.ts` finds the preset, and `grep -rnE 'NITRO_PRESET|SERVER_PRESET|--preset|--target' package.json .github` prints nothing. A config without a preset and a workflow with `NITRO_PRESET` were reported. It does not read the settings of the hosting provider, it does not look for `--prerender`, and it passes a preset that is commented out, so review reads all three.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "// nuxt.config.ts, no preset\nexport default defineNuxtConfig({\n  compatibilityDate: '2026-12-01',\n});\n\n# .github/workflows/deploy.yml\nsteps:\n  - run: pnpm run build\n    env:\n      NITRO_PRESET: node-server\n",
+            "good": "// nuxt.config.ts\nexport default defineNuxtConfig({\n  compatibilityDate: '2026-12-01',\n  nitro: { preset: 'node-server' },\n});\n\n# .github/workflows/deploy.yml\nsteps:\n  - run: pnpm run build\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/deployment",
+            "https://v2.nitro.build/deploy",
+            "https://nuxt.com/docs/4.x/api/commands/build"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-014",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The folder that the build writes is what is deployed.",
+          "rule": "CI runs the build once and deploys the folder that the preset writes: `.output/` for `node-server`, `.output/public/` for `static`, and the folder that the docs of the preset name for a provider. With `node-server` the server starts with `NODE_ENV=production node .output/server/index.mjs`. The machine that serves the app installs no packages, and it never runs `nuxt dev` or `nuxt preview`. **MUST**.",
+          "why": "`.output/` holds the server and the packages it needs. Copied alone to another folder, it started and answered a page and an API route. `nuxt preview` is for a look at the build on a developer's machine: it loads `.env`, and the built server does not.",
+          "tags": [
+            "deploy"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the deploy step and the start command, and looks for an install or a second build on the server.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "https://nuxt.com/docs/4.x/getting-started/deployment",
+            "https://nuxt.com/docs/4.x/guide/concepts/server-engine",
+            "https://nuxt.com/docs/4.x/api/commands/preview"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Versions",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTTOOL-015",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "Nuxt stays on the 4.x line.",
+          "rule": "`nuxt` has a caret range on 4.x that starts at 4.6 or later, such as `^4.7.1`, and the lockfile is committed (VTOOL-012). Node is pinned as VTOOL-013 says and pnpm as VTOOL-011 says. Node 26 is inside the `engines.node` range of Nuxt 4.7.1, `^22.22.3 || ^24.15.0 || >=26.0.0`. `latest`, a prerelease and a 3.x or 5.x range are not used. **MUST**.",
+          "why": "the rules of this pack are written for Nuxt 4 on Nitro 2. Nuxt 3 reached its end of life on 31 July 2026, and Nuxt 5 was still an alpha on 2027-01-01. NUXTTOOL-007 needs Nuxt 4.6 or later, because in older versions the options did not reach the config of `server/`.",
+          "tags": [
+            "pins"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the range in `package.json` and the version in `pnpm-lock.yaml`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "{\n  \"dependencies\": {\n    \"nuxt\": \"latest\"\n  }\n}\n",
+            "good": "{\n  \"dependencies\": {\n    \"nuxt\": \"^4.7.1\"\n  }\n}\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/community/roadmap",
+            "https://registry.npmjs.org/nuxt/latest",
+            "https://registry.npmjs.org/-/package/nuxt/dist-tags"
+          ],
+          "status": "candidate"
+        },
+        {
+          "id": "NUXTTOOL-016",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "SHOULD",
+          "title": "pnpm-workspace.yaml answers the install script of esbuild.",
+          "rule": "`allowBuilds` has the line `esbuild: false`. This is TSTOOL-006 for a package that Nuxt brings in. The value is `false`, because nothing in a Nuxt app needed the script. **SHOULD**.",
+          "why": "pnpm 12 blocks an install script that nobody decided on. `pnpm install --frozen-lockfile` then exits 1 with `ERR_PNPM_IGNORED_BUILDS`, so CI stops at the first step. With the script blocked by this line, the build, the typecheck and the tests passed.",
+          "tags": [
+            "pins",
+            "ci"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no separate check: pnpm itself stops the install when the line is missing. A reviewer reads the value, because pnpm also accepts `true`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# pnpm-workspace.yaml, no answer for esbuild\nallowBuilds: {}\n",
+            "good": "# pnpm-workspace.yaml\nallowBuilds:\n  esbuild: false\n"
+          },
+          "sources": [
+            "https://pnpm.io/settings/build"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "CI",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTTOOL-017",
+          "family": "nuxt-tooling",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "CI runs the gates of a Nuxt app in one order.",
+          "rule": "On every pull request CI runs `pnpm install --frozen-lockfile`, which runs `nuxt prepare` (NUXTTOOL-002), then `oxfmt --check`, `nuxt typecheck`, Oxlint, `vitest run` with both projects, and `nuxt build`, or `nuxt generate` in a static app. These are the gates of VTOOL-015 in their Nuxt form. An app with tests in `test/e2e/` then installs the browser with `pnpm exec playwright install --with-deps chromium` and runs `playwright test`. The gates call the scripts of `package.json`, so a developer runs the same commands in the same order. The workflow reads the Node version from `.nvmrc` (TSTOOL-005). **MUST**.",
+          "why": "the gates find different faults. `nuxt build` exits 0 with a type error, which `nuxt typecheck` reports. `nuxt typecheck` exits 0 with a promise without `await`, which Oxlint reports. The install comes first, because it also writes the types that the typecheck and Oxlint read. A step that fails stops the job, so a fault that an earlier gate finds is reported before the build starts. The build comes last, because it is one of the slowest gates: in three runs of one small app no other gate took longer.",
+          "tags": [
+            "ci"
+          ],
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer compares the steps of the workflow with the list. A gate that is missing makes no noise.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# steps of the CI job, no typecheck and no format check\nsteps:\n  - uses: actions/checkout@v7\n  - uses: pnpm/action-setup@v6\n  - uses: actions/setup-node@v7\n    with:\n      node-version-file: .nvmrc\n  - run: pnpm install --frozen-lockfile\n  - run: pnpm run lint\n  - run: pnpm run test\n  - run: pnpm run build\n",
+            "good": "# steps of the CI job\nsteps:\n  - uses: actions/checkout@v7\n  - uses: pnpm/action-setup@v6\n  - uses: actions/setup-node@v7\n    with:\n      node-version-file: .nvmrc\n  - run: pnpm install --frozen-lockfile\n  - run: pnpm run format:check\n  - run: pnpm run typecheck\n  - run: pnpm run lint\n  - run: pnpm run test\n  - run: pnpm run build\n  # only in an app with tests in test/e2e/, where the script test:e2e is playwright test\n  - run: pnpm exec playwright install --with-deps chromium\n  - run: pnpm run test:e2e\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/api/commands/typecheck",
+            "https://nuxt.com/docs/4.x/getting-started/testing",
+            "https://playwright.dev/docs/browsers",
+            "https://docs.github.com/en/actions/reference/workflows-and-actions/expressions"
+          ],
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }
