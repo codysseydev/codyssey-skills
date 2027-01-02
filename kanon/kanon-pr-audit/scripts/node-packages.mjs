@@ -468,7 +468,8 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const hasDatabaseRun = databaseRun === fw;
   const databaseElsewhere = databaseRun !== undefined && !hasDatabaseRun;
   const leftToOther = []; // files of this run that the database routes name, when the other run has the auditor
-  // Code of a NestJS package that no node-* and no nestjs-* family reads: that of an app or a library, and that below a folder of NO_APP.
+  // Code of a NestJS package that no node-* and no nestjs-* family reads: that of an app or a library outside every src/ (but not
+  // a config file directly in its folder: at the package root such a file is in no note), and that which only a folder of NO_APP keeps from them.
   const outsideSrc = [];
   const samples = [];
   const databaseFiles = [];
@@ -544,8 +545,8 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     if (found.kind === 'nestjs' && globToRegExp(CODE).test(inPackage) && !hasBackend(hits)) {
       const inApp = found.src && !found.root && /^(?:apps|libs)\//.test(inPackage);
       const asApp = inPackage.replace(NO_APP_FOLDERS, 'app/');
-      if (asApp !== inPackage && (inApp || hasBackend(hitsOf(asApp)))) samples.push(file);
-      else if (asApp === inPackage && inApp) outsideSrc.push(file);
+      if (asApp !== inPackage && hasBackend(hitsOf(asApp))) samples.push(file);
+      else if (inApp && !globToRegExp('{apps,libs}/*/*.config.*').test(inPackage)) outsideSrc.push(file);
     }
     let reached = hits.length > 0;
     if (readAnywhere || (inThisRun(found) && databaseReads(inPackage))) {

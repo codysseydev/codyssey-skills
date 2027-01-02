@@ -1874,15 +1874,19 @@ test('nestjs routes: a fixture, a template, an example or the output of an app i
 
 test('a NestJS package with a root src/: code of an app or a library that no Node and no NestJS auditor gets is named as not covered', () => {
   const repo = repoWith({ 'package.json': NEST_APP, 'src/main.ts': code });
-  const files = ['apps/docs/index.ts', 'libs/b/index.ts', 'libs/b/lib/x.service.ts'];
-  commit(repo.dir, Object.fromEntries([...files, 'src/main.ts', 'libs/b/src/b.ts', 'libs/b/test/b.test.ts', 'libs/b/docs/a.ts', 'apps/api/dist/a.js', 'tools/a.ts', 'libs/b/README.md'].map((file) => [file, edited])));
+  // A folder named docs, dist or templates outside every src/ does not make its code a sample.
+  const files = ['apps/api/dist/a.js', 'apps/docs/index.ts', 'libs/b/config.ts', 'libs/b/docs/a.ts', 'libs/b/index.ts', 'libs/b/lib/database.config.ts', 'libs/b/lib/x.service.ts', 'libs/mail/lib/templates/w.service.ts'];
+  // A config file at the package root is in no note, so one directly in the folder of an app or a library is in none either.
+  const configs = ['apps/api/jest.config.ts', 'apps/api/webpack.config.js', 'webpack.config.js'];
+  commit(repo.dir, Object.fromEntries([...files, ...configs, 'src/main.ts', 'libs/b/src/b.ts', 'libs/b/test/b.test.ts', 'tools/a.ts', 'libs/b/README.md'].map((file) => [file, edited])));
   const named = (found) => found.plan.notes.filter((note) => /no Node rule and no NestJS rule|^Read as/.test(note));
-  assert.deepEqual(named(nestPlan(repo)), [`Not covered: no Node rule and no NestJS rule was checked on this code of an app or a library, because it is outside its src/ folder: ${files.map((file) => `\`${file}\``).join(', ')}`,
-    'Read as a fixture, template, example, documentation or build output, by the core and TypeScript auditors only: `apps/api/dist/a.js`, `libs/b/docs/a.ts`']);
+  assert.deepEqual(named(nestPlan(repo)), [`Not covered: no Node rule and no NestJS rule was checked on this code of an app or a library, because it is outside its src/ folder: ${files.map((file) => `\`${file}\``).join(', ')}`]);
   // Without a root src/ every code file goes to these auditors.
   const mono = repoWith({ 'package.json': NEST_APP, 'apps/api/src/main.ts': code });
-  commit(mono.dir, { 'libs/b/index.ts': edited });
-  assert.deepEqual(named(nestPlan(mono)), []);
+  commit(mono.dir, { 'libs/b/index.ts': edited, 'templates/app/src/main.ts': edited });
+  const all = nestPlan(mono);
+  assert.deepEqual(named(all), []);
+  assert.deepEqual(familiesOf(all.plan, 'templates/app/src/main.ts'), FRAMEWORK_FAMILIES.nestjs);
 });
 
 test('a NestJS package with a root src/: code that only the name of a folder keeps from the Node and NestJS auditors is named, and is no gap', () => {
