@@ -45,7 +45,7 @@ Each rule in the reference files starts with its ID, a stable code such as `PHP-
 | You are writing | Read |
 |---|---|
 | Any production PHP class (applies to every change) | `references/php-core.md` |
-| Batch imports, bulk jobs | `references/reliability.md` |
+| Batch imports | `references/reliability.md` |
 | Money, time, scarce capacity, retried requests, late events (candidate rules only, none active yet) | `references/domain-correctness.md` |
 | Access codes and tokens, redirects, card data, logging (candidate rules only, none active yet) | `references/php-security.md` |
 | Any change in any language (applies to every change) | `../core-kanon/references/core.md` |

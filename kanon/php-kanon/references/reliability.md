@@ -2,7 +2,7 @@
 
 # Reliability
 
-Applies to: batch imports, bulk jobs and other code that processes many independent records in one run.
+Applies to: batch imports.
 
 ## Batch processing
 

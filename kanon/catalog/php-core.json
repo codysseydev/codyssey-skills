@@ -131,7 +131,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "SHOULD",
-          "rule": "Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs.",
+          "rule": "Preconditions **SHOULD** be handled with early-return guard clauses instead of nested ifs. An `if`/`else` where one branch returns or throws is written as an early-return guard. A fallback chain written with `if` statements, nested or not, where every branch returns a value counts too: write it as a sequence of guards.",
           "detect": {
             "signals": [
               "            if ("
@@ -150,7 +150,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "SHOULD NOT",
-          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.",
+          "rule": "Code **SHOULD NOT** chain through several objects to reach a value (`a->b()->c()->d()`); ask the nearest object for what you need. A chain of two links or more after an injected container, service registry or service locator (an object that hands out services of different kinds by class name or id) counts as well (`$this->container->fines->openFor($reader)`). A property (also one read through `__get()`), a method call and an array offset (`$this->container->settings['loan.days']`) are each a link. A static accessor that returns the current context or container counts as the container (`LibraryContext::current()->journal()->record($loan)`). Two uses of a container are not covered. The first is code that registers or configures services on it (`$container->parameters()->set('loan.days', 21)`). The second is fetching one service by its class name or id, with a call such as `get()` or `make()` or with an array offset, in code that wires the container, in a test, or on a closed service locator (one limited to a declared list of services): the fetched service is then the first object of the chain. A property of the container is always a link. A two-link chain between plain objects does not count. A chain is not a violation when every link after the first object returns an immutable value (a value object, `DateTimeImmutable`, `DateTimeZone` or another standard-library value type), or when it is a fluent builder that returns itself.",
           "detect": {
             "signals": [
               "()?->",
@@ -163,12 +163,15 @@
               "->getOwner()->",
               "->getCustomer()->",
               "->getAuthor()->",
-              "()->getId"
+              "()->getId",
+              "->container->",
+              "::getInstance()->",
+              "::current()->"
             ]
           },
           "examples": {
-            "bad": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->customer()->account()->owner()->email(),\n            new ReminderMail($invoice->number()),\n        );\n    }\n}",
-            "good": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->billingEmail(),\n            new ReminderMail($invoice->number(), $invoice->dueAt()->getTimezone()->getName()),\n        );\n    }\n}"
+            "bad": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->customer()->account()->owner()->email(),\n            new ReminderMail($invoice->number()),\n        );\n    }\n}\n\nnamespace Accounts\\RenewLoan;\n\nfinal readonly class RenewLoanHandler\n{\n    public function __construct(private Loans $loans, private Container $container) {}\n\n    public function handle(RenewLoanCommand $command): void\n    {\n        if ($this->container->fines->openFor($command->readerId)) {\n            throw new ReaderHasOpenFines($command->readerId);\n        }\n\n        $loan = $this->loans->get($command->loanId);\n        $loan->renewFor($this->container->settings['loan.days']);\n        LibraryContext::current()->journal()->record($loan);\n    }\n}",
+            "good": "namespace Billing\\SendReminder;\n\nfinal readonly class SendReminderCommandHandler\n{\n    public function __construct(private Invoices $invoices, private Mailer $mailer) {}\n\n    public function __invoke(SendReminderCommand $command): void\n    {\n        $invoice = $this->invoices->get($command->invoiceId);\n\n        $this->mailer->send(\n            $invoice->billingEmail(),\n            new ReminderMail($invoice->number(), $invoice->dueAt()->getTimezone()->getName()),\n        );\n    }\n}\n\nnamespace Accounts\\RenewLoan;\n\nfinal readonly class RenewLoanHandler\n{\n    public function __construct(\n        private Loans $loans,\n        private Fines $fines,\n        private Journal $journal,\n        private int $loanDays,\n    ) {}\n\n    public function handle(RenewLoanCommand $command): void\n    {\n        if ($this->fines->openFor($command->readerId)) {\n            throw new ReaderHasOpenFines($command->readerId);\n        }\n\n        $loan = $this->loans->get($command->loanId);\n        $loan->renewFor($this->loanDays);\n        $this->journal->record($loan);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-law-of-demeter"
@@ -897,7 +900,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "SHOULD",
-          "rule": "Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry timings) **SHOULD** be named constants, not bare literals.",
+          "rule": "Numbers with a domain meaning (page size, thresholds, formula factors, lock and retry timings) **SHOULD** be named constants, not bare literals. Buffer and chunk sizes, unit conversions (`1e5`, `1000`, `60`) and array indexes are exempt. Timeouts and retry timings stay in scope, and so does any duration that controls waiting or polling (`sleep`, `usleep`, a poll interval). The use decides, not the value: in `$grams / 1000` the 1000 converts a unit, in `usleep(1000)` it is a wait.",
           "detect": {
             "signals": [
               "->paginate(1",
@@ -934,9 +937,7 @@
               "->subDays(1",
               "->subDays(3",
               "->subDays(7",
-              " sleep(1",
-              " sleep(3",
-              " sleep(7"
+              " sleep("
             ]
           },
           "checks": [
@@ -1468,7 +1469,7 @@
           "family": "php-core",
           "scope": "php-core",
           "keyword": "MUST",
-          "rule": "A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception.",
+          "rule": "A repository or gateway **MUST** translate a framework or vendor exception for a domain concept into a named domain exception; domain and application code **MUST NOT** catch the framework or vendor exception. For that ban, only a catch that names a framework or vendor exception class counts (the database driver's `\\PDOException` is one). A catch of `\\Exception` or `\\Throwable` is covered by PHP-056, not by this rule.",
           "detect": {
             "paths": [
               "**/*Repository.php",
@@ -1577,11 +1578,11 @@
           "family": "php-core",
           "scope": "language-agnostic",
           "keyword": "MUST",
-          "rule": "When the project has modules, the module boundary rules **MUST** be enforced by an automated architecture check that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration. Where the tool cannot be configured to tell a test's allowed import from a banned one, test files **MAY** be left out of the check, and review covers their imports.",
+          "rule": "When the project has modules, the module boundary rules **MUST** be enforced by an automated architecture check that fails the build on a forbidden cross-module import; each permitted exception **MUST** be listed in that check's configuration. Where the rules for the project's framework or language say what a module is, they decide whether it has modules and where the boundary is. A plain PHP project has no such rules: it has modules when a file lists them (a README section, an architecture config or a module manifest), and folder names alone do not declare modules. The boundary in plain PHP: a module does not import another module's internal classes; it imports only the other module's public entry classes (those that other modules are meant to call) or contracts (interfaces and published event classes). In plain PHP the only exception to this boundary is the composition root, the bootstrap code that wires the modules; it may import from every module. Where the tool cannot be configured to tell a test's allowed import from a banned one, test files **MAY** be left out of the check, and review covers their imports.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "review; the check itself is PHPArkitect or Deptrac config with one NotDependsOnTheseNamespaces rule per module (coverage text only, not a compiled check)",
+              "coverage": "review; the check itself is PHPArkitect or Deptrac config with one NotDependsOnTheseNamespaces rule per module (coverage text only, not a compiled check). In plain PHP the architecture config can also be the file that lists the modules. It allows imports of another module's public entry classes and contracts, and every import of the composition root.",
               "status": "draft"
             }
           ],
