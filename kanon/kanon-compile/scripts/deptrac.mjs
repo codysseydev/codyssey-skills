@@ -24,7 +24,7 @@ const exactRegex = (name) => `^${escapeRegex(name.replace(/^\\/, ''))}$`;
 
 // ---- spec check --------------------------------------------------------------------------
 
-const LAYER_KEYS = ['per', 'shared', 'allow', 'tests_allow', 'from', 'to'];
+const LAYER_KEYS = ['per', 'shared', 'allow', 'tests_allow', 'tests_beside_code', 'from', 'to'];
 
 function checkLayers(id, layers, declared, used) {
   const problems = [];
@@ -46,13 +46,17 @@ function checkLayers(id, layers, declared, used) {
     else used.add(layers.per);
     if (layers.shared !== undefined && !isStringList(layers.shared)) problems.push(`${id}: layers.shared must be a list of strings`);
     for (const key of ['allow', 'tests_allow']) if (layers[key] !== undefined) problems.push(...listOf(key));
+    if (layers.tests_beside_code !== undefined) {
+      if (layers.tests_beside_code !== true) problems.push(`${id}: layers.tests_beside_code must be true`);
+      if (layers.tests_allow === undefined) problems.push(`${id}: layers.tests_beside_code needs "tests_allow"`);
+    }
     for (const key of ['from', 'to']) if (layers[key] !== undefined) problems.push(`${id}: layers.${key} belongs to a "from"/"to" spec`);
   } else {
     for (const key of ['from', 'to']) {
       if (layers[key] === undefined) problems.push(`${id}: layers needs "${key}"`);
       else problems.push(...listOf(key));
     }
-    for (const key of ['shared', 'allow', 'tests_allow']) if (layers[key] !== undefined) problems.push(`${id}: layers.${key} belongs to a "per" spec`);
+    for (const key of ['shared', 'allow', 'tests_allow', 'tests_beside_code']) if (layers[key] !== undefined) problems.push(`${id}: layers.${key} belongs to a "per" spec`);
   }
   return problems;
 }
@@ -107,6 +111,7 @@ function expandUnnamed(layers, values) {
       rules: { From: [], To: ['From'] },
     };
   }
+  if (layers.tests_beside_code) return expandTestsBesideCode(layers, values);
   if (layers.tests_allow !== undefined) return expandWithTests(layers, values);
   const modules = values[layers.per];
   const sharedNames = layers.shared ?? [];
@@ -186,6 +191,52 @@ function expandWithTests(layers, values) {
   const everyone = [...built.map((l) => l.name), ...sharedNames];
   for (const name of sharedNames) rules[name] = everyone.filter((other) => other !== name);
   return { layers: [...built, ...sharedLayers], rules };
+}
+
+const bareName = (name) => name.replace(/^\\/, '');
+
+// Classes below the module named `*Test`. Deptrac adds the i flag, which would make `Contest` a test, so the group turns
+// it off for the suffix. Node 22.18 cannot read that group: never give this pattern to RegExp.
+const testSuffixRegex = (module) => `^${escapeRegex(bareName(module))}\\\\.*(?-i:Test)$`;
+// The module's classes under the root `Tests` namespace. `Tests\Feature` is left out: its tests may run two modules (ISO-018).
+const rootTestsRegex = (module) => `^Tests\\\\(Unit\\\\)?${escapeRegex(bareName(module).replace(/^App\\/, ''))}\\\\.*$`;
+
+// The layers of one module for `tests_beside_code`. A class is in one of them: allowed, test allowed, tests or base, the
+// first that fits. The two lists may also name a class of the module's root tests, such as a factory kept there.
+function layersBesideCode(module, allowed, testAllowed) {
+  const ownRegex = new RegExp(`${classRegex(module)}|${rootTestsRegex(module)}`);
+  const own = (names) => names.filter((name) => ownRegex.test(name)).map(exactRegex);
+  const listed = [...own(allowed), ...own(testAllowed)];
+  const tests = [testSuffixRegex(module), testsRegex(module), rootTestsRegex(module)];
+  return {
+    base: { name: module, include: [classRegex(module)], exclude: [...listed, ...tests] },
+    allowed: { name: `${module} (allowed)`, include: own(allowed), exclude: [] },
+    testAllowed: { name: `${module} (test allowed)`, include: own(testAllowed), exclude: [] },
+    tests: { name: `${module} tests`, include: tests, exclude: listed },
+  };
+}
+
+// The `tests_allow` form with `tests_beside_code`, for tests that sit next to the code they test. A `tests_allow` class
+// brings its `<Class>Factory` with it. Only a module's tests may depend on another module's test allowed layer, and no
+// layer of a module may depend on another module's tests.
+function expandTestsBesideCode(layers, values) {
+  const allowed = layers.allow === undefined ? [] : listValue(layers.allow, values).map(bareName);
+  const seeds = listValue(layers.tests_allow, values).map(bareName).flatMap((name) => [name, `${name}Factory`]);
+  const testAllowed = [...new Set(seeds)].filter((name) => !allowed.includes(name));
+  const modules = values[layers.per].map((module) => layersBesideCode(module, allowed, testAllowed));
+  const shared = (layers.shared ?? []).map((name) => ({ name, include: [classRegex(name)], exclude: [] }));
+  const all = [...modules.flatMap(Object.values), ...shared].filter((layer) => layer.include.length > 0);
+  const rules = {};
+  const allow = (layer, others) => {
+    if (all.includes(layer)) rules[layer.name] = all.filter((other) => other !== layer && others.includes(other)).map((other) => other.name);
+  };
+  for (const own of modules) {
+    const open = [...Object.values(own), ...shared, ...modules.map((module) => module.allowed)];
+    for (const layer of [own.base, own.allowed, own.testAllowed]) allow(layer, open);
+    allow(own.tests, [...open, ...modules.map((module) => module.testAllowed)]);
+  }
+  for (const layer of shared) allow(layer, all);
+  return { layers: all, rules };
 }
 
 // ---- yaml --------------------------------------------------------------------------------

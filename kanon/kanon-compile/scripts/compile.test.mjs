@@ -1023,6 +1023,63 @@ test('tests_allow: a missing parameter is reported', () => {
   assert.deepEqual(expandLayers(TESTS_SPEC, { modules: ['Billing'], cross_module_allowed: [] }).missing, ['cross_module_test_allowed']);
 });
 
+const BESIDE_SPEC = { ...TESTS_SPEC, tests_beside_code: true };
+
+test('tests_beside_code: each module gets its allowed, test allowed, tests and base layers, and only tests reach another module\'s test allowed layer', () => {
+  const model = expandLayers(BESIDE_SPEC, TESTS_PARAMS);
+  const layer = (name) => model.layers.find((l) => l.name === name);
+  const ordersTests = ['^Orders\\\\.*(?-i:Test)$', '^Orders\\\\(.+\\\\)?Tests\\\\.*$', '^Tests\\\\(Unit\\\\)?Orders\\\\.*$'];
+  const placed = '^Orders\\\\PlaceOrder\\\\OrderPlaced$';
+  const orderAndFactory = ['^Orders\\\\Order\\\\Order$', '^Orders\\\\Order\\\\OrderFactory$'];
+  assert.deepEqual(model.layers.map((l) => l.name).sort(), [
+    'Billing', 'Billing (allowed)', 'Billing tests', 'Framework', 'Orders', 'Orders (allowed)', 'Orders (test allowed)', 'Orders tests',
+  ]);
+  assert.deepEqual(layer('Orders (allowed)'), { name: 'Orders (allowed)', include: [placed], exclude: [] });
+  assert.deepEqual(layer('Orders (test allowed)'), { name: 'Orders (test allowed)', include: orderAndFactory, exclude: [] });
+  assert.deepEqual(layer('Orders tests'), { name: 'Orders tests', include: ordersTests, exclude: [placed, ...orderAndFactory] });
+  assert.deepEqual(layer('Orders'), { name: 'Orders', include: ['^Orders(\\\\.*)?$'], exclude: [placed, ...orderAndFactory, ...ordersTests] });
+  const rules = Object.fromEntries(Object.entries(model.rules).map(([name, allowed]) => [name, [...allowed].sort()]));
+  assert.deepEqual(rules, {
+    Billing: ['Billing (allowed)', 'Billing tests', 'Framework', 'Orders (allowed)'],
+    'Billing (allowed)': ['Billing', 'Billing tests', 'Framework', 'Orders (allowed)'],
+    'Billing tests': ['Billing', 'Billing (allowed)', 'Framework', 'Orders (allowed)', 'Orders (test allowed)'],
+    Orders: ['Billing (allowed)', 'Framework', 'Orders (allowed)', 'Orders (test allowed)', 'Orders tests'],
+    'Orders (allowed)': ['Billing (allowed)', 'Framework', 'Orders', 'Orders (test allowed)', 'Orders tests'],
+    'Orders (test allowed)': ['Billing (allowed)', 'Framework', 'Orders', 'Orders (allowed)', 'Orders tests'],
+    'Orders tests': ['Billing (allowed)', 'Framework', 'Orders', 'Orders (allowed)', 'Orders (test allowed)'],
+    Framework: ['Billing', 'Billing (allowed)', 'Billing tests', 'Orders', 'Orders (allowed)', 'Orders (test allowed)', 'Orders tests'],
+  });
+});
+
+test('tests_beside_code: a class in both lists is in the allowed layer only, and its factory stays allowed in tests', () => {
+  const model = expandLayers(BESIDE_SPEC, { modules: ['\\App\\Orders'], cross_module_allowed: ['App\\Orders\\Order\\Order'], cross_module_test_allowed: ['\\App\\Orders\\Order\\Order'] });
+  const include = (name) => model.layers.find((l) => l.name === name)?.include;
+  assert.deepEqual(include('\\App\\Orders (allowed)'), ['^App\\\\Orders\\\\Order\\\\Order$']);
+  assert.deepEqual(include('\\App\\Orders (test allowed)'), ['^App\\\\Orders\\\\Order\\\\OrderFactory$']);
+  assert.ok(include('\\App\\Orders tests').includes('^Tests\\\\(Unit\\\\)?Orders\\\\.*$'));
+});
+
+test('tests_beside_code: ISO-001 and ISO-005 are skipped without cross_module_test_allowed, and an empty list turns them on', () => {
+  const compile = (params) => compileDeptrac(loadCatalog(repoRoot), loadSpecs(repoRoot).deptrac, { modules: ['Billing'], cross_module_allowed: [], ...params }, 'laravel');
+  const skippedIso = (run) => run.skipped.filter((line) => /^ISO-00[15]:/.test(line));
+  assert.deepEqual(skippedIso(compile({})), ['ISO-001', 'ISO-005'].map((id) => `${id}: skipped, no value for parameter "cross_module_test_allowed"`));
+  const on = compile({ cross_module_test_allowed: [] });
+  assert.deepEqual([skippedIso(on), on.checks], [[], 2]);
+});
+
+test('spec check: tests_beside_code is true, in a per spec that has tests_allow', (t) => {
+  const entries = [entry('D-001', 'Deptrac')];
+  const shared = { params: { modules: 'Modules.' }, entries: {} };
+  const problems = (layers) => {
+    const deptrac = { entries: { 'D-001': { layers, proof_params: { modules: ['A'] } } } };
+    return checkAll({ shared, phpstan: { entries: {} }, deptrac }, loadCatalog(makeRoot(t, entries, shared, { deptrac })));
+  };
+  assert.deepEqual(problems({ per: 'modules', tests_allow: [], tests_beside_code: true }), []);
+  assert.deepEqual(problems({ per: 'modules', tests_allow: [], tests_beside_code: false }), ['D-001: layers.tests_beside_code must be true']);
+  assert.deepEqual(problems({ per: 'modules', tests_beside_code: true }), ['D-001: layers.tests_beside_code needs "tests_allow"']);
+  assert.deepEqual(problems({ from: ['A'], to: ['B'], tests_beside_code: true }), ['D-001: layers.tests_beside_code belongs to a "per" spec']);
+});
+
 const DEPTRAC_MISSING = existsSync(deptracBin()) ? false : 'Deptrac is not installed (run composer install --working-dir=kanon/kanon-compile), so the real-run proofs are skipped';
 
 const BASE_SOURCES = {
@@ -1099,6 +1156,128 @@ test('tests_allow, real Deptrac: without tests_allow the same test is flagged (t
   const files = deptracViolations(without, billing('Tests/IssueInvoiceTest.php', 'use Orders\\Order\\Tests\\OrderFactory;\n\nfinal class IssueInvoiceTest\n{\n    public function testIt(): void { OrderFactory::new(); }\n}'));
   assert.ok(files['Billing/IssueInvoice/Tests/IssueInvoiceTest.php'] > 0);
 });
+
+// The `tests_beside_code` fixture: one class per file, named without the prefix that `App\Billing` and `App\Orders` add.
+const LAYER_LISTS = {
+  cross_module_allowed: ['Orders\\PlaceOrder\\OrderPlaced', 'Orders\\Shipping\\Shipment', 'Orders\\Shipping\\LabelFactory', 'Orders\\Shipping\\AddressTest'],
+  cross_module_test_allowed: ['Orders\\Order\\Order', 'Orders\\Shipping\\Shipment', 'Tests\\Orders\\ParcelBuilder'],
+};
+const TEST_FOLDERS = ['Billing\\ExpireInvoice', 'Billing\\ExpireInvoice\\Tests', 'Tests\\Billing\\ExpireInvoice', 'Tests\\Unit\\Billing\\ExpireInvoice'];
+const CLEAN_TESTS = {
+  SeedsAnOrderTest: ['Orders\\Order\\Order', 'Orders\\Order\\OrderFactory'],
+  SeedsAParcelTest: ['Tests\\Orders\\ParcelBuilder'],
+  HandlesTheEventTest: ['Orders\\PlaceOrder\\OrderPlaced'],
+  UsesItsOwnModuleTest: ['Billing\\ExpireInvoice\\ExpireInvoiceCommand'],
+};
+const REPORTED_TESTS = {
+  ImportsAHandlerTest: ['Orders\\PlaceOrder\\PlaceOrderCommandHandler'],
+  ImportsAServiceTest: ['Orders\\Pricing\\PriceCalculator'],
+  ImportsAnEnumTest: ['Orders\\Order\\OrderStatus'],
+  ImportsAnUnlistedModelTest: ['Orders\\Refund\\Refund'],
+  ImportsAnUnlistedModelsFactoryTest: ['Orders\\Refund\\RefundFactory'],
+  ImportsAServiceNamedFactoryTest: ['Orders\\Payments\\GatewayFactory'],
+  ImportsASliceTestTest: ['Orders\\PlaceOrder\\PlaceOrderTest'],
+  ImportsARootTestTest: ['Tests\\Orders\\PlaceOrder\\PlaceOrderTest'],
+};
+const inTestFolders = (classes) => Object.fromEntries(TEST_FOLDERS.flatMap((folder) => Object.entries(classes).map(([name, imports]) => [`${folder}\\${name}`, imports])));
+const CLEAN_CLASSES = {
+  ...inTestFolders(CLEAN_TESTS),
+  'Billing\\Credit\\CreditTest': [], // production code, named for a credit test
+  'Billing\\Credit\\CreditCheck': ['Billing\\Credit\\CreditTest'],
+  'Billing\\ExpireInvoice\\ExpireInvoiceCommand': ['Orders\\Shipping\\Shipment', 'Orders\\Shipping\\LabelFactory', 'Orders\\Shipping\\AddressTest'],
+  'Billing\\ExpireInvoice\\Tests\\OverdueOrder': ['Orders\\Order\\OrderFactory'],
+  'Orders\\Order\\OrderStatus': [],
+  'Orders\\Payments\\GatewayFactory': [],
+  'Orders\\PlaceOrder\\OrderPlaced': [],
+  'Orders\\PlaceOrder\\PlaceOrderCommandHandler': ['Orders\\Order\\Order', 'Orders\\PlaceOrder\\OrderPlaced'],
+  'Orders\\PlaceOrder\\PlaceOrderTest': ['Orders\\Order\\OrderFactory', 'Orders\\PlaceOrder\\PlaceOrderCommandHandler'],
+  'Orders\\Pricing\\PriceCalculator': [],
+  'Orders\\Refund\\Refund': [],
+  'Orders\\Refund\\RefundFactory': ['Orders\\Refund\\Refund'],
+  'Orders\\Shipping\\Shipment': [],
+  'Orders\\Shipping\\LabelFactory': [],
+  'Orders\\Shipping\\AddressTest': [],
+  'Tests\\Billing\\OverdueOrder': ['Orders\\Order\\OrderFactory'],
+  'Tests\\Feature\\PlacedOrderIsBilledTest': ['Billing\\ExpireInvoice\\ExpireInvoiceCommandHandler', 'Orders\\PlaceOrder\\PlaceOrderCommandHandler'],
+  'Tests\\Orders\\ParcelBuilder': [],
+  'Tests\\Orders\\PlaceOrder\\PlaceOrderTest': ['Orders\\PlaceOrder\\PlaceOrderCommandHandler'],
+};
+const REPORTED_CLASSES = {
+  ...inTestFolders(REPORTED_TESTS),
+  'Billing\\ExpireInvoice\\ExpireInvoiceCommandHandler': ['Orders\\Order\\OrderFactory'],
+  'Billing\\ExpireInvoice\\InvoiceReminder': ['Orders\\Order\\Order'],
+  'Billing\\ExpireInvoice\\InvoiceReport': ['Orders\\PlaceOrder\\PlaceOrderTest'],
+  'Billing\\ExpireInvoice\\OverdueOrder': ['Orders\\Order\\OrderFactory'], // a test helper without the suffix
+  'Billing\\Prizes\\Contest': ['Orders\\Order\\Order'],
+  'Billing\\Prizes\\Latest': ['Orders\\Order\\Order'],
+};
+const LARAVEL_CLASSES = {
+  'Orders\\Order\\Order': (ns) => `use ${ns}Orders\\Order\\OrderFactory;\nuse Illuminate\\Database\\Eloquent\\Attributes\\UseFactory;\nuse Illuminate\\Database\\Eloquent\\Model;\n\n#[UseFactory(OrderFactory::class)]\nfinal class Order extends Model\n{\n}`,
+  'Orders\\Order\\OrderFactory': (ns) => `use ${ns}Orders\\Order\\Order;\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\n\nfinal class OrderFactory extends Factory\n{\n    protected $model = Order::class;\n\n    public function createOne($attributes = []): Order { return parent::createOne($attributes); }\n}`,
+  'Tests\\TestCase': () => 'abstract class TestCase extends \\PHPUnit\\Framework\\TestCase\n{\n}',
+  ...Object.fromEntries(TEST_FOLDERS.map((folder) => [`${folder}\\ExtendsTheTestCaseTest`, (ns) => `use ${ns}Orders\\Order\\OrderFactory;\nuse Tests\\TestCase;\n\nfinal class ExtendsTheTestCaseTest extends TestCase\n{\n    public function test_it(): void { OrderFactory::new()->createOne(); }\n}`])),
+};
+
+const phpFileOf = (name) => `${name.startsWith('Tests\\') ? name.replace('Tests', 'tests') : `src\\${name}`}.php`.replaceAll('\\', '/');
+const prefixed = (ns, name) => (name.startsWith('Tests\\') ? name : `${ns}${name}`);
+
+function besideCodeSources(ns) {
+  const body = (name, imports) => {
+    const params = imports.map((other, i) => `${other.split('\\').pop()} $a${i}`).join(', ');
+    return `${imports.map((other) => `use ${prefixed(ns, other)};\n`).join('')}\nfinal class ${name.split('\\').pop()}\n{\n    public function uses(${params}): void { }\n}`;
+  };
+  const bodies = {
+    ...Object.fromEntries(Object.entries({ ...CLEAN_CLASSES, ...REPORTED_CLASSES }).map(([name, imports]) => [name, body(name, imports)])),
+    ...Object.fromEntries(Object.entries(LARAVEL_CLASSES).map(([name, render]) => [name, render(ns)])),
+  };
+  return Object.entries(bodies).map(([name, text]) => [phpFileOf(name), `<?php\n\nnamespace ${prefixed(ns, name).replace(/\\[^\\]+$/, '')};\n\n${text}\n`]);
+}
+
+// The files with a violation, for a compiled config imported from a project's deptrac.yaml.
+function deptracReportedFiles(yaml, sources) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'kanon-test-layers-'));
+  try {
+    for (const [name, code] of sources) {
+      mkdirSync(path.join(dir, path.dirname(name)), { recursive: true });
+      writeFileSync(path.join(dir, name), code);
+    }
+    writeFileSync(path.join(dir, 'kanon-deptrac.yaml'), yaml);
+    writeFileSync(path.join(dir, 'deptrac.yaml'), 'imports: [kanon-deptrac.yaml]\ndeptrac:\n  paths: [./src, ./tests]\n');
+    const report = parseDeptrac(runDeptrac(path.join(dir, 'deptrac.yaml')));
+    assert.equal(report.crashed, undefined, report.crashed);
+    assert.equal(report.parsed, true);
+    return Object.entries(report.files).filter(([, count]) => count > 0).map(([file]) => path.relative(realpathSync(dir), file)).sort();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+for (const ns of ['', 'App\\']) {
+  const params = {
+    modules: [`${ns}Billing`, `${ns}Orders`],
+    applications: ['Admin', 'Web'],
+    admin_namespaces: ['Admin'],
+    customer_role_enum_namespaces: ['Web\\Auth\\CustomerRole'],
+    handler_class_names: ['*Handler', '*Job'],
+    vendor_sdk_namespaces: ['Stripe'],
+    ...Object.fromEntries(Object.entries(LAYER_LISTS).map(([name, classes]) => [name, classes.map((c) => prefixed(ns, c))])),
+  };
+  const alone = (id) => renderDeptrac([{ ids: [id], ...expandLayers(loadSpecs(repoRoot).deptrac.entries[id].layers, params, id) }]);
+  const configs = {
+    'ISO-001 alone': () => alone('ISO-001'),
+    'ISO-005 alone': () => alone('ISO-005'),
+    'every Laravel Deptrac check': () => {
+      const compiled = compileDeptrac(loadCatalog(repoRoot), loadSpecs(repoRoot).deptrac, params, 'laravel');
+      assert.deepEqual(compiled.skipped, []);
+      return compiled.yaml;
+    },
+  };
+  for (const [name, config] of Object.entries(configs)) {
+    test(`tests_beside_code, real Deptrac: modules ${params.modules.join(' and ')}, ${name}: a test may import the listed model and its factory, and every other banned import is reported`, { skip: DEPTRAC_MISSING }, () => {
+      assert.deepEqual(deptracReportedFiles(config(), besideCodeSources(ns)), Object.keys(REPORTED_CLASSES).map(phpFileOf).sort());
+    });
+  }
+}
 
 const ARKITECT_MISSING = existsSync(path.join(here, '..', 'vendor', 'bin', 'phparkitect')) ? false : 'PHPArkitect is not installed (run composer install --working-dir=kanon/kanon-compile), so the real-run proofs are skipped';
 
