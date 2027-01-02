@@ -408,10 +408,14 @@ The stack comes from the project: `laravel/framework` or `symfony/framework-bund
 `require` of `composer.json`, or `next` or `vue` in the `dependencies`, `devDependencies` or
 `optionalDependencies` of `package.json`. `peerDependencies` do not count. `vue` counts only
 without `next` and `nuxt`, and not when its range is plainly below 3 (Vue 2). A VitePress site
-that lists `vue` counts. A Nuxt app matches no stack. When the script finds none, or more than
-one, it stops and asks for `--stack laravel|symfony|nextjs|vue`, which also overrides what it
-would detect. A Laravel or Symfony app that lists Vue in `package.json`, such as one built with
-Inertia, therefore needs `--stack`.
+that lists `vue` counts. A Nuxt app matches no stack. A `go.mod` in the project folder means
+`go`; a `go.mod` in a folder below it is not read. Beside that `go.mod`, a `composer.json`
+without either PHP framework, a Nuxt app or a Vue 2 app makes the script stop and ask. When
+the script finds none, or more than one, it stops and asks for
+`--stack laravel|symfony|nextjs|vue|go`, which also overrides what it would detect. A Laravel
+or Symfony app that lists Vue in `package.json`, such as one built with Inertia, therefore
+needs `--stack`. `kanon-pr-audit` finds a Go repo but stops there, because Go is not audited
+yet.
 
 | Stack | Folders it installs |
 |---|---|
@@ -419,6 +423,7 @@ Inertia, therefore needs `--stack`.
 | `symfony` | `symfony-kanon`, `kanon-pr-audit`, `core-kanon`, `php-kanon` |
 | `nextjs` | `nextjs-kanon`, `kanon-pr-audit`, `nextjs-kanon-audit`, `core-kanon` |
 | `vue` | `vue-kanon`, `kanon-pr-audit`, `core-kanon`, `typescript-kanon` |
+| `go` | `go-kanon`, `kanon-pr-audit`, `core-kanon` |
 
 [`playbooks/scripts/stack-sets.json`](playbooks/scripts/stack-sets.json) is the one list of these
 sets, read by the install script, and the stack templates are to read it too. `--project` reads it
