@@ -19,13 +19,15 @@ const DETECT_FILE = 'kanon/kanon-codebase-audit/references/detect.json';
 const NOT_FAMILY_FILES = new Set(['schema.json', 'families.json']);
 // Prefixes that several rows of families.json may share, with the start of the names of those families. The symfony-*
 // families were one family before a split, and a split keeps the IDs. The database families (sql-*, mysql-*,
-// postgresql-*) share one prefix per engine and one for both engines. Every other prefix belongs to one row. An ID is
-// unique across the whole catalog either way.
+// postgresql-*) share one prefix per engine and one for both engines. The runtime-* families share RUN, so a rule keeps
+// its ID when it moves to one with more carriers. Every other prefix belongs to one row. An ID is unique across the
+// whole catalog either way.
 const SPLIT_PREFIXES = new Map([
   ['SYM', 'symfony-'],
   ['SQL', 'sql-'],
   ['MYSQL', 'mysql-'],
   ['PGSQL', 'postgresql-'],
+  ['RUN', 'runtime-'],
 ]);
 const BOLD_KEYWORD = /\*\*(MUST NOT|MUST|SHOULD NOT|SHOULD|MAY)\*\*/;
 

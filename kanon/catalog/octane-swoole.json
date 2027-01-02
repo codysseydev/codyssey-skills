@@ -1,0 +1,599 @@
+{
+  "family": "octane-swoole",
+  "title": "Laravel Octane on Swoole",
+  "intro": [
+    "Rules for a Laravel app on Octane with the Swoole or the Open Swoole server, and for no other server. They were measured on Swoole 6.3.3 and not on Open Swoole. The sections after them hold for other servers too and are written once for all of them.",
+    "A worker is a PHP process that boots the app once and then answers many requests, one after another. Swoole also runs task workers: separate processes for work that a request hands over and for work on a timer, which Octane calls ticks.",
+    "Severity: each entry holds one keyword in bold. **MUST** and **MUST NOT** are absolute, and only a rule that the docs of Laravel, Swoole or FrankenPHP ask for has one. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the PHPStan rule, config check or review step for a rule, where one exists."
+  ],
+  "render_notes": true,
+  "sections": [
+    {
+      "heading": "Coroutines",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "OSW-001",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "SHOULD NOT",
+          "title": "Coroutines stay off.",
+          "rule": "`enable_coroutine` and `task_enable_coroutine` **SHOULD NOT** be turned on under `swoole.options` in `config/octane.php`.",
+          "why": "with coroutines, one worker starts a second request while the first one waits. Octane keeps one current app per worker, so the second request replaces the user, the request and the services of the first. Octane turns `enable_coroutine` off itself, and only this file turns it on. With `enable_coroutine` alone, a request gives way only in the waits of Swoole itself, such as `Swoole\\Coroutine::sleep()`. With `hook_flags` on too, it also gives way in ordinary waits such as a database query. Measured on Octane 2.28.0 with Swoole 6.3.3, with `hook_flags` on: while Alice waited, Bob became the signed-in user of her request, and her response set the session cookie of Bob, so her next request was signed in as Bob. When she finished after him, she got HTTP 500. `task_enable_coroutine` was not run; the same harm in a task worker is an inference.",
+          "detect": {
+            "paths": [
+              "config/octane.php"
+            ],
+            "signals": [
+              "enable_coroutine",
+              "task_enable_coroutine"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "runtime-config",
+              "coverage": "reads `config/octane.php`: `swoole.options.enable_coroutine` and `swoole.options.task_enable_coroutine` are missing or false. A missing key passes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// config/octane.php\nreturn [\n    'swoole' => [\n        'options' => [\n            'enable_coroutine' => true,\n            'hook_flags' => SWOOLE_HOOK_ALL,\n        ],\n    ],\n];",
+            "good": "// config/octane.php. Without the key Octane keeps coroutines off.\nreturn [\n    'swoole' => [\n        'options' => [\n            'package_max_length' => 20 * 1024 * 1024,\n        ],\n    ],\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Commands/StartSwooleCommand.php#L128",
+              "quote": "'enable_coroutine' => false,",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/bin/createSwooleServer.php#L26",
+              "quote": "$config['swoole']['options'] ?? []",
+              "package": "laravel/octane 2.0+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-002",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "Coroutines do not share a client.",
+          "rule": "When code runs in coroutines, two of them **MUST NOT** use the same database or Redis client at the same time. Each coroutine takes its own connection from a pool and gives it back.",
+          "why": "one connection handles one question at a time, so the answer for one coroutine can reach the other or break it. Measured on Octane 2.28.0 with Swoole 6.3.3, with `enable_coroutine` and `hook_flags` on: two coroutines on one PDO connection failed with `2014 Cannot execute queries while other unbuffered queries are active`. Nothing caught the error, so the worker died and the visitor got no answer. Without `hook_flags` PDO does not give way, and the counts were right. With the query builder of Laravel both got the right rows, but the second one ran on a new connection. Inferred: Laravel caught the same error and connected again, which is no protection to count on. Redis was not run.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "Coroutine::create(",
+              "go(",
+              "Swoole\\Coroutine",
+              "OpenSwoole\\Coroutine"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer looks at each coroutine the app starts and checks that no PDO, mysqli or Redis object is made outside it and used inside.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Reports;\n\nuse PDO;\nuse Swoole\\Coroutine;\nuse Swoole\\Coroutine\\WaitGroup;\n\nfinal readonly class RowCounts\n{\n    public function __construct(private PDO $pdo) {}\n\n    /** @return array<string, int> */\n    public function load(): array\n    {\n        $counts = [];\n        $group = new WaitGroup();\n\n        foreach (['orders', 'invoices'] as $table) {\n            $group->add();\n            Coroutine::create(function () use (&$counts, $table, $group): void {\n                try {\n                    $counts[$table] = (int) $this->pdo->query(\"select count(*) from {$table}\")->fetchColumn();\n                } finally {\n                    $group->done();\n                }\n            });\n        }\n\n        $group->wait();\n\n        return $counts;\n    }\n}",
+            "good": "namespace App\\Reports;\n\nuse Swoole\\Coroutine;\nuse Swoole\\Coroutine\\WaitGroup;\nuse Swoole\\Database\\PDOPool;\n\nfinal readonly class RowCounts\n{\n    public function __construct(private PDOPool $pool) {}\n\n    /** @return array<string, int> */\n    public function load(): array\n    {\n        $counts = [];\n        $group = new WaitGroup();\n\n        foreach (['orders', 'invoices'] as $table) {\n            $group->add();\n            Coroutine::create(function () use (&$counts, $table, $group): void {\n                $pdo = $this->pool->get();\n\n                try {\n                    $counts[$table] = (int) $pdo->query(\"select count(*) from {$table}\")->fetchColumn();\n                } finally {\n                    $this->pool->put($pdo);\n                    $group->done();\n                }\n            });\n        }\n\n        $group->wait();\n\n        return $counts;\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/docs/blob/7bb462be892bdf203c48265f426cc76a78c1860e/public/en/getting_started/notice.md#L10",
+              "quote": "For concurrent access, borrow a separate connection per coroutine from a [connection pool](/coroutine/conn_pool)",
+              "package": "swoole, docs for v6.3.3"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/README.md#L71",
+              "quote": "or use the PHP library's PDO, MySQLi, and Redis connection pools",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://github.com/swoole/docs/blob/7bb462be892bdf203c48265f426cc76a78c1860e/public/en/coroutine/notice.md#L157-L159",
+              "quote": "Sharing a client connection among them will result in data corruption",
+              "package": "swoole, docs for v6.3.3"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Tasks and ticks",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "OSW-003",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "At most 1023 tasks in one call.",
+          "rule": "One call of `Octane::concurrently()` **MUST NOT** get 1024 tasks or more. Split a longer list into several calls.",
+          "why": "Swoole refuses the call at 1024 tasks. The Laravel docs allow 1024, but the source of Swoole and its docs ask for fewer. Measured on Octane 2.28.0 with Swoole 6.3.3: 1023 tasks worked, and 1024 and 1025 failed with `too many concurrent tasks`.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "concurrently("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer asks for each `concurrently()` call with a list that is built at run time how long the list can get.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Prices;\n\nuse Laravel\\Octane\\Octane;\n\nfinal readonly class PriceCheck\n{\n    public function __construct(private Octane $octane) {}\n\n    /**\n     * @param list<callable(): int> $tasks\n     * @return list<int>\n     */\n    public function run(array $tasks): array\n    {\n        // Fails as soon as the list holds 1024 tasks.\n        return $this->octane->concurrently($tasks);\n    }\n}",
+            "good": "namespace App\\Prices;\n\nuse Laravel\\Octane\\Octane;\n\nfinal readonly class PriceCheck\n{\n    private const int TASKS_PER_CALL = 500;\n\n    public function __construct(private Octane $octane) {}\n\n    /**\n     * @param list<callable(): int> $tasks\n     * @return list<int>\n     */\n    public function run(array $tasks): array\n    {\n        $results = [];\n\n        foreach (array_chunk($tasks, self::TASKS_PER_CALL) as $chunk) {\n            $results = [...$results, ...$this->octane->concurrently($chunk)];\n        }\n\n        return $results;\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/docs/blob/7bb462be892bdf203c48265f426cc76a78c1860e/public/en/server/methods.md#L823",
+              "quote": "Submit fewer than `1024` tasks per batch.",
+              "package": "swoole, docs for v6.3.3"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#concurrent-tasks",
+              "quote": "you should not provide more than 1024 tasks due to limitations imposed by Swoole's task system",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/ext-src/swoole_server.cc#L3562",
+              "quote": "if (n_task >= SW_MAX_CONCURRENT_TASK) {",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/include/swoole_config.h#L32",
+              "quote": "#define SW_MAX_CONCURRENT_TASK 1024",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://github.com/openswoole/ext-openswoole/blob/v26.11.1/ext-src/openswoole_server.cc#L3190",
+              "quote": "if (n_task >= OSW_MAX_CONCURRENT_TASK) {",
+              "package": "openswoole, read at 26.11.1"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-004",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "MUST",
+          "title": "Ticks are registered in `boot()`.",
+          "rule": "Every `Octane::tick()` call and every interval of the Octane cache **MUST** be registered in the `boot()` method of a service provider, and never during a request.",
+          "why": "a tick fires in a task worker. `boot()` runs in every worker and so in that one too, and a request runs in another. Measured on Octane 2.28.0 with Swoole 6.3.3: a tick in `boot()` ran once a second, and a tick from a request never ran, with no error and no log line. The cache interval was not run.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "Octane::tick(",
+              "->tick(",
+              "->interval("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "a `disallowedMethodCalls` item and a `disallowedStaticCalls` item of spaze/phpstan-disallowed-calls for `Laravel\\Octane\\Octane::tick()` and the `Laravel\\Octane\\Facades\\Octane::tick()` facade, allowed in service providers. The `interval()` method of the Octane cache store needs its own item, and a call through the `Cache` facade is not seen.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Rates;\n\nuse Illuminate\\Http\\JsonResponse;\nuse Laravel\\Octane\\Octane;\n\nfinal readonly class StartRatesController\n{\n    public function __construct(private Octane $octane, private ExchangeRates $rates) {}\n\n    public function __invoke(): JsonResponse\n    {\n        // Never runs: this worker has the listener, and the tick arrives in a task worker.\n        $this->octane->tick('refresh-rates', fn () => $this->rates->refresh(), seconds: 10);\n\n        return new JsonResponse(null, JsonResponse::HTTP_NO_CONTENT);\n    }\n}",
+            "good": "namespace App\\Rates;\n\nuse Illuminate\\Container\\Container;\nuse Illuminate\\Support\\ServiceProvider;\nuse Laravel\\Octane\\Facades\\Octane;\n\nfinal class RatesServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        Octane::tick('refresh-rates', fn () => Container::getInstance()->make(ExchangeRates::class)->refresh())\n            ->seconds(10);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#cache-intervals",
+              "quote": "should be registered within the `boot` method of one of your application's service providers",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#ticks-and-intervals",
+              "quote": "Typically, the `tick` method should be called within the `boot` method of one of your application's service providers",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Concerns/RegistersTickHandlers.php#L28",
+              "quote": "app(Dispatcher::class)->listen(",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-005",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "Keep task workers when they are used.",
+          "rule": "When the app uses ticks, intervals of the Octane cache or `Octane::concurrently()`, the number of task workers **SHOULD** stay above zero.",
+          "why": "all three run in task workers. `octane:start --task-workers=0` does not give zero, because Octane reads 0 as \"not given\" and takes the config value, which is `auto` when nothing is set. Zero comes from `task_workers => 0` in the config, `octane:swoole --task-workers=0`, or `task_worker_num => 0` under `swoole.options`. Measured on Octane 2.28.0 with Swoole 6.3.3: with the config at 0 no tick ever ran, the server wrote one warning a second, and `concurrently()` failed. The cache interval was not run.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "task_workers",
+              "task_worker_num",
+              "--task-workers"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "runtime-config",
+              "coverage": "reads `config/octane.php`: `task_workers` and `swoole.options.task_worker_num` are missing, `auto` or above 0. A missing key passes. In start commands it reports `--task-workers=0` on `octane:swoole`, and not on `octane:start`, where the 0 is ignored. It applies only when the code calls `tick()`, `interval()` or `concurrently()`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// config/octane.php, in an app that uses ticks\nreturn [\n    'task_workers' => 0,\n];",
+            "good": "// config/octane.php, in an app that uses ticks. Without the key the value is 'auto' too.\nreturn [\n    'task_workers' => 'auto',\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#concurrent-tasks",
+              "quote": "The amount of workers available to process concurrent tasks is determined by the `--task-workers` directive",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Commands/StartCommand.php#L71",
+              "quote": "'--task-workers' => $this->option('task-workers') ?: config('octane.task_workers', 'auto'),",
+              "package": "laravel/octane 2.10+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Swoole/Handlers/OnServerStart.php#L42",
+              "quote": "$server->task('octane-tick');",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/ext-src/swoole_server.cc#L767",
+              "quote": "task method can't be executed without task worker",
+              "package": "swoole, read at v6.3.3"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Request code",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "OSW-006",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "SHOULD NOT",
+          "title": "Do not sleep in a request.",
+          "rule": "Code that runs during a request **SHOULD NOT** call `sleep()`, `usleep()`, `time_nanosleep()` or `time_sleep_until()`. Put the wait into a queued job with a delay, or let the client ask again.",
+          "why": "a worker answers one request at a time, so everybody who waits for that worker sleeps too. Measured on Octane 2.28.0 with Swoole 6.3.3: with one worker, a request that came in half a second after the start of `sleep(3)` waited about 2.6 seconds, against less than 0.02 seconds on an idle server.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "sleep(",
+              "usleep(",
+              "time_nanosleep(",
+              "time_sleep_until("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "a `disallowedFunctionCalls` item of spaze/phpstan-disallowed-calls for `sleep()`, `usleep()`, `time_nanosleep()` and `time_sleep_until()`, allowed in console commands and queued jobs. It does not see `Illuminate\\Support\\Sleep`.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Payments\\ShowPayment;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class ShowPaymentController\n{\n    public function __construct(private PaymentStatus $payments) {}\n\n    public function __invoke(string $payment): JsonResponse\n    {\n        while ($this->payments->isPending($payment)) {\n            sleep(2);\n        }\n\n        return new JsonResponse(['status' => 'done'], JsonResponse::HTTP_OK);\n    }\n}",
+            "good": "namespace App\\Payments\\ShowPayment;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class ShowPaymentController\n{\n    public function __construct(private PaymentStatus $payments) {}\n\n    public function __invoke(string $payment): JsonResponse\n    {\n        if ($this->payments->isPending($payment)) {\n            // The client asks again after two seconds, and the worker is free until then.\n            return new JsonResponse(['status' => 'pending'], JsonResponse::HTTP_ACCEPTED, ['Retry-After' => '2']);\n        }\n\n        return new JsonResponse(['status' => 'done'], JsonResponse::HTTP_OK);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/README.md#L59",
+              "quote": "hooks selected blocking PHP functions so they can yield inside a coroutine",
+              "package": "swoole, read at v6.3.3"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-007",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "No `exit` or `die` in a request.",
+          "rule": "Code that runs during a request **MUST NOT** call `exit` or `die`. Return a response, or throw an exception that Laravel turns into one.",
+          "why": "on a Swoole server `exit` does not end the script. It throws an exception, and the visitor gets an error page in place of the answer. Measured on Octane 2.28.0 with Swoole 6.3.3: `exit('bye')` in a route gave HTTP 500, and the same worker went on with the next request.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "exit(",
+              "exit;",
+              "die(",
+              "die;"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "a `disallowedFunctionCalls` item of spaze/phpstan-disallowed-calls for `exit()` and `die()`, allowed in console commands. An `exit` inside a package is not seen.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Shop\\ShowShop;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class ShowShopController\n{\n    public function __construct(private OpeningHours $hours) {}\n\n    public function __invoke(): JsonResponse\n    {\n        if ($this->hours->isClosed()) {\n            exit('The shop is closed.');\n        }\n\n        return new JsonResponse(['open' => true], JsonResponse::HTTP_OK);\n    }\n}",
+            "good": "namespace App\\Shop\\ShowShop;\n\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class ShowShopController\n{\n    public function __construct(private OpeningHours $hours) {}\n\n    public function __invoke(): JsonResponse\n    {\n        if ($this->hours->isClosed()) {\n            return new JsonResponse(['message' => 'The shop is closed.'], JsonResponse::HTTP_SERVICE_UNAVAILABLE);\n        }\n\n        return new JsonResponse(['open' => true], JsonResponse::HTTP_OK);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/docs/blob/7bb462be892bdf203c48265f426cc76a78c1860e/public/en/getting_started/notice.md#L8",
+              "quote": "Use `return` to leave a callback.",
+              "package": "swoole, docs for v6.3.3"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/ext-src/swoole_coroutine.cc#L264",
+              "quote": "zend_throw_exception(swoole_exit_exception_ce, (message ? ZSTR_VAL(message) : \"swoole exit\"), 0);",
+              "package": "swoole 4.1.0+"
+            },
+            {
+              "url": "https://github.com/openswoole/ext-openswoole/blob/v26.11.1/ext-src/openswoole_coroutine.cc#L254",
+              "quote": "obj = zend_throw_exception(openswoole_exit_exception_ce",
+              "package": "openswoole, read at 26.11.1"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-008",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "No lasting data in Octane tables.",
+          "rule": "Data that has to survive a restart of the server **MUST NOT** have its only copy in an Octane table or in the Octane cache. Keep it in the database.",
+          "why": "both live in the memory of the server process. They survive a reload of the workers and are gone after a restart. Measured on Octane 2.28.0 with Swoole 6.3.3: the table row and the cached value were still there after `octane:reload` and were both gone after stop and start.",
+          "detect": {
+            "paths": [
+              "**/*.php",
+              "config/octane.php"
+            ],
+            "signals": [
+              "Octane::table(",
+              "->table(",
+              "store('octane')",
+              "'tables'"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer asks for each Octane table and each use of the `octane` cache store what happens when the data is gone.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Polls;\n\nuse Laravel\\Octane\\Octane;\n\nfinal readonly class Votes\n{\n    public function __construct(private Octane $octane) {}\n\n    public function add(string $pollId): void\n    {\n        // The only copy of the count. A restart of the server sets it back to nothing.\n        $this->octane->table('votes')->incr($pollId, 'count');\n    }\n}",
+            "good": "namespace App\\Polls;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class Votes\n{\n    public function __construct(private ConnectionInterface $db) {}\n\n    public function add(string $pollId): void\n    {\n        $this->db->table('polls')->where('id', $pollId)->increment('votes');\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/README.md#L75",
+              "quote": "use a database for persistence or complex queries",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#tables",
+              "quote": "the data within them will be lost when the server is restarted",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#the-octane-cache",
+              "quote": "the cached data will be flushed when the server is restarted",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/skills/octane-development/SKILL.md#L60",
+              "quote": "do not use them as a Redis or database replacement",
+              "package": "laravel/octane 2.17.5+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-009",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "Store an upload before the request ends.",
+          "rule": "An uploaded file that is needed after the request **SHOULD** be stored or moved before the request ends. Do not hand its temporary path to a queued job, an Octane task or a later request.",
+          "why": "Swoole deletes the temporary file itself when the request is over, so a job that starts later finds nothing. Measured on Octane 2.28.0 with Swoole 6.3.3: the temporary file was there during the request and gone after the response. A file that was kept with `store()` or `move()` stayed.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "getRealPath()",
+              "getPathname()",
+              "->path()",
+              "UploadedFile"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer follows each uploaded file and checks that a job, a task or a cache entry gets the path of a stored file and not the temporary path.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Prices\\ImportPrices;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class ImportPricesController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(ImportPricesRequest $request): JsonResponse\n    {\n        // Swoole deletes this file when the request ends, and the job runs later.\n        $this->bus->dispatch(new ImportPricesJob($request->file('prices')->getRealPath()));\n\n        return new JsonResponse(null, JsonResponse::HTTP_ACCEPTED);\n    }\n}",
+            "good": "namespace App\\Prices\\ImportPrices;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\JsonResponse;\n\nfinal readonly class ImportPricesController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    public function __invoke(ImportPricesRequest $request): JsonResponse\n    {\n        $this->bus->dispatch(new ImportPricesJob($request->file('prices')->store('price-imports')));\n\n        return new JsonResponse(null, JsonResponse::HTTP_ACCEPTED);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/ext-src/swoole_http_request.cc#L277",
+              "quote": "unlink(Z_STRVAL_P(z_file_path));",
+              "package": "swoole 4.5+"
+            },
+            {
+              "url": "https://github.com/openswoole/ext-openswoole/blob/v26.11.1/ext-src/openswoole_http_request.cc#L220",
+              "quote": "unlink(Z_STRVAL_P(z_file_path));",
+              "package": "openswoole, read at 26.11.1"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Server options",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "OSW-010",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "Server options need a restart.",
+          "rule": "A release that changes an option which the server reads at its start **SHOULD** restart the server and not only reload the workers. These options are `swoole.options`, `swoole.mode`, `swoole.ssl`, `tables`, the rows and bytes of `cache`, `tick`, the host, the port, the number of workers and task workers, the request cap and `APP_ENV`. `max_execution_time` has its own rule, RUN-010.",
+          "why": "a reload replaces the workers and keeps the server process, with the options it started with. Changed app code, `.env` and the rest of `config/octane.php` do come in with a reload. Measured on Octane 2.28.0 with Swoole 6.3.3: after `octane:reload`, `config()` showed the new `package_max_length`, but the server still used the old one until a restart. Only that option was run; the others are read from the source.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "octane:reload",
+              "'swoole'",
+              "'tables'",
+              "OCTANE_"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "when a change touches one of the listed options, the reviewer asks whether the release stops and starts the server.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# deploy.sh, in a release that changes package_max_length under swoole.options\nphp artisan octane:reload",
+            "good": "# deploy.sh, in a release that changes package_max_length under swoole.options\nsudo supervisorctl restart octane"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Commands/StartSwooleCommand.php#L115",
+              "quote": "'octaneConfig' => config('octane'),",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Swoole/ServerProcessInspector.php#L41",
+              "quote": "$this->dispatcher->signal((int) $masterProcessId, SIGUSR1);",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "OSW-011",
+          "family": "octane-swoole",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "Raise the body limit for large uploads.",
+          "rule": "When the app accepts request bodies near or above 10 MB, `package_max_length` **SHOULD** be set under `swoole.options` in `config/octane.php`, above the largest body plus its headers.",
+          "why": "Octane sets the limit to 10 MB, and the headers count too, so a file of 10 MB does not fit. Swoole answers before Laravel runs, so the visitor sees no validation message. Keep `client_max_body_size` of Nginx in step. Measured on Octane 2.28.0 with Swoole 6.3.3: a body of 11 MB got HTTP 413 and Laravel did not run, 9 MB passed, and with the limit at 20 MB the 11 MB passed.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "**/*Request.php"
+            ],
+            "signals": [
+              "package_max_length",
+              "upload_max_filesize",
+              "client_max_body_size",
+              "'max:"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "runtime-config",
+              "coverage": "reads `swoole.options.package_max_length`, or 10 MB when the key is missing, and compares it with the largest file size in the validation rules. A missing key passes when no rule allows a body near 10 MB.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// config/octane.php, in an app that accepts uploads of 15 MB. The limit stays at 10 MB.\nreturn [\n    'swoole' => [\n        'options' => [],\n    ],\n];",
+            "good": "// config/octane.php, in an app that accepts uploads of 15 MB\nreturn [\n    'swoole' => [\n        'options' => [\n            'package_max_length' => 20 * 1024 * 1024,\n        ],\n    ],\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Commands/StartSwooleCommand.php#L133",
+              "quote": "'package_max_length' => 10 * 1024 * 1024,",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/src/server/port.cc#L772",
+              "quote": "return reject(SW_STRL(SW_HTTP_REQUEST_ENTITY_TOO_LARGE_PACKET));",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/docs/http-protocol-support.md#L215",
+              "quote": "length above the configured body limit retains the existing HTTP 413 response.",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#swoole-configuration",
+              "quote": "Because they rarely need to be modified, these options are not included in the default configuration file",
+              "package": "laravel/octane 2.0+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    }
+  ]
+}

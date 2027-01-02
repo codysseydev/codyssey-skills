@@ -347,6 +347,8 @@ class SchemaMutations(Golden):
 
     def test_a_runtime_in_the_schema_passes(self):
         self.edit(".ai/kanon.yml", "mode: project-first\n", "mode: project-first\nruntime: octane-swoole\n")
+        # The runtime's families have rows in families.json, so the report must name them as silent.
+        self.edit("standards-report.md", "- http-api\n", "- http-api\n- octane-swoole\n- runtime-octane\n- runtime-octane-cli\n- runtime-server\n")
         code, result = self.check()
         self.assertEqual((code, result), (0, {"result": "ok", "problems": []}))
 

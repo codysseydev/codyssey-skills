@@ -1,0 +1,696 @@
+{
+  "family": "runtime-octane",
+  "title": "Octane on any server",
+  "intro": [
+    "Rules for a Laravel app on Octane, for each of its three servers: Swoole, RoadRunner and FrankenPHP. The skills for these three servers carry them.",
+    "A worker is a PHP process or thread that boots the app once and then answers many requests, one after another. Octane keeps one container for the whole life of the worker, the root container, and gives each request a copy of it. An object that the root container made, in `boot()` for example, stays for every later request of that worker. An object that the copy made goes away with the request. With PHP-FPM every object goes away."
+  ],
+  "render_notes": true,
+  "sections": [
+    {
+      "heading": "State and injection",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "RUN-001",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "No request data in statics or globals.",
+          "rule": "Code that runs during a request **MUST NOT** put data of that request into a static property, a `static` variable in a function or a global variable. Keep it in a local variable, a method argument or a request attribute. A static that holds no request data, such as a fixed lookup table, is not covered.",
+          "why": "a static belongs to the worker and not to the request, so the next visitor can read what the last one left, and an array that only grows uses more memory with each request. Measured on Octane 2.28.0 with Swoole 6.3.3: after a request of Alice, the response for Bob listed `[\"alice\",\"bob\"]`, for a static property, a `static` variable and a global array alike. With coroutines on, two requests in one worker can also overwrite the value while both still run.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "static $",
+              "self::$",
+              "static::$",
+              "global $",
+              "$GLOBALS"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "needs a custom rule that reports a write to a static property or to a `static` variable outside `boot()` and `register()` of a service provider. The `global` keyword alone can be banned with a `disallowedKeywords` item of spaze/phpstan-disallowed-calls. Neither can tell request data from other data.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "the reviewer asks for each static or global that is written during a request whether the value depends on the request.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Search;\n\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\n\nfinal class RecentSearches\n{\n    /** @var list<string> */\n    public static array $terms = [];\n}\n\nfinal readonly class SearchController\n{\n    public function __invoke(Request $request): JsonResponse\n    {\n        RecentSearches::$terms[] = (string) $request->query('q');\n\n        return new JsonResponse(['terms' => RecentSearches::$terms], JsonResponse::HTTP_OK);\n    }\n}",
+            "good": "namespace App\\Search;\n\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class SearchController\n{\n    public function __invoke(Request $request): JsonResponse\n    {\n        $terms = $request->attributes->get('terms', []);\n        $terms[] = (string) $request->query('q');\n        $request->attributes->set('terms', $terms);\n\n        return new JsonResponse(['terms' => $terms], JsonResponse::HTTP_OK);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#managing-memory-leaks",
+              "quote": "you should take special care to avoid creating these types of memory leaks",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#managing-memory-leaks",
+              "quote": "adding data to a statically maintained array will result in a memory leak",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/swoole/swoole-src/blob/v6.3.3/README.md#L36",
+              "quote": "keep per-request data out of process-wide state",
+              "package": "swoole, read at v6.3.3"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/guidelines/core.blade.php",
+              "quote": "Never store request-specific state in singletons or static properties, because it can leak across requests.",
+              "package": "laravel/octane 2.17.5+"
+            },
+            {
+              "url": "https://github.com/michael-rubel/laravel-octane-best-practices/blob/893ef2239475823c74afc847558e5fcf72835b21/README.md",
+              "quote": "Don't use properties or variables with the `static` keyword",
+              "package": "community list, MIT"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-002",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "A singleton does not receive the container.",
+          "rule": "The constructor of a class that is bound as a singleton **MUST NOT** receive the container, and the binding does not pass `$this->app` to it. Inject the services it needs. For a value that changes with each request, pass a closure that reads it from `Container::getInstance()` at the moment of the call.",
+          "why": "the singleton can keep the root container of the worker, and that container does not see the config that a request changes or what a request binds. ORCH-040 already forbids the container in the constructor of every production class; this rule names the harm on Octane. Measured on Octane 2.28.0 with Swoole 6.3.3: when the singleton was made in `boot()`, was in `warm` or came from a provider closure with `$this->app`, config showed the value from boot, a value bound during the request was missing, and another singleton that was fetched through the kept container still held Alice when Bob asked.",
+          "detect": {
+            "paths": [
+              "**/*ServiceProvider.php"
+            ],
+            "signals": [
+              "singleton(",
+              "$this->app)",
+              "Container $"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "needs a custom rule that follows each `singleton()` binding to its class and reports a container type in the constructor. Larastan's `OctaneCompatibilityRule`, which runs with `checkOctaneCompatibility: true`, covers only `singleton` and `bind` calls with a closure. It misses `scoped()`, bindings by class name and the types in the constructor.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Audit;\n\nuse Illuminate\\Contracts\\Container\\Container;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal readonly class AuditLog\n{\n    public function __construct(private Container $app) {}\n\n    public function tenant(): ?string\n    {\n        return $this->app->make('config')->get('app.tenant');\n    }\n}\n\nfinal class AuditServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        // $this->app is the container of the worker. It does not see the config that a request changes, or what a request binds.\n        $this->app->singleton(AuditLog::class, fn () => new AuditLog($this->app));\n    }\n}",
+            "good": "namespace App\\Audit;\n\nuse Closure;\nuse Illuminate\\Container\\Container;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal readonly class AuditLog\n{\n    /** @param Closure(): ?string $currentTenant */\n    public function __construct(private Closure $currentTenant) {}\n\n    public function tenant(): ?string\n    {\n        return ($this->currentTenant)();\n    }\n}\n\nfinal class AuditServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(AuditLog::class, fn () => new AuditLog(\n            fn (): ?string => Container::getInstance()->make('config')->get('app.tenant'),\n        ));\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#container-injection",
+              "quote": "you should avoid injecting the application service container or HTTP request instance into the constructors of other objects",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#container-injection",
+              "quote": "it can lead to the container unexpectedly missing bindings that were added later in the boot cycle or by a subsequent request",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#container-injection",
+              "quote": "The global `app` helper and the `Container::getInstance()` method will always return the latest version of the application container.",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/michael-rubel/laravel-octane-best-practices/blob/893ef2239475823c74afc847558e5fcf72835b21/README.md",
+              "quote": "Generally, register singletons only for things that are fully stateless.",
+              "package": "community list, MIT"
+            }
+          ],
+          "from": "new",
+          "duplicate_of": "ORCH-040",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-003",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "MUST NOT",
+          "title": "A long-lived object does not receive the request.",
+          "rule": "An object that lives longer than one request, such as a singleton, **MUST NOT** receive the request in its constructor. Its methods get the values they need as arguments, such as a path or a query value.",
+          "why": "the object keeps the first request it was given and answers every later visitor with it. Measured on Octane 2.28.0 with Swoole 6.3.3: a singleton made in `boot()` read an empty request for everybody, with the path `/` and no query. A singleton that was injected into an event listener kept the first visitor, so the request of Bob read the query, the path and the email of Alice.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "Illuminate\\Http\\Request",
+              "singleton("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "needs a custom rule that reports a request type in the constructor of a class that is bound as a singleton. Larastan's `OctaneCompatibilityRule` covers only `singleton` and `bind` calls with a closure. A `Request` parameter on a controller method or a route closure is not reported (RUN-005).",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Http\\PageViews;\n\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Support\\Facades\\Event;\nuse Illuminate\\Support\\ServiceProvider;\nuse Psr\\Log\\LoggerInterface;\n\nfinal readonly class PageViewed {}\n\nfinal readonly class PageViewLog\n{\n    public function __construct(private Request $request, private LoggerInterface $logger) {}\n\n    public function record(): void\n    {\n        $this->logger->info('Page viewed.', ['path' => $this->request->path()]);\n    }\n}\n\nfinal readonly class RecordPageView\n{\n    public function __construct(private PageViewLog $log) {}\n\n    public function handle(PageViewed $event): void\n    {\n        $this->log->record();\n    }\n}\n\nfinal class PageViewsServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(PageViewLog::class);\n    }\n\n    public function boot(): void\n    {\n        // The first event builds the log, and the log keeps the request of that visitor.\n        Event::listen(PageViewed::class, RecordPageView::class);\n    }\n}",
+            "good": "namespace App\\Http\\PageViews;\n\nuse Illuminate\\Support\\Facades\\Event;\nuse Illuminate\\Support\\ServiceProvider;\nuse Psr\\Log\\LoggerInterface;\n\nfinal readonly class PageViewed\n{\n    public function __construct(public string $path) {}\n}\n\nfinal readonly class PageViewLog\n{\n    public function __construct(private LoggerInterface $logger) {}\n\n    public function record(string $path): void\n    {\n        $this->logger->info('Page viewed.', ['path' => $path]);\n    }\n}\n\nfinal readonly class RecordPageView\n{\n    public function __construct(private PageViewLog $log) {}\n\n    public function handle(PageViewed $event): void\n    {\n        $this->log->record($event->path);\n    }\n}\n\nfinal class PageViewsServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(PageViewLog::class);\n    }\n\n    public function boot(): void\n    {\n        Event::listen(PageViewed::class, RecordPageView::class);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#request-injection",
+              "quote": "you should avoid injecting the application service container or HTTP request instance into the constructors of other objects",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#request-injection",
+              "quote": "the most recommended approach is simply to pass the specific request information your object needs",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#request-injection",
+              "quote": "all headers, input, and query string data will be incorrect, as well as all other request data",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/skills/octane-development/SKILL.md#L32",
+              "quote": "Do not capture it at construction, where it goes stale.",
+              "package": "laravel/octane 2.17.5+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-004",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD NOT",
+          "title": "A singleton does not receive the config repository.",
+          "rule": "The constructor of a class that is bound as a singleton **SHOULD NOT** receive the config repository. Give it the single values it needs, or a closure that returns the current repository. This is about singletons only: every other class keeps injecting the `Repository` contract, as ORCH-008 asks.",
+          "why": "Octane gives each request its own copy of the config, and a singleton from `boot()` or `warm` keeps the one of the worker. It does harm only in an app that changes config during a request, for example per tenant. Measured on Octane 2.28.0 with Swoole 6.3.3: such a singleton read the value from boot while `config()` was right, and when the singleton itself called `set()`, the plain `config('app.tenant')` of Bob returned `alice`.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "Illuminate\\Contracts\\Config\\Repository",
+              "singleton("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "PHPStan",
+              "coverage": "needs a custom rule that reports the config repository in the constructor of a class that is bound as a singleton. Larastan's `OctaneCompatibilityRule` covers only `singleton` and `bind` calls with a closure.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Tenancy;\n\nuse Illuminate\\Contracts\\Config\\Repository;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal readonly class TenantSettings\n{\n    public function __construct(private Repository $config) {}\n\n    public function name(): ?string\n    {\n        return $this->config->get('app.tenant');\n    }\n}\n\nfinal class TenancyServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(TenantSettings::class);\n    }\n\n    public function boot(): void\n    {\n        // Built here, the object keeps the config of the worker and not that of a request.\n        $this->app->make(TenantSettings::class);\n    }\n}",
+            "good": "namespace App\\Tenancy;\n\nuse Closure;\nuse Illuminate\\Container\\Container;\nuse Illuminate\\Contracts\\Config\\Repository;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal readonly class TenantSettings\n{\n    /** @param Closure(): Repository $config */\n    public function __construct(private Closure $config) {}\n\n    public function name(): ?string\n    {\n        return ($this->config)()->get('app.tenant');\n    }\n}\n\nfinal class TenancyServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(TenantSettings::class, fn () => new TenantSettings(\n            fn (): Repository => Container::getInstance()->make('config'),\n        ));\n    }\n\n    public function boot(): void\n    {\n        $this->app->make(TenantSettings::class);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#configuration-repository-injection",
+              "quote": "you should avoid injecting the configuration repository instance into the constructors of other objects",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#configuration-repository-injection",
+              "quote": "that service will not have access to the new values because it's depending on the original repository instance",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Listeners/CreateConfigurationSandbox.php#L14",
+              "quote": "$event->sandbox->instance('config', clone $event->sandbox['config']);",
+              "package": "laravel/octane 2.0+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-005",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "MAY",
+          "title": "A controller method takes the request.",
+          "rule": "A controller method or a route closure **MAY** type-hint `Illuminate\\Http\\Request` as a parameter. This is about the parameters of the method and not about the constructor.",
+          "why": "Laravel passes the request of the current visitor on each call, so nothing is kept. Measured on Octane 2.28.0 with Swoole 6.3.3: the request was fresh on a controller method and on a route closure each time.",
+          "detect": {
+            "paths": [
+              "**/*Controller.php",
+              "routes/**"
+            ],
+            "signals": [
+              "Request $request"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "nothing to check. The checks of RUN-002, RUN-003 and RUN-004 must not report a parameter of a controller method or a route closure.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "good": "namespace App\\Profile\\ShowProfile;\n\nuse Illuminate\\Http\\JsonResponse;\nuse Illuminate\\Http\\Request;\n\nfinal readonly class ShowProfileController\n{\n    public function __invoke(Request $request): JsonResponse\n    {\n        return new JsonResponse(['tab' => $request->query('tab', 'posts')], JsonResponse::HTTP_OK);\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#request-injection",
+              "quote": "It is acceptable to type-hint the `Illuminate\\Http\\Request` instance on your controller methods and route closures.",
+              "package": "laravel/octane 2.0+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-006",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "Flush a stateful singleton the app does not own.",
+          "rule": "A stateful singleton whose binding the app does not own, such as one of a package, **SHOULD** be listed in `flush` in `config/octane.php`. A singleton that needs such a service, or a `scoped()` one, gets it as a method argument on each call and does not keep it.",
+          "why": "Octane drops the listed bindings after each request, so the next request gets a new object. A singleton from `boot()` that holds the old object keeps it all the same. The classes of the app itself are covered by ORCH-041. Measured on Octane 2.28.0 with Swoole 6.3.3: a tenant service that was made in `boot()` still said `alice` for Bob and for a guest. In `flush` it was clean. A `scoped()` service that a singleton from `boot()` held still leaked.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "**/*ServiceProvider.php"
+            ],
+            "signals": [
+              "'flush'",
+              "singleton(",
+              "scoped("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer lists the singletons of the installed packages that hold state of a visitor, compares them with `flush`, and looks for a singleton whose constructor takes one of them or a `scoped()` service.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Acme\\Tenancy;\n\nuse Illuminate\\Support\\ServiceProvider;\n\n// A package: the app cannot change this class or its binding.\nfinal class CurrentTenant\n{\n    public ?string $name = null;\n}\n\nfinal class TenancyServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(CurrentTenant::class);\n    }\n\n    public function boot(): void\n    {\n        $this->app->make(CurrentTenant::class);\n    }\n}\n\nnamespace App\\Billing;\n\nuse Acme\\Tenancy\\CurrentTenant;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal readonly class InvoiceNumbers\n{\n    public function __construct(private CurrentTenant $tenant) {}\n\n    public function prefix(): ?string\n    {\n        return $this->tenant->name;\n    }\n}\n\nfinal class BillingServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(InvoiceNumbers::class);\n    }\n\n    public function boot(): void\n    {\n        $this->app->make(InvoiceNumbers::class);\n    }\n}\n\n// config/octane.php\nreturn [\n    'flush' => [],\n];",
+            "good": "namespace Acme\\Tenancy;\n\nuse Illuminate\\Support\\ServiceProvider;\n\n// A package: the app cannot change this class or its binding.\nfinal class CurrentTenant\n{\n    public ?string $name = null;\n}\n\nfinal class TenancyServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(CurrentTenant::class);\n    }\n\n    public function boot(): void\n    {\n        $this->app->make(CurrentTenant::class);\n    }\n}\n\nnamespace App\\Billing;\n\nuse Acme\\Tenancy\\CurrentTenant;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal readonly class InvoiceNumbers\n{\n    public function prefix(CurrentTenant $tenant): ?string\n    {\n        return $tenant->name;\n    }\n}\n\nfinal class BillingServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(InvoiceNumbers::class);\n    }\n\n    public function boot(): void\n    {\n        $this->app->make(InvoiceNumbers::class);\n    }\n}\n\n// config/octane.php\nreturn [\n    'flush' => [\\Acme\\Tenancy\\CurrentTenant::class],\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Listeners/FlushTemporaryContainerInstances.php#L22",
+              "quote": "foreach ($event->sandbox->make('config')->get('octane.flush', []) as $binding) {",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/container#binding-scoped",
+              "quote": "instances registered using the `scoped` method will be flushed whenever the Laravel application starts a new \"lifecycle\"",
+              "package": "laravel/framework, 13.x docs"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/guidelines/core.blade.php",
+              "quote": "Prefer scoped bindings (`$this->app->scoped()`) over singletons for per-request services.",
+              "package": "laravel/octane 2.17.5+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-007",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "A listener resets global state.",
+          "rule": "Global state that the app has to keep, such as the static registry of a package, **SHOULD** be reset by a listener on `RequestReceived` or `OperationTerminated` in `config/octane.php`.",
+          "why": "Octane resets what Laravel itself keeps and knows nothing about the static properties of other code. `OperationTerminated` also covers Octane tasks and ticks. Measured on Octane 2.28.0 with Swoole 6.3.3: without a listener Bob read `[\"beta-for-alice\"]`, and with a reset on either event he read an empty list. The service list in `flush` does not reset a static property.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "app/**"
+            ],
+            "signals": [
+              "RequestReceived",
+              "OperationTerminated"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer asks for each static registry that is written during a request which listener resets it.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Acme\\Features;\n\n// A package: it keeps its state in a static property.\nfinal class FeatureRegistry\n{\n    /** @var list<string> */\n    private static array $features = [];\n\n    public static function enable(string $feature): void\n    {\n        self::$features[] = $feature;\n    }\n\n    /** @return list<string> */\n    public static function all(): array\n    {\n        return self::$features;\n    }\n\n    public static function reset(): void\n    {\n        self::$features = [];\n    }\n}\n\nnamespace App\\Features;\n\nuse Laravel\\Octane\\Events\\RequestReceived;\nuse Laravel\\Octane\\Octane;\n\n// config/octane.php: nothing resets the registry.\nreturn [\n    'listeners' => [\n        RequestReceived::class => [\n            ...Octane::prepareApplicationForNextOperation(),\n            ...Octane::prepareApplicationForNextRequest(),\n        ],\n    ],\n];",
+            "good": "namespace Acme\\Features;\n\n// A package: it keeps its state in a static property.\nfinal class FeatureRegistry\n{\n    /** @var list<string> */\n    private static array $features = [];\n\n    public static function enable(string $feature): void\n    {\n        self::$features[] = $feature;\n    }\n\n    /** @return list<string> */\n    public static function all(): array\n    {\n        return self::$features;\n    }\n\n    public static function reset(): void\n    {\n        self::$features = [];\n    }\n}\n\nnamespace App\\Features;\n\nuse Acme\\Features\\FeatureRegistry;\nuse Laravel\\Octane\\Events\\RequestReceived;\nuse Laravel\\Octane\\Octane;\n\nfinal readonly class ResetFeatureRegistry\n{\n    public function handle(RequestReceived $event): void\n    {\n        FeatureRegistry::reset();\n    }\n}\n\n// config/octane.php\nreturn [\n    'listeners' => [\n        RequestReceived::class => [\n            ...Octane::prepareApplicationForNextOperation(),\n            ...Octane::prepareApplicationForNextRequest(),\n            \\App\\Features\\ResetFeatureRegistry::class,\n        ],\n    ],\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#dependency-injection-and-octane",
+              "quote": "Octane does not always know how to reset the global state created by your application",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/config/octane.php#L65",
+              "quote": "You may even add your own listeners to the list.",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/skills/octane-development/SKILL.md#L33",
+              "quote": "Reset any static state you must keep by listening for the `RequestTerminated` event, or list the service in `flush`.",
+              "package": "laravel/octane 2.17.5+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-008",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD NOT",
+          "title": "Do not make a stateful service at boot.",
+          "rule": "A service that holds state of a visitor **SHOULD NOT** be resolved in `boot()` or `register()` of a service provider, and it is not added to `warm` in `config/octane.php`. To set it up, use a `resolving()` callback.",
+          "why": "a service that is made there lives in the root container, and every request of the worker then shares it. This rule alone is not enough: an event listener class and `$this->app` in a provider closure also resolve from the root container, so a singleton that is first made that way during a request stays too. Measured on Octane 2.28.0 with Swoole 6.3.3: with the cart made in `boot()` or listed in `warm`, the cart of Bob held `[\"alice book\",\"bob book\"]`.",
+          "detect": {
+            "paths": [
+              "**/*ServiceProvider.php",
+              "config/octane.php"
+            ],
+            "signals": [
+              "$this->app->make(",
+              "'warm'",
+              "resolving("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer looks at each service that a provider resolves in `boot()` or `register()`, at each line added to `warm`, and at each singleton in the constructor of an event listener, and asks whether it holds state of a visitor.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Acme\\Cart;\n\nuse Illuminate\\Support\\ServiceProvider;\n\n// A package: the cart keeps the lines of one visitor.\nfinal class Cart\n{\n    public string $currency = 'USD';\n\n    /** @var list<string> */\n    public array $lines = [];\n}\n\nfinal class CartServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(Cart::class);\n    }\n}\n\nnamespace App\\Shop;\n\nuse Acme\\Cart\\Cart;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class ShopServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        $this->app->make(Cart::class)->currency = 'EUR';\n    }\n}",
+            "good": "namespace Acme\\Cart;\n\nuse Illuminate\\Support\\ServiceProvider;\n\n// A package: the cart keeps the lines of one visitor.\nfinal class Cart\n{\n    public string $currency = 'USD';\n\n    /** @var list<string> */\n    public array $lines = [];\n}\n\nfinal class CartServiceProvider extends ServiceProvider\n{\n    public function register(): void\n    {\n        $this->app->singleton(Cart::class);\n    }\n}\n\nnamespace App\\Shop;\n\nuse Acme\\Cart\\Cart;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class ShopServiceProvider extends ServiceProvider\n{\n    public function boot(): void\n    {\n        // Runs each time the container builds a cart, so nothing is built at boot.\n        $this->app->resolving(Cart::class, function (Cart $cart): void {\n            $cart->currency = 'EUR';\n        });\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#dependency-injection-and-octane",
+              "quote": "On subsequent requests, the same application instance will be reused.",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/ApplicationFactory.php#L84",
+              "quote": "Warm the application with pre-resolved, cached services that persist across requests.",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Worker.php#L83",
+              "quote": "CurrentApplication::set($sandbox = clone $this->app);",
+              "package": "laravel/octane 2.0+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Configuration",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "RUN-009",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "Keep a request cap.",
+          "rule": "The number of requests that a worker answers before Octane replaces it **SHOULD** stay finite. Do not set `max_requests` to 0 in `config/octane.php`.",
+          "why": "a new worker starts with clean memory, so the cap limits what a small leak can do. The cap is on without any setting: 500. `octane:start --max-requests=0` does not turn it off, because Octane reads 0 as \"not given\" and takes the config value. On Swoole it goes off with `max_requests => 0` in the config, with `octane:swoole --max-requests=0`, or with `max_request => 0` under `swoole.options`. What a 0 in the config does on RoadRunner and FrankenPHP was not checked. Measured on Octane 2.28.0 with Swoole 6.3.3: with the flag at 0 the worker was still replaced, and with the config at 0 it was not in 1300 requests. A cap of 500 gave a new worker after 520 to 730 requests.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "max_requests",
+              "max_request",
+              "--max-requests"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "runtime-config",
+              "coverage": "reads `config/octane.php`: `max_requests` is missing or above 0, and on Swoole `swoole.options.max_request` is missing or above 0. A missing key passes. In start commands it reports `--max-requests=0` on a server's own command such as `octane:swoole`, and not on `octane:start`, where the 0 is ignored.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// config/octane.php\nreturn [\n    'max_requests' => 0,\n];",
+            "good": "// config/octane.php. Without the key the cap is 500.\nreturn [\n    'max_requests' => 500,\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#specifying-the-max-request-count",
+              "quote": "To help prevent stray memory leaks, Octane gracefully restarts any worker once it has handled 500 requests.",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Commands/StartCommand.php#L72",
+              "quote": "'--max-requests' => $this->option('max-requests') ?: config('octane.max_requests', 500),",
+              "package": "laravel/octane 2.10+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/skills/octane-development/SKILL.md#L39",
+              "quote": "Set a max-requests or max-jobs recycle limit as the last line of defense against leaks.",
+              "package": "laravel/octane 2.17.5+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-010",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "MUST",
+          "title": "A new time limit needs a restart.",
+          "rule": "When `max_execution_time` in `config/octane.php` changes, the release **MUST** restart the Octane server. A reload of the workers is not enough.",
+          "why": "the server reads the limit once, when it starts. Measured on Octane 2.28.0 with Swoole 6.3.3: after `octane:reload`, `config()` showed the new limit of 2 seconds, but a loop of 5 seconds still finished. After a restart it was stopped with HTTP 408.",
+          "detect": {
+            "paths": [
+              "config/octane.php",
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "max_execution_time",
+              "octane:reload"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "when a change touches `max_execution_time`, the reviewer asks whether the release stops and starts the server.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# deploy.sh, in a release that changes max_execution_time in config/octane.php\nphp artisan octane:reload",
+            "good": "# deploy.sh, in a release that changes max_execution_time in config/octane.php\nsudo supervisorctl restart octane"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/octane#specifying-the-max-execution-time",
+              "quote": "you must restart the Octane server for the changes to take effect",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-011",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD NOT",
+          "title": "Leave no state on the database connection.",
+          "rule": "A request **SHOULD NOT** leave state on the database connection, such as an open transaction, a changed `SET` value or a temporary table. When that cannot be ruled out, enable `DisconnectFromDatabases` under `OperationTerminated` in `config/octane.php`.",
+          "why": "the worker keeps the connection open, so the next visitor gets it in the state the last one left. Measured on Octane 2.28.0 with Swoole 6.3.3: Alice left a transaction open. Bob started inside it and saw her row that was never committed. His write and the write of Carol got HTTP 200 and were lost when the worker stopped. With `DisconnectFromDatabases` on, both were saved. Only the open transaction was measured, on MySQL; the other two are an inference from the kept connection.",
+          "detect": {
+            "paths": [
+              "**/*.php"
+            ],
+            "signals": [
+              "beginTransaction(",
+              "SET SESSION",
+              "CREATE TEMPORARY TABLE",
+              "DisconnectFromDatabases"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer checks that each `beginTransaction()` reaches a commit or a rollback on every path, or that the code uses `transaction()`, and looks for `SET` statements and temporary tables in request code.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace App\\Orders;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class DatabaseOrders\n{\n    public function __construct(private ConnectionInterface $db) {}\n\n    public function place(string $customer, int $quantity): bool\n    {\n        $this->db->beginTransaction();\n        $this->db->table('orders')->insert(['who' => $customer]);\n\n        if ($quantity > 10) {\n            // The transaction stays open, and the next visitor works inside it.\n            return false;\n        }\n\n        $this->db->commit();\n\n        return true;\n    }\n}",
+            "good": "namespace App\\Orders;\n\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class DatabaseOrders\n{\n    public function __construct(private ConnectionInterface $db) {}\n\n    public function place(string $customer, int $quantity): bool\n    {\n        if ($quantity > 10) {\n            return false;\n        }\n\n        return $this->db->transaction(\n            fn (): bool => $this->db->table('orders')->insert(['who' => $customer]),\n        );\n    }\n}"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/michael-rubel/laravel-octane-best-practices/blob/893ef2239475823c74afc847558e5fcf72835b21/README.md",
+              "quote": "When using Octane, database connections are persistent by default.",
+              "package": "community list, MIT"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/config/octane.php#L110",
+              "quote": "// DisconnectFromDatabases::class,",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Listeners/DisconnectFromDatabases.php#L15",
+              "quote": "$connection->disconnect();",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "RUN-012",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "SHOULD",
+          "title": "The `garbage` setting needs its listener.",
+          "rule": "When the app relies on `garbage` in `config/octane.php`, `CollectGarbage` or `ReleaseFreedMemory` **SHOULD** be enabled in the `listeners` of that file.",
+          "why": "`garbage` is only a number in megabytes, and these two listeners are the code that reads it. Both are commented out in the published file, so the number alone does nothing. Measured on Octane 2.28.0 with Swoole 6.3.3: with requests that left 20 MB each and `garbage` at 50, memory grew to 104 MB and then hit the PHP memory limit with HTTP 500. With `CollectGarbage` on it fell back to 24 MB each time the use passed 50 MB.",
+          "detect": {
+            "paths": [
+              "config/octane.php"
+            ],
+            "signals": [
+              "'garbage'",
+              "CollectGarbage",
+              "ReleaseFreedMemory"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "when the app sets `garbage` to its own value or its docs or comments count on it, the reviewer checks that `CollectGarbage` or `ReleaseFreedMemory` is listed under `OperationReleased` or `OperationTerminated`. Apps from before Octane 2.24 have `CollectGarbage` under `OperationTerminated`, so both places pass. The published file has the number 50 and no listener, and that alone is not reported.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// config/octane.php\nuse Laravel\\Octane\\Events\\OperationReleased;\n\nreturn [\n    'garbage' => 50,\n\n    'listeners' => [\n        OperationReleased::class => [\n            // CollectGarbage::class,\n            // ReleaseFreedMemory::class,\n        ],\n    ],\n];",
+            "good": "// config/octane.php\nuse Laravel\\Octane\\Events\\OperationReleased;\nuse Laravel\\Octane\\Listeners\\CollectGarbage;\n\nreturn [\n    'garbage' => 50,\n\n    'listeners' => [\n        OperationReleased::class => [\n            CollectGarbage::class,\n        ],\n    ],\n];"
+          },
+          "provenance": [
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/config/octane.php#L114",
+              "quote": "// CollectGarbage::class,",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Listeners/CollectGarbage.php#L16",
+              "quote": "if ($garbage && (memory_get_usage() / 1024 / 1024) > $garbage) {",
+              "package": "laravel/octane, read at v2.28.0"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/src/Listeners/ReleaseFreedMemory.php#L16",
+              "quote": "if ($garbage && (memory_get_usage(true) / 1024 / 1024) > $garbage) {",
+              "package": "laravel/octane 2.24+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Operations",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "RUN-013",
+          "family": "runtime-octane",
+          "scope": "php-runtime",
+          "keyword": "MUST",
+          "title": "Every deploy replaces the workers.",
+          "rule": "Every deploy **MUST** reload or restart the workers after the new code is in place: with `php artisan octane:reload`, with `php artisan reload`, with a restart of the server, or with a new container.",
+          "why": "a worker has the old code in memory and goes on with it, whatever is on disk. Measured on Octane 2.28.0 with Swoole 6.3.3: `octane:reload` picked up changed PHP code and a changed `.env` value. Inferred from the source and not run: when each release is a new folder behind a symlink, a reload starts the old folder again, so such a deploy needs a restart.",
+          "detect": {
+            "paths": [
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "octane:reload",
+              "artisan reload",
+              "supervisorctl restart",
+              "systemctl restart"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer finds the step in the deploy script or pipeline that reloads or restarts the workers, after the code and the cached config are in place. A deploy that replaces the container passes.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# deploy.sh: the workers go on with the old code\ngit pull --ff-only\ncomposer install --no-dev --optimize-autoloader\nphp artisan config:cache",
+            "good": "# deploy.sh\ngit pull --ff-only\ncomposer install --no-dev --optimize-autoloader\nphp artisan config:cache\nphp artisan octane:reload"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/deployment#reloading-services",
+              "quote": "any long-running services such as queue workers, Laravel Reverb, or Laravel Octane should be reloaded / restarted to use the new code",
+              "package": "laravel/framework, 13.x docs"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#reloading-the-workers",
+              "quote": "Typically, this should be done after deployment so that your newly deployed code is loaded into memory",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://github.com/laravel/octane/blob/v2.28.0/resources/boost/skills/octane-development/SKILL.md#L80",
+              "quote": "Reload workers after changing code, providers, environment variables, or configuration.",
+              "package": "laravel/octane 2.17.5+"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    }
+  ]
+}

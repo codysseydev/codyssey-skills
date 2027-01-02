@@ -1,0 +1,73 @@
+{
+  "family": "runtime-server",
+  "title": "The PHP server process",
+  "intro": [
+    "Rules for the server process that answers the requests of a Laravel or Symfony app. They hold for all six runtimes that the Kanon has or plans a skill for: Laravel Octane on Swoole, on RoadRunner and on FrankenPHP, Symfony on FrankenPHP in worker mode, and Laravel and Symfony on FrankenPHP in classic mode. The skills for all six carry them.",
+    "The server process keeps running between requests. In worker mode it hands the requests to workers: PHP processes or threads that boot the app once and then answer many requests. In classic mode the app boots again for every request, but the server process still has to stay up."
+  ],
+  "render_notes": true,
+  "sections": [
+    {
+      "heading": "Process monitor",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "RUN-017",
+          "family": "runtime-server",
+          "scope": "php-runtime",
+          "keyword": "MUST",
+          "title": "Something starts the server again.",
+          "rule": "In production the server process **MUST** run under a process monitor that starts it again when it exits, such as Supervisor with `autorestart=true`, systemd with `Restart=always`, or a container with a restart policy. A monitor that only watches is not enough.",
+          "why": "the server can stop because of a memory limit, a crash or a reboot, and then nobody gets an answer until something starts it. A hosting platform that runs the server and restarts it counts as the monitor.",
+          "detect": {
+            "paths": [
+              "**/deploy*.sh",
+              ".github/workflows/**",
+              "**/supervisor*/**",
+              "**/*.service",
+              "**/Dockerfile",
+              "**/docker-compose*.yml",
+              "**/compose*.yml"
+            ],
+            "signals": [
+              "autorestart",
+              "Restart=",
+              "restart:"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "the reviewer finds the file that starts the server and checks that it restarts the process after every exit. When a platform starts the server, the reviewer asks which one.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "# systemd: app.service. Nothing starts the server again after it exits.\n[Service]\nExecStart=/usr/bin/frankenphp run --config /etc/frankenphp/Caddyfile",
+            "good": "# systemd: app.service\n[Service]\nExecStart=/usr/bin/frankenphp run --config /etc/frankenphp/Caddyfile\nRestart=always"
+          },
+          "provenance": [
+            {
+              "url": "https://laravel.com/docs/13.x/deployment#reloading-services",
+              "quote": "you should manually configure a process monitor that can detect when your reloadable processes exit and automatically restart them",
+              "package": "laravel/framework, 13.x docs"
+            },
+            {
+              "url": "https://frankenphp.dev/docs/known-issues/#exceeding-the-php-hard-memory-limit-stops-the-whole-server",
+              "quote": "Run FrankenPHP under a supervisor that restarts it, such as a Docker restart policy or systemd's `Restart=`",
+              "package": "frankenphp, docs on main, latest release v1.14.3"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#keeping-octane-running-in-production",
+              "quote": "you should use a process monitor such as Supervisor to ensure the Octane server stays running",
+              "package": "laravel/octane, read at v2.28.0"
+            }
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
+    }
+  ]
+}
