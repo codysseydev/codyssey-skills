@@ -102,7 +102,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "An image whose width follows the viewport sets `sizes`; content images take it from one shared constant.",
-          "rule": "`sizes` on `<NuxtImg>` gives a width per screen size, such as `sizes=\"sm:100vw md:50vw lg:400px\"`. An image of one fixed width sets `width` instead and gets a 1x and a 2x file. **SHOULD**.",
+          "rule": "`sizes` on `<NuxtImg>` gives a width per screen size, such as `sizes=\"sm:100vw md:50vw lg:400px\"`. Images in the content column take the value from one shared constant, so a change of the layout is one edit. An image of one fixed width sets `width` instead and gets a 1x and a 2x file. **SHOULD**.",
           "condition": "Applies when `package.json` lists `@nuxt/image`.",
           "why": "without `sizes`, `<NuxtImg>` offers only a 1x and a 2x version of `width`, so a phone downloads the file made for a desktop layout; without `width` as well, both are the original file.",
           "sources": [
@@ -139,12 +139,12 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "Every page sets its own head tags with `useSeoMeta` or `useHead`.",
-          "rule": "The call sits in the page's `<script setup>`, directly or through a composable of NUXTPAGE-007. A page that always redirects and renders nothing is exempt, because its head is never used. **SHOULD**.",
+          "rule": "The call sits in the page's `<script setup>`: through a composable of NUXTPAGE-007, or directly on a noindex page that is not embargoed. A page that always redirects and renders nothing is exempt, because its head is never used. **SHOULD**.",
           "condition": "Applies when pages are rendered on a server or at build time: Nuxt unless `ssr: false`. A route with `ssr: false` in `routeRules` is out.",
           "why": "a page without its own tags ships the layout's title and description, so search results show the same snippet for many pages.",
           "examples": {
             "bad": "<script setup lang=\"ts\">\nimport PricingTable from '~/components/PricingTable.vue';\n</script>\n\n<template>\n  <PricingTable />\n</template>\n",
-            "good": "<script setup lang=\"ts\">\nimport PricingTable from '~/components/PricingTable.vue';\n\nuseSeoMeta({\n  title: 'Pricing for teams and solo makers | Example Shop',\n  description: 'Compare the Starter, Team and Business plans of Example Shop, see what each one includes per month, and pick the plan that fits your store.',\n});\n</script>\n\n<template>\n  <PricingTable />\n</template>\n"
+            "good": "<script setup lang=\"ts\">\nimport PricingTable from '~/components/PricingTable.vue';\nimport { useStaticPageSeo } from '~/composables/useStaticPageSeo';\n\nuseStaticPageSeo({\n  title: 'Pricing for teams and solo makers',\n  description: 'Compare the Starter, Team and Business plans of Example Shop, see what each one includes per month, and pick the plan that fits your store.',\n});\n</script>\n\n<template>\n  <PricingTable />\n</template>\n"
           },
           "sources": [
             "Nuxt, useSeoMeta https://nuxt.com/docs/4.x/api/composables/use-seo-meta (read 2027-01-02)",
@@ -237,12 +237,12 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "A server handler that purges a cache or changes data checks its caller before it acts.",
-          "rule": "This covers every such handler under `server/api/` and `server/routes/`. When another server calls it, both sides hold a shared secret: one shared check compares the secret from the request in constant time and answers 404 when no secret is configured. The secret is a private `runtimeConfig` key, never one under `public`. `timingSafeEqual` from `node:crypto` throws when the byte lengths differ, so the check compares two hashes. A browser cannot hold a shared secret, so a handler that a browser calls checks the visitor's session and what that visitor may do. A handler that only passes the request on to an API that makes this check needs none of its own. A handler whose caller is not clear needs the check. **SHOULD**.",
+          "rule": "This covers every such handler under `server/api/` and `server/routes/`. When another server calls it, the handler verifies a shared secret or a signature. For a secret, one shared check compares the value from the request in constant time and answers 404 when no secret is configured; `timingSafeEqual` from `node:crypto` throws when the byte lengths differ, so the check compares two hashes. For a signature, as a webhook sender adds to its requests, the handler verifies it over the raw request body before it acts. The secret, and a secret used to verify signatures, is a private `runtimeConfig` key, never one under `public`. A browser cannot hold a shared secret, so a handler that a browser calls checks the visitor's session and what that visitor may do. A handler that only passes the request on to an API that makes this check needs none of its own. A handler whose caller is not clear needs the check. **SHOULD**.",
           "why": "a server route is a public URL that anyone can call; a constant-time compare gives nothing away through response timing, and a 404 keeps a handler with no secret shut without confirming that it exists.",
           "checks": [
             {
               "tool": "unit test",
-              "coverage": "a test that calls the handler with no secret configured, with a wrong secret and with one of another length, and finds that nothing changed.",
+              "coverage": "a test that calls the handler with no secret configured, with a wrong secret or signature, and with a secret of another length, and finds that nothing changed.",
               "status": "draft"
             }
           ],
