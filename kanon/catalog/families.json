@@ -62,6 +62,7 @@
   { "family": "vue-tooling", "prefix": "VTOOL", "reference": "kanon/vue-kanon/references/vue-tooling.md" },
   { "family": "vue-ui", "prefix": "VUI", "reference": "kanon/vue-kanon/references/vue-ui.md" },
   { "family": "vue-access", "prefix": "VACCESS", "reference": "kanon/vue-kanon/references/vue-access.md" },
+  { "family": "vue-design", "prefix": "VDESIGN", "reference": "kanon/vue-kanon/references/vue-design.md" },
   { "family": "nuxt-structure", "prefix": "NUXT", "reference": "kanon/nuxt-kanon/references/nuxt-structure.md" },
   { "family": "nuxt-data", "prefix": "NUXTDATA", "reference": "kanon/nuxt-kanon/references/nuxt-data.md" },
   { "family": "nuxt-server", "prefix": "NUXTSRV", "reference": "kanon/nuxt-kanon/references/nuxt-server.md" },

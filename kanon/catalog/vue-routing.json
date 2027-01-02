@@ -15,25 +15,532 @@
       "heading": "Route table",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VROUTE-001",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "One router, created in the router module.",
+          "rule": "The app has one router: one `createRouter` call in the router module (`src/router/`), with the history mode given in its `history` option. No other file calls `createRouter`. A spec may create its own router with `createMemoryHistory()`. **MUST**.",
+          "condition": "the app creates its own router; a Nuxt app does not, because Nuxt creates the router and the records from `app/pages/`",
+          "why": "a router holds the current route of the app, so two routers hold two. For example a component that creates its own router and calls `push` on it changes the route of that router, while `<RouterView>` follows the one that the app installed.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-imports` with `importNames: [\"createRouter\"]` for the module `vue-router` (Oxlint 1.99.0), in the base rules and again in the `**/*.vue` override, and switched off for spec files. An override replaces the options of a rule and does not merge them, so all bans of this rule for one glob are in one options object. For `**/*.vue` these are this ban, the router instance of `VROUTE-017` and `defineComponent` of `VSFC-001`. For `src/router/**` they are `VROUTE-014` and `VROUTE-015`, without this ban. It reports the import in a `.ts` and in a `.vue` file, and is silent in `src/router/index.ts` and in a spec. It does not report a second call inside `src/router/**` or an access through `import('vue-router')`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a second `createRouter` call inside the router module.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Getting Started https://router.vuejs.org/guide/",
+            "Vue Router guide, Different History modes https://router.vuejs.org/guide/essentials/history-mode.html",
+            "Nuxt 4, custom routing https://nuxt.com/docs/4.x/guide/recipes/custom-routing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-002",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "HTML5 history, with a server fallback.",
+          "rule": "The router uses `createWebHistory()`, and the server answers every path that is not a file with `index.html`. Hash history (`createWebHashHistory()`) is only for a place where no server can be configured, such as an app opened from `file://`. Memory history (`createMemoryHistory()`) is for tests and server rendering. **SHOULD**.",
+          "condition": "the app creates its own router; a Nuxt app does not, because Nuxt creates the router and the records from `app/pages/`",
+          "why": "with HTML5 history an address is a normal path such as `/orders/12`, and a reload sends that path to the server. Without the fallback the server finds no such file and answers 404, although the same link worked inside the app. Hash history needs no server setup, but it is bad for search engines.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the `history` option and the fallback in the server or host config. Reloading a nested address on the deployed app shows whether the fallback works.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Different History modes https://router.vuejs.org/guide/essentials/history-mode.html",
+            "Nuxt 4, custom routing https://nuxt.com/docs/4.x/guide/recipes/custom-routing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-003",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Route records are written by hand and typed.",
+          "rule": "The route records are written by hand in the router module or in a file it imports, and are not generated from the file tree. They are typed as `RouteRecordRaw`, with an annotation (`const routes: RouteRecordRaw[] = [...]`) or with `satisfies RouteRecordRaw[]`. Typed route names, through a map on `TypesConfig`, are optional. Nothing compares a map written by hand with the records, so the two can drift apart. **MUST**.",
+          "condition": "the app creates its own router; a Nuxt app does not, because Nuxt creates the router and the records from `app/pages/`",
+          "why": "the type reports a misspelled field at the record itself. In a list without the type, `beforeEnterr: checkOrder` passes the typecheck and the guard never runs. The Vue Router docs recommend generated file-based routes for typed names; this pack keeps the records by hand, so one list shows every address of the app.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports, in a record typed by an annotation or by `satisfies`, a field that does not exist (TS2561, such as `beforeEnterr`), a record with nothing but a `path` (TS2322), and a `beforeEnter` that returns a number (TS2322). It accepts two records with the same name, and `component: import(...)` without the arrow of `VROUTE-014`.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks that the list has the type, that the records are written by hand, and that a hand-written map of names still matches them.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Typed Routes https://router.vuejs.org/guide/advanced/typed-routes.html",
+            "Nuxt 4, routing https://nuxt.com/docs/4.x/getting-started/routing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-004",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Every route that is navigated to has a unique name.",
+          "rule": "A route that a link, a `push` or a redirect goes to has a `name`. No other record in the whole table has the same name, nested records included. Where a parent has a child with an empty path, the name is on the child. **MUST**.",
+          "why": "`VROUTE-016` navigates by name. When two records have one name, the router keeps only the last one: with `/a` and `/b` both named `orders`, `/a` no longer matched any record, and no warning said that it was removed (Vue Router 5.7.7, checked 2027-01-01). A name on the parent instead of its empty-path child opens the parent without the child, and a reload then shows the child.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer searches the table for a repeated name. `vue-tsc` 3.4.5 and Oxlint 1.99.0 with every rule on did not report two records with one name. In development the router throws only when a child has the name of its own ancestor.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Named Routes https://router.vuejs.org/guide/essentials/named-routes.html",
+            "Vue Router guide, Nested Routes, nested named routes https://router.vuejs.org/guide/essentials/nested-routes.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-005",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Route meta fields are declared in RouteMeta.",
+          "rule": "The fields that the records put in `meta` are declared by extending the interface `RouteMeta` in a `declare module 'vue-router'` block, in a file that is a module. A guard or a component reads `to.meta` or `route.meta` and does not loop over `to.matched`: `meta` already holds the fields of every matched record, and a child's field replaces the same field of its parent. **SHOULD**.",
+          "why": "without the declaration every field has the type `unknown`. With `requiresAuth?: boolean` declared, a record with `meta: { requiresAuth: 'yes' }` is a type error.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a declared field with a value of the wrong type (TS2322), and a `meta` object without a required field (TS2741). It does not report a record that has no `meta` at all, also when a field is required, and it does not report a field that is not declared. A required field is therefore no proof that every route has it.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `meta` field that is not declared, for a record that lacks a required one, and for a loop over `to.matched`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Route Meta Fields https://router.vuejs.org/guide/advanced/meta.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-006",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "One catch-all record shows a not-found page.",
+          "rule": "The route table has one record with the path `/:pathMatch(.*)*`. It shows a not-found page for every address that no other record matches. **MUST**.",
+          "condition": "the app creates its own router; a Nuxt app does not, because Nuxt creates the router and the records from `app/pages/`",
+          "why": "without it an unknown address is not an error: `push('/nope')` succeeded with no matched record, so `<RouterView>` had nothing to show, and only the development build gave a warning (Vue Router 5.7.7, checked 2027-01-01). The server does not report it either: with the fallback of `VROUTE-002` it answers an unknown path with `index.html` and not with a 404.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for the record in the route table and opens an address that does not exist.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Dynamic Route Matching with Params https://router.vuejs.org/guide/essentials/dynamic-matching.html",
+            "Vue Router guide, Different History modes https://router.vuejs.org/guide/essentials/history-mode.html",
+            "Nuxt 4, the pages directory https://nuxt.com/docs/4.x/directory-structure/app/pages"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-007",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Redirects and aliases are in the route table.",
+          "rule": "An old or a second address of a page is a `redirect` or an `alias` on a record, not a condition in a guard. A record that only redirects has no `beforeEnter`, because that guard never runs: the guard goes on the target. A parent that redirects to one of its own children is different: its `beforeEnter` runs when the child is entered. **SHOULD**.",
+          "why": "the table then lists every address of the app. The router runs the guards of the target of a redirect, not those of the record that redirects: a `beforeEnter` on `{ path: '/old', redirect: '/new' }` did not run (Vue Router 5.7.7, checked 2027-01-01). A check placed there looks active and does nothing.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a guard that only forwards an old address, and for `beforeEnter` next to `redirect` on a record without children. `vue-tsc` 3.4.5 accepts that pair.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Redirect and Alias https://router.vuejs.org/guide/essentials/redirect-and-alias.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Navigation guards",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VROUTE-008",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A guard returns its decision and declares no next.",
+          "rule": "A navigation guard decides with its return value: `false` cancels the navigation, a route location redirects it, and nothing (or `true`) lets it continue. The guard does not declare the third parameter `next` and does not call it. **MUST**.",
+          "why": "a guard that declares `next` has to call it. With `(to, from, next) => {}` the navigation never finished and the page never opened. A guard that declares `next` but returns a value failed with an error in development and never finished in production (Vue Router 5.7.7, checked 2027-01-01). The docs mark `next` as deprecated.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/max-params` with `{ \"max\": 2 }` in the override for `src/router/**` (Oxlint 1.99.0). It reports a guard with three parameters in `beforeEach` and in `beforeEnter`, and is silent on `(to, from)`. It counts parameters and does not read their names, so it also reports `scrollBehavior(to, from, savedPosition)` and `afterEach((to, from, failure) => { ... })`, which are correct. Each of those takes a one-line disable with a reason (TSTOOL-002), such as `// oxlint-disable-next-line eslint/max-params -- afterEach passes the failure as its third argument`. `typescript/no-deprecated` is not the check: it does not report a `next` parameter or a `next()` call, only the type name `NavigationGuardNext`. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for `next` in the guards inside `.vue` files (`onBeforeRouteLeave`, `onBeforeRouteUpdate`) and in a guard written outside `src/router/**`, which the override does not cover.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-009",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A guard that redirects skips its own target.",
+          "rule": "A guard that runs again for its own redirect target, as every global guard does, first checks that the navigation is not already on its way there: `if (!signedIn && to.name !== 'sign-in') return { name: 'sign-in' }`. When the guards of two routes redirect to each other's route, their conditions never hold at the same time. A `beforeEnter` that redirects to a different route, which does not redirect back, needs no condition. **MUST**.",
+          "why": "a redirect starts a new navigation, and the guard runs again for that one. A guard that always returned the sign-in route was stopped in development after 32 runs, with an error. In production nothing stopped it, and the test process ran until it was killed (Vue Router 5.7.7, checked 2027-01-01). Two `beforeEnter` guards that always redirected to each other's route were not stopped in development either (Vue Router 5.7.7, checked 2027-01-02). A visitor would see a page that hangs.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads every redirect in a guard and asks whether the guard runs again for the target. If it does, the reviewer looks for the condition that ends the loop. A run in development is no proof: the router counts redirects to one address, so it misses a loop between two routes and a loop whose address changes each time (`VROUTE-013`).",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-010",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "One guard has one job.",
+          "rule": "A guard does one thing, such as the sign-in check or the role check, and each one is registered on its own. A check that needs data and must run after the guards of the components goes in `router.beforeResolve`. The page title and analytics go in `router.afterEach`, which cannot change the navigation. **SHOULD**.",
+          "why": "guards run in the order in which they are registered, so with one job each the order of the checks can be read from the file. In one guard that checks the session and also sets the page title, an early `return` for a signed-in visitor skips the title.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads each guard and names its job. Two jobs in one guard are two guards.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-011",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A guard is placed by what it protects.",
+          "rule": "A guard for the whole app is registered in the router module. A guard for one route is `beforeEnter` on its record. A guard about the state of a component, such as unsaved input, is in that component with `onBeforeRouteLeave` or `onBeforeRouteUpdate`. `beforeEnter` does not run when only the params, the query or the hash change, or when the visitor moves between children of one parent, so a check that must run then goes elsewhere. The Composition API has no function for `beforeRouteEnter`; that work goes in `beforeEnter` or in the router module. **SHOULD**.",
+          "condition": "the app creates its own router; a Nuxt app does not, because Nuxt creates the router and the records from `app/pages/`",
+          "why": "the place of a guard decides when it runs. On the way from `/users/1` to `/users/2` a `beforeEnter` did not run (Vue Router 5.7.7, checked 2027-01-01), so a permission check for each user placed there is skipped for the second one.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer asks for each new guard what it protects, and whether it must run on a param change.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html",
+            "Vue Router and the Composition API https://router.vuejs.org/guide/advanced/composition-api.html",
+            "Nuxt 4, route middleware https://nuxt.com/docs/4.x/directory-structure/app/middleware"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-012",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "Component guards are called while the component is set up.",
+          "rule": "`onBeforeRouteLeave` and `onBeforeRouteUpdate` are called at the top level of `<script setup>`, or in a composable that is itself called there. They are not called in a callback, or after an `await` in an inner `async` function. The component is rendered inside `<RouterView>`: it is a page or a component inside a page, and not `App.vue`. **MUST**.",
+          "why": "the function adds the guard to the component that is being set up at that moment, and a call that comes later adds nothing. A leave guard in a composable called at the top level ran. One in a timer callback and one after an `await` in an inner `async` function never ran: development gave only a console warning, and in production the call threw a `TypeError`. One in `App.vue` never ran either, and production gave no message at all (Vue Router 5.7.7, checked 2027-01-02). A form with unsaved input is then left without a question. An `await` at the top level of `<script setup>` does no harm: the guards after it ran.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer checks where the two functions are called, and for a call in a composable also where the composable is called. Oxlint 1.99.0 with every rule on did not report a call after an `await` in an inner `async` function. In development the router prints a warning in the browser console.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router and the Composition API https://router.vuejs.org/guide/advanced/composition-api.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-013",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "The sign-in guard passes the wanted address in the query.",
+          "rule": "The guard that stops a signed-out visitor redirects to the named sign-in route and passes the wanted address in the `query` object: `return { name: 'sign-in', query: { redirect: to.fullPath } }`. A guard never takes the target of a redirect from a raw query value: the value goes through the helper of VACCESS-001 first. VACCESS-002 covers the encoding, and VACCESS-007 says what such a guard does not protect. **MUST**.",
+          "why": "anybody can write a query value into a link, so a guard that returns `to.query.redirect` lets the link decide where the visitor lands. This guard also needs the condition of `VROUTE-009`: without it, `to.fullPath` makes the address longer on every pass, and the router did not stop that loop in development either (Vue Router 5.7.7, checked 2027-01-01).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer reads the guard: it returns a route name, the wanted address is in the `query` object, and no `to.query` value is used as a target without the helper.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html",
+            "Vue Router guide, Route Meta Fields https://router.vuejs.org/guide/advanced/meta.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Lazy routes",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VROUTE-014",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A route component is loaded when its route is visited.",
+          "rule": "The `component` of a route record is a function with a dynamic import: `component: () => import('../views/OrderList.vue')`. The arrow is required: `component: import('../views/OrderList.vue')` is a fault. A layout component, which wraps the pages of other records, may be imported statically. **MUST**.",
+          "condition": "the app creates its own router; a Nuxt app does not, because Nuxt creates the router and the records from `app/pages/`",
+          "why": "a static import puts the page in the first download of every visitor, also of those who never open it. With the function the bundler writes a separate file, and the router loads it on the first visit. Without the arrow the page rendered in development, with a warning. With `NODE_ENV=production` the navigation succeeded and the page was empty (Vue Router 5.7.7, checked 2027-01-01).",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-imports` in the override for `src/router/**` (Oxlint 1.99.0), with the pattern `{ \"group\": [\"**/*.vue\", \"!**/layouts/**\"], \"importNames\": [\"default\"], \"allowTypeImports\": true }`. `importNames` is needed: without a name option the rule reports `() => import('../views/Home.vue')` as well as the static import. It reports `import Home from '../views/Home.vue'`, also with an `@/` alias, and is silent on the dynamic import, on a type import and on a layout in a `layouts` folder. It misses a view imported through a barrel file, a path with a query such as `Home.vue?x`, `require`, and a routes file outside `src/router/**`. It does not report `import(...)` without the arrow, and neither does `vue-tsc` 3.4.5. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `component` that is `import(...)` without the arrow, and for a static view import in a routes file outside `src/router/**`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Lazy Loading Routes https://router.vuejs.org/guide/advanced/lazy-loading.html",
+            "Nuxt 4, routing https://nuxt.com/docs/4.x/getting-started/routing"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-015",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST NOT",
+          "title": "A route component is not wrapped in defineAsyncComponent.",
+          "rule": "A route record does not use `defineAsyncComponent`: not as `component: defineAsyncComponent(() => import('...'))` and not in a function that returns it. A page may use `defineAsyncComponent` for a component inside it. **MUST NOT**.",
+          "why": "the router loads a lazy page itself and waits for it before it completes the navigation. `defineAsyncComponent` loads the component later, when it renders, so the router cannot wait for it. The direct form still rendered, with a warning in development. A function that returned the wrapped component worked in development and failed with a `TypeError` in production (Vue Router 5.7.7, checked 2027-01-01).",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-imports` with `importNames: [\"defineAsyncComponent\"]` for the module `vue`, in the override for `src/router/**` and in one options object with the pattern of `VROUTE-014` (Oxlint 1.99.0). It reports the import in a router file and is silent in a `.vue` file, where the function is allowed. It does not see a component that another module has already wrapped. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Lazy Loading Routes https://router.vuejs.org/guide/advanced/lazy-loading.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     },
     {
       "heading": "Links and navigation",
       "intro": [],
       "list": "bullet",
-      "entries": []
+      "entries": [
+        {
+          "id": "VROUTE-016",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Navigation uses a route name and params.",
+          "rule": "`router.push`, `router.replace` and the `to` of a `<RouterLink>` take a route name and a `params` object when the target is a route of this app: `{ name: 'order', params: { id: order.id } }`, not `'/orders/' + order.id`. `params` are not written next to `path`, because the router drops them. A path that the redirect helper of VACCESS-001 returns is used as it is. VUI-045 and VUI-046 say when a link is used. **SHOULD**.",
+          "why": "the name stays the same when the address of the page changes, and the router encodes the params. In a path built by hand, an `id` with a `/` or a `?` in it gives a different address. `{ path: '/orders', params: { id: 1 } }` opens `/orders`.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports `params` written next to `path` (TS2353), in `router.push` and in the `to` of a `<RouterLink>`. It does not report the same object when it is passed through a variable. It reports a route name that does not exist only in a project with the optional typed names of `VROUTE-003`; in any other project the router throws at run time.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a path string, written out or joined, as the target of a `push` or a link to a route of the app, other than a path from the helper of VACCESS-001.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Named Routes https://router.vuejs.org/guide/essentials/named-routes.html",
+            "Vue Router guide, Programmatic Navigation https://router.vuejs.org/guide/essentials/navigation.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-017",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A component gets the router from useRouter and useRoute.",
+          "rule": "A component calls `useRouter()` and `useRoute()` in `<script setup>`. It does not import the router instance from the router module. `$route` in a template is fine. **MUST**.",
+          "why": "an imported instance ties the component to the one router of the app. A spec that mounts `OrderList.vue` with its own memory router cannot replace it, so the component still navigates the real one.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `eslint/no-restricted-imports` in the `**/*.vue` override (Oxlint 1.99.0), with the pattern `{ \"group\": [\"**/router\", \"**/router/index\", \"**/router/index.ts\"], \"allowTypeImports\": true }`, in the options object that `VROUTE-001` describes. It reports `import { router } from '@/router'` and the relative forms, such as `./router` in `App.vue`. It is silent on `useRouter()`, on a type import and on another file of the folder, such as `@/router/names`. It does not check `.ts` files, because the rule is about components, and it does not see an instance that another module passes on. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router and the Composition API https://router.vuejs.org/guide/advanced/composition-api.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-018",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "MUST",
+          "title": "A component follows the param it depends on.",
+          "rule": "A component that depends on a route param follows it when it changes. Any of these forms does: a getter in `watch`, such as `watch(() => route.params.id, load, { immediate: true })`; a `computed`; the param read in the template; `onBeforeRouteUpdate`; or a prop that the record passes in. The param is not read once into a plain variable at the top level of `<script setup>` (`const id = route.params.id`), and the result of `useRoute()` is not destructured. This is the routing form of the rule for props in the `vue-reactivity` family. **MUST**.",
+          "why": "when only the param changes, Vue Router keeps the same component instance, so `<script setup>` does not run again. On the way from `/users/1` to `/users/2` it ran once: each of the five forms gave `2`, while the plain variable and `params` from `const { params } = useRoute()` still gave `1` (Vue Router 5.7.7, checked 2027-01-02). The visitor then sees the first user at the address of the second.",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a param that is read once into a plain variable at the top level of `<script setup>`, and for a destructured `useRoute()`. A read inside a function that runs later, such as a click handler, is fine. No Oxlint 1.99.0 rule reports the fault. `eslint/prefer-destructuring` is not the check: on `const id = route.params.id` it asks for a destructured `params` object, which copies the param once in the same way.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Dynamic Route Matching with Params https://router.vuejs.org/guide/essentials/dynamic-matching.html",
+            "Vue Router and the Composition API https://router.vuejs.org/guide/advanced/composition-api.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-019",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A route param is converted and checked once.",
+          "rule": "A param of the route is a string, or an array of strings for a repeatable param, and never a number. It is converted and checked in one place, where it is read, and other code gets the converted value. A `props` function on the record is one such place: `props: (route) => ({ id: toOrderId(route.params.id) })`, where `toOrderId` converts the text and rejects what is not an order id. **SHOULD**.",
+          "why": "the address `/orders/12` gives the string `'12'`, so `route.params.id === 12` is never true. `Number(route.params.id)` alone is not enough: for `/orders/abc` it gives `NaN`, and the app asks the API for order `NaN`.",
+          "checks": [
+            {
+              "tool": "vue-tsc",
+              "coverage": "`vue-tsc` 3.4.5 on TypeScript 6.0.3 reports a param assigned to a `string` or to a `number` (TS2322), because its type is `string | string[]`. It accepts `Number(route.params.id)` with no check of the result, and `props: true` on a record whose page declares a number prop.",
+              "status": "verified"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a param that is converted in two places, and for a conversion without a check.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Passing Props to Route Components, function mode https://router.vuejs.org/guide/essentials/passing-props.html",
+            "Vue Router guide, Routes' Matching Syntax, repeatable params https://router.vuejs.org/guide/essentials/route-matching-syntax.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-020",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "A navigation is awaited when later code depends on it.",
+          "rule": "`router.push` and `router.replace` return a promise. When later code depends on the navigation, that promise is awaited or returned to the caller. Where the outcome matters, the code reads the result: a cancelled navigation resolves with a failure object and does not reject. **SHOULD**.",
+          "why": "the navigation is not finished when `push` returns, so code on the next line still runs on the old page. A `try` block does not notice a guard that returned `false`: in `const failure = await router.push({ name: 'orders' })`, `failure` is then an object, and it is `undefined` after a success.",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `typescript/no-floating-promises`, a type-aware rule that VTOOL-007 switches on (Oxlint 1.99.0). It reports a `router.push(...)` or `router.replace(...)` whose promise is dropped, and is silent when it is awaited, returned or marked with `void`. It covers `.ts` files only: the same call in a `.vue` file passes with no message. It does not know whether later code depends on the navigation. Ran on a planted fault and on correct code; it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a dropped promise in a `.vue` file, and for a result that matters and is not read.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Waiting for the result of a Navigation https://router.vuejs.org/guide/advanced/navigation-failures.html",
+            "Vue Router guide, Programmatic Navigation https://router.vuejs.org/guide/essentials/navigation.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        },
+        {
+          "id": "VROUTE-021",
+          "family": "vue-routing",
+          "scope": "vue",
+          "keyword": "SHOULD",
+          "title": "Data for a route loads in the component or in beforeResolve.",
+          "rule": "The component of the route loads its data, through a composable or a store (VTOOL-008). It has a loading state and an error state, and it watches the param with `immediate: true` (`VROUTE-018`). When the page must not open without the data, an `async` guard in `router.beforeResolve` awaits it and puts it where the component reads it, for example in a store. The navigation waits for that guard. The guard does not return the data, because what a guard returns is its decision (`VROUTE-008`). Data is never passed on through a callback given to `next`. **SHOULD**.",
+          "why": "data loaded in the component lets the page open at once: an order page shows its frame, then the order or an error. Data loaded in the guard keeps the old page on the screen until it is there. A guard that returned the promise of an order `{ id: 1, name: 'x' }` made the navigation fail: the router read the object as a route (Vue Router 5.7.7, checked 2027-01-02). The callback form of `next` is deprecated together with `next` itself (`VROUTE-008`).",
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a request without a loading or an error state, for data that is not loaded again when the param changes, for a guard that returns the data or drops it, and for a callback given to `next`.",
+              "status": "draft"
+            }
+          ],
+          "sources": [
+            "Vue Router guide, Data Fetching https://router.vuejs.org/guide/advanced/data-fetching.html",
+            "Vue Router guide, Navigation Guards https://router.vuejs.org/guide/advanced/navigation-guards.html"
+          ],
+          "from": "new",
+          "status": "candidate"
+        }
+      ]
     }
   ]
 }

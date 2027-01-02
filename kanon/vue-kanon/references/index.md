@@ -6,7 +6,7 @@ The rule files of `vue-kanon`, the id scheme, the format every rule entry follow
 
 The pack's rules are written for Vue 3 with or without Nuxt. The rules live in the catalog, `kanon/catalog/<family>.json`, one file per family. `node kanon/scripts/catalog.mjs generate` writes the rule files below from it, so they are never edited by hand. This index is not generated.
 
-The rule issues (#384, #388 to #394 and #386) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the catalog files are proposed, not yet confirmed by the owner.
+The rule issues (#384, #388 to #394, #385 and #386) add the entries to the catalog. A rule shows in its rule file once its entry is `active`; until then the file holds scope and headings only. The `paths` globs and the section headings in the catalog files are proposed, not yet confirmed by the owner.
 
 ## Layers
 
@@ -27,10 +27,11 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 | `vue-tooling.md` | `vue-tooling` | `VTOOL` | Vite, typecheck, lint, format, pnpm |
 | `vue-ui.md` | `vue-ui` | `VUI` | styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata |
 | `vue-access.md` | `vue-access` | `VACCESS` | redirects and URLs from the API, the auth session, route guards, gated content, headers, third-party scripts, consent |
+| `vue-design.md` | `vue-design` | `VDESIGN` | layers, a table for status moves, slots against boolean props, import direction, display arrays, the Vue meaning of the shared design rules |
 
 `guard-rows.md` is not a rule file. It holds the guard-test rows for the rules that Oxlint cannot check, and it is written by hand.
 
-One more family joins this table when the design rules are copied: `vue-design` (`VDESIGN`, #385). `vue-ui` (`VUI`, #384) and `vue-access` (`VACCESS`, #386) are in the table.
+The three copied families `vue-ui` (`VUI`, #384), `vue-access` (`VACCESS`, #386) and `vue-design` (`VDESIGN`, #385) are in the table.
 
 `nuxt-kanon` owns the prefixes `NUXT`, `NUXTDATA`, `NUXTSRV`, `NUXTTOOL` and `NUXTPAGE`. `NUXT` is a strict prefix of the other four. Ids stay unique because the letters of an id end at the hyphen.
 
@@ -40,7 +41,7 @@ The names, families and prefixes were confirmed by the owner on 2026-12-18.
 
 Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. A prefix matches `^[A-Z]+$`. An id is never reused, also when its rule is dropped. A rule cites another rule by its id.
 
-`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. `VUI`, `VACCESS` and the planned `VDESIGN` end with `UI`, `ACCESS` and `DESIGN` in the same way. Match on the whole id, from its first letter to the hyphen.
+`VTEST` ends with the existing prefix `TEST`, so a search for `TEST-` also finds `VTEST-`. `VUI`, `VACCESS` and `VDESIGN` end with `UI`, `ACCESS` and `DESIGN` in the same way. Match on the whole id, from its first letter to the hyphen.
 
 ## Entry format
 
@@ -70,6 +71,7 @@ The families `vue-ui`, `vue-design` and `vue-access` are copied from three `next
 - Bucket a: the entry needs no change beyond names. It is copied as written.
 - Bucket b: the entry names Next.js, React, JSX spelling, a Next file or a `next/*` component. It is reworded for Vue.
 - Bucket c: the entry rests on a React or Next.js mechanism. The owner decides each one.
+- From `design-principles.md` only five rules are copied into `vue-design`: DESIGN-002, DESIGN-005, DESIGN-014, DESIGN-016 and DESIGN-018. DESIGN-017 (React 19 `ref` and `use()`) has no Vue form, and VSFC-003 covers DESIGN-020, so both are left out (owner decision 2027-01-02).
 - Eleven entries need a Nuxt built-in and go to the `nuxt-page` family of `nuxt-kanon`, not to a `vue-` family: UI-043, UI-049, UI-051, UI-052, UI-054, UI-056, UI-057, UI-059, UI-069, UI-070 and ACCESS-012.
 
 Rules printed in the source files, read at `55ba72f` on 2026-12-26. The rules that `core.md` prints instead are not counted:
@@ -88,7 +90,7 @@ Three rules of the source families are in `core-kanon`. They are printed in `kan
 - DESIGN-001: tools, not rules.
 - DESIGN-011: guard clauses.
 
-Eleven more `DESIGN-` sources are in `typescript-kanon` as TSDESIGN-001 to TSDESIGN-011 (see its extraction map). Whether `vue-design` copies or cites them is open (#385, open question 1).
+Eleven more `DESIGN-` sources are in `typescript-kanon` as TSDESIGN-001 to TSDESIGN-011 (see its extraction map). `vue-design` cites them and does not copy them; VDESIGN-006 says what they mean in Vue code (owner decision 2027-01-02).
 
 A rule here cites a `typescript-kanon` rule by its id in that layer, for example `TS-012`, never by its `nextjs-kanon` id. The extraction map in `kanon/typescript-kanon/references/index.md` gives the target id for a `nextjs-kanon` id.
 
@@ -170,11 +172,51 @@ One section per file. Each rule issue fills only its own table.
 
 | id | title | From |
 |---|---|---|
+| `VSTATE-001` | State that unrelated components share is in a Pinia store. | new |
+| `VSTATE-002` | State that one component owns stays in that component. | new |
+| `VSTATE-003` | A store is a setup store. | new |
+| `VSTATE-004` | One store per file, for one concern. | new |
+| `VSTATE-005` | A store id is unique in the app. | new |
+| `VSTATE-006` | A setup store returns all of its state. | new |
+| `VSTATE-007` | A store does not return what it does not own. | new |
+| `VSTATE-008` | A setup store that is reset has its own $reset. | new |
+| `VSTATE-009` | The promise of an async action is awaited, returned or handled. | new |
+| `VSTATE-010` | A getter only computes. | new |
+| `VSTATE-011` | A store calls another store in its setup function, or in an action before the first await. | new |
+| `VSTATE-012` | Two stores do not import each other. | new |
+| `VSTATE-013` | State and getters leave a store through storeToRefs. | new |
+| `VSTATE-014` | A component changes store state through an action. | new |
+| `VSTATE-015` | Outside a component, a store is called inside the function that needs it. | new |
+
+The entries are `candidate`. VSTATE-010 cites the Vue docs for now; it gets the id of the computed rule of `vue-reactivity.md` when #389 adds that rule.
 
 ### `vue-routing.md`
 
 | id | title | From |
 |---|---|---|
+| `VROUTE-001` | One router, created in the router module. | new |
+| `VROUTE-002` | HTML5 history, with a server fallback. | new |
+| `VROUTE-003` | Route records are written by hand and typed. | new |
+| `VROUTE-004` | Every route that is navigated to has a unique name. | new |
+| `VROUTE-005` | Route meta fields are declared in RouteMeta. | new |
+| `VROUTE-006` | One catch-all record shows a not-found page. | new |
+| `VROUTE-007` | Redirects and aliases are in the route table. | new |
+| `VROUTE-008` | A guard returns its decision and declares no next. | new |
+| `VROUTE-009` | A guard that redirects skips its own target. | new |
+| `VROUTE-010` | One guard has one job. | new |
+| `VROUTE-011` | A guard is placed by what it protects. | new |
+| `VROUTE-012` | Component guards are called while the component is set up. | new |
+| `VROUTE-013` | The sign-in guard passes the wanted address in the query. | new |
+| `VROUTE-014` | A route component is loaded when its route is visited. | new |
+| `VROUTE-015` | A route component is not wrapped in defineAsyncComponent. | new |
+| `VROUTE-016` | Navigation uses a route name and params. | new |
+| `VROUTE-017` | A component gets the router from useRouter and useRoute. | new |
+| `VROUTE-018` | A component follows the param it depends on. | new |
+| `VROUTE-019` | A route param is converted and checked once. | new |
+| `VROUTE-020` | A navigation is awaited when later code depends on it. | new |
+| `VROUTE-021` | Data for a route loads in the component or in beforeResolve. | new |
+
+The entries are `candidate`.
 
 ### `vue-security.md`
 
@@ -291,3 +333,16 @@ The entries are `candidate`.
 | `VACCESS-012` | A password is never copied outside the form. | `ACCESS-013` |
 | `VACCESS-013` | Every third-party script has a recorded integrity decision. | `ACCESS-014` |
 | `VACCESS-014` | Optional tracking and storage run only after consent, through one module. | `ACCESS-015` |
+
+### `vue-design.md`
+
+| id | title | From |
+|---|---|---|
+| `VDESIGN-001` | Separation of concerns by layer | `DESIGN-002` |
+| `VDESIGN-002` | One transition table for a status that gates UI actions | `DESIGN-005` |
+| `VDESIGN-003` | Compose, do not configure | `DESIGN-014` |
+| `VDESIGN-004` | Dependencies point one way | `DESIGN-016` |
+| `VDESIGN-005` | A display array is output; code does not read it back | `DESIGN-018` |
+| `VDESIGN-006` | The shared TypeScript design rules hold in a Vue project. | new |
+
+The entries are `candidate`.

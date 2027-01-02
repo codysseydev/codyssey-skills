@@ -157,6 +157,7 @@ Each rule in the reference files starts with its ID, a stable code such as `VSFC
 | Vitest tests, component tests, stores and routers in tests | `references/vue-testing.md` |
 | Vite config, the typecheck, lint, format, pnpm, version pins, CI | `references/vue-tooling.md` |
 | Styling tokens, responsive layout, focus, live regions, forms, images, links, page metadata | `references/vue-ui.md` |
+| Which file a piece of code belongs in, a status that gates actions, boolean props against slots, imports between features | `references/vue-design.md` |
 | The project's guard test, `test/architectureRules.test.ts` | `references/guard-rows.md` |
 | Types, type assertions, a `switch` over a union | `../typescript-kanon/references/ts-types.md` |
 | TypeScript tests, mocks, test state | `../typescript-kanon/references/ts-tests.md` |
@@ -229,8 +230,9 @@ show in `references/vue-tooling.md` until they are `active`.
 ## Status
 
 - The rule files are generated from the catalog and hold only their scope and section
-  headings today. #384 and #388 to #394 add the entries to the catalog, and #386 added the `vue-access`
-  entries as `candidate`. A rule shows in its file once its entry is `active`.
+  headings today. #384 and #388 to #394 add the entries to the catalog, #386 added the `vue-access`
+  entries as `candidate`, and #385 added the `vue-design` entries as `candidate`. A rule shows in its
+  file once its entry is `active`.
 - `kanon-pr-audit` plans a Vue and a Nuxt run (#399). No family of this skill holds an active
   rule yet, so the run audits `core` and the `typescript-kanon` families, and reports the
   rules of the families without a rule as not covered.
