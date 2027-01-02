@@ -82,9 +82,14 @@
           ],
           "examples": {
             "bad": "export const databaseUrl = process.env.DATABASE_URL;\n",
-            "good": "export const databaseUrl = process.env.DATABASE_URL ?? '';\n",
+            "good": "import type { Config } from './config/config.ts';\n\nexport const connectionOf = (config: Config): string => config.databaseUrl;\n",
             "good_project": {
-              "path": "src/config/config.ts"
+              "files": [
+                {
+                  "path": "src/config/config.ts",
+                  "code": "export type Config = { databaseUrl: string };\n\nexport const readConfig = (): Config => ({ databaseUrl: process.env.DATABASE_URL ?? '' });\n"
+                }
+              ]
             }
           }
         }

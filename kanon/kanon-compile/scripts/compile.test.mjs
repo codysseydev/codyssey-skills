@@ -12,7 +12,7 @@ import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf }
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveNodeOxlint, proveOxlintEntry, renderOxlint, runOxlint, textOf } from './oxlint.mjs';
 import { COMPILER_OPTIONS, INCLUDE, NODE_PINS, TYPESCRIPT_VERSION, checkExampleFiles, exampleFiles, installNode, pinnedVersions, tsconfigText, withProject, writeProject } from './example-project.mjs';
 import { checkTscSpec, parseTsc, proveTscEntry, renderTsc, runTsc } from './tsconfig.mjs';
-import { buildGuardFile, checkAllowlists, checkVitestSpec, declaredNames as declaredTsNames, judgeFile, parseVitest, runVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
+import { buildGuardFile, checkAllowlists, checkVitestSpec, declaredNames as declaredTsNames, judgeFile, parseVitest, proveGuardRow, runVitest, splitStatements, statementsOf, tsBlocks, usedNames } from './guard-rows.mjs';
 import {
   EXPRESSIONS,
   becauseText,
@@ -4965,6 +4965,19 @@ test('Node proofs: an Oxlint check is proven only when its rules judge the main 
     const good_project = { files: [{ path: file, code: '{ "compilerOptions": { "noLib": true }, "include": ["**/*"] }' }] };
     assert.match(proveWith(typed, { bad: floating, good: floating, good_project }).reason ?? 'proven', /^The good example trips typescript\/no-floating-promises/, file);
   }
+});
+
+test('Node proofs: a guard row is proven only when it reads the main file of the good example', { skip: needsRegistry(), timeout: 600_000 }, () => {
+  const install = sharedInstall();
+  const ctx = { run: (job) => runVitest(install.bin('vitest'), job), dir: install.dir, stacks: ['node'], root: path.join(repoRoot, 'kanon'), helper: guardFiles[0] };
+  const bad = 'export const url = process.env.DATABASE_URL;\n';
+  const config = { path: 'src/config/config.ts', code: bad };
+  const proveWith = (examples) => proveGuardRow({ id: 'NISO-014', entry: { scope: 'node', family: 'node-isolation', rule: 'r.', examples: { bad, ...examples } } }, { rows: guardFiles[0] }, ctx);
+  const good = 'export const connect = (url: string): string => url;\n';
+  assert.deepEqual(proveWith({ good, good_project: { files: [config] } }), { proven: true });
+  const unread = (file) => ({ proven: false, reason: `The row never reads the main file of the good example, ${file} (its globs leave it out), so passing proves nothing.` });
+  assert.deepEqual(proveWith({ good: bad, good_project: { path: config.path } }), unread(config.path));
+  assert.deepEqual(proveWith({ good: bad, good_project: { path: 'scripts/a.ts', files: [{ path: 'src/b.ts', code: good }] } }), unread('scripts/a.ts'), 'another file that the row reads does not count');
 });
 
 test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts, a root-only region and ./dir globs written by an author', { skip: needsRegistry(), timeout: 300_000 }, (t) => {

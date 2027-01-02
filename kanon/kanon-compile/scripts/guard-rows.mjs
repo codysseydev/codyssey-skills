@@ -3,7 +3,7 @@
 // files of the packs. The spec file is kanon/kanon-compile/vitest.json: a top-level `helper` (the Markdown file whose first
 // `ts` block is the shared helper) and per entry `rows` (the Markdown file that holds the row with the entry's ID) or `draft`.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { GUARD_TEST, exampleFiles, projectStackOf, withProject, writeProject } from './example-project.mjs';
 import { checkNeeds, checkPackages, textOf } from './oxlint.mjs';
@@ -630,19 +630,38 @@ export function compileVitest(root, catalog, spec, stack, allowlists) {
 // The proof config: one include, and no limit on the length of a value in an assertion message, so the violation line
 // that a row prints is whole. It sits outside the project. Vite would look for a PostCSS config and for .env files in the project and
 // run or load them, so both are set here: an example is only read.
-const PROOF_CONFIG = (include) => `export default { css: { postcss: {} }, envDir: false, test: { chaiConfig: { truncateThreshold: 0 }, include: ${JSON.stringify(include)}, watch: false } };\n`;
+const PROOF_CONFIG = (include, setup) => `export default { css: { postcss: {} }, envDir: false, test: { chaiConfig: { truncateThreshold: 0 }, include: ${JSON.stringify(include)}, setupFiles: ${JSON.stringify([setup])}, watch: false } };\n`;
+
+// The setup file of the proof, which runs in the process of the test file before it loads: every path that `readFileSync` reads from
+// then on goes into `log`, one JSON string per line. Vitest itself reads none of the project's files in that process.
+const READ_LOG = (log) => `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const { appendFileSync, readFileSync } = fs;
+fs.readFileSync = (file, ...options) => {
+  const content = readFileSync(file, ...options);
+  appendFileSync(${JSON.stringify(log)}, JSON.stringify(file instanceof URL ? fileURLToPath(file) : String(file)) + '\\n');
+  return content;
+};
+syncBuiltinESMExports();
+`;
 
 // Runs Vitest in `cwd` with the proof config and a JSON report, both in a folder of their own under `configDir` so parallel runs do
-// not share a file. Returns the report text, or what Vitest printed when none was written.
+// not share a file. Returns the report text, or what Vitest printed when none was written, and the paths that the rows read.
 export function runVitest(bin, { cwd, include, configDir }) {
   const scratch = mkdtempSync(path.join(configDir, 'vitest-'));
   try {
     const config = path.join(scratch, 'vitest.proof.config.mjs');
     const out = path.join(scratch, 'report.json');
-    writeFileSync(config, PROOF_CONFIG(include));
+    const setup = path.join(scratch, 'read-log.mjs');
+    const log = path.join(scratch, 'reads.log');
+    writeFileSync(log, '');
+    writeFileSync(setup, READ_LOG(log));
+    writeFileSync(config, PROOF_CONFIG(include, setup));
     const env = { ...process.env, CI: '1', NO_COLOR: '1' };
     const run = spawnSync(bin, ['run', '--config', config, '--reporter=json', `--outputFile=${out}`], { encoding: 'utf8', cwd, env, timeout: TOOL_TIMEOUT_MS });
-    return { report: existsSync(out) ? readFileSync(out, 'utf8') : undefined, stderr: `${run.stderr ?? ''}${run.error ? String(run.error) : ''}`, stdout: run.stdout ?? '' };
+    const reads = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    return { reads, report: existsSync(out) ? readFileSync(out, 'utf8') : undefined, stderr: `${run.stderr ?? ''}${run.error ? String(run.error) : ''}`, stdout: run.stdout ?? '' };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -689,7 +708,7 @@ const compileOne = (root, helper, id, rows, text) => buildGuardFile(root, helper
 const indexed = (files) => new Map(files.map((f) => [f.name, f]));
 
 // ctx: `{ run({ cwd, include, configDir }), dir, stacks, root, helper }`. The row runs alone over the bad example, which must
-// fail it with a violation line of this row, and over the good one, which must pass. Then over the good example of every
+// fail it with a violation line of this row, and over the good one, which must pass and whose main file the row must read. Then over the good example of every
 // other entry that is in effect in a stack this one is in effect in: a row that fails there with a violation line conflicts.
 // A row that scans no file is not a violation: it fails the row, and only the violation lines count.
 export function proveGuardRow({ id, entry }, entrySpec, ctx, others = []) {
@@ -702,18 +721,22 @@ export function proveGuardRow({ id, entry }, entrySpec, ctx, others = []) {
   const crashed = (why) => ({ proven: false, crashed: true, reason: `Vitest could not run the row: ${why}` });
   const project = (files) => [...files, { path: GUARD_TEST, code: built.ts }];
   const runOne = (files) => withProject(ctx.dir, { stack, files: project(files) }, (cwd) => {
-    const parsed = parseVitest(ctx.run({ cwd, include: [GUARD_TEST], configDir: ctx.dir }));
-    return parsed.crashed ? parsed : judgeFile(id, parsed.files[0]);
+    const run = ctx.run({ cwd, include: [GUARD_TEST], configDir: ctx.dir });
+    const parsed = parseVitest(run);
+    const main = realpathSync(path.join(cwd, files[0].path));
+    return parsed.crashed ? parsed : { ...judgeFile(id, parsed.files[0]), readsMain: run.reads.some((file) => existsSync(file) && realpathSync(file) === main) };
   });
   const onBad = runOne(exampleFiles(entry, 'bad', stack));
   if (onBad.crashed) return crashed(`on the bad example: ${onBad.crashed}`);
-  const onGood = runOne(exampleFiles(entry, 'good', stack));
+  const goodFiles = exampleFiles(entry, 'good', stack);
+  const onGood = runOne(goodFiles);
   if (onGood.crashed) return crashed(`on the good example: ${onGood.crashed}`);
   if (onBad.passed) return { proven: false, reason: 'The row passes on the bad example: it reports no violation.' };
   if (onBad.violations.length === 0) return { proven: false, reason: `The row fails on the bad example without a violation line of ${id}: it failed for another reason (no file scanned, an unused allowlist entry or a repeated ID).` };
   if (!onGood.passed) {
     return { proven: false, reason: onGood.violations.length > 0 ? `The row reports ${onGood.violations[0]} on the good example.` : 'The row fails on the good example: it scans no file of it.' };
   }
+  if (!onGood.readsMain) return { proven: false, reason: `The row never reads the main file of the good example, ${goodFiles[0].path} (its globs leave it out), so passing proves nothing.` };
   const conflicts = [];
   if (others.length > 0) {
     const run = withProjects(ctx, id, others, built.ts);
