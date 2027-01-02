@@ -2,6 +2,14 @@
 paths:
   - '**/*.vue'
   - '**/*.ts'
+  - '**/*.js'
+  - '**/*.mjs'
+  - '**/*.mts'
+  - '**/*.tsx'
+  - '**/*.jsx'
+  - '**/*.cjs'
+  - '**/*.cts'
+  - '**/index.html'
 ---
 
 # Vue security

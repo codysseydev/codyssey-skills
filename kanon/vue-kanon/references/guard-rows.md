@@ -138,7 +138,7 @@ The rows read text, not a syntax tree. A `.vue` file is plain text to the helper
 
 ## HTML is written only by a sanitizer
 
-`v-html` writes a string into the page as HTML. Its value is one call of a function named in `SANITIZERS`, such as `v-html="sanitizeHtml(post.body)"`, and nothing else. The list starts empty, so every `v-html` fails until the project names its sanitizer there. A name in the list is not an allowlist entry: it is part of the rule. The rule is written in #392.
+`v-html` writes a string into the page as HTML. Its value is one call of a function named in `SANITIZERS`, such as `v-html="sanitizeHtml(post.body)"`, and nothing else. The list starts empty, so every `v-html` fails until the project names its sanitizer there. A name in the list is not an allowlist entry: it is part of the rule. The rule is `VSEC-001`.
 
 The block starts with what the template rows share. `START_TAG` matches one start tag at a time and reads quoted values whole, so a `>` inside `v-for="x in a > b"` does not end the tag. It also consumes comments, `<script>` and `<style>` blocks and `{{ }}`, which hold no tags. The text of such a match has no attributes, so the rows let it pass.
 
@@ -187,7 +187,7 @@ function isSanitized(expression: string): boolean {
 }
 
 guardRow({
-  id: 'VSEC-xxx-v-html',
+  id: 'VSEC-001',
   files: VUE_FILES,
   except: INSTALLED,
   pattern: START_TAG,
@@ -200,13 +200,40 @@ guardRow({
 });
 ```
 
-Misses: HTML written without the directive: `:innerHTML="html"`, `v-bind="{ innerHTML: html }"`, `h('div', { innerHTML: html })` or `element.innerHTML = html`. Whether a function in `SANITIZERS` cleans anything. It also reports a sanitized value that is not a direct call: a `computed` that holds `sanitizeHtml(post.body)`, `sanitizeHtml(a) + sanitizeHtml(b)`, and a call followed by `!` or `as string`. Make it one call.
+Misses: HTML written without the directive. The row `VSEC-002` below reports the bindings, such as `:innerHTML="html"`, and the Oxlint check of the rule `VSEC-002` reports `element.innerHTML = html` in a script. Neither reports `h('div', { innerHTML: html })`. Whether a function in `SANITIZERS` cleans anything. It also reports a sanitized value that is not a direct call: a `computed` that holds `sanitizeHtml(post.body)`, `sanitizeHtml(a) + sanitizeHtml(b)`, and a call followed by `!` or `as string`. Make it one call.
 
-These limits hold for every row that reads tags (`v-html`, a loop key, a condition on a loop, `VUI-023`, `VUI-020`):
+These limits hold for every row that reads tags (`v-html`, an `innerHTML` binding, a loop key, a condition on a loop, `VUI-023`, `VUI-020`):
 
 - A template that is not in the `.vue` file as HTML is not read: `<template lang="pug">`, `<template src="./page.html">`, a `template` string in a component object, a render function, JSX.
 - Text with a `<` followed directly by a letter outside `{{ }}` is read as a tag. The compiler reads it as a tag too.
 - A custom block that shows template code, such as `<docs>`, is read as template.
+
+## No binding writes HTML
+
+`v-html` is the only way a template writes HTML, so there is one thing to check. A binding to the DOM property `innerHTML` or `outerHTML` does the same work without the directive, and the row reports these spellings: `:innerHTML`, `v-bind:innerHTML`, `.innerHTML`, the same with a modifier (`:innerHTML.prop`), and the key in an object, `v-bind="{ innerHTML: html }"` or `:="{ innerHTML }"`. A sanitized value is reported too: write it as `v-html="sanitizeHtml(post.body)"`. The rule is `VSEC-002`.
+
+```ts
+const HTML_BINDING = /^(?:\.|:|v-bind:)(?:inner|outer)HTML(?:\.[\w-]+)*$/;
+/** The key `innerHTML` or `outerHTML` in an object literal, also quoted or in the short form. */
+const HTML_KEY = /[{,]\s*(['"]?)(?:inner|outer)HTML\1\s*[:,}]/;
+
+guardRow({
+  id: 'VSEC-002',
+  files: VUE_FILES,
+  except: INSTALLED,
+  pattern: START_TAG,
+  judge: (match, file) => {
+    const writesHtml = [...attributesOf(match)].some(([name, value]) =>
+      name === 'v-bind' || name === ':' ? HTML_KEY.test(value) : HTML_BINDING.test(name),
+    );
+    return writesHtml ? file : null;
+  },
+  allowlist: [],
+  fix: 'Write the HTML with v-html="sanitizeHtml(post.body)", or render the value as text with {{ }}.',
+});
+```
+
+Misses: an object that is built in the script, `v-bind="attrs"`. A name that is only known at run time, `:[name]="html"`, a computed key, `v-bind="{ ['innerHTML']: html }"`, and a kebab-case spelling with `.camel`. A handler that writes the property, `@click="element.innerHTML = html"`: Oxlint does not read it either, because it is in the template. A constant in the template, `innerHTML="<b>new</b>"`, which holds no content. `srcdoc`, which has its own rule (`VSEC-003`). It also reports `:innerHTML.attr`, which only sets an attribute with that name. The row shares the limits of the tag reader above.
 
 ## A loop has a key
 
@@ -394,7 +421,8 @@ Misses for `VUI-020`: a listener written as `v-on="{ click: open }"` or with a d
 
 | Row | Files scanned | Rule area | Id or placeholder |
 |---|---|---|---|
-| `v-html` | `.vue` files | security | `VSEC-xxx-v-html` |
+| `v-html` | `.vue` files | security | `VSEC-001` |
+| `innerHTML` or `outerHTML` binding | `.vue` files | security | `VSEC-002` |
 | `v-for` without a key | `.vue` files | components | `VSFC-029` |
 | `v-if` with `v-for` on one element | `.vue` files | components | `VSFC-030` |
 | one-word component name | `.vue` files in `components/` under `src/` | components | `VSFC-005` |
