@@ -24,6 +24,7 @@ import {
   substitute, timedOutText, tokensIn, toolOutput,
 } from './shared.mjs';
 
+import { checkExampleFiles } from './example-project.mjs';
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
 import { checkOxlintSpec, compileOxlint, installOxlint, openOxlint, OXLINT_VERSION, oxlintExtras, proveOxlintEntry } from './oxlint.mjs';
 import { checkStanSpec, compileStan, phpstanBin, proveStanEntry, runPhpstan } from './phpstan.mjs';
@@ -113,6 +114,7 @@ export function checkAll(specs, catalog) {
     ...checkStanSpec(specs.phpstan, specs.shared, catalog, SPEC_FILES.PHPStan),
     ...checkDeptracSpec(specs.deptrac, specs.shared, catalog, SPEC_FILES.Deptrac),
     ...checkOxlintSpec(specs.oxlint ?? { entries: {} }, catalog, SPEC_FILES.Oxlint),
+    ...checkExampleFiles(catalog),
   ];
 }
 

@@ -5,7 +5,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collectProblems } from '../../scripts/catalog.mjs';
+import { collectProblems, validate } from '../../scripts/catalog.mjs';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
 import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
@@ -3868,4 +3868,43 @@ final class V6 extends Base { public function up(Schema $schema): void {} }
 `,
   };
   assertFindings(t, 'symfony', { event_class_names: ['*Placed'] }, files);
+});
+
+// ---- Node and NestJS: the example project field ---------------------------------------------------
+
+const SCHEMA = JSON.parse(readFileSync(path.join(repoRoot, 'kanon', 'catalog', 'schema.json'), 'utf8'));
+const schemaErrors = (examples) => validate(SCHEMA, {
+  family: 'mini',
+  title: 'T',
+  intro: [],
+  sections: [{ intro: [], list: 'bullet', entries: [{ id: 'X-001', family: 'mini', scope: 'nextjs', keyword: 'MUST', rule: 'r', status: 'active', examples }] }],
+}).map((e) => `${e.path.join('/')}: ${e.message}`);
+
+test('example projects: the schema takes a path and other files, and refuses an absolute path, a .. segment and a backslash', () => {
+  assert.deepEqual(schemaErrors({ bad: 'x', good: 'y' }), []);
+  assert.deepEqual(schemaErrors({
+    bad: 'x',
+    good: 'y',
+    bad_project: { path: 'src/modules/a/index.ts', files: [{ path: 'src/modules/b/b.ts', code: 'export const b = 1;' }] },
+    good_project: { files: [{ path: 'package.json', code: '{}' }] },
+  }), []);
+  assert.deepEqual(schemaErrors({ bad: 'x', bad_project: {} }), []);
+  for (const bad of ['/etc/x.ts', '../x.ts', 'src/../x.ts', 'src/..', 'src\\a.ts', 'C:/x.ts', './x.ts', 'src//x.ts', 'src/./x.ts', '']) {
+    assert.notDeepEqual(schemaErrors({ bad: 'x', bad_project: { path: bad } }), [], `path ${JSON.stringify(bad)}`);
+    assert.notDeepEqual(schemaErrors({ bad: 'x', good_project: { files: [{ path: bad, code: 'x' }] } }), [], `file ${JSON.stringify(bad)}`);
+  }
+  assert.ok(schemaErrors({ bad: 'x', bad_project: { files: [{ path: 'a.ts' }] } }).some((e) => /missing required property "code"/.test(e)));
+  assert.ok(schemaErrors({ bad: 'x', bad_project: { other: 1 } }).some((e) => /unknown property "other"/.test(e)));
+  assert.ok(schemaErrors({ bad: 'x', bad_project: { files: [] } }).some((e) => /at least 1/.test(e)));
+});
+
+test('example projects: check refuses a project that names one path twice, and takes a distinct list', (t) => {
+  const twice = entry('X-001', 'Oxlint', {
+    scope: 'nextjs', family: 'tooling', checks: [{ tool: 'Oxlint', coverage: 'c', status: 'draft' }],
+    examples: { bad: 'b', good: 'g', bad_project: { path: 'src/a.ts', files: [{ path: 'src/a.ts', code: 'x' }] }, good_project: { files: [{ path: 'a.ts', code: 'x' }, { path: 'b.ts', code: 'y' }] } },
+  });
+  const root = makeRoot(t, [twice], { entries: {} }, { oxlint: { entries: { 'X-001': { draft: 'later' } } } });
+  const run = cli('check', '--root', root);
+  assert.equal(run.code, 1);
+  assert.equal(run.out.trim(), 'X-001: bad_project names src/a.ts twice');
 });
