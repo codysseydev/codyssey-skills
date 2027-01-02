@@ -2,7 +2,7 @@
 // Proposes a value for the `database` key of .ai/kanon.yml from the files of a repo. It only proposes: the audits
 // never switch a database family on from these signals, only from the key (see DATABASES in findings.mjs).
 //
-//   node database-signals.mjs --framework laravel|symfony|php|node --repo <dir> (--head <sha> | --worktree)
+//   node database-signals.mjs --framework laravel|symfony|php|node|nestjs --repo <dir> (--head <sha> | --worktree)
 //
 // Prints one ready argument, `--note '<text>'`, for findings.mjs, or nothing. Exit 0, 2 on bad input. A value read from
 // an env file is never printed, since a DATABASE_URL can hold a password: the text names files and engines only.

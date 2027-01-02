@@ -36,8 +36,8 @@ Load it before you write or review one of these for a project that runs on Postg
 
 Two audits check code against this skill when `.ai/kanon.yml` has `database: postgresql`:
 
-- `kanon-pr-audit` checks a change in a Laravel, Symfony, plain PHP or Node.js project. It
-  reads the key at the base of the pull request.
+- `kanon-pr-audit` checks a change in a Laravel, Symfony, plain PHP, Node.js or
+  NestJS project. It reads the key at the base of the pull request.
 - `kanon-codebase-audit` checks the files that change most in a Laravel, Symfony or plain
   PHP project. It reads the key at HEAD.
 

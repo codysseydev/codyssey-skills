@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Decides whether a pull request audit starts the database auditor, and writes its prompt.
 //
-//   node database-plan.mjs --framework laravel|symfony|php|node --repo <root> --base <sha> (--head <sha> | --worktree)
+//   node database-plan.mjs --framework laravel|symfony|php|node|nestjs --repo <root> --base <sha> (--head <sha> | --worktree)
 //     --out <dir> [--kanon-yml <file>] [--pr-body <file>] [--trial-references <dir>]
 //
 // The `database` and `small_tables` keys come from .ai/kanon.yml at the base, so a change cannot switch its own audit on
@@ -10,7 +10,7 @@
 //
 // Writes <out>/prompts/database.md, and <out>/context/<family>.md for an auditor whose rules report a fault that a rule of
 // the engine reports too (EXCEPTIONS), each only when it is needed. Prints what to add to the findings.mjs call. <out> is a
-// folder outside the repository. node-packages.mjs does all this itself for a Node run, with the functions below.
+// folder outside the repository. node-packages.mjs does all this itself for a Node or NestJS run, with the functions below.
 //
 // --trial-references names the folder that trial.mjs wrote. Then only the trial of its database families is planned, for one
 // auditor that takes them together as the active one would: <out>/trial-prompts/database.md, and the --trial arguments.
@@ -39,6 +39,10 @@ export const DATABASE_ROUTES = {
     'src/config/**', 'config/**', '**/*.prisma', '**/prisma.config.*', '**/drizzle.config.*', '**/ormconfig.*', '**/*data-source.*', '**/knexfile.*', ...SERVER_AND_ENV,
   ],
 };
+// One package.json of a Nest CLI workspace holds several apps and libraries.
+DATABASE_ROUTES.nestjs = [...DATABASE_ROUTES.node, 'apps/*/src/config/**', 'libs/*/src/config/**', '**/typeorm.config.*'];
+// The runs that node-packages.mjs plans with a database auditor. Every other framework of this script is PHP.
+export const isBackend = (framework) => framework === 'node' || framework === 'nestjs';
 
 // ---- the key and the skill -----------------------------------------------------------------
 
@@ -112,10 +116,11 @@ export function loadTrial(database, { framework, dir, source }) {
   return withRules(database, framework, rules, dir);
 }
 
-// The result for the changed files that were routed; plan.json of a Node run holds it as it is. `isRun` is false when a
-// Node plan has no package for this auditor, so that there is no report a finding could go to.
-export function databaseResult({ engine, smallTables, state, families, references }, files, isRun = true) {
-  const outcome = state !== 'ready' ? state : !isRun ? 'no run' : files.length === 0 ? 'no file routed' : 'planned';
+// The result for the changed files that were routed; plan.json of a Node or NestJS run holds it as it is. `isRun` is false when
+// the plan has no package for this auditor, so that there is no report a finding could go to. `elsewhere` is true when the
+// other one of these two runs has the auditor.
+export function databaseResult({ engine, smallTables, state, families, references }, files, isRun = true, elsewhere = false) {
+  const outcome = state !== 'ready' ? state : elsewhere ? 'another run' : !isRun ? 'no run' : files.length === 0 ? 'no file routed' : 'planned';
   return { engine, small_tables: smallTables, state: outcome, families, files, references: state === 'not installed' ? null : references };
 }
 
@@ -129,6 +134,7 @@ const OWN_PACKS = {
   symfony: 'This is a Symfony project: of the existing rules, those marked Symfony or "all PHP" count.',
   php: 'This is a PHP project without Laravel or Symfony: of the existing rules, only those marked "all PHP" count.',
   node: 'This is a Node.js project: of the existing rules, those marked Node.js count. This audit checks no NestJS rule.',
+  nestjs: 'This is a NestJS project: of the existing rules, those marked Node.js and those marked NestJS count.',
 };
 // PHP auditors are routed by folder, by the .php ending and, in the codebase audit, by words in the text. A dump or a server
 // config can match none of these, and then a fault left out for their sake would be lost.
@@ -148,9 +154,9 @@ function overlapSection(skill) {
 // runs. A rule on trial changes nothing.
 // `onlyShared` limits the exception to the files that the database auditor gets.
 const EXCEPTIONS = [
-  { existing: 'PERS-012', family: 'persistence', framework: 'laravel', rule: 'SQL-005', onlyShared: true, text: requiredColumn },
-  { existing: 'NPERS-012', family: 'node-persistence', framework: 'node', rule: 'SQL-005', onlyShared: true, text: requiredColumn },
-  { existing: 'NREL-009', family: 'node-reliability', framework: 'node', rule: 'SQL-001', onlyShared: false, text: migrationRetry },
+  { existing: 'PERS-012', family: 'persistence', frameworks: ['laravel'], rule: 'SQL-005', onlyShared: true, text: requiredColumn },
+  { existing: 'NPERS-012', family: 'node-persistence', frameworks: ['node', 'nestjs'], rule: 'SQL-005', onlyShared: true, text: requiredColumn },
+  { existing: 'NREL-009', family: 'node-reliability', frameworks: ['node', 'nestjs'], rule: 'SQL-001', onlyShared: false, text: migrationRetry },
 ];
 
 // The line of an entry in the rule files of an auditor, without its list marker, or null. Another entry can name the id.
@@ -195,7 +201,7 @@ function migrationRetry({ existing, rule, name }) {
 // auditor, empty when it does not run. `files` are those of the auditor of `family`, or null when the caller does not know
 // them: then every file of the database auditor is named.
 export function exceptionText({ engine, smallTables, rules, suggested = new Set() }, { framework, family, databaseFiles, files = null }) {
-  const row = EXCEPTIONS.find((exception) => exception.framework === framework && exception.family === family);
+  const row = EXCEPTIONS.find((exception) => exception.frameworks.includes(framework) && exception.family === family);
   if (row === undefined || databaseFiles.length === 0 || suggested.has(row.rule)) return null;
   const quoted = ruleLine(rules, row.rule);
   const shared = files === null ? databaseFiles : databaseFiles.filter((file) => files.includes(file));
@@ -217,7 +223,7 @@ function releaseFiles({ rules }, { database, families }) {
 }
 
 // What contextText needs of the plan of a Node run.
-export const nodeContext = (database, plan) => ({ noNodeRules: filesWithoutNodeRules(plan), releaseFiles: releaseFiles(database, plan) });
+export const nodeContext = (database, plan, framework) => ({ noNodeRules: filesWithoutNodeRules(plan, framework), releaseFiles: releaseFiles(database, plan) });
 
 // The part on the release step for a database auditor of a Node run that holds SQL-001. `files` went to node-reliability
 // only, and `change` is what the commands for them need.
@@ -292,7 +298,7 @@ export function contextText({ engine, smallTables, skill, families }, framework,
     'and its own auditor: leave out what the third column covers, also when a rule of yours says the same.',
     `When you read the section, count every rule in your rule file${families.length > 1 ? 's' : ''} as active, also one that the project changed or switched off. The report deals with those.`,
     OWN_PACKS[framework],
-    ...(framework === 'node' ? [] : [PHP_GAP]),
+    ...(isBackend(framework) ? [] : [PHP_GAP]),
     ...[...noNodeRules].map(([prefixes, files]) => `No auditor checks the ${prefixes} rules on these files, so leave nothing out there for an id that starts so: ${files.map(nameSpan).join(', ')}.`),
     ...(elsewhere === null ? [] : releaseStep(elsewhere, change)),
     '',
@@ -325,6 +331,7 @@ export function describe({ engine, state, files }, out) {
     'not installed': `none, ${skill} is not installed next to kanon-pr-audit`,
     'no active rule': `none, ${skill} holds no active rule yet`,
     'no run': 'none, this plan has no run',
+    'another run': 'none, the other one of the Node and the NestJS run has it',
     'no file routed': 'none, of the changed files that this run audits none is routed as a migration, SQL, repository, query or database setting',
     planned: `${files.length} file(s), ${promptFile(out)}`,
   }[state];
@@ -332,7 +339,7 @@ export function describe({ engine, state, files }, out) {
 }
 
 function describeTrial({ state, families, files }, out, dir) {
-  if (state !== 'planned') return [`Trial: none, ${state === 'no run' ? 'this plan has no run' : 'no file is routed to a family on trial'}`];
+  if (state !== 'planned') return [`Trial: none, ${state === 'no run' ? 'this plan has no run' : state === 'another run' ? 'the other one of the Node and the NestJS run has the database auditor' : 'no file is routed to a family on trial'}`];
   return [`Trial, ${families.join(',')}: ${files.length} file(s), ${promptFile(out, TRIAL_PROMPTS)}`];
 }
 
@@ -363,15 +370,15 @@ const NEVER_AUDITED = /^(?:vendor|\.claude\/worktrees)\/|(?:^|\/)node_modules\//
 // Which files go to the auditor. changes.mjs names the generated files of a PHP change in the report, so no note repeats it.
 async function resultFor({ database, framework, repo, base, head, change }) {
   const { listed, changed, read, readBase, isLink } = change;
-  if (framework !== 'node') {
+  if (!isBackend(framework)) {
     const files = changed.filter((file) => !NEVER_AUDITED.test(file) && database.reads(file) && markedSince(file, read, readBase) !== 'before').sort();
     return { result: databaseResult(database, files) };
   }
   // The packages of a Node repository decide which files count. Loaded here, because node-packages.mjs imports this file.
   const { planAudit } = await import('./node-packages.mjs');
   const files = (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file));
-  const plan = planAudit({ files, changed, read, readBase, listBase: () => treeFiles(repo, startOf(repo, base, head)), links: listed.filter(isLink), scope: '', database });
-  return { result: plan.database, node: nodeContext(database, plan) };
+  const plan = planAudit({ files, changed, read, readBase, listBase: () => treeFiles(repo, startOf(repo, base, head)), links: listed.filter(isLink), scope: '', database, framework });
+  return { result: plan.database, node: nodeContext(database, plan, framework) };
 }
 
 // The auditors that check the Node.js rules of the overlap table. A file of a package that is no Node backend, or outside
@@ -379,12 +386,14 @@ async function resultFor({ database, framework, repo, base, head, change }) {
 const NODE_RULES = {
   NPERS: 'node-persistence', NREL: 'node-reliability', NSEC: 'node-security', NISO: 'node-isolation', NTEST: 'node-testing', NHTTP: 'node-http', NARCH: 'node-architecture',
 };
+const NESTJS_RULES = { ...NODE_RULES, NESTPERS: 'nestjs-persistence' };
 
 // Map of rule prefixes ('NPERS, NREL') -> the routed files that the auditors of those rules do not get.
-export function filesWithoutNodeRules({ database, families }) {
+export function filesWithoutNodeRules({ database, families }, framework = 'node') {
+  const rules = framework === 'nestjs' ? NESTJS_RULES : NODE_RULES;
   const found = new Map();
   for (const file of database.files) {
-    const prefixes = Object.keys(NODE_RULES).filter((prefix) => !families[NODE_RULES[prefix]]?.includes(file)).join(', ');
+    const prefixes = Object.keys(rules).filter((prefix) => !families[rules[prefix]]?.includes(file)).join(', ');
     if (prefixes !== '') found.set(prefixes, [...(found.get(prefixes) ?? []), file]);
   }
   return found;
@@ -434,7 +443,7 @@ async function run(argv) {
     ].join('\n'));
     return 0;
   }
-  const block = framework === 'node' ? null : exceptionText(database, { framework, family: CONTEXT_FAMILY, databaseFiles: result.state === 'planned' ? result.files : [] });
+  const block = isBackend(framework) ? null : exceptionText(database, { framework, family: CONTEXT_FAMILY, databaseFiles: result.state === 'planned' ? result.files : [] });
   if (block !== null) {
     mkdirSync(path.dirname(contextFile(out)), { recursive: true });
     writeFileSync(contextFile(out), `${block}\n`);

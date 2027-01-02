@@ -21,15 +21,16 @@ Five folders, five different jobs:
   `reliability.md` from `php-kanon`. It overrides the
   host project's conventions on purpose, so do not point it at a codebase with
   established team standards.
-- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP, Next.js, Node.js, Vue and Nuxt diffs. It
+- `kanon-pr-audit`: the audit, run after writing, for Laravel, Symfony, plain PHP, Next.js, Node.js, NestJS, Vue and Nuxt diffs. It
   checks a branch or diff against the reference files, one subagent per rule family,
   and takes each finding's severity from the rule's keyword. Every finding cites the
   rule's ID. The mode comes from `.ai/kanon.yml`, read at the base branch (or `--kanon-yml <file>` for an overlay kept outside the repo, in both audits): canon-first
   reports a project conflict as a finding, project-first as a suggestion. It writes
   `findings.json`, validated against the schema in its `references/` folder. In a monorepo a
   script gives each changed file to its nearest `package.json`: a Node backend gets the rules of
-  `node-kanon`, any other TypeScript package those of `typescript-kanon`, and a NestJS or Vue
-  package is named in the report as not audited.
+  `node-kanon`, a NestJS package those and the rules of `nestjs-kanon`, and a Vue or Nuxt app or any
+  other TypeScript package those of `typescript-kanon`. The NestJS packages get a report of their own,
+  as the Vue and the Nuxt apps do.
 - `kanon-codebase-audit`: the whole-repo audit for Laravel, Symfony, plain PHP and Next.js. It reads the
   git-churn hotspots first, pre-filters the other files with each rule's detect data, and
   writes the same findings JSON as `kanon-pr-audit`. Install it next to `kanon-pr-audit`
@@ -90,7 +91,7 @@ Five folders, five different jobs:
 - `typescript-kanon`: the TypeScript rules shared by `node-kanon` and, once #273 lands,
   `nextjs-kanon`, the ones that hold in any TypeScript codebase, such as strict mode and
   `import type`. It sits above `core-kanon` and can be loaded alone with `/typescript-kanon`. The four rule files
-  (`ts-types.md`, `ts-tests.md`, `ts-design.md`, `ts-tooling.md`) hold the rules, and `kanon-pr-audit` checks them in a Node or TypeScript project.
+  (`ts-types.md`, `ts-tests.md`, `ts-design.md`, `ts-tooling.md`) hold the rules, and `kanon-pr-audit` checks them in a Node, NestJS, Vue, Nuxt or other TypeScript project.
   `references/index.md` holds the extraction map: for each of 72 `nextjs-kanon` rules, whether
   it is copied here under a new id, goes to `core-kanon` or stays in `nextjs-kanon`.
 - `node-kanon`: the Node.js backend rules, layer 3 above `core-kanon` and `typescript-kanon`. It
@@ -101,7 +102,8 @@ Five folders, five different jobs:
 - `nestjs-kanon`: the NestJS overlay, layer 4 above `node-kanon`. Install it next to `node-kanon`,
   `typescript-kanon` and `core-kanon`. Its six rule files (`nestjs-modules.md`, `nestjs-handlers.md`,
   `nestjs-http.md`, `nestjs-persistence.md`, `nestjs-testing.md`, `nestjs-tooling.md`) hold the
-  rules. `kanon-pr-audit` does not read them yet (#289).
+  rules, and `kanon-pr-audit` checks them in a package that lists `@nestjs/core` and is no Next.js,
+  Vue or Nuxt app.
 - `vue-kanon`: the Vue 3 rules, with or without Nuxt, layer 3 above `core-kanon` and
   `typescript-kanon`. It can be loaded alone with `/vue-kanon`. Its rule files (`vue-components.md`,
   `vue-reactivity.md`, `vue-state.md`, `vue-routing.md`, `vue-security.md`, `vue-testing.md`,
@@ -331,7 +333,8 @@ Install `typescript-kanon` next to `core-kanon`. `node-kanon` and, once #273 lan
 files from its `references/` folder.
 Install `node-kanon` next to `core-kanon` and `typescript-kanon`, and `kanon-pr-audit` with them to audit a Node
 project.
-Install `nestjs-kanon` next to `node-kanon`, `typescript-kanon` and `core-kanon`.
+Install `nestjs-kanon` next to `node-kanon`, `typescript-kanon` and `core-kanon`, and `kanon-pr-audit`
+with them to audit a NestJS project.
 Install `go-kanon` next to `core-kanon`, whose `references/` it reads.
 Install `laravel-octane-swoole-kanon` next to `laravel-kanon` and `php-kanon`, whose `references/` it reads, and `core-kanon`,
 which `php-kanon` reads.

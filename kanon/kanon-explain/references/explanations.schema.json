@@ -8,7 +8,7 @@
       "required": ["framework", "base", "head"],
       "additionalProperties": false,
       "properties": {
-        "framework": { "enum": ["laravel", "symfony", "php", "nextjs", "node", "vue", "nuxt"] },
+        "framework": { "enum": ["laravel", "symfony", "php", "nextjs", "node", "nestjs", "vue", "nuxt"] },
         "base": { "type": "string" },
         "head": { "type": "string" }
       }

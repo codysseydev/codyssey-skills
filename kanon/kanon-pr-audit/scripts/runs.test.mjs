@@ -476,10 +476,12 @@ test('bad input exits 2', () => {
 
 // ---- end to end ----------------------------------------------------------------------------
 
-const FIXTURE_REFS = ['core-kanon', 'php-kanon', 'laravel-kanon'].flatMap((skill) => ['--references', path.join(kanon, skill, 'references')]);
+const refsOf = (...skills) => skills.flatMap((skill) => ['--references', path.join(kanon, skill, 'references')]);
+const LARAVEL = { framework: 'laravel', references: refsOf('core-kanon', 'php-kanon', 'laravel-kanon') };
+const NEST = { framework: 'nestjs', references: refsOf('core-kanon', 'typescript-kanon', 'node-kanon', 'nestjs-kanon') };
 
 // Runs runs.mjs, lets a shell read its ready line, and gives that to findings.mjs with the auditor file of each run.
-const endToEnd = (repo, runsArgs, inputs, families = 'orchestration-di') => {
+const endToEnd = (repo, runsArgs, inputs, families = 'orchestration-di', { framework, references } = LARAVEL) => {
   const got = decide(repo, runsArgs);
   assert.equal(got.status, 0, got.stderr);
   const dir = path.join(scratch, `e2e-${counter++}`);
@@ -490,7 +492,7 @@ const endToEnd = (repo, runsArgs, inputs, families = 'orchestration-di') => {
     return file;
   });
   const command = [
-    'node', quote(findingsScript), '--framework', 'laravel', ...FIXTURE_REFS.map(quote), '--families', families, '--base', quote(repo.base), '--head', 'HEAD', '--repo', quote(repo.dir),
+    'node', quote(findingsScript), '--framework', framework, ...references.map(quote), '--families', families, '--base', quote(repo.base), '--head', 'HEAD', '--repo', quote(repo.dir),
     ...files.flatMap((file) => ['--input', quote(file)]), got.ready, '--out-json', quote(path.join(dir, 'findings.json')), '--out-report', quote(path.join(dir, 'report.md')),
   ].join(' ');
   const done = spawnSync('sh', ['-c', command], { encoding: 'utf8' });
@@ -536,8 +538,8 @@ const TWO = 'orchestration-di,testing';
 const auditor = (family) => `${JSON.stringify({ auditor: [family] })}\n`;
 const clean = (family) => auditor(family) + `${JSON.stringify({ clean: true, family })}\n`;
 const bothClean = clean('orchestration-di') + clean('testing');
-const verdictOf = (inputs) => {
-  const { done, report } = endToEnd(authRepo(), [], inputs, TWO);
+const verdictOf = (inputs, families = TWO, stack = LARAVEL) => {
+  const { done, report } = endToEnd(authRepo(), [], inputs, families, stack);
   assert.equal(done.status, 0, done.stderr);
   return report.split('\n').find((l) => l.startsWith('**Verdict:**'));
 };
@@ -562,6 +564,18 @@ test('gaps in both runs on different families are both in the verdict', () => {
     verdictOf([auditor('orchestration-di') + clean('testing'), clean('orchestration-di') + auditor('testing')]),
     '**Verdict:** audit incomplete, run 1 gave no answer for orchestration-di and run 2 gave no answer for testing: no findings',
   );
+});
+
+test('a NestJS family without an answer is named in the verdict, silent in one run or in both', () => {
+  const families = ['core', 'node-http', 'nestjs-http'];
+  const all = families.map(clean).join('');
+  const partly = clean('core') + clean('node-http') + auditor('nestjs-http');
+  const verdict = (inputs) => verdictOf(inputs, families.join(','), NEST);
+  assert.equal(verdict([all, partly]), '**Verdict:** audit incomplete, run 2 gave no answer for nestjs-http: no findings');
+  assert.equal(verdict([partly, all]), '**Verdict:** audit incomplete, run 1 gave no answer for nestjs-http: no findings');
+  assert.equal(verdict([all, '']), '**Verdict:** audit incomplete, run 2 gave no answer: no findings');
+  assert.equal(verdict([partly, partly]), '**Verdict:** canon-compliant, but 1 family got no answer (nestjs-http), so this does not cover its rules');
+  assert.equal(verdict([all, all]), '**Verdict:** canon-compliant');
 });
 
 test('two complete and clean runs stay canon-compliant', () => {

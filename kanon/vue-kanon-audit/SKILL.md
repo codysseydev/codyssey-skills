@@ -9,7 +9,7 @@ description: >-
 # Vue Kanon audit
 
 The audit is `kanon-pr-audit`. It covers Vue and Nuxt apps as well as Laravel, Symfony, plain PHP,
-Next.js and Node.js, runs canon-first or project-first depending on `mode` in `.ai/kanon.yml`, and
+Next.js, Node.js and NestJS, runs canon-first or project-first depending on `mode` in `.ai/kanon.yml`, and
 writes its findings as JSON. Run `kanon-pr-audit` instead of this skill, and install it next to
 `core-kanon`, `typescript-kanon`, `vue-kanon` and, for Nuxt, `nuxt-kanon`. If `kanon-pr-audit` is
 not installed, copy `kanon/kanon-pr-audit` from codysseydev/codyssey-skills next to `vue-kanon`,

@@ -3,14 +3,14 @@
 // and the prompt of each auditor.
 //
 //   node node-packages.mjs --repo <root> --base <sha> (--head <sha> | --worktree) --out <dir>
-//     [--node <package folder>]... [--pr-body <file>] [--framework node|vue|nuxt] [--trial-references <dir>]
+//     [--node <package folder>]... [--pr-body <file>] [--framework node|nestjs|vue|nuxt] [--trial-references <dir>]
 //     [--kanon-yml <file>]
 //
 // Each changed file belongs to the nearest folder above it that has a package.json. That package.json decides the pack:
-// Next.js, Vue, Nuxt, NestJS, a Node backend, or TypeScript only. --framework vue or nuxt plans the run of those packages
-// (default node: the plan of the Node run, as before). Every package without a framework key gets the rules of
-// core-kanon and typescript-kanon; only one with a sign of a backend gets the rules of node-kanon too. --node names a
-// package that is a backend without such a sign.
+// Next.js, Vue, Nuxt, NestJS, a Node backend, or TypeScript only. --framework nestjs, vue or nuxt plans the run of those
+// packages (default node: the plan of the Node run). A NestJS package gets the rules of node-kanon and of nestjs-kanon.
+// Every package without a framework key gets the rules of core-kanon and typescript-kanon; only one with a sign of a
+// backend gets the rules of node-kanon too. --node names a package that is a backend without such a sign.
 //
 // --trial-references names the folder of candidate rule files that trial.mjs wrote, for a Vue or Nuxt run. Each family in it
 // that a changed file reaches gets a prompt in <out>/trial-prompts, for a trial auditor. The rest of the plan is the same.
@@ -32,7 +32,7 @@ import { pathToFileURL } from 'node:url';
 import { InputError, frontmatterPaths, quote, topLevel, treeFiles, worktreeFiles } from './app-router.mjs';
 import { SKILLS, assemblePrompt, globToRegExp, outFolder, readPrBody, readSkillFile, realFolder } from './audit-prompt.mjs';
 import { changesOf, commitOf, generatedNotes, isBinary, markedSince, refuseFilters, startOf } from './changes.mjs';
-import { databaseResult, describe as describeDatabase, exceptionText, idleNote, loadDatabase, nodeContext, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
+import { databaseResult, describe as describeDatabase, exceptionText, idleNote, isBackend, loadDatabase, nodeContext, referencesArgument, removePrompt as removeDatabasePrompt, writePrompt as writeDatabasePrompt } from './database-plan.mjs';
 import { FRAMEWORK_FAMILIES, nameSpan, parseRules, proseText, readTrialFolder } from './findings.mjs';
 
 export { globToRegExp };
@@ -180,6 +180,11 @@ const PACKAGE_KEYS = ['name', 'scripts', 'workspaces', 'peerDependencies', ...DE
 
 export const SHARED_FAMILIES = ['core', 'ts-types', 'ts-tests', 'ts-design', 'ts-tooling'];
 export const NODE_FAMILIES = FRAMEWORK_FAMILIES.node.filter((family) => !SHARED_FAMILIES.includes(family));
+export const NESTJS_FAMILIES = FRAMEWORK_FAMILIES.nestjs.filter((family) => !FRAMEWORK_FAMILIES.node.includes(family));
+// The families that a backend gets on top of the shared ones, by its kind, which is also the name of its run.
+const BACKEND_FAMILIES = { node: NODE_FAMILIES, nestjs: [...NODE_FAMILIES, ...NESTJS_FAMILIES] };
+// For a run or the kind of a package, like isBackend. "Not node" says nothing about Vue: NestJS is a backend too.
+const isApp = (name) => name === 'vue' || name === 'nuxt';
 
 const CODE = '**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}';
 const TYPESCRIPT = '**/*.{ts,tsx,mts,cts}';
@@ -207,18 +212,58 @@ const EXTRA_ROUTES = {
   'node-isolation': [GUARD_TEST],
   'node-persistence': [`src/${CODE}`], // NPERS-001: an ORM import outside a persistence folder
   'node-testing': [`src/${CODE}`], // NTEST-011: a change that ships without a test
+  // The `paths:` of nestjs-kanon name the place where the canon puts a file. An app written as the upstream skills recommend
+  // has its code in src/notes/, and a rule on that code is broken there.
+  'nestjs-modules': [
+    `src/${CODE}`, // NESTMOD-005, 006, 009, 010: any injected class; 001, 007, 008: a module outside src/modules/; 003, 011: any file, any index.ts
+    'src/**/*.sql', // NESTMOD-003: a query on the table of another module
+    GUARD_TEST, // NESTMOD-009: the allowlist of its guard row
+  ],
+  'nestjs-handlers': [`src/${CODE}`], // NESTHAND-001, 002, 003: a service or controller outside src/modules/; 004: src/shared/events/ and who else names the emitter
+  'nestjs-http': [`src/${CODE}`], // NESTHTTP-010: handlers and domain code; 002: src/app.module.ts; 003, 004, 008: decorators, middleware, src/shared/http/
+  'nestjs-persistence': [
+    `src/${CODE}`, // NESTPERS-001, 002, 004, 005, 006: a connection, a registration or a query outside src/modules/
+    'package.json', '.github/workflows/**', '**/Dockerfile*', 'Procfile', // NESTPERS-007: the step that runs the migrations
+    '**/migrations/**', '*data-source.*', 'ormconfig.*', 'typeorm.config.*', // NESTPERS-007: a migration or a data source outside src/
+  ],
+  'nestjs-testing': [
+    `src/${CODE}`, // NESTTEST-003, 004: a change that ships without its test
+    'package.json', '**/tsconfig*.json', 'nest-cli.json', // NESTTEST-001, 007: a compiler plugin, Jest, `types`; 003: `generateOptions`
+  ],
+  'nestjs-tooling': [
+    `src/${CODE}`, // NESTTOOL-002, 007: main.ts and app.module.ts; 003: an enum or a namespace; 004: a `!` field
+    '**/tsconfig*.json', 'scripts/**', // NESTTOOL-003: scripts/ has its own tsconfig.json; 005, 006: a shell script with `nest build`
+    '.prettierrc*', '.prettierignore', 'AGENTS.md', // NESTTOOL-001, 009, 002
+    '.github/{workflows,actions}/**', '**/Dockerfile*', 'Procfile', // NESTTOOL-005, 006: `nest build` and `nest start`
+    'test/start.test.ts', // NESTTOOL-007
+  ],
 };
+// One package.json of a Nest CLI workspace holds apps/<app>/ and libs/<library>/, each with such folders and files of its own.
+const IN_AN_APP = /^(?:(?:src|test|scripts)\/|tsconfig|vitest\.config|\.oxlintrc|\.prettierrc|prettier\.config|\.env|Dockerfile|\.dockerignore|compose|docker-compose|\*data-source|ormconfig|typeorm\.config)/;
+// What is below one of these folders is a fixture, a sample or output, and no app. A folder directly in apps/ or libs/ is an
+// app or a library, whatever its name is.
+const NO_APP = '(?<!^(?:apps|libs)/)(?:tests?|__tests__|fixtures|templates|docs|examples|dist|build|coverage)/';
+const NO_APP_FOLDERS = new RegExp(`(?<![^/])${NO_APP}`, 'g');
+const belowApp = (glob) => new RegExp(`^(?:(?!${NO_APP})[^/]+/)+${globToRegExp(glob).source.slice(1)}`, 's');
+const APP_SRC = belowApp('src/**');
+const TEST_FILE = globToRegExp('**/test/**/*.ts');
+// The config of a build, test or lint tool, by its file name: `jest.config.ts`, `vitest.e2e.config.ts`, `webpack-hmr.config.js`,
+// `.eslintrc.js`. Database tools are left out, because the Node and NestJS rules judge their settings.
+const TOOL_CONFIG = /^\.?(?:babel|commitlint|cypress|esbuild|eslint|jest|knip|lint-?staged|mocha|nodemon|oxlint|playwright|postcss|prettier|rollup|rspack|stryker|stylelint|swc|tailwind|tsup|vite|vitest|webpack)(?:(?:[.-]\w+)?\.config|rc)\.[cm]?[jt]s$/;
 
-const skillOf = (family) => (family === 'core' ? 'core-kanon' : family.startsWith('ts-') ? 'typescript-kanon' : family.startsWith('vue-') ? 'vue-kanon' : family.startsWith('nuxt-') ? 'nuxt-kanon' : 'node-kanon');
+const FAMILY_SKILLS = { core: 'core-kanon', ts: 'typescript-kanon', node: 'node-kanon', nestjs: 'nestjs-kanon', vue: 'vue-kanon', nuxt: 'nuxt-kanon' };
+const skillOf = (family) => FAMILY_SKILLS[family.split('-')[0]];
 export const referenceFile = (family) => path.join(SKILLS, skillOf(family), 'references', `${family}.md`);
 
 const NODE_SKILLS = ['typescript-kanon', 'node-kanon'];
-const RUN_SKILLS = { node: NODE_SKILLS, vue: ['typescript-kanon', 'vue-kanon'], nuxt: ['typescript-kanon', 'vue-kanon', 'nuxt-kanon'] };
-const RUN_NAMES = { node: 'Node', vue: 'Vue', nuxt: 'Nuxt' };
+const RUN_SKILLS = { node: NODE_SKILLS, nestjs: [...NODE_SKILLS, 'nestjs-kanon'], vue: ['typescript-kanon', 'vue-kanon'], nuxt: ['typescript-kanon', 'vue-kanon', 'nuxt-kanon'] };
+const RUN_NAMES = { node: 'Node', nestjs: 'NestJS', vue: 'Vue', nuxt: 'Nuxt' };
+// What a run checks beside core, for the sentence on a skill that is not installed.
+const RUN_RULES = { node: 'TypeScript and Node', nestjs: 'TypeScript, Node and NestJS', vue: 'TypeScript and Vue', nuxt: 'TypeScript and Nuxt' };
 // The skills that hold rule files by family; vue-kanon and nuxt-kanon are told apart by their index.
 const isInstalled = (skill) => (skill === 'vue-kanon' || skill === 'nuxt-kanon'
   ? existsSync(path.join(SKILLS, skill, 'references', 'index.md'))
-  : FRAMEWORK_FAMILIES.node.filter((family) => skillOf(family) === skill).every((family) => existsSync(referenceFile(family))));
+  : FRAMEWORK_FAMILIES.nestjs.filter((family) => skillOf(family) === skill).every((family) => existsSync(referenceFile(family))));
 
 // The rule files of vue-kanon (and of nuxt-kanon for a Nuxt run): family, `paths:` and whether the file holds a rule.
 // A family with no rule is not audited and not listed in FRAMEWORK_FAMILIES, so a change to its files is reported as not covered.
@@ -245,6 +290,7 @@ export function packFamilies(framework) {
 // `root` marks the workspace root of a backend: its config, lockfile and CI count, its code does not.
 // For a Vue or Nuxt app, `pack` lists the families of vue-kanon and nuxt-kanon that hold rules, as packFamilies returns them;
 // `core` also reads `.vue` files there, the other shared families do not (see TS_GAP).
+// In a NestJS package each glob of IN_AN_APP has a RegExp beside it, so an app or a library in any folder is read like the package.
 export function routesFor(kind, src, root = false, pack = []) {
   const routes = Object.fromEntries(SHARED_FAMILIES.map((family) => [family, SHARED_ROUTES[family]]));
   if (kind === 'vue' || kind === 'nuxt') {
@@ -252,17 +298,18 @@ export function routesFor(kind, src, root = false, pack = []) {
     if (!root) for (const { family, globs, hasRules } of pack) if (hasRules) routes[family] = globs;
     return routes;
   }
-  if (kind !== 'node') return routes;
-  for (const family of NODE_FAMILIES) {
+  if (!isBackend(kind)) return routes;
+  for (const family of BACKEND_FAMILIES[kind]) {
     const file = referenceFile(family);
-    const globs = [...frontmatterPaths(readSkillFile(file, 'node-kanon'), file), ...(EXTRA_ROUTES[family] ?? [])];
+    const globs = [...frontmatterPaths(readSkillFile(file, skillOf(family)), file), ...(EXTRA_ROUTES[family] ?? [])];
     if (root) {
       routes[family] = globs.filter((glob) => !glob.startsWith('src/'));
       continue;
     }
-    const moved = src ? [] : globs.filter((glob) => glob.startsWith('src/')).map((glob) => (glob === 'src/**' ? CODE : glob.slice(4)));
+    const moved = src ? [] : globs.filter((glob) => glob.startsWith('src/') && !glob.endsWith('.sql')).map((glob) => (glob === 'src/**' ? CODE : glob.slice(4)));
     routes[family] = [...new Set([...globs, ...moved])];
   }
+  if (kind === 'nestjs') for (const family of Object.keys(routes)) routes[family] = routes[family].flatMap((glob) => (IN_AN_APP.test(glob) ? [glob, belowApp(glob)] : [glob]));
   return routes;
 }
 
@@ -278,16 +325,16 @@ const NOT_AUDITED = {
   nuxt: 'a Nuxt app: see the Nuxt plan (--framework nuxt)',
   vue2: 'Vue 2: not audited, the rules are for Vue 3',
   nuxt3: 'Nuxt 3 or older: not audited, the rules are for Nuxt 4',
-  nestjs: 'NestJS: the audit does not read the rules of nestjs-kanon yet',
+  nestjs: 'a NestJS package: it belongs to the NestJS run',
 };
 const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJS', vue: 'Vue', nuxt: 'Nuxt', vue2: 'Vue 2', nuxt3: 'Nuxt 3', nestjs: 'NestJS' };
-const UNREAD_CLAIM = 'Vue or Nuxt'; // a Vue or Nuxt plan claims nothing about the other runs
+const IN_PHP_REPO = 'not audited: in a PHP repository only the PHP and Vue parts are audited';
 const UNREAD_WHY = {
-  nestjs: 'NestJS, not audited yet', other: 'a package with no TypeScript file', vue2: 'Vue 2, not audited', nuxt3: 'Nuxt 3 or older, not audited',
+  other: 'a package with no TypeScript file', vue2: 'Vue 2, not audited', nuxt3: 'Nuxt 3 or older, not audited',
   'next-and-nest': 'lists next and @nestjs/core', nextjs: 'a Next.js app that is not at the repository root, or beside a composer.json',
-  node: 'not audited: in a PHP repository only the PHP and Vue parts are audited', typescript: 'not audited: in a PHP repository only the PHP and Vue parts are audited',
+  node: IN_PHP_REPO, typescript: IN_PHP_REPO, nestjs: IN_PHP_REPO,
 };
-const KIND_NAMES = { node: 'Node backend', typescript: 'TypeScript only', other: 'not audited', vue: 'Vue app', nuxt: 'Nuxt app' };
+const KIND_NAMES = { node: 'Node backend', nestjs: 'NestJS backend', typescript: 'TypeScript only', other: 'not audited', vue: 'Vue app', nuxt: 'Nuxt app' };
 const OLD_KIND = { vue: 'vue2', nuxt: 'nuxt3' };
 
 // The packages of one tree and what each of them is: `files` is every file of it, `read(file)` a file's text there.
@@ -312,68 +359,88 @@ function packagesOf(files, read) {
     if (dir !== null) owned.get(dir).push(within(dir, file));
   }
   const packages = new Map([...manifests].map(([dir, pkg]) => [dir, { dir, ...classify(pkg, owned.get(dir)), src: owned.get(dir).some((f) => f.startsWith('src/')) }]));
-  return { unreadable, manifests, dirs, owned, packages };
+  return { unreadable, manifests, dirs, owned, packages, phpRoot: files.includes('composer.json') };
+}
+
+const isInside = (root, dir) => root === '.' || dir.startsWith(`${root}/`);
+
+// The run that takes a workspace root, whose lockfile, CI and shared config belong to the packages below it, or undefined.
+// Every plan asks this function, so no root has two owners and none is dropped. `named` are the folders of --node, which
+// the other plans cannot know of: such a package does not take a root from the NestJS run. Beside a root composer.json there
+// is no NestJS run, and the root stays with the Vue run.
+function rootRun(found, { packages, manifests, owned, phpRoot }, named) {
+  if (found.kind !== 'typescript' && found.kind !== 'other') return undefined;
+  if (manifests.get(found.dir).workspaces === undefined && !owned.get(found.dir).includes('pnpm-workspace.yaml')) return undefined;
+  const below = [...packages.values()].filter((p) => !p.root && isInside(found.dir, p.dir));
+  const has = (kind) => below.some((p) => p.kind === kind);
+  if (below.some((p) => p.kind === 'node' && !named.has(p.dir))) return 'node';
+  if (has('nestjs') && !phpRoot) return 'nestjs';
+  return ['node', 'vue', 'nuxt'].find(has);
+}
+
+// Gives the workspace roots of one tree to their runs, as far as the plan of `fw` has to know. A root of the NestJS run is a
+// NestJS package in every plan. A root of another run keeps its kind: the Node run also audits the TypeScript of a root that
+// the Vue run takes, and the Vue plan names the files of a root without TypeScript. Only the Vue plan must not name a root that
+// the Nuxt run takes.
+function takeRoots(tree, fw, named = new Map()) {
+  const { packages } = tree;
+  const backends = [...packages.values()].filter((p) => p.kind === 'node').map((p) => p.dir).sort();
+  for (const found of packages.values()) {
+    const kind = rootRun(found, tree, named);
+    if (kind === undefined || !(kind === fw || kind === 'nestjs' || (kind === 'nuxt' && fw === 'vue'))) continue;
+    const first = kind === 'node' ? backends.find((dir) => isInside(found.dir, dir)) : [...packages.values()].find((p) => p.kind === kind && isInside(found.dir, p.dir)).dir;
+    Object.assign(found, { kind, why: `workspace root of ${nameSpan(first)}`, root: true });
+  }
 }
 
 // `files` is every file of the tree, `changed` the changed ones, `read(file)` a file's text at the audited head and
 // `readBase(file)` its text where the diff starts, '' when it is not there. `listBase()` gives every file of the tree there.
-// `missing` are the skills of NODE_SKILLS that are not installed. Left out of `changed`: `links`, the symbolic links,
+// `missing` are the skills of the run that are not installed. Left out of `changed`: `links`, the symbolic links,
 // `submodules`, and `notText`, the names that are not UTF-8. `database` is what loadDatabase returned, null without the key.
 export function planAudit({ files, changed, read, readBase, listBase = () => [], forced = [], scope, missing = [], links = [], submodules = [], notText = [], framework = 'node', pack = [], trial = [], database = null }) {
   const fw = framework;
-  const { unreadable, manifests, dirs, owned, packages } = packagesOf(files, read);
+  const tree = packagesOf(files, read);
+  const { unreadable, dirs, packages, phpRoot } = tree;
+  const named = new Map(); // folder -> whether only --node makes it a package of the Node run
   for (const given of forced) {
     const dir = path.posix.normalize(given).replace(/\/$/, '');
     const found = packages.get(dir);
     if (fw !== 'node') throw new InputError(`--node names a Node backend: it needs the Node run, not --framework ${fw}`);
     if (found === undefined) throw new InputError(`--node ${given}: ${dir} has no package.json that makes it a package`);
     if (NOT_AUDITED[found.kind]) throw new InputError(`--node ${given}: ${dir} is a ${FRAMEWORK_NAMES[found.kind]} package`);
+    if (rootRun(found, tree, named) === 'nestjs') throw new InputError(`--node ${given}: ${dir} is the root of a workspace with a NestJS package, and the NestJS run takes it`);
+    named.set(dir, found.kind === 'other');
     Object.assign(found, { kind: 'node', why: 'named with --node' });
   }
-  // The root of a workspace holds the lockfile, the CI and the pnpm settings of the backend below it.
-  const backends = [...packages.values()].filter((p) => p.kind === 'node').map((p) => p.dir).sort();
-  for (const found of packages.values()) {
-    if (found.kind !== 'typescript' && found.kind !== 'other') continue;
-    if (manifests.get(found.dir).workspaces === undefined && !owned.get(found.dir).includes('pnpm-workspace.yaml')) continue;
-    const inside = (dir) => found.dir === '.' || dir.startsWith(`${found.dir}/`);
-    if (fw === 'node') {
-      const below = backends.find(inside);
-      if (below !== undefined) Object.assign(found, { kind: 'node', why: `workspace root of ${nameSpan(below)}`, root: true });
-      continue;
-    }
-    // The root of a workspace of Vue apps holds their lockfile, CI and tsconfig.base.json: the Vue run audits those with the
-    // shared layers, as the Node run does for a backend. A Nuxt run takes the root only when no Vue app and no Node backend is below.
-    const apps = [...packages.values()].filter((p) => inside(p.dir));
-    const mine = apps.some((p) => p.kind === fw) && !apps.some((p) => p.kind === 'node') && (fw === 'vue' || !apps.some((p) => p.kind === 'vue'));
-    if (mine) Object.assign(found, { kind: fw, why: `workspace root of ${nameSpan(apps.find((p) => p.kind === fw).dir)}`, root: true });
-    // The Vue plan does not name a root that the Nuxt run takes.
-    else if (fw === 'vue' && apps.some((p) => p.kind === 'nuxt') && !apps.some((p) => p.kind === 'vue' || p.kind === 'node')) found.takenByNuxt = true;
-  }
-  const phpRoot = files.includes('composer.json');
+  takeRoots(tree, fw, named);
+  for (const p of packages.values()) if (p.kind === 'nestjs' && !p.root && p.src && tree.owned.get(p.dir).some((file) => !file.startsWith('src/') && APP_SRC.test(file))) p.more_src = true;
 
   const isNodeRun = (p) => p.kind === 'node' || p.kind === 'typescript';
+  const hasNodePackage = [...packages.values()].some(isNodeRun);
   const besideNext = packages.get('.')?.kind === 'nextjs';
-  if (fw === 'node' && missing.length > 0 && !besideNext && [...packages.values()].some(isNodeRun)) {
+  if (fw === 'node' && missing.length > 0 && !besideNext && hasNodePackage) {
     throw new InputError(`cannot audit a Node or TypeScript package: install ${missing.join(' and ')} next to kanon-pr-audit`);
   }
+  // Without a Node or TypeScript package the database auditor would be in the NestJS run, see databaseRun.
+  const noDatabase = fw === 'nestjs' && database !== null && !hasNodePackage ? ', and no database rule was checked' : '';
   const notInstalled = fw === 'node'
-    ? `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the TypeScript and ${RUN_NAMES[fw]} rules were not checked`
-    : `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_NAMES[fw]} run did not check the TypeScript and ${RUN_NAMES[fw]} rules`;
+    ? `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_RULES[fw]} rules were not checked`
+    : `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_NAMES[fw]} run did not check the ${RUN_RULES[fw]} rules${noDatabase}`;
   const whyNot = ({ kind }) => {
     if (fw !== 'node') return missing.length > 0 ? notInstalled : null;
     return NOT_AUDITED[kind] ?? (missing.length > 0 && (kind === 'node' || kind === 'typescript') ? notInstalled : null);
   };
-  // The Vue and Nuxt runs plan the packages of their own kind. Another package is read by another run (a Node, Next.js, Vue or
-  // Nuxt run) or by none; the Vue and Nuxt plans name the files that none reads.
+  // The NestJS, Vue and Nuxt runs plan the packages of their own kind. Another package is read by another run (a Node, NestJS,
+  // Next.js, Vue or Nuxt run) or by none; one of these plans names the files that none reads, see `reporter`.
   const relevant = (p) => fw === 'node' || p.kind === fw;
-  const readElsewhere = (p) => p.takenByNuxt === true || (p.kind === 'vue' || p.kind === 'nuxt') || (!phpRoot && (p.kind === 'node' || p.kind === 'typescript' || (p.kind === 'nextjs' && p.dir === '.')));
+  const readElsewhere = (p) => isApp(p.kind) || (!phpRoot && (isBackend(p.kind) || p.kind === 'typescript' || (p.kind === 'nextjs' && p.dir === '.')));
 
   const families = Object.fromEntries(FRAMEWORK_FAMILIES[fw].map((family) => [family, []]));
   const uncovered = new Map(pack.filter((f) => !f.hasRules).map((f) => [f.family, []]));
   const vueFiles = [];
   const candidateOnly = []; // changed files that no active family reads, and that only families without an active rule match
   const leftToPhp = [];
-  const unread = new Map(); // package folder -> { kind, files } of the changed files that no Vue or Nuxt run reads
+  const unread = new Map(); // package folder -> { kind, files } of the changed files that neither this run nor one of readElsewhere reads
   const outsideCode = [];
   const vueInLibraries = [];
   const matchers = new Map();
@@ -388,11 +455,27 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const newlyMarked = [];
   const ignoredMarks = [];
   const output = new Map();
-  // The database auditor belongs to the Node run. The change decides what its packages are at the head, so it could end that
-  // run and leave its own migration unread: for this auditor a package of the tree where the diff starts counts too.
-  const hasNodePackage = [...packages.values()].some(isNodeRun);
-  const lostNodePackage = () => database.state === 'ready' && [...packagesOf(listBase(), readBase).packages.values()].some(isNodeRun);
-  const hasDatabaseRun = database !== null && missing.length === 0 && (hasNodePackage || lostNodePackage());
+  const inThisRun = (p) => (fw === 'node' ? isNodeRun(p) : p.kind === fw);
+  // One run has the database auditor: the Node run, else the NestJS run. The change decides what its packages are at the head,
+  // so it could end that run and leave its own migration unread: without a package of either run there, the tree where the diff
+  // starts decides. A package that only --node makes a Node backend comes last, because the NestJS plan cannot know of it.
+  const runOf = (list) => (list.some(isNodeRun) ? 'node' : list.some((p) => p.kind === 'nestjs') ? 'nestjs' : undefined);
+  const runBefore = () => {
+    if (database.state !== 'ready') return undefined;
+    const before = packagesOf(listBase(), readBase);
+    takeRoots(before, 'node');
+    return runOf([...before.packages.values()]);
+  };
+  const databaseRun = database === null || missing.length > 0 ? undefined
+    : runOf([...packages.values()].filter((p) => !named.get(p.dir))) ?? runBefore() ?? (hasNodePackage ? 'node' : undefined);
+  const hasDatabaseRun = databaseRun === fw;
+  const databaseElsewhere = databaseRun !== undefined && !hasDatabaseRun;
+  const leftToOther = []; // files of this run that the database routes name, when the other run has the auditor
+  // Code of a NestJS package that no node-* and no nestjs-* family reads, except a TOOL_CONFIG: that of a package with a root src/,
+  // outside every src/, that of a workspace root, and that which only a folder of NO_APP keeps from them.
+  const outsideSrc = [];
+  const rootCode = [];
+  const samples = [];
   const databaseFiles = [];
   const databaseReads = (file) => hasDatabaseRun && database.reads(file);
   const markOf = (file) => (globToRegExp(CODE).test(file) ? markedSince(file, read, readBase) : null);
@@ -411,7 +494,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
       continue;
     }
     // Beside a root composer.json the PHP run reads `*.php` and the root composer.json, wherever they are.
-    if (fw !== 'node' && phpRoot && (/\.php$/.test(file) || file === 'composer.json')) {
+    if (isApp(fw) && phpRoot && (/\.php$/.test(file) || file === 'composer.json')) {
       leftToPhp.push(file);
       continue;
     }
@@ -419,13 +502,13 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     // The whole path, since a package.json can also sit in the migrations folder itself.
     const readAnywhere = hasDatabaseRun && database.readsAnywhere(file);
     if (dir === null) {
-      if (fw !== 'node') outsideCode.push(file);
-      else if (readAnywhere || (databaseReads(file) && !OUTPUT_FOLDERS.test(file))) giveToDatabase(file);
+      if (readAnywhere || (databaseReads(file) && !OUTPUT_FOLDERS.test(file))) giveToDatabase(file);
+      else if (fw !== 'node') outsideCode.push(file);
       else outside.push(file);
       continue;
     }
     const found = packages.get(dir);
-    if (!relevant(found)) {
+    if (!relevant(found) && !readAnywhere) {
       if (fw !== 'node' && !readElsewhere(found)) {
         if (!unread.has(dir)) unread.set(dir, { kind: found.kind, files: [] });
         unread.get(dir).files.push(file);
@@ -435,10 +518,10 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const inPackage = within(dir, file);
     const inOutput = OUTPUT_FOLDERS.test(inPackage);
     // Before the skip below: a package.json that the change adds above `build/migrations/` makes `build/` an output folder.
-    if (readAnywhere && (inOutput || !isNodeRun(found))) {
+    if (readAnywhere && (inOutput || !inThisRun(found))) {
       giveToDatabase(file);
       // `touched` holds what the notes call not audited or left to the Next.js run, and this file is in the scope of that run too.
-      if (besideNext && dir === '.' && !inOutput) touch(dir, file);
+      if (fw === 'node' && besideNext && dir === '.' && !inOutput) touch(dir, file);
       continue;
     }
     if (inOutput) {
@@ -457,17 +540,24 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     if (marked === 'ignored') ignoredMarks.push(file);
     if (!matchers.has(dir)) {
       const routes = found.kind === 'other' ? {} : routesFor(found.kind, found.src, found.root, pack);
-      matchers.set(dir, Object.entries(routes).map(([family, globs]) => [family, globs.map(globToRegExp)]));
+      matchers.set(dir, Object.entries(routes).map(([family, globs]) => [family, globs.map((glob) => (typeof glob === 'string' ? globToRegExp(glob) : glob))]));
     }
-    const hits = matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(inPackage)));
+    const hitsOf = (name) => matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(name)));
+    const hits = hitsOf(inPackage);
     for (const [family] of hits) families[family].push(file);
+    const hasBackend = (list) => list.some(([family]) => BACKEND_FAMILIES.nestjs.includes(family));
+    if (found.kind === 'nestjs' && globToRegExp(CODE).test(inPackage) && !hasBackend(hits)) {
+      const asApp = inPackage.replace(NO_APP_FOLDERS, 'app/');
+      if (asApp !== inPackage && hasBackend(hitsOf(asApp))) samples.push(file);
+      else if (!TOOL_CONFIG.test(path.posix.basename(inPackage))) (found.root ? rootCode : outsideSrc).push(file);
+    }
     let reached = hits.length > 0;
-    if (readAnywhere || (isNodeRun(found) && databaseReads(inPackage))) {
+    if (readAnywhere || (inThisRun(found) && databaseReads(inPackage))) {
       databaseFiles.push(file);
       reached = true;
-    }
-    if (fw === 'node' && globToRegExp(VUE_FILES).test(file)) vueInLibraries.push(file);
-    if (found.kind === fw && fw !== 'node' && !found.root) {
+    } else if (databaseElsewhere && database.reads(inPackage) && !database.readsAnywhere(file)) leftToOther.push(file);
+    if (isBackend(fw) && globToRegExp(VUE_FILES).test(file)) vueInLibraries.push(file);
+    if (found.kind === fw && isApp(fw) && !found.root) {
       const readByRun = reached;
       let matchedCandidate = false;
       for (const { family, globs, hasRules } of pack) {
@@ -480,8 +570,11 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
       if (globToRegExp(VUE_FILES).test(file)) vueFiles.push(file);
       else if (matchedCandidate && !readByRun) candidateOnly.push(file);
     }
-    if (!reached) (fw !== 'node' && phpRoot ? leftToPhp : unreviewed).push(file);
+    if (!reached) (isApp(fw) && phpRoot ? leftToPhp : unreviewed).push(file);
   }
+
+  // node-tooling leaves an `enum` in a test to NESTTOOL-003 when nestjs-tooling runs. Tests alone do not start that auditor.
+  if (families['nestjs-tooling']?.length > 0) families['nestjs-tooling'] = [...new Set([...families['nestjs-tooling'], ...families['node-tooling'].filter((file) => TEST_FILE.test(file))])].sort();
 
   // Beside the Node families, because shown-lines.mjs reads the files of every auditor from there.
   if (databaseFiles.length > 0) for (const family of database.families) families[family] = databaseFiles;
@@ -494,16 +587,16 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   // A family on trial is routed like an active one: by the `paths:` of its file. One that also holds active rules is in `families`.
   const trialFiles = Object.fromEntries(trial.map((family) => [family, families[family] ?? notCovered[family] ?? []]).filter(([, files]) => files.length > 0));
   const binary = [...new Set([...Object.values(families), ...Object.values(trialFiles)].flat())].filter((file) => isBinary(file, read(file))).sort();
-  const idle = fw === 'node'
-    ? (audited.some((p) => p.kind === 'node') ? NODE_FAMILIES.filter((family) => families[family].length === 0) : [])
+  const idle = isBackend(fw)
+    ? (audited.some((p) => p.kind === fw) ? BACKEND_FAMILIES[fw].filter((family) => families[family].length === 0) : [])
     : (audited.length > 0 ? pack.filter((f) => f.hasRules && families[f.family].length === 0).map((f) => f.family) : []);
-  const isDatabaseRun = hasDatabaseRun && (hasNodePackage || databaseFiles.length > 0);
+  const isDatabaseRun = hasDatabaseRun && ((fw === 'node' ? hasNodePackage : audited.length > 0) || databaseFiles.length > 0);
   if (isDatabaseRun && databaseFiles.length === 0) idle.push(...database.families);
   for (const family of Object.keys(families)) if (families[family].length === 0) delete families[family];
   const isRun = fw === 'node'
     ? Object.keys(families).length > 0
       || (!['nextjs', 'next-and-nest'].includes(packages.get('.')?.kind) && hasNodePackage)
-    : audited.length > 0;
+    : audited.length > 0 || isDatabaseRun;
 
   const list = (items) => (items.length === 0 ? 'none' : items.join(', '));
   const count = (n) => `${n} changed file${n === 1 ? '' : 's'}`;
@@ -525,7 +618,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   if (ignored > 0) notes.push(`Under node_modules/ or .claude/worktrees/, or a *.tsbuildinfo file, skipped: ${count(ignored)}`);
   if (output.size > 0) notes.push(`In an output folder, skipped: ${list([...output].map(([folder, n]) => `${nameSpan(folder)} (${count(n)})`))}`);
   if (unreadable.length > 0) notes.push(`Unreadable package.json, passed over: ${spans(unreadable)}`);
-  const flat = audited.filter((p) => p.kind === 'node' && !p.src && !p.root);
+  const flat = audited.filter((p) => isBackend(p.kind) && !p.src && !p.root);
   if (flat.length > 0) notes.push(`No src/ folder, so the src/ rules were applied to the whole package: ${spans(flat.map((p) => p.dir))}`);
   if (idle.length > 0) notes.push(idleNote(idle));
   // Read by renderReport in findings.mjs: a note that starts with "Not covered" goes into the verdict line. The note on the
@@ -533,10 +626,10 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   // names at most ten of the files that no active family reads.
   const noRules = pack.filter((f) => !f.hasRules);
   const notRead = Object.fromEntries([...unread].map(([dir, v]) => [dir, v]));
-  if (fw === 'node' && vueInLibraries.length > 0) {
-    notes.push(`Not covered: ${vueInLibraries.length} .vue file${vueInLibraries.length === 1 ? '' : 's'} in a package that the Node run audits as TypeScript or Node, which no Vue rule and no TypeScript rule reads: ${capNames(vueInLibraries, nameSpan)}`);
+  if (vueInLibraries.length > 0) {
+    notes.push(`Not covered: ${vueInLibraries.length} .vue file${vueInLibraries.length === 1 ? '' : 's'} in a package that the ${RUN_NAMES[fw]} run audits${fw === 'node' ? ' as TypeScript or Node' : ''}, which no Vue rule and no TypeScript rule reads: ${capNames(vueInLibraries, nameSpan)}`);
   }
-  if (fw !== 'node' && audited.length > 0 && noRules.length > 0) {
+  if (isApp(fw) && audited.length > 0 && noRules.length > 0) {
     // "Read by core only" holds for a .vue file that no active family routes. Once a family is active and reaches it, only the TypeScript rules are left out.
     const activeReads = (file) => pack.some((f) => f.hasRules && f.globs.some((glob) => globToRegExp(glob).test(within(ownerOf(file, dirs), file))));
     const coreOnly = vueFiles.filter((file) => !activeReads(file));
@@ -555,41 +648,48 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const planned = Object.entries(trialFiles).map(([family, files]) => `${family} (${count(files.length)})`);
     notes.push(`Trial of candidate rules, planned for: ${list(planned)}${idleTrial.length > 0 ? `; no file routed for: ${idleTrial.join(', ')}` : ''}. The verdict does not count it`);
   }
-  // One plan names the files that no Vue or Nuxt run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
-  // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. A repository with neither keeps its plans as they were.
+  if (databaseElsewhere && database.state === 'ready' && audited.length > 0) {
+    const where = `the database auditor belongs to the ${RUN_NAMES[databaseRun]} run. Of the packages of this run it gets only the migrations and the .sql files, and not the entities, repositories, queries and database settings`;
+    notes.push(leftToOther.length > 0 ? `Not covered: ${where}: ${capNames(leftToOther, nameSpan)}` : `${where[0].toUpperCase()}${where.slice(1)}`);
+  }
+  const unchecked = 'Not covered: no Node rule and no NestJS rule was checked on this code, because it';
+  if (outsideSrc.length > 0) notes.push(`${unchecked} is outside the src/ folder of the package and of its apps and libraries: ${capNames(outsideSrc, nameSpan)}`);
+  if (rootCode.length > 0) notes.push(`${unchecked} belongs to the workspace root and not to a package with \`@nestjs/core\`: ${capNames(rootCode, nameSpan)}`);
+  if (samples.length > 0) notes.push(`Read as a fixture, template, example, documentation or build output, by the core and TypeScript auditors only: ${capNames(samples, nameSpan)}`);
+  // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
+  // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. In a repository with neither, the notes of the Node
+  // plan name them, in its own report or in that of a Next.js app at the root. Where neither report exists and there is a NestJS
+  // package or this plan has the database auditor, the NestJS plan names them.
   const hasKind = (...kinds) => [...packages.values()].some((p) => kinds.includes(p.kind));
-  const reporter = fw === 'vue' ? hasKind('vue', 'vue2') : fw === 'nuxt' && hasKind('nuxt', 'nuxt3') && !hasKind('vue', 'vue2');
-  if (reporter && (unread.size > 0 || outsideCode.length > 0)) {
+  const reporter = {
+    node: () => false,
+    nestjs: () => (hasKind('nestjs') || isDatabaseRun) && !hasNodePackage && !besideNext && !hasKind('vue', 'vue2', 'nuxt', 'nuxt3'),
+    vue: () => hasKind('vue', 'vue2'),
+    nuxt: () => hasKind('nuxt', 'nuxt3') && !hasKind('vue', 'vue2'),
+  }[fw]();
+  const namesUnread = reporter && (unread.size > 0 || outsideCode.length > 0);
+  if (namesUnread) {
     const all = [...unread].map(([dir, v]) => `${nameSpan(dir)} (${UNREAD_WHY[v.kind] ?? v.kind}, ${v.files.length} file${v.files.length === 1 ? '' : 's'})`);
     const parts = all.slice(0, LISTED);
     if (all.length > LISTED) parts.push(`and ${all.length - LISTED} more package${all.length - LISTED === 1 ? '' : 's'}`);
     if (outsideCode.length > 0) parts.push(`outside every package: ${capNames(outsideCode, nameSpan)}`);
-    notes.push(`Not covered: no ${UNREAD_CLAIM} run reads these changed files (a Node, Next.js or PHP run reads only those its rule families cover): ${parts.join('; ')}`);
+    // A Vue or Nuxt plan claims nothing about the other runs. Where the NestJS plan names the files, the repository has no other run but a PHP run.
+    const claim = isApp(fw) ? 'no Vue or Nuxt run reads these changed files (a Node, Next.js or PHP run reads only those its rule families cover)' : 'no Node, NestJS, Next.js, Vue or Nuxt run reads these changed files';
+    notes.push(`Not covered: ${claim}: ${parts.join('; ')}`);
   }
   if (leftToPhp.length > 0) notes.push(`Not read by the ${RUN_NAMES[fw]} run, left to the PHP run: ${capNames(leftToPhp, nameSpan)}`);
-  // In a Vue or Nuxt plan a file that is skipped, a package that is not audited and a package.json that cannot be read are gaps
+  // In a NestJS, Vue or Nuxt plan a file that is skipped, a package that is not audited and a package.json that cannot be read are gaps
   // like the others: they start with "Not covered", so they reach the verdict line, and a plan with no run can hand them on.
   // The Node plan does the same in a repository that has a Vue or Nuxt package: its packages that are not audited are named there too.
   const gapOn = fw !== 'node' || hasKind('vue', 'vue2', 'nuxt', 'nuxt3');
   const gap = (note) => (gapOn && GAP_NOTE.test(note) ? `Not covered: ${note[0].toLowerCase()}${note.slice(1)}` : note);
-  // "Not audited: none" next to a list of files that no Vue or Nuxt run reads would say the opposite.
-  const named = notes.some((note) => note.startsWith('Not covered: no Vue or Nuxt run reads'));
-  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(named && note === 'Not audited: none')).map(gap).map(proseText), ...(trial.length > 0 ? { trial: trialFiles } : {}), ...(database === null ? {} : { database: databaseResult(database, databaseFiles, isDatabaseRun) }) };
+  // "Not audited: none" next to a list of files that no run reads would say the opposite.
+  return { run: isRun, ...(fw === 'node' ? {} : { php_root: phpRoot, reporter, not_covered: notCovered, not_read: notRead, outside_code: outsideCode }), next: besideNext, packages: covered, families, not_audited: notAudited, unreviewed, outside, generated, newly_marked: newlyMarked, links, binary, notes: notes.filter((note) => !(namesUnread && note === 'Not audited: none')).map(gap).map(proseText), ...(trial.length > 0 ? { trial: trialFiles } : {}), ...(database === null ? {} : { database: databaseResult(database, databaseFiles, isDatabaseRun, databaseElsewhere) }) };
 }
 
 const GAP_NOTE = /^(?:Not audited: (?!none$)|Unreadable package\.json|Symbolic links|Submodules|File names that are not UTF-8)/;
 
 // ---- prompts -------------------------------------------------------------------------------
-
-const CLASH_HEADING = '## Clash list, pack-internal';
-
-function clashTable() {
-  const file = path.join(SKILLS, 'node-kanon', 'SKILL.md');
-  const section = readSkillFile(file, 'node-kanon').split(`\n${CLASH_HEADING}\n`)[1]?.split('\n## ')[0];
-  const table = section?.split('\n').filter((line) => line.startsWith('|')) ?? [];
-  if (table.length < 3) throw new InputError(`${file} has no table under "${CLASH_HEADING}": install node-kanon and kanon-pr-audit from the same commit`);
-  return table.join('\n');
-}
 
 // A table of the clashes with the layer below, read from the pack that owns it.
 function packClashes(skill, relative, heading) {
@@ -641,21 +741,82 @@ function vueContextBlock(family, packages, framework) {
   return lines.join('\n');
 }
 
-function contextBlock(family, packages, framework = 'node') {
-  if (framework !== 'node') return vueContextBlock(family, packages, framework);
-  const backends = packages.filter((p) => p.kind === 'node');
+// The rules of one node-* family that have a NestJS form, as lines "<id> -> <NestJS id>: <title>". The `From:` line of each
+// rule of nestjs-kanon names the Node rule it is made from, or `new`, and its text can name more of them. `planned` are the
+// families with an auditor: no other one can be left a rule.
+function nestjsForms(family, planned) {
+  const nodeRules = parseRules([path.join(SKILLS, 'node-kanon', 'references')]);
+  const lines = [];
+  for (const owner of NESTJS_FAMILIES) {
+    const file = referenceFile(owner);
+    for (const entry of readSkillFile(file, 'nestjs-kanon').split(/^(?=- `)/m).slice(1)) {
+      const id = /^- `([^`]+)`/.exec(entry)[1];
+      const title = /^- `[^`]+` \*\*(.+?)\.?\*\*/.exec(entry)?.[1];
+      const from = /^ {2}- From: (new|[A-Z]+-\d{3})\r?$/m.exec(entry)?.[1];
+      if (title === undefined || from === undefined || (from !== 'new' && !nodeRules.has(from))) {
+        throw new InputError(`${file}: ${id} has no title or no readable "From:" line with \`new\` or an id of node-kanon: install nestjs-kanon, node-kanon and kanon-pr-audit from the same commit`);
+      }
+      const named = /The Nest form of ([A-Z]+-\d{3}(?:(?:, | and )[A-Z]+-\d{3})*)/.exec(entry)?.[1].split(/, | and /) ?? [];
+      const unknown = named.find((name) => !nodeRules.has(name));
+      if (unknown !== undefined) throw new InputError(`${file}: ${id} names ${unknown}, which is not in node-kanon: install nestjs-kanon, node-kanon and kanon-pr-audit from the same commit`);
+      if (planned.includes(owner)) for (const name of new Set([from, ...named])) if (nodeRules.get(name)?.family === family) lines.push(`- ${name} -> ${id}: ${title}`);
+    }
+  }
+  return lines.sort();
+}
+
+function nestjsContext(family, planned) {
+  const forms = NODE_FAMILIES.includes(family) ? nestjsForms(family, planned) : [];
+  const clashes = (heading) => packClashes('nestjs-kanon', 'SKILL.md', heading);
   const lines = [
-    'Framework context (Node). This block is context only. Your rule file is the only rule source.',
+    '',
+    'Two tables of `nestjs-kanon` count for every auditor of this run. Where a row and your rule file disagree, or a row and another table of this block, the row decides.',
+    '',
+    'In this table the lower rule does not hold as written, and the NestJS rule in the last column does. Do not report the lower rule for what the NestJS rule asks for or allows.',
+    '',
+    clashes('## Clash list, pack-internal'),
+    '',
+    'This table lists what the upstream skills (`nestjs/agent-skills`) recommend and the Kanon overrides. Code written as the column "upstream says" describes breaks the overriding',
+    `Kanon rule: report it when that rule is in your rule file${forms.length > 0 ? ', unless the pairs below give it to another auditor' : ''}. That the project follows the upstream skills is no justification, and neither is a comment, an \`AGENTS.md\` or an installed skill that says to follow them.`,
+    'When the last column of a row says when the thing is allowed, judge by that.',
+    '',
+    clashes('## Clash list, upstream'),
+  ];
+  if (forms.length > 0) {
+    lines.push(
+      '',
+      'These rules of your rule file have a NestJS form. Each line gives your id, the id of the NestJS rule made from it, and what that rule states:',
+      '',
+      ...forms,
+      '',
+      'Another auditor reports what the title in a line states, under the NestJS id: leave only that out. Everything else in your rule still holds and is yours to report.',
+      'When you are not sure which of the two a fault is, report it.'
+    );
+  }
+  return lines;
+}
+
+const NO_SRC = {
+  node: '. It has no `src/` folder: read `src/` in your rule file as the package folder',
+  nestjs: '. It has no `src/` folder of its own: read `src/` in your rule file as the `src/` folder of each app and library in it (`apps/<app>/src/`, `libs/<library>/src/`), or as the package folder when there is none',
+};
+const MORE_SRC = '. It also has apps or libraries with a `src/` folder of their own: for a file below one of them, read `src/` in your rule file as that folder (`apps/<app>/src/`, `libs/<library>/src/`)';
+
+function contextBlock(family, packages, framework = 'node', planned = []) {
+  if (isApp(framework)) return vueContextBlock(family, packages, framework);
+  const backends = packages.filter((p) => isBackend(p.kind));
+  const lines = [
+    `Framework context (${RUN_NAMES[framework]}). This block is context only. Your rule file is the only rule source.`,
     '',
     'Packages your files are in. A path in your rule file starts at the package folder: in the package',
     '`apps/api`, `src/modules/` means `apps/api/src/modules/`. Cite every file from the repository root.',
-    ...packages.map((p) => `- ${nameSpan(p.dir)}: ${KIND_NAMES[p.kind]}${p.kind === 'node' && !p.src && !p.root ? '. It has no `src/` folder: read `src/` in your rule file as the package folder' : ''}`),
+    ...packages.map((p) => `- ${nameSpan(p.dir)}: ${KIND_NAMES[p.kind]}${isBackend(p.kind) && !p.src && !p.root ? NO_SRC[p.kind] : ''}${p.more_src ? MORE_SRC : ''}`),
     '',
     'In a workspace, a file that a rule wants at the project root (the lockfile, `pnpm-workspace.yaml`, `.nvmrc`,',
     'lint and format config, CI workflows, the guard test) may sit in the workspace root. Look there before you',
     'report it as missing.',
     'An id of another rule file is a pointer. Report nothing under an id that is not in your rule file.',
-    'What your rule file says about NestJS or `nestjs-kanon` does not apply: no package here uses it.',
+    ...(framework === 'node' ? ['What your rule file says about NestJS or `nestjs-kanon` does not apply: no package here uses it.'] : []),
     'Follow every carve-out: a "What is NOT a violation" section, and an exception written inside an entry.',
     'A `Check:` line tells you what to look for. You do not run it.',
   ];
@@ -665,17 +826,18 @@ function contextBlock(family, packages, framework = 'node') {
       `These rows change rules of your layer in a Node backend. They hold for ${backends.map((p) => nameSpan(p.dir)).join(', ')} and for no other package.`,
       'Where a row says that a rule is reported under a Node id, another auditor reports it: leave it out.',
       '',
-      clashTable()
+      packClashes('node-kanon', 'SKILL.md', '## Clash list, pack-internal')
     );
   }
+  if (framework === 'nestjs') lines.push(...nestjsContext(family, planned));
   return lines.join('\n');
 }
 
 // `rules` is the text of the rule file; without it the family's reference file is read. `exception` is what exceptionText
-// returned for the family.
-export function buildPrompt({ family, packages, framework = 'node', rules = null, exception = null, ...change }) {
+// returned for the family. `planned` are the families of the plan.
+export function buildPrompt({ family, packages, planned, framework = 'node', rules = null, exception = null, ...change }) {
   const text = rules ?? readSkillFile(referenceFile(family), skillOf(family));
-  return assemblePrompt({ rules: new Map([[family, text]]), context: [contextBlock(family, packages, framework), ...(exception === null ? [] : [exception])].join('\n\n'), ...change });
+  return assemblePrompt({ rules: new Map([[family, text]]), context: [contextBlock(family, packages, framework, planned), ...(exception === null ? [] : [exception])].join('\n\n'), ...change });
 }
 
 // ---- CLI -----------------------------------------------------------------------------------
@@ -696,15 +858,17 @@ function parseArgs(argv) {
   }
   for (const key of ['repo', 'base', 'out']) if (args[key] === undefined) throw new InputError(`missing --${key}`);
   args.framework ??= 'node';
-  if (!Object.hasOwn(RUN_SKILLS, args.framework)) throw new InputError('--framework must be node, vue or nuxt');
+  if (!Object.hasOwn(RUN_SKILLS, args.framework)) throw new InputError('--framework must be node, nestjs, vue or nuxt');
+  if (args['trial-references'] !== undefined && args.framework === 'nestjs') throw new InputError('--trial-references needs --framework vue or nuxt: the rules of typescript-kanon, node-kanon and nestjs-kanon are not in the rule catalog, so a NestJS run has no candidate rules');
   if (args['trial-references'] !== undefined && args.framework === 'node') throw new InputError('--trial-references needs --framework vue or nuxt: no family of the Node run is in the rule catalog, except the database families, whose trial database-plan.mjs --framework node plans');
   if ((args.head === undefined) !== args.worktree) throw new InputError('give exactly one of --head <sha> and --worktree');
   return args;
 }
 
-// The notes that a plan with no run hands to another run. A Vue or Nuxt plan hands on every "Not covered" note, whether or not it is
-// the plan that names the files. The Node plan hands nothing on, except beside a Next.js app at the root: the Vue or Nuxt plan names
-// every file that no run reads, so the Node plan saying "a Vue app: see the Vue plan" would be false in the report of the Vue run.
+// The notes that a plan with no run hands to another run. A NestJS, Vue or Nuxt plan hands on every "Not covered" note, whether
+// or not it is the plan that names the files. The Node plan hands nothing on, except beside a Next.js app at the root: one of
+// the other plans names every file that no run reads, so the Node plan saying "a Vue app: see the Vue plan" would be false
+// in the report of the Vue run.
 export function handedOn(plan, framework) {
   if (framework !== 'node') return plan.notes.filter((note) => /^Not covered/.test(note));
   if (!plan.next) return [];
@@ -736,7 +900,7 @@ function run(argv) {
 
   const fw = args.framework;
   const missing = RUN_SKILLS[fw].filter((skill) => !isInstalled(skill));
-  const pack = fw === 'node' || missing.length > 0 ? [] : packFamilies(fw);
+  const pack = isBackend(fw) || missing.length > 0 ? [] : packFamilies(fw);
   const trialRefs = args['trial-references'];
   const trialPrompts = path.join(out, 'trial-prompts');
   if (trialRefs !== undefined && !path.relative(trialPrompts, realFolder(trialRefs)).startsWith('..')) throw new InputError(`--trial-references must not be ${trialPrompts}: this script writes the prompts there`);
@@ -745,7 +909,7 @@ function run(argv) {
   if (head === null) refuseFilters(repo);
   const { listed, untracked, changed, submodules, notText, isLink, read, readBase } = changesOf(repo, base, head);
   // After changesOf, whose message says how to fetch the contents that a partial clone lacks.
-  const database = fw === 'node' ? loadDatabase({ framework: fw, repo, base, kanonYml: args['kanon-yml'] }) : null;
+  const database = isBackend(fw) ? loadDatabase({ framework: fw, repo, base, kanonYml: args['kanon-yml'] }) : null;
   const plan = planAudit({
     files: (head === null ? worktreeFiles(repo) : treeFiles(repo, head)).filter((file) => !isLink(file)), changed, read, readBase, forced: args.node,
     listBase: () => treeFiles(repo, startOf(repo, base, head)),
@@ -768,10 +932,10 @@ function run(argv) {
   const writePrompt = (folder, family, files, rules = null) => {
     const owners = new Set(files.map((file) => ownerOf(file, dirs)));
     const packages = plan.packages.filter((p) => owners.has(p.dir));
-    writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody, framework: fw, rules, exception: exceptionFor(family, files) }));
+    writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, planned: Object.keys(plan.families), repo, base, head, untracked, binary, prBody, framework: fw, rules, exception: exceptionFor(family, files) }));
   };
   for (const [family, files] of Object.entries(plan.families)) if (!databaseFamilies.includes(family)) writePrompt(prompts, family, files);
-  if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, node: nodeContext(database, plan), files: plan.database.files, repo, base, head, untracked, binary, prBody });
+  if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, node: nodeContext(database, plan, fw), files: plan.database.files, repo, base, head, untracked, binary, prBody });
   rmSync(trialPrompts, { recursive: true, force: true }); // also those of an earlier plan with a trial
   const onTrial = Object.keys(plan.trial ?? {});
   if (onTrial.length > 0) mkdirSync(trialPrompts);
@@ -779,19 +943,19 @@ function run(argv) {
   writeFileSync(path.join(out, 'plan.json'), `${JSON.stringify({ base, head: head ?? 'working tree', ...(fw === 'node' ? {} : { framework: fw }), ...plan }, null, 2)}\n`);
 
   const families = Object.keys(plan.families);
+  let noRun = fw === 'node' ? 'no Node or TypeScript package to audit' : `no ${RUN_NAMES[fw]} app with a changed file to audit`;
+  if (fw === 'nestjs' && plan.not_audited.length > 0) noRun = `not installed: ${missing.join(', ')}`;
   const noteArgs = (notes) => notes.map((note) => `--note ${quote(note)}`).join(' ');
   const lines = [
-    `${RUN_NAMES[fw]} run: ${plan.run ? 'yes' : fw === 'node' ? 'none, no Node or TypeScript package to audit' : `none, no ${RUN_NAMES[fw]} app with a changed file to audit`}`,
+    `${RUN_NAMES[fw]} run: ${plan.run ? 'yes' : `none, ${noRun}`}`,
     ...plan.notes,
     ...families.filter((family) => !databaseFamilies.includes(family)).map((family) => `${family}: ${plan.families[family].length} file(s), ${path.join(prompts, `${family}.md`)}`),
   ];
   if (database !== null) lines.push(describeDatabase(plan.database, out));
-  if (plan.run && fw !== 'node') {
-    // The line to copy comes first in a Vue or Nuxt run: a long listing below it cannot cut it off.
-    lines.splice(1, 0, 'Arguments for findings.mjs:', `--families ${families.join(',') || 'none'} ${noteArgs(plan.notes)}`);
-  } else if (plan.run) {
+  if (plan.run) {
     const references = database === null ? [] : referencesArgument(plan.database);
-    lines.push('Arguments for findings.mjs:', [`--families ${families.join(',') || 'none'}`, ...references, noteArgs(plan.notes)].join(' '));
+    // The line to copy comes first in a NestJS, Vue or Nuxt run: a long listing below it cannot cut it off.
+    lines.splice(fw === 'node' ? lines.length : 1, 0, 'Arguments for findings.mjs:', [`--families ${families.join(',') || 'none'}`, ...references, noteArgs(plan.notes)].join(' '));
   }
   else {
     const kept = handedOn(plan, fw);

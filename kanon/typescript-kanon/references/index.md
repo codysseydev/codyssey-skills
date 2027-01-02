@@ -261,4 +261,4 @@ The map keeps the draft assignment. These are the points where a reading of the 
 6. **`TOOLING-008` and `DESIGN-012`** are re-tag candidates for `language-agnostic` (see the row notes). Moving them out leaves `TSTOOL-009` and `TSDESIGN-008` reserved.
 7. **`TYPES-027`** moves to stays if #270 says a Node project ships no guard test.
 8. #270 confirms Vitest and pnpm before the entries of `TYPES-021`, `TYPES-022`, `TYPES-030` and `TOOLING-004` are written.
-9. `kanon-pr-audit` reads this layer in a Node or TypeScript project. A Next.js audit does not, because `nextjs-kanon` still holds the same rules under its own ids (#273).
+9. `kanon-pr-audit` reads this layer in a Node.js, NestJS, Vue, Nuxt or other TypeScript project. A Next.js audit does not, because `nextjs-kanon` still holds the same rules under its own ids (#273).

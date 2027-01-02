@@ -384,6 +384,30 @@ test('a findings file with framework vue or nuxt is explained, and the framework
   }
 });
 
+test('a nestjs findings file with a core rule is explained, and the framework reaches the output', (t) => {
+  const findings = withFindings(t, (value) => {
+    value.run.framework = 'nestjs';
+    value.findings = [{ ...value.findings[0], id: 'PHP-055', family: 'core' }];
+  });
+  const r = runFixture(t, { findings, catalog: path.join(repoRoot, 'kanon', 'catalog') });
+  assert.equal(r.code, 0, r.stderr);
+  const json = readJson(r.outJson);
+  assert.equal(json.run.framework, 'nestjs');
+  assert.deepEqual(json.rules.map((rule) => rule.id), ['PHP-055']);
+  assert.deepEqual(validate(SCHEMA, json), []);
+});
+
+test('a nestjs findings file with a NestJS rule says that the rule is not a catalog entry, not that the copy is stale', (t) => {
+  const findings = withFindings(t, (value) => {
+    value.run.framework = 'nestjs';
+    value.findings[0].id = 'NESTMOD-002';
+    value.findings[0].family = 'nestjs-modules';
+  });
+  const r = runFixture(t, { findings });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /rule NESTMOD-002 is not in the catalog: the rules of typescript-kanon, node-kanon and nestjs-kanon are not catalog entries yet, so they cannot be explained/);
+});
+
 test('a vue or nuxt findings file with a TypeScript rule says that the rule is not a catalog entry, not that the copy is stale', (t) => {
   for (const framework of ['vue', 'nuxt']) {
     const findings = withFindings(t, (value) => {
