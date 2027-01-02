@@ -49,7 +49,7 @@
           "scope": "vue",
           "keyword": "MUST NOT",
           "title": "No other code writes HTML.",
-          "rule": "A script does not use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`, `document.write` or `document.writeln`. A template has no `:innerHTML` and no `:outerHTML` binding, and an object that the code writes for `v-bind` or `h()` has no `innerHTML` or `outerHTML` key. This holds for a sanitized value too: it goes through `v-html` (VSEC-001). An object from content is VSEC-007. The input of `useHead` has no `innerHTML` key either, for example in a `noscript` entry. Only the key of a `script` entry, in `useHead` or in `app.head` of the Nuxt config, is no finding here: NUXTPAGE-009 covers it in a Nuxt app, and VSEC-011 in any other. Test files are exempt. To empty an element, call `element.replaceChildren()`. **MUST NOT**.",
+          "rule": "A script does not use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `createContextualFragment`, `document.write` or `document.writeln`. A template has no `:innerHTML` and no `:outerHTML` binding, and an object that the code writes for `v-bind` or `h()` has no `innerHTML` or `outerHTML` key. This holds for a sanitized value too: it goes through `v-html` (VSEC-001). An object from content is VSEC-007. The input of `useHead` has no `innerHTML` key either, for example in a `noscript` entry. Only the key of a `script` entry, in `useHead` or in `app.head` of the Nuxt config, is no finding here: VSEC-009 covers script code, VSEC-011 covers JSON data, and NUXTPAGE-009 covers both in a Nuxt app that renders on the server. Test files are exempt. To empty an element, call `element.replaceChildren()`. **MUST NOT**.",
           "why": "with one way to write HTML there is one place to check. For example a search page that marks the matches with `element.innerHTML = ...` skips the sanitizer, and no template shows it. The other ways also fail in server rendering. With Vue 3.5.49, `:innerHTML` in a component came out of the server as an escaped attribute on an empty element, and with `h()` the browser kept the server's HTML when its own value was a different one.",
           "checks": [
             {
@@ -111,6 +111,11 @@
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `eslint/no-restricted-imports`, which is off by default, with `importNames: [\"compile\"]` for the module `vue`, the module `@vue/compiler-dom` by name, and the pattern `vue/dist/*` for the other builds of Vue. An override replaces the options of a rule and does not add to them, so all bans for one glob are in one options object. The three bans are in the base config, which covers the `.ts` files, beside VROUTE-001. They are repeated in the override for `**/*.vue`, beside VSFC-001, VROUTE-001 and VROUTE-017, with `compile` and `defineComponent` together in one entry for `vue`. They are repeated in the override for `src/router/**`, beside VROUTE-014 and VROUTE-015. They are not repeated in the override for the test files, which holds the `paths` list of VTEST-001. It reports `import * as Vue from 'vue'` too. It misses `await import('vue')`, an import from `@vue/compiler-sfc`, the `template` option, a Vite alias from `vue` to the full build, a Vue loaded from a CDN, and where the app is mounted, so review reads those. Ran on planted faults and on correct code in `<script setup lang=\"ts\">` and in `.ts` (Oxlint 1.99.0); it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer looks for a `template` option that holds content, and for a full build of Vue that is mounted on an element whose HTML holds content.",
               "status": "draft"
             }
           ],
@@ -236,13 +241,18 @@
           "family": "vue-security",
           "scope": "vue",
           "keyword": "MUST NOT",
-          "title": "No code is built from a string.",
-          "rule": "The app has no `eval` and no `new Function`, and the first argument of `setTimeout` and `setInterval` is a function, never a string. Data is read with a parser, such as `JSON.parse`. A formula that a user may write goes through a parser that knows only the allowed operations. **MUST NOT**.",
-          "why": "these calls run any string as code, so one string from content is enough to run somebody else's script with the rights of the page. For example a price rule `quantity * 2` that an admin types and `eval` computes can hold any other code. A page with a Content Security Policy for scripts would also need `'unsafe-eval'` in it, which VACCESS-011 forbids.",
+          "title": "No code comes from a string or from content.",
+          "rule": "The app has no `eval` and no `new Function`, and the first argument of `setTimeout` and `setInterval` is a function, never a string. No string from content becomes the text or the `src` of a `<script>` element, whichever way the element is made: `<component :is>`, `h()`, `document.createElement` or a `script` entry of `useHead`. Such a finding cites this rule also when an `innerHTML` key writes the text. JSON data in a script element follows VSEC-011, and an inline script in a Nuxt app that renders on the server cites NUXTPAGE-009. A script whose text or address is a constant in the code is no finding here (VACCESS-011 and VACCESS-013 cover a third-party one). Data is read with a parser, such as `JSON.parse`. A formula that a user may write goes through a parser that knows only the allowed operations. **MUST NOT**.",
+          "why": "these calls run any string as code, so one string from content is enough to run somebody else's script with the rights of the page. For example a price rule `quantity * 2` that an admin types and `eval` computes can hold any other code. A page with a Content Security Policy for scripts would also need `'unsafe-eval'` in it, which VACCESS-011 forbids. A `<script>` element runs its text, or the file at its address, with the same rights.",
           "checks": [
             {
               "tool": "Oxlint",
               "coverage": "Oxlint `eslint/no-eval`, `eslint/no-implied-eval` and `eslint/no-new-func`. The first is on by default. The other two are off by default and are switched on in `rules`. The config sets `env.browser` to `true`: without it `eslint/no-implied-eval` reported neither `setTimeout('run()', 10)` nor `window.setTimeout('run()', 10)`, and `eslint/no-eval` did not report `window.eval(code)`. They miss a string that comes in a parameter, `setTimeout(code, 10)`, and also `self.eval(code)`, `window.Function(code)`, `globalThis.Function(code)` and a handler in a template. Ran on planted faults and on correct code in `<script setup lang=\"ts\">` and in `.ts` (Oxlint 1.99.0); it stays draft until the Vue stack of #400 proves it.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "no deterministic check: a reviewer follows the text and the `src` of each `<script>` element that the code makes, with `:is`, `h()`, `document.createElement` or `useHead`, to a constant in the code.",
               "status": "draft"
             }
           ],

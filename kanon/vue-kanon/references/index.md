@@ -230,7 +230,7 @@ The entries are `candidate`.
 | `VSEC-006` | Content never supplies CSS text. | new |
 | `VSEC-007` | Content never supplies an attribute name or a handler. | new |
 | `VSEC-008` | Content picks a component only through a fixed map. | new |
-| `VSEC-009` | No code is built from a string. | new |
+| `VSEC-009` | No code comes from a string or from content. | new |
 | `VSEC-010` | The sanitizer also runs on the server. | new |
 | `VSEC-011` | State in the HTML is escaped by a serializer made for it. | new |
 
