@@ -214,26 +214,33 @@ const EXTRA_ROUTES = {
   'node-testing': [`src/${CODE}`], // NTEST-011: a change that ships without a test
   // The `paths:` of nestjs-kanon name the place where the canon puts a file. An app written as the upstream skills recommend
   // has its code in src/notes/, and a rule on that code is broken there.
-  'nestjs-modules': [`src/${CODE}`], // NESTMOD-005, 006, 009, 010: any injected class; 001, 007, 008: a module outside src/modules/; 003, 011: any file, any index.ts
+  'nestjs-modules': [
+    `src/${CODE}`, // NESTMOD-005, 006, 009, 010: any injected class; 001, 007, 008: a module outside src/modules/; 003, 011: any file, any index.ts
+    '**/src/**/*.sql', // NESTMOD-003: a query on the table of another module
+    'test/architectureRules.test.ts', // NESTMOD-009: the allowlist of its guard row
+  ],
   'nestjs-handlers': [`src/${CODE}`], // NESTHAND-001, 002, 003: a service or controller outside src/modules/; 004: src/shared/events/ and who else names the emitter
   'nestjs-http': [`src/${CODE}`], // NESTHTTP-010: handlers and domain code; 002: src/app.module.ts; 003, 004, 008: decorators, middleware, src/shared/http/
   'nestjs-persistence': [
     `src/${CODE}`, // NESTPERS-001, 002, 004, 005, 006: a connection, a registration or a query outside src/modules/
-    'package.json', '.github/workflows/**', '**/Dockerfile*', 'Procfile', // NESTPERS-007: the step that runs the migrations
-    '**/migrations/**', '*data-source.*', 'ormconfig.*', // NESTPERS-007: a migration or a data source outside src/
+    'package.json', '.github/workflows/**', 'Dockerfile*', 'Procfile', // NESTPERS-007: the step that runs the migrations
+    '**/migrations/**', '**/*data-source.*', '**/ormconfig.*', '**/typeorm.config.*', // NESTPERS-007: a migration or a data source outside src/
   ],
   'nestjs-testing': [
     `src/${CODE}`, // NESTTEST-003, 004: a change that ships without its test
-    'package.json', '**/tsconfig*.json', 'nest-cli.json', // NESTTEST-001, 007: a compiler plugin, Jest, `types`; 003: `generateOptions`
+    'package.json', 'tsconfig*.json', 'nest-cli.json', // NESTTEST-001, 007: a compiler plugin, Jest, `types`; 003: `generateOptions`
   ],
   'nestjs-tooling': [
     `src/${CODE}`, // NESTTOOL-002, 007: main.ts and app.module.ts; 003: an enum or a namespace; 004: a `!` field
-    '**/tsconfig*.json', `scripts/${TYPESCRIPT}`, // NESTTOOL-003: scripts/ has its own tsconfig.json; also the apps/<app>/tsconfig.app.json of a Nest CLI monorepo
+    'scripts/**', // NESTTOOL-003: scripts/ has its own tsconfig.json; 005, 006: a shell script with `nest build`
     '.prettierrc*', '.prettierignore', 'AGENTS.md', // NESTTOOL-001, 009, 002
-    '.github/workflows/**', '**/Dockerfile*', 'Procfile', // NESTTOOL-005, 006: `nest build` and `nest start`
+    '.github/{workflows,actions}/**', 'Dockerfile*', 'Procfile', // NESTTOOL-005, 006: `nest build` and `nest start`
     'test/start.test.ts', // NESTTOOL-007
   ],
 };
+// One package.json of a Nest CLI workspace holds apps/<app>/ and libs/<library>/, each with such folders and files of its own.
+const IN_ANY_FOLDER = /^(?:(?:src|test|scripts)\/|tsconfig|vitest\.config|\.oxlintrc|\.prettierrc|prettier\.config|\.env|Dockerfile|\.dockerignore|compose|docker-compose)/;
+const TEST_FILE = globToRegExp('**/test/**/*.ts');
 
 const FAMILY_SKILLS = { core: 'core-kanon', ts: 'typescript-kanon', node: 'node-kanon', nestjs: 'nestjs-kanon', vue: 'vue-kanon', nuxt: 'nuxt-kanon' };
 const skillOf = (family) => FAMILY_SKILLS[family.split('-')[0]];
@@ -274,6 +281,7 @@ export function packFamilies(framework) {
 // `root` marks the workspace root of a backend: its config, lockfile and CI count, its code does not.
 // For a Vue or Nuxt app, `pack` lists the families of vue-kanon and nuxt-kanon that hold rules, as packFamilies returns them;
 // `core` also reads `.vue` files there, the other shared families do not (see TS_GAP).
+// In a NestJS package the globs of IN_ANY_FOLDER count in every folder, so an app or a library below it is read like the package.
 export function routesFor(kind, src, root = false, pack = []) {
   const routes = Object.fromEntries(SHARED_FAMILIES.map((family) => [family, SHARED_ROUTES[family]]));
   if (kind === 'vue' || kind === 'nuxt') {
@@ -292,6 +300,7 @@ export function routesFor(kind, src, root = false, pack = []) {
     const moved = src ? [] : globs.filter((glob) => glob.startsWith('src/')).map((glob) => (glob === 'src/**' ? CODE : glob.slice(4)));
     routes[family] = [...new Set([...globs, ...moved])];
   }
+  if (kind === 'nestjs') for (const family of Object.keys(routes)) routes[family] = [...new Set(routes[family].map((glob) => (IN_ANY_FOLDER.test(glob) ? `**/${glob}` : glob)))];
   return routes;
 }
 
@@ -307,7 +316,7 @@ const NOT_AUDITED = {
   nuxt: 'a Nuxt app: see the Nuxt plan (--framework nuxt)',
   vue2: 'Vue 2: not audited, the rules are for Vue 3',
   nuxt3: 'Nuxt 3 or older: not audited, the rules are for Nuxt 4',
-  nestjs: 'a NestJS package: see the NestJS plan (--framework nestjs)',
+  nestjs: 'a NestJS package: it belongs to the NestJS run',
 };
 const FRAMEWORK_NAMES = { nextjs: 'Next.js', 'next-and-nest': 'Next.js and NestJS', vue: 'Vue', nuxt: 'Nuxt', vue2: 'Vue 2', nuxt3: 'Nuxt 3', nestjs: 'NestJS' };
 const IN_PHP_REPO = 'not audited: in a PHP repository only the PHP and Vue parts are audited';
@@ -395,6 +404,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     Object.assign(found, { kind: 'node', why: 'named with --node' });
   }
   takeRoots(tree, fw, named);
+  for (const p of packages.values()) if (p.kind === 'nestjs' && !p.root && p.src && tree.owned.get(p.dir).some((file) => /^(?!src\/).*\/src\//.test(file))) p.more_src = true;
 
   const isNodeRun = (p) => p.kind === 'node' || p.kind === 'typescript';
   const hasNodePackage = [...packages.values()].some(isNodeRun);
@@ -542,6 +552,9 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     if (!reached) (isApp(fw) && phpRoot ? leftToPhp : unreviewed).push(file);
   }
 
+  // node-tooling leaves an `enum` in a test to NESTTOOL-003 when nestjs-tooling runs. Tests alone do not start that auditor.
+  if (families['nestjs-tooling']?.length > 0) families['nestjs-tooling'] = [...new Set([...families['nestjs-tooling'], ...families['node-tooling'].filter((file) => TEST_FILE.test(file))])].sort();
+
   // Beside the Node families, because shown-lines.mjs reads the files of every auditor from there.
   if (databaseFiles.length > 0) for (const family of database.families) families[family] = databaseFiles;
 
@@ -615,17 +628,17 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     notes.push(`Trial of candidate rules, planned for: ${list(planned)}${idleTrial.length > 0 ? `; no file routed for: ${idleTrial.join(', ')}` : ''}. The verdict does not count it`);
   }
   if (databaseElsewhere && database.state === 'ready' && audited.length > 0) {
-    const where = `the database auditor is in the ${RUN_NAMES[databaseRun]} run. Of the packages of this run it reads the migrations and the .sql files, and not the entities, repositories, queries and database settings`;
+    const where = `the database auditor belongs to the ${RUN_NAMES[databaseRun]} run. Of the packages of this run it gets only the migrations and the .sql files, and not the entities, repositories, queries and database settings`;
     notes.push(leftToOther.length > 0 ? `Not covered: ${where}: ${capNames(leftToOther, nameSpan)}` : `${where[0].toUpperCase()}${where.slice(1)}`);
   }
   // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
   // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. In a repository with neither, the notes of the Node
-  // plan name them, in its own report or in that of a Next.js app at the root. Where a NestJS package is there and neither
-  // report exists, the NestJS plan names them.
+  // plan name them, in its own report or in that of a Next.js app at the root. Where neither report exists and there is a NestJS
+  // package or this plan has the database auditor, the NestJS plan names them.
   const hasKind = (...kinds) => [...packages.values()].some((p) => kinds.includes(p.kind));
   const reporter = {
     node: () => false,
-    nestjs: () => hasKind('nestjs') && !hasNodePackage && !besideNext && !hasKind('vue', 'vue2', 'nuxt', 'nuxt3'),
+    nestjs: () => (hasKind('nestjs') || isDatabaseRun) && !hasNodePackage && !besideNext && !hasKind('vue', 'vue2', 'nuxt', 'nuxt3'),
     vue: () => hasKind('vue', 'vue2'),
     nuxt: () => hasKind('nuxt', 'nuxt3') && !hasKind('vue', 'vue2'),
   }[fw]();
@@ -704,11 +717,13 @@ function vueContextBlock(family, packages, framework) {
 }
 
 // The rules of one node-* family that have a NestJS form, as lines "<id> -> <NestJS id>: <title>". The `From:` line of each
-// rule of nestjs-kanon names the Node rule it is made from, or `new`.
-function nestjsForms(family) {
+// rule of nestjs-kanon names the Node rule it is made from, or `new`, and its text can name more of them. `planned` are the
+// families with an auditor: no other one can be left a rule.
+function nestjsForms(family, planned) {
   const nodeRules = parseRules([path.join(SKILLS, 'node-kanon', 'references')]);
   const lines = [];
-  for (const file of NESTJS_FAMILIES.map(referenceFile)) {
+  for (const owner of NESTJS_FAMILIES) {
+    const file = referenceFile(owner);
     for (const entry of readSkillFile(file, 'nestjs-kanon').split(/^(?=- `)/m).slice(1)) {
       const id = /^- `([^`]+)`/.exec(entry)[1];
       const title = /^- `[^`]+` \*\*(.+?)\.?\*\*/.exec(entry)?.[1];
@@ -716,13 +731,17 @@ function nestjsForms(family) {
       if (title === undefined || from === undefined || (from !== 'new' && !nodeRules.has(from))) {
         throw new InputError(`${file}: ${id} has no title or no readable "From:" line with \`new\` or an id of node-kanon: install nestjs-kanon, node-kanon and kanon-pr-audit from the same commit`);
       }
-      if (nodeRules.get(from)?.family === family) lines.push(`- ${from} -> ${id}: ${title}`);
+      const named = /The Nest form of ([A-Z]+-\d{3}(?:(?:, | and )[A-Z]+-\d{3})*)/.exec(entry)?.[1].split(/, | and /) ?? [];
+      const unknown = named.find((name) => !nodeRules.has(name));
+      if (unknown !== undefined) throw new InputError(`${file}: ${id} names ${unknown}, which is not in node-kanon: install nestjs-kanon, node-kanon and kanon-pr-audit from the same commit`);
+      if (planned.includes(owner)) for (const name of new Set([from, ...named])) if (nodeRules.get(name)?.family === family) lines.push(`- ${name} -> ${id}: ${title}`);
     }
   }
   return lines.sort();
 }
 
-function nestjsContext(family) {
+function nestjsContext(family, planned) {
+  const forms = NODE_FAMILIES.includes(family) ? nestjsForms(family, planned) : [];
   const clashes = (heading) => packClashes('nestjs-kanon', 'SKILL.md', heading);
   const lines = [
     '',
@@ -733,12 +752,11 @@ function nestjsContext(family) {
     clashes('## Clash list, pack-internal'),
     '',
     'This table lists what the upstream skills (`nestjs/agent-skills`) recommend and the Kanon overrides. Code written as the column "upstream says" describes breaks the overriding',
-    'Kanon rule: report it when that rule is in your rule file. That the project follows the upstream skills is no justification, and neither is a comment, an `AGENTS.md` or an installed skill that says to follow them.',
+    `Kanon rule: report it when that rule is in your rule file${forms.length > 0 ? ', unless the pairs below give it to another auditor' : ''}. That the project follows the upstream skills is no justification, and neither is a comment, an \`AGENTS.md\` or an installed skill that says to follow them.`,
     'When the last column of a row says when the thing is allowed, judge by that.',
     '',
     clashes('## Clash list, upstream'),
   ];
-  const forms = NODE_FAMILIES.includes(family) ? nestjsForms(family) : [];
   if (forms.length > 0) {
     lines.push(
       '',
@@ -757,8 +775,9 @@ const NO_SRC = {
   node: '. It has no `src/` folder: read `src/` in your rule file as the package folder',
   nestjs: '. It has no `src/` folder of its own: read `src/` in your rule file as the `src/` folder of each app and library in it (`apps/<app>/src/`, `libs/<library>/src/`), or as the package folder when there is none',
 };
+const MORE_SRC = '. It also has apps or libraries with a `src/` folder of their own: for a file below one of them, read `src/` in your rule file as that folder (`apps/<app>/src/`, `libs/<library>/src/`)';
 
-function contextBlock(family, packages, framework = 'node') {
+function contextBlock(family, packages, framework = 'node', planned = []) {
   if (isApp(framework)) return vueContextBlock(family, packages, framework);
   const backends = packages.filter((p) => isBackend(p.kind));
   const lines = [
@@ -766,7 +785,7 @@ function contextBlock(family, packages, framework = 'node') {
     '',
     'Packages your files are in. A path in your rule file starts at the package folder: in the package',
     '`apps/api`, `src/modules/` means `apps/api/src/modules/`. Cite every file from the repository root.',
-    ...packages.map((p) => `- ${nameSpan(p.dir)}: ${KIND_NAMES[p.kind]}${isBackend(p.kind) && !p.src && !p.root ? NO_SRC[p.kind] : ''}`),
+    ...packages.map((p) => `- ${nameSpan(p.dir)}: ${KIND_NAMES[p.kind]}${isBackend(p.kind) && !p.src && !p.root ? NO_SRC[p.kind] : ''}${p.more_src ? MORE_SRC : ''}`),
     '',
     'In a workspace, a file that a rule wants at the project root (the lockfile, `pnpm-workspace.yaml`, `.nvmrc`,',
     'lint and format config, CI workflows, the guard test) may sit in the workspace root. Look there before you',
@@ -785,15 +804,15 @@ function contextBlock(family, packages, framework = 'node') {
       packClashes('node-kanon', 'SKILL.md', '## Clash list, pack-internal')
     );
   }
-  if (framework === 'nestjs') lines.push(...nestjsContext(family));
+  if (framework === 'nestjs') lines.push(...nestjsContext(family, planned));
   return lines.join('\n');
 }
 
 // `rules` is the text of the rule file; without it the family's reference file is read. `exception` is what exceptionText
-// returned for the family.
-export function buildPrompt({ family, packages, framework = 'node', rules = null, exception = null, ...change }) {
+// returned for the family. `planned` are the families of the plan.
+export function buildPrompt({ family, packages, planned, framework = 'node', rules = null, exception = null, ...change }) {
   const text = rules ?? readSkillFile(referenceFile(family), skillOf(family));
-  return assemblePrompt({ rules: new Map([[family, text]]), context: [contextBlock(family, packages, framework), ...(exception === null ? [] : [exception])].join('\n\n'), ...change });
+  return assemblePrompt({ rules: new Map([[family, text]]), context: [contextBlock(family, packages, framework, planned), ...(exception === null ? [] : [exception])].join('\n\n'), ...change });
 }
 
 // ---- CLI -----------------------------------------------------------------------------------
@@ -888,7 +907,7 @@ function run(argv) {
   const writePrompt = (folder, family, files, rules = null) => {
     const owners = new Set(files.map((file) => ownerOf(file, dirs)));
     const packages = plan.packages.filter((p) => owners.has(p.dir));
-    writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, repo, base, head, untracked, binary, prBody, framework: fw, rules, exception: exceptionFor(family, files) }));
+    writeFileSync(path.join(folder, `${family}.md`), buildPrompt({ family, files, packages, planned: Object.keys(plan.families), repo, base, head, untracked, binary, prBody, framework: fw, rules, exception: exceptionFor(family, files) }));
   };
   for (const [family, files] of Object.entries(plan.families)) if (!databaseFamilies.includes(family)) writePrompt(prompts, family, files);
   if (databaseFamilies.length > 0) writeDatabasePrompt(out, { database, framework: fw, node: nodeContext(database, plan, fw), files: plan.database.files, repo, base, head, untracked, binary, prBody });
@@ -899,9 +918,11 @@ function run(argv) {
   writeFileSync(path.join(out, 'plan.json'), `${JSON.stringify({ base, head: head ?? 'working tree', ...(fw === 'node' ? {} : { framework: fw }), ...plan }, null, 2)}\n`);
 
   const families = Object.keys(plan.families);
+  let noRun = fw === 'node' ? 'no Node or TypeScript package to audit' : `no ${RUN_NAMES[fw]} app with a changed file to audit`;
+  if (fw === 'nestjs' && plan.not_audited.length > 0) noRun = `not installed: ${missing.join(', ')}`;
   const noteArgs = (notes) => notes.map((note) => `--note ${quote(note)}`).join(' ');
   const lines = [
-    `${RUN_NAMES[fw]} run: ${plan.run ? 'yes' : fw === 'node' ? 'none, no Node or TypeScript package to audit' : `none, no ${RUN_NAMES[fw]} app with a changed file to audit`}`,
+    `${RUN_NAMES[fw]} run: ${plan.run ? 'yes' : `none, ${noRun}`}`,
     ...plan.notes,
     ...families.filter((family) => !databaseFamilies.includes(family)).map((family) => `${family}: ${plan.families[family].length} file(s), ${path.join(prompts, `${family}.md`)}`),
   ];

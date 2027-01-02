@@ -153,11 +153,11 @@ test('routes: each family has a rule file, and a Node rule file keeps every glob
     for (const glob of globs) assert.ok(routes[family].includes(glob), `${family} ${glob}`);
   }
   assert.deepEqual(Object.keys(routesFor('typescript', true)), SHARED_FAMILIES);
-  // A NestJS package: the same node-* routes, and the nestjs-* families on top.
+  // A NestJS package: the same node-* routes, some of them in any folder, and the nestjs-* families on top.
   const nest = routesFor('nestjs', true);
   assert.deepEqual([...FRAMEWORK_FAMILIES.node, ...NESTJS_FAMILIES], FRAMEWORK_FAMILIES.nestjs);
   assert.deepEqual(Object.keys(nest), FRAMEWORK_FAMILIES.nestjs);
-  for (const family of FRAMEWORK_FAMILIES.node) assert.deepEqual(nest[family], routes[family], family);
+  for (const family of FRAMEWORK_FAMILIES.node) assert.deepEqual(nest[family].map((glob) => glob.replace(/^\*\*\//, '')), routes[family].map((glob) => glob.replace(/^\*\*\//, '')), family);
   for (const family of NESTJS_FAMILIES) assert.match(referenceFile(family), new RegExp(`nestjs-kanon/references/${family}\\.md$`));
 });
 
@@ -190,7 +190,7 @@ test('monorepo: each file follows its nearest package.json; the Node plan leaves
   ]);
   assert.equal(plan.run, true);
   const note = plan.notes.find((n) => n.startsWith('Not audited'));
-  assert.match(note, /`apps\/api` \(a NestJS package: see the NestJS plan \(--framework nestjs\), 1 changed file\)/);
+  assert.match(note, /`apps\/api` \(a NestJS package: it belongs to the NestJS run, 1 changed file\)/);
   assert.match(note, /`apps\/web` \(Next\.js: only an app at the repository root is audited, 1 changed file\)/);
   // The arguments the next step pastes reach findings.mjs as they are in the plan.
   const line = stdout.split('\n').find((l) => l.startsWith('--families '));
@@ -336,7 +336,7 @@ test('nothing to audit: an empty diff keeps the run, a repo with no package.json
   commit(nest.dir, { 'src/main.ts': 'export const b = 2;\n' });
   const three = planOf(nest);
   assert.match(three.stdout, /^Node run: none/m);
-  assert.match(three.stdout, /^Not audited: `\.` \(a NestJS package: see the NestJS plan/m);
+  assert.match(three.stdout, /^Not audited: `\.` \(a NestJS package: it belongs to the NestJS run/m);
 });
 
 // The skill folders `install.mjs --project` writes for a stack, plus `more`.
@@ -1412,11 +1412,11 @@ test('the Node report of a repository with a Vue 2, Nuxt 3 or NestJS package nam
   commit(repo.dir, { 'src/index.ts': 'export const a = 2;\n', 'old/a.ts': 'export const a = 2;\n', 'api/a.ts': 'export const a = 2;\n' });
   const { plan } = planOf(repo);
   assert.match(noteOf(plan, 'Not covered: not audited'), /`old` \(Vue 2/);
-  assert.match(noteOf(plan, 'Not covered: not audited'), /`api` \(a NestJS package: see the NestJS plan/);
+  assert.match(noteOf(plan, 'Not covered: not audited'), /`api` \(a NestJS package: it belongs to the NestJS run/);
   // a repository with no Vue or Nuxt package keeps the old note
   const plain = repoWith({ 'package.json': { name: 'lib', exports: './src/index.ts' }, 'src/index.ts': code, 'api/package.json': NEST, 'api/a.ts': code });
   commit(plain.dir, { 'src/index.ts': 'export const a = 2;\n', 'api/a.ts': 'export const a = 2;\n' });
-  assert.match(noteOf(planOf(plain).plan, 'Not audited'), /`api` \(a NestJS package: see the NestJS plan/);
+  assert.match(noteOf(planOf(plain).plan, 'Not audited'), /`api` \(a NestJS package: it belongs to the NestJS run/);
 });
 
 test('unread files are not filtered: every one is named, with the right total', () => {
@@ -1552,7 +1552,7 @@ test('over planAudit: every changed file is read or named, nothing is named that
     }
     // 2. a package named as not read, or not audited, has exactly that many unread files, and none of them is read by a run.
     // The Node report of a repository with a Vue package names it as "see the Vue plan", and a package of a run whose skill is missing counts every file of the package, TypeScript files that the Node run reads included (limits, see fan-out.md).
-    for (const note of notes.filter((n) => /^Not covered: (?:no .* run reads|not audited)|^Not audited/.test(n) && !/see the (?:NestJS|Vue|Nuxt) plan|not installed/.test(n))) {
+    for (const note of notes.filter((n) => /^Not covered: (?:no .* run reads|not audited)|^Not audited/.test(n) && !/see the (?:Vue|Nuxt) plan|belongs to the NestJS run|not installed/.test(n))) {
       for (const [, dir, count] of note.matchAll(/`([^`]+)` \([^)]*?(\d+) (?:changed )?files?\)/g)) {
         const owned = files.filter((f) => ownerOf(f, dirs) === dir && !phpLeft(f));
         if (owned.filter(unread).length !== Number(count) || owned.some((f) => read.has(f))) fail(`${dir} is named with ${count} files, ${owned.filter(unread).length} are unread and ${owned.filter((f) => read.has(f)).length} are read`);
@@ -1744,13 +1744,13 @@ const edited = 'export const a = 2;\n';
 const JUDGED = {
   'NESTMOD-001': ['src/modules/orders/orders.module.ts', 'src/notes/notes.module.ts', 'src/shared/events/events.module.ts'],
   'NESTMOD-002': ['src/modules/billing/billing.module.ts', 'src/notes/notes.module.ts'],
-  'NESTMOD-003': ['src/modules/orders/orders.module.ts', 'src/modules/orders/persistence/typeorm-orders.ts', 'src/notes/notes.service.ts'],
+  'NESTMOD-003': ['src/modules/orders/orders.module.ts', 'src/modules/orders/persistence/typeorm-orders.ts', 'src/modules/orders/persistence/overdue.sql', 'src/notes/notes.service.ts'],
   'NESTMOD-004': ['src/app.module.ts', 'src/app.controller.ts'],
   'NESTMOD-005': ['src/modules/orders/place-order/place-order.handler.ts', 'src/modules/orders/order/order-repository.ts', 'src/notes/notes.service.ts', 'src/shared/http/error.filter.ts'],
   'NESTMOD-006': ['src/modules/orders/place-order/place-order.controller.ts', 'src/notes/notes.controller.ts'],
   'NESTMOD-007': ['src/persistence/database.module.ts', 'src/shared/mail/mail.module.ts'],
   'NESTMOD-008': ['src/config/config.module.ts', 'src/modules/billing/billing.module.ts', 'src/shared/events/events.module.ts'],
-  'NESTMOD-009': ['src/modules/orders/place-order/place-order.handler.ts', 'src/shared/tenant.ts'],
+  'NESTMOD-009': ['test/architectureRules.test.ts', 'src/modules/orders/place-order/place-order.handler.ts', 'src/shared/tenant.ts'],
   'NESTMOD-010': ['src/modules/orders/orders.module.ts', 'src/notes/notes.service.ts'],
   'NESTMOD-011': ['src/modules/orders/place-order/index.ts', 'src/modules/orders/persistence/index.ts'],
   'NESTHAND-001': ['src/modules/orders/place-order/place-order.handler.ts', 'src/modules/orders/orders.module.ts', 'src/notes/notes.service.ts'],
@@ -1777,7 +1777,7 @@ const JUDGED = {
   'NESTPERS-004': ['src/modules/orders/persistence/typeorm-orders.ts', 'src/modules/orders/orders.module.ts', 'src/notes/notes.service.ts'],
   'NESTPERS-005': ['src/modules/orders/persistence/typeorm-orders.ts', 'src/persistence/database.module.ts', 'src/notes/notes.service.ts'],
   'NESTPERS-006': ['src/modules/orders/persistence/typeorm-orders-unit-of-work.ts', 'src/notes/notes.service.ts'],
-  'NESTPERS-007': ['src/persistence/migration-data-source.ts', 'src/modules/orders/persistence/migrations/1-orders.ts', 'package.json', '.github/workflows/deploy.yml', 'Dockerfile', 'Procfile', 'migrations/1-orders.ts', 'data-source.ts'],
+  'NESTPERS-007': ['src/persistence/migration-data-source.ts', 'src/modules/orders/persistence/migrations/1-orders.ts', 'package.json', '.github/workflows/deploy.yml', 'Dockerfile', 'Procfile', 'migrations/1-orders.ts', 'data-source.ts', 'database/data-source.ts', 'ormconfig.json', 'config/ormconfig.js', 'typeorm.config.ts', 'config/typeorm.config.js'],
   'NESTTEST-001': ['vitest.config.ts', 'package.json', 'tsconfig.json'],
   'NESTTEST-002': ['src/modules/orders/place-order/tests/place-order.handler.test.ts'],
   'NESTTEST-003': ['src/notes/notes.service.spec.ts', 'src/modules/orders/place-order/place-order.handler.ts', 'nest-cli.json'],
@@ -1789,7 +1789,7 @@ const JUDGED = {
   'NESTTOOL-002': ['package.json', 'src/app.module.ts', 'src/main.ts', 'AGENTS.md'],
   'NESTTOOL-003': ['tsconfig.json', 'scripts/tsconfig.json', 'scripts/seed.ts', 'src/modules/orders/order/order-status.ts', 'package.json'],
   'NESTTOOL-004': ['tsconfig.json', 'src/modules/billing/credit-limit/fixed-credit-limits.ts'],
-  'NESTTOOL-005': ['package.json', 'tsconfig.build.json', '.github/workflows/ci.yml', 'Dockerfile', 'Procfile'],
+  'NESTTOOL-005': ['package.json', 'tsconfig.build.json', '.github/workflows/ci.yml', '.github/actions/build/action.yml', 'scripts/build.sh', 'Dockerfile', 'Procfile'],
   'NESTTOOL-006': ['package.json', 'tsconfig.json'],
   'NESTTOOL-007': ['src/main.ts', 'test/start.test.ts', 'package.json'],
   'NESTTOOL-008': ['.oxlintrc.json'],
@@ -1827,6 +1827,32 @@ test('nestjs routes: a monorepo of the Nest CLI, with one package.json and no sr
   assert.match(prompt('nestjs-modules'), /^- `\.`: NestJS backend\. It has no `src\/` folder of its own: read `src\/` in your rule file as the `src\/` folder of each app and library in it/m);
 });
 
+test('nestjs routes: an app or a library below the package root reaches what the same file reaches at the root', () => {
+  const routes = routesFor('nestjs', true);
+  const files = new Set([...Object.values(JUDGED).flat().filter((file) => /^(?:src|test|scripts)\//.test(file)), 'src/mail/receipt.hbs', 'test/jest-e2e.json', 'test/architectureRules.test.ts',
+    'tsconfig.app.json', 'Dockerfile', '.dockerignore', 'compose.yml', 'docker-compose.yaml', 'vitest.config.ts', '.oxlintrc.json', '.prettierrc', 'prettier.config.js', '.env']);
+  for (const file of files) for (const family of FRAMEWORK_FAMILIES.nestjs.filter((name) => reaches(routes, name, file) && !(name === 'node-reliability' && /^(?:docker-)?compose/.test(file)))) {
+    for (const dir of ['apps/worker', 'libs/billing', 'services/mail']) assert.ok(reaches(routes, family, `${dir}/${file}`), `${family} ${dir}/${file}`);
+  }
+  // A Node package has one src/ folder.
+  assert.ok(!reaches(routesFor('node', true), 'node-security', 'libs/billing/src/a.ts'));
+  assert.ok(!reaches(routesFor('node', true), 'node-tooling', 'apps/api/Dockerfile'));
+});
+
+test('a NestJS package with a root src/ and a library beside it: the prompts say how to read src/, and only there', () => {
+  const change = (files) => {
+    const repo = repoWith({ 'package.json': NEST_APP, 'nest-cli.json': {}, 'src/main.ts': code });
+    commit(repo.dir, files);
+    return nestPlan(repo);
+  };
+  const beside = /^- `\.`: NestJS backend\. It also has apps or libraries with a `src\/` folder of their own: for a file below one of them, read `src\/` in your rule file as that folder \(`apps\/<app>\/src\/`, `libs\/<library>\/src\/`\)$/m;
+  const both = change({ 'libs/billing/src/billing.service.ts': code });
+  assert.deepEqual(familiesOf(both.plan, 'libs/billing/src/billing.service.ts'), FRAMEWORK_FAMILIES.nestjs);
+  for (const family of FRAMEWORK_FAMILIES.nestjs) assert.match(both.prompt(family), beside, family);
+  const single = change({ 'src/modules/billing/src/a.ts': code });
+  assert.match(single.prompt('nestjs-modules'), /^- `\.`: NestJS backend$/m);
+});
+
 test('the same package with and without @nestjs/core: 19 families of the NestJS run, 13 of the Node run', () => {
   const { '@nestjs/core': _, ...rest } = NEST_APP.dependencies;
   const [nest, plain] = [NEST_APP, { ...NEST_APP, dependencies: rest }].map((pkg) => {
@@ -1859,8 +1885,13 @@ test('Next.js at the root with a NestJS and a Node package below: three runs, an
   assert.deepEqual(planFrom(without, repo, 'node').plan, node.plan);
   const none = planFrom(without, repo, 'nestjs');
   assert.equal(none.status, 0, none.stderr);
-  assert.match(none.stdout, /^NestJS run: none/);
+  assert.match(none.stdout, /^NestJS run: none, not installed: nestjs-kanon$/m);
   assert.match(handedTo(none.stdout), /--note 'Not covered: not audited: `services\/api` \(nestjs-kanon is not installed, so the NestJS run did not check the TypeScript, Node and NestJS rules, 1 changed file\)'/);
+  // Nor does it name what the Next.js report names.
+  const mixed = repoWith({ 'package.json': { dependencies: { next: '16' } }, 'services/api/package.json': NEST_APP, 'services/api/src/main.ts': code, 'site/package.json': { dependencies: { next: '16' } }, 'site/app/page.tsx': code });
+  commit(mixed.dir, { 'services/api/src/main.ts': edited, 'site/app/page.tsx': edited });
+  assert.equal(noteOf(nestPlan(mixed).plan, 'Not covered: no '), undefined);
+  assert.match(planOf(mixed).stdout, /Argument for findings\.mjs in the Next\.js run:\n.*`site`/);
   // Without any backend skill the Next.js audit goes on too, and the NestJS plan still only names the gap.
   const bare = installCopy(['kanon-pr-audit', 'core-kanon']);
   for (const framework of ['node', 'nestjs']) assert.equal(planFrom(bare, repo, framework).status, 0, framework);
@@ -1984,13 +2015,15 @@ test('the prompts of a NestJS run: both clash tables for every auditor, the Node
     assert.match(text, /That the project follows the upstream skills is no justification, .*\nWhen the last column of a row says when the thing is allowed, judge by that\./);
     const own = [...text.matchAll(/^- ([A-Z]+-\d{3}) -> (NEST[A-Z]+-\d{3}): /gm)].map(([, from, id]) => `${from} ${id}`);
     if (!NODE_FAMILIES.includes(family)) assert.deepEqual(own, [], family);
+    assert.ok(text.includes(`report it when that rule is in your rule file${own.length > 0 ? ', unless the pairs below give it to another auditor' : ''}. That the project`), family);
     for (const pair of own) assert.equal(nodeRules.get(pair.split(' ')[0]).family, family);
     given.push(...own);
   }
-  // Every `From:` line with a Node id is in exactly one prompt.
+  // Every `From:` line with a Node id is in exactly one prompt, and so is every other id that a rule calls itself the Nest form of.
+  const more = ['NISO-003 NESTMOD-003', 'NPERS-001 NESTPERS-004', 'NPERS-008 NESTPERS-006', 'NHTTP-009 NESTHTTP-009', 'NHTTP-010 NESTHTTP-009', 'NREL-011 NESTTOOL-007', 'NTOOL-001 NESTTOOL-003'];
   const wanted = NESTJS_FAMILIES.flatMap((family) => readFileSync(referenceFile(family), 'utf8').split(/^(?=- `NEST)/m).slice(1))
     .map((entry) => [/^ {2}- From: (\S+)$/m.exec(entry)[1], /`([^`]+)`/.exec(entry)[1]]).filter(([from]) => from !== 'new').map((pair) => pair.join(' '));
-  assert.deepEqual(given.sort(), wanted.sort());
+  assert.deepEqual(given.sort(), [...wanted, ...more].sort());
   assert.match(prompt('node-architecture'), /^- NARCH-003 -> NESTHAND-001: \S/m);
   assert.match(prompt('node-architecture'), /The rest of your rule still holds and is yours to report\.\nWhen you are not sure which of the two a fault is, report it\./);
   assert.doesNotMatch(prompt('node-security'), /have a NestJS form/, 'no rule of this file has one');
@@ -2003,6 +2036,55 @@ test('the prompts of a NestJS run: both clash tables for every auditor, the Node
     assert.match(text, /What your rule file says about NestJS or `nestjs-kanon` does not apply: no package here uses it\./);
     assert.ok(!text.includes(internal) && !text.includes(upstream) && !text.includes('have a NestJS form'), family);
   }
+});
+
+// What a node-* auditor is given and the auditor of the NestJS form is not: the files, the NestJS rules, and why no such file can break them.
+const ONLY_NODE = [
+  [/^(?:\.dockerignore|pnpm-lock\.yaml|\.nvmrc|prettier\.config\.js|\.github\/dependabot\.yml)$/, /^NESTTOOL/, 'no NestJS rule is about it'],
+  [/^pnpm-workspace\.yaml$/, /^NESTTOOL/, 'a package gets a dependency through its package.json'],
+  [/^(?:compose|render)\.ya?ml$/, /^NESTTOOL-007$/, 'the rule is about src/main.ts, the start test and the test script; the start command stays with NREL-011'],
+  [/(?:\.hbs|fixture\.json)$/, /^NEST/, 'a template or data, and the rules judge code'],
+  [/\.sql$/, /^NEST(?:HAND|HTTP|TEST|TOOL|MOD-(?!003))/, 'the rules judge classes, imports, tests and start files'],
+  [/(?:^|\/)test\/(?!architectureRules)/, /^NEST(?:HAND|MOD|HTTP|PERS)/, 'the rules judge the code of the app'],
+  [/(?:^|\/)test\/architectureRules/, /^NEST(?:HAND|MOD-(?!009)|HTTP|PERS)/, 'no allowlist in the text of the rule: an entry with no reason is a fault under NISO-006'],
+];
+const PAIR_FILES = [
+  ...new Set(Object.values(JUDGED).flat()), '.dockerignore', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.nvmrc', 'prettier.config.js', '.github/dependabot.yml', 'compose.yml', 'render.yaml',
+  'src/mail/receipt.hbs', 'src/modules/orders/order/fixture.json', 'test/jest-e2e.json', 'test/architectureRules.test.ts', 'test/support/clock.ts', 'scripts/seed.js', 'migrations/1.sql',
+];
+
+test('each pair of a prompt: the auditor of the NestJS rule is given every file that can break it', () => {
+  const nested = (file) => (/^(?:src|test|scripts)\/|^(?:tsconfig|Dockerfile|vitest|\.oxlintrc)/.test(file) ? [`apps/api/${file}`, `libs/billing/${file}`] : []);
+  for (const root of [{ 'src/main.ts': code }, {}]) {
+    const repo = repoWith({ 'package.json': NEST_APP, 'apps/api/src/main.ts': code, ...root });
+    const files = PAIR_FILES.filter((file) => 'src/main.ts' in root || !file.startsWith('src/'));
+    commit(repo.dir, Object.fromEntries([...files, ...PAIR_FILES.flatMap(nested)].map((file) => [file, file === 'package.json' ? { ...NEST_APP, version: '2.0.0' } : 'x\n'])));
+    const { plan, prompt } = nestPlan(repo);
+    const rules = nestRules();
+    let pairs = 0;
+    for (const family of NODE_FAMILIES) for (const [, id] of prompt(family).matchAll(/^- [A-Z]+-\d{3} -> (NEST[A-Z]+-\d{3}): /gm)) {
+      pairs += 1;
+      const left = plan.families[family].filter((file) => !plan.families[rules.get(id)].includes(file));
+      const unexplained = left.filter((file) => !ONLY_NODE.some(([files, ids]) => files.test(file) && ids.test(id)));
+      assert.deepEqual(unexplained, [], `${family} -> ${id}`);
+    }
+    assert.ok(pairs > 30, `${pairs} pairs`);
+  }
+});
+
+test('a change to tests alone does not start the NestJS tooling auditor, and then no pair hands a rule to it', () => {
+  const repo = repoWith({ 'package.json': NEST_APP, 'src/main.ts': code });
+  commit(repo.dir, { 'test/orders.test.ts': 'enum A { B }\n' });
+  const alone = nestPlan(repo);
+  assert.deepEqual(Object.keys(alone.plan.families).filter((family) => NESTJS_FAMILIES.includes(family)), ['nestjs-testing']);
+  assert.ok(alone.plan.families['node-tooling'].includes('test/orders.test.ts'));
+  assert.doesNotMatch(alone.prompt('node-tooling'), /have a NestJS form|-> NEST/);
+  assert.match(alone.prompt('node-testing'), /^- NTEST-001 -> NESTTEST-007: /m);
+  // Once another file starts that auditor, it is given the tests too.
+  commit(repo.dir, { 'tsconfig.json': {} });
+  const more = nestPlan(repo);
+  assert.deepEqual(more.plan.families['nestjs-tooling'], ['test/orders.test.ts', 'tsconfig.json']);
+  assert.match(more.prompt('node-tooling'), /^- NTOOL-002 -> NESTTOOL-003: /m);
 });
 
 test('a nestjs-kanon whose headings or From lines changed stops the NestJS plan with a message', () => {
@@ -2019,6 +2101,7 @@ test('a nestjs-kanon whose headings or From lines changed stops the NestJS plan 
     [broken('SKILL.md', '## Clash list, upstream', '## Upstream clashes'), /## Clash list, upstream.*install nestjs-kanon and kanon-pr-audit from the same commit/],
     [broken('references/nestjs-handlers.md', '  - From: NARCH-003\n', ''), /nestjs-handlers\.md: NESTHAND-\d{3} has no title or no readable "From:" line/],
     [broken('references/nestjs-handlers.md', '  - From: NARCH-003\n', '  - From: NARCH-999\n'), /NESTHAND-\d{3} has no title or no readable "From:" line/],
+    [broken('references/nestjs-http.md', 'The Nest form of NHTTP-008, NHTTP-009 and NHTTP-010', 'The Nest form of NHTTP-008, NHTTP-009 and NHTTP-999'), /NESTHTTP-009 names NHTTP-999, which is not in node-kanon: install nestjs-kanon, node-kanon and kanon-pr-audit from the same commit/],
   ]) {
     assert.equal(result.status, 2, result.stdout);
     assert.match(result.stderr, message);
@@ -2564,7 +2647,7 @@ test('database: a repository with a NestJS package only has the auditor in the N
   assert.deepEqual([nest.plan.database.state, nest.plan.database.files, nest.plan.families[DB_FAMILY]], ['planned', files, files]);
   assert.match(nest.prompt, /those marked Node\.js and those marked NestJS count/);
   assert.match(nest.prompt, /^No auditor checks the NPERS, NREL, NSEC, NISO, NTEST, NHTTP, NARCH, NESTPERS rules on these files, .*: `c\.sql`, `docs\/b\.sql`\.$/m);
-  assert.doesNotMatch(nest.stdout, /database auditor is in the/);
+  assert.doesNotMatch(nest.stdout, /database auditor belongs to/);
   assert.match(noteOf(nest.plan, 'Not covered: no '), /: outside every package: `d\.txt`$/, 'a file that the database auditor reads is not named as unread');
   const finding = { id: 'MYSQL-901', file: 'c.sql', line: 1, why: 'A made-up fault.', fix: 'A made-up fix.' };
   const { run: header, findings, report } = nestReport(skills, repo, nest, `${JSON.stringify(finding)}\n`);
@@ -2584,7 +2667,7 @@ test('database: beside a Node package the NestJS plan says which of its files no
   const node = databasePlan(repo);
   assert.deepEqual(node.plan.database.files, ['api/src/persistence/migrations/1.ts']);
   const nest = databasePlan(repo, { framework: 'nestjs' });
-  const where = 'he database auditor is in the Node run. Of the packages of this run it reads the migrations and the .sql files, and not the entities, repositories, queries and database settings';
+  const where = 'he database auditor belongs to the Node run. Of the packages of this run it gets only the migrations and the .sql files, and not the entities, repositories, queries and database settings';
   assert.deepEqual([nest.plan.database.state, nest.prompt, DB_FAMILY in nest.plan.families], ['another run', null, false]);
   assert.ok(nest.plan.notes.includes(`Not covered: t${where}: \`api/src/notes/note.entity.ts\``), nest.plan.notes.join('\n'));
   const { run: header, report } = nestReport(skills, repo, nest);
@@ -2594,6 +2677,32 @@ test('database: beside a Node package the NestJS plan says which of its files no
   const quiet = repoWith({ ...KEY, ...NEST_FILES, 'mail/package.json': BACKEND });
   commit(quiet.dir, { 'api/src/main.ts': edited });
   assert.ok(databasePlan(quiet, { framework: 'nestjs' }).plan.notes.includes(`T${where}`));
+  // Beside a Next.js app the Node plan can have no run: the note does not say that it has one.
+  const next = repoWith({ ...KEY, 'package.json': { dependencies: { next: '16' } }, ...NEST_FILES, 'mail/package.json': BACKEND });
+  commit(next.dir, { 'api/src/notes/note.entity.ts': code });
+  assert.match(databasePlan(next).stdout, /^Node run: none/);
+  assert.ok(databasePlan(next, { framework: 'nestjs' }).plan.notes.includes(`Not covered: t${where}: \`api/src/notes/note.entity.ts\``));
+});
+
+test('database: a change that deletes the NestJS package leaves a run with the database auditor alone, and its report names what nobody read', () => {
+  const skills = databaseSkills();
+  const repo = repoWith({ ...KEY, ...NEST_FILES });
+  rmSync(path.join(repo.dir, 'api/package.json'));
+  commit(repo.dir, { 'api/src/main.ts': edited, 'api/src/persistence/migrations/1.ts': code });
+  const nest = databasePlan(repo, { framework: 'nestjs' });
+  assert.deepEqual(nest.plan.families, { [DB_FAMILY]: ['api/src/persistence/migrations/1.ts'] });
+  const unread = 'Not covered: no Node, NestJS, Next.js, Vue or Nuxt run reads these changed files: outside every package: `api/src/main.ts`';
+  assert.ok(nest.plan.notes.includes(unread), nest.plan.notes.join('\n'));
+  const { report } = nestReport(skills, repo, nest, `${JSON.stringify({ clean: true, family: DB_FAMILY })}\n`);
+  assert.ok(report.includes(unread));
+  assert.match(report, /^\*\*Verdict:\*\* .*not covered/im);
+});
+
+test('database: a workspace root that went to the NestJS run before the change does not count as a TypeScript package', () => {
+  const repo = repoWith({ ...KEY, 'package.json': { name: 'root', private: true, workspaces: ['apps/*'] }, 'a.ts': code, 'apps/api/package.json': NEST_APP });
+  for (const file of ['package.json', 'apps/api/package.json']) rmSync(path.join(repo.dir, file));
+  commit(repo.dir, { 'migrations/1.sql': 'x\n' });
+  assert.deepEqual(['node', 'nestjs'].map((framework) => databasePlan(repo, { framework }).plan.database.state), ['another run', 'planned']);
 });
 
 test('database: without an active rule or without the skill the NestJS report says so, and a run without the key says nothing', () => {

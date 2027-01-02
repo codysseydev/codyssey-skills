@@ -39,7 +39,8 @@ export const DATABASE_ROUTES = {
     'src/config/**', 'config/**', '**/*.prisma', '**/prisma.config.*', '**/drizzle.config.*', '**/ormconfig.*', '**/*data-source.*', '**/knexfile.*', ...SERVER_AND_ENV,
   ],
 };
-DATABASE_ROUTES.nestjs = DATABASE_ROUTES.node;
+// One package.json of a Nest CLI workspace holds several apps and libraries.
+DATABASE_ROUTES.nestjs = [...DATABASE_ROUTES.node, '**/src/config/**', '**/typeorm.config.*'];
 // The runs that node-packages.mjs plans with a database auditor. Every other framework of this script is PHP.
 export const isBackend = (framework) => framework === 'node' || framework === 'nestjs';
 

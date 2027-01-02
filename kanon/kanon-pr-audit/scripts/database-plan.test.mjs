@@ -368,7 +368,7 @@ test('routes: what each framework sends to the auditor, and what it leaves alone
     php: ['src/Order.php', 'config/app.php'],
     node: ['src/modules/orders/place-order/place-order.handler.ts', 'package.json', 'src/main.ts'],
   };
-  yes.nestjs = [...yes.node, 'src/modules/orders/persistence/order.entity.ts', 'src/notes/entities/note.entity.ts'];
+  yes.nestjs = [...yes.node, 'src/modules/orders/persistence/order.entity.ts', 'src/notes/entities/note.entity.ts', 'typeorm.config.ts', 'libs/billing/src/config/config.ts'];
   no.nestjs = no.node;
   for (const framework of DATABASE_FRAMEWORKS) {
     for (const file of [...all, ...yes[framework]]) assert.ok(reads(framework, file), `${framework} ${file}`);
