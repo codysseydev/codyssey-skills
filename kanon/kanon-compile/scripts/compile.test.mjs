@@ -5105,7 +5105,7 @@ test('Node proofs: an Oxlint check is proven only when its rules judge the main 
   }
 });
 
-test('Node proofs: a guard row is proven only when it reads the main file of the good example', { skip: needsRegistry(), timeout: 600_000 }, () => {
+test('Node proofs: a guard row is proven only when it reads the main file of the good example', { skip: needsRegistry(), timeout: 600_000 }, (t) => {
   const install = sharedInstall();
   const ctx = { run: (job) => runVitest(install.bin('vitest'), job), dir: install.dir, stacks: ['node'], root: path.join(repoRoot, 'kanon'), helper: guardFiles[0] };
   const bad = 'export const url = process.env.DATABASE_URL;\n';
@@ -5115,6 +5115,14 @@ test('Node proofs: a guard row is proven only when it reads the main file of the
   assert.deepEqual(proveWith({ good, good_project: { files: [config] } }), { proven: true });
   const unread = (file) => ({ proven: false, reason: `The row never reads the main file of the good example, ${file} (its globs leave it out), so passing proves nothing.` });
   assert.deepEqual(proveWith({ good: bad, good_project: { path: config.path } }), unread(config.path));
+  const relative = mkdtempSync(path.join(install.dir, 'relative-'));
+  t.after(() => rmSync(relative, { recursive: true, force: true }));
+  const rows = readKanon(guardFiles[0]);
+  const reading = rows.replace("readFileSync(join(ROOT, file), 'utf8')", "readFileSync(file, 'utf8')");
+  assert.notEqual(reading, rows);
+  writeFileSync(path.join(relative, 'rows.md'), reading);
+  const item = { id: 'NISO-014', entry: { scope: 'node', family: 'node-isolation', rule: 'r.', examples: { bad, good } } };
+  assert.deepEqual(proveGuardRow(item, { rows: 'rows.md' }, { ...ctx, root: relative, helper: 'rows.md' }), { proven: true }, 'a helper may read relative paths');
   assert.deepEqual(proveWith({ good: bad, good_project: { path: 'scripts/a.ts', files: [{ path: 'src/b.ts', code: good }] } }), unread('scripts/a.ts'), 'another file that the row reads does not count');
 });
 

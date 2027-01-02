@@ -668,14 +668,15 @@ export function compileVitest(root, catalog, spec, stack, allowlists) {
 const PROOF_CONFIG = (include, setup) => `export default { css: { postcss: {} }, envDir: false, test: { chaiConfig: { truncateThreshold: 0 }, include: ${JSON.stringify(include)}, setupFiles: ${JSON.stringify([setup])}, watch: false } };\n`;
 
 // The setup file of the proof, which runs in the process of the test file before it loads: every path that `readFileSync` reads from
-// then on goes into `log`, one JSON string per line. Vitest itself reads none of the project's files in that process.
+// then on goes into `log`, absolute, one JSON string per line. Vitest itself reads none of the project's files in that process.
 const READ_LOG = (log) => `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { appendFileSync, readFileSync } = fs;
 fs.readFileSync = (file, ...options) => {
   const content = readFileSync(file, ...options);
-  appendFileSync(${JSON.stringify(log)}, JSON.stringify(file instanceof URL ? fileURLToPath(file) : String(file)) + '\\n');
+  appendFileSync(${JSON.stringify(log)}, JSON.stringify(path.resolve(file instanceof URL ? fileURLToPath(file) : String(file))) + '\\n');
   return content;
 };
 syncBuiltinESMExports();
