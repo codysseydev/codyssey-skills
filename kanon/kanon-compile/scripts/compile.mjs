@@ -603,16 +603,13 @@ export function nodeOthers(item, catalog, specs, entrySpec) {
     });
 }
 
-// What the node install holds: the packages of the tools with an entry to prove, and every package a spec entry of the
-// two stacks needs (`needs`, the JS plugins and oxlint-tsgolint of an Oxlint entry), so that the cross-check and the
-// whole-fragment run can load what they run over. The union does not shrink with `--only`: a lazy install keeps the first
-// call's list. `tools` names the tools that have an entry to prove.
-export function nodePackages(catalog, specs, tools) {
+// What the node install holds: oxlint, typescript, vitest and `@types/node`, and every package a spec entry of the two stacks
+// needs (`needs`, the JS plugins and oxlint-tsgolint of an Oxlint entry), so that the cross-check and the whole-fragment run
+// can load what they run over, and an example may import vitest while only its Oxlint check is proved. The list does not
+// depend on the tool or on `--only`.
+export function nodePackages(catalog, specs) {
   const { versions } = pinnedVersions(Object.fromEntries(NODE_SPECS.map(([file, key]) => [file, specs[key]])), { oxlint: OXLINT_VERSION });
-  const names = new Set(['@types/node']);
-  if (tools.has('Oxlint')) names.add('oxlint');
-  if (tools.has('tsc')) names.add('typescript');
-  if (tools.has('Vitest')) names.add('vitest');
+  const names = new Set(['@types/node', 'oxlint', 'typescript', 'vitest']);
   for (const [, key] of NODE_SPECS) {
     for (const [id, value] of Object.entries(specs[key]?.entries ?? {})) {
       const item = catalog.all.find((o) => o.id === id);
@@ -635,7 +632,7 @@ function toolPlans(specs, run, runners, { oxlint, node, catalog, only }) {
   const oxlintIds = [...catalog.byTool.Oxlint.entries()].filter(([id, item]) => !isNodeItem(item) && (!only || only.has(id))).map(([id]) => id);
   const installed = () => oxlint.get(oxlintExtras(specs.oxlint, oxlintIds));
   const nodeTools = () => new Set(plansOf().filter((plan) => plan.node && nodeTasks(plan, catalog, only).length > 0).map((plan) => plan.tool));
-  const nodeEnv = () => node.get(nodePackages(catalog, specs, nodeTools()));
+  const nodeEnv = () => node.get(nodePackages(catalog, specs));
   const nodeMissing = () => (nodeTools().size > 0 && runners.node === undefined && nodeEnv().error !== undefined ? [nodeEnv().error] : []);
   const nodeContext = (item, entrySpec, binName, runTool) => {
     const env = runners.node ?? nodeEnv();

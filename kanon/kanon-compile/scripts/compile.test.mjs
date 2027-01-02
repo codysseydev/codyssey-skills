@@ -4723,12 +4723,12 @@ test('Oxlint node: the fixture fragments hold the rules of each stack by ID, wit
   assert.equal(isGenerated(nest.text), true);
 });
 
-test('Node proofs: the packages to install are the pinned ones plus what the entries of the stacks need', () => {
+test('Node proofs: the packages to install are oxlint, typescript, vitest and @types/node plus what the entries of the stacks need, whatever tool is proved', () => {
   const catalog = loadCatalog(fixtureRoot);
   const specs = loadSpecs(fixtureRoot);
-  assert.deepEqual(nodePackages(catalog, specs, new Set(['tsc'])), { '@nestjs/common': '12.8.0', '@types/node': NODE_PINS['@types/node'], 'oxlint-tsgolint': '7.0.2007', 'reflect-metadata': '0.2.2', rxjs: '7.8.2', typescript: '7.1.2' });
-  assert.deepEqual(Object.keys(nodePackages(catalog, specs, new Set(['Oxlint', 'Vitest']))), ['@nestjs/common', '@types/node', 'oxlint', 'oxlint-tsgolint', 'reflect-metadata', 'rxjs', 'vitest']);
-  assert.equal(nodePackages(catalog, specs, new Set(['Oxlint'])).oxlint, OXLINT_VERSION);
+  const all = { '@nestjs/common': '12.8.0', '@types/node': NODE_PINS['@types/node'], oxlint: OXLINT_VERSION, 'oxlint-tsgolint': '7.0.2007', 'reflect-metadata': '0.2.2', rxjs: '7.8.2', typescript: '7.1.2', vitest: NODE_PINS.vitest };
+  assert.deepEqual(nodePackages(catalog, specs), all);
+  assert.equal(nodePackages.length, 2, 'the list does not depend on the tool that is proved');
 });
 
 test('Node proofs: an entry is in effect for its own proof by the spec of the tool, and for the others by the spec files together', (t) => {
