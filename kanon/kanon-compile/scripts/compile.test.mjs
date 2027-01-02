@@ -4197,7 +4197,7 @@ test('Oxlint node: the fragment has a generated header, IDs in every message, ba
   assert.equal(isGenerated(node.json), true);
   const config = JSON.parse(noComments(node.json));
   const banned = [
-    { name: 'awilix', message: 'N-001: No containers Wire by hand, with no DI container.' },
+    { name: 'awilix', message: 'N-001: No containers' },
     { name: 'tsyringe', message: 'N-001: Wire by hand.' },
     { name: 'inversify', message: 'N-001: a container.' },
   ];
@@ -4205,6 +4205,7 @@ test('Oxlint node: the fragment has a generated header, IDs in every message, ba
   assert.deepEqual(config.rules['no-restricted-properties'], ['error', { object: 'process', property: 'env', message: 'N-002: No process.env outside config.' }]);
   assert.equal(config.rules['eslint/no-restricted-imports'], undefined);
   assert.equal(config.rules['no-restricted-globals'], undefined, 'a nestjs entry is not in the node stack');
+  assert.equal(node.json.split('Wire by hand, with no DI container.').length - 1, 1, 'the full text of the entry stands once');
   assert.match(node.json, /\/\/ N-001: No containers Wire by hand, with no DI container\.\n    \/\/ N-002: No process\.env outside config\.\n    "no-restricted-imports"/);
   // In src/config N-002 is off, so the import ban keeps only N-001's items and the property ban goes off, in one block.
   assert.deepEqual(config.overrides, [{ files: ['src/config/**'], rules: { 'no-restricted-imports': ['error', ...banned], 'no-restricted-properties': 'off' } }]);
@@ -4214,6 +4215,24 @@ test('Oxlint node: the fragment has a generated header, IDs in every message, ba
   assert.deepEqual(nestConfig.rules['no-restricted-globals'], ['error', { name: 'window', message: 'N-003: A controller is thin.' }]);
   assert.equal(nestConfig.rules['no-console'], 'error');
   assert.equal(nodeFragment(t, entries, spec, 'nextjs').run.code, 1, 'a node entry is not in the Next.js stack');
+});
+
+test('Oxlint node: an entry with several message rules has its full text once, at the base rule or above the first block that carries it', (t) => {
+  const entries = [
+    nodeEntry('N-001', { title: 'Short title', rule: 'The long rule text of the first entry, with a reason.' }),
+    nodeEntry('N-002', { title: 'Zone ban', rule: 'The long rule text of the zone entry, with a reason.' }),
+  ];
+  const spec = { entries: {
+    'N-001': { rules: { 'no-restricted-imports': ['error', 'awilix'], 'no-restricted-globals': ['error', 'window'] } },
+    'N-002': { rules: { 'no-restricted-imports': ['error', 'jest'], 'no-restricted-globals': ['error', 'document'] }, files: ['test/**'] },
+  } };
+  const out = nodeFragment(t, entries, spec, 'node');
+  assert.equal(out.run.code, 0, out.run.out);
+  for (const text of ['The long rule text of the first entry, with a reason.', 'The long rule text of the zone entry, with a reason.']) assert.equal(out.json.split(text).length - 1, 1, text);
+  assert.match(out.json, /\/\/ N-002: Zone ban The long rule text of the zone entry, with a reason\.\n    \{ "files": \["test\/\*\*"\]/);
+  const config = JSON.parse(noComments(out.json));
+  assert.deepEqual(config.rules['no-restricted-imports'], ['error', { name: 'awilix', message: 'N-001: Short title' }]);
+  assert.deepEqual(config.overrides[0].rules['no-restricted-imports'], ['error', { name: 'awilix', message: 'N-001: Short title' }, { name: 'jest', message: 'N-002: Zone ban' }]);
 });
 
 test('Oxlint node: a zone ban on top of a base ban gives the zone one merged option set, and a stack holds only its own entries', (t) => {
@@ -4284,7 +4303,7 @@ test('Oxlint node: the spec check names a bad glob, a rule written twice, a seve
   } };
   const catalog = loadCatalog(makeRoot(t, entries, { entries: {} }, { oxlint: spec }));
   const text = checkOxlintSpec(spec, catalog, 'oxlint.json').join('\n');
-  assert.match(text, /N-001: files src\/\[ab\]\.ts uses glob syntax that is not supported/);
+  assert.match(text, /N-001: files src\/\[ab\]\.ts uses brackets, and Oxlint reads \[id\] as a character class/);
   assert.match(text, /N-001: exempt \*\*\/\*\*\.test\.ts has \*\* inside a segment/);
   assert.match(text, /N-001: exempt a\/\/b has an empty path segment/);
   assert.match(text, /N-002: rules names no-debugger twice/);

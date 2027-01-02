@@ -49,15 +49,25 @@ export const textOf = (id, entry) => (entry
   ? becauseText(id, [entry.title, entry.rule].filter(Boolean).join(' '), { keepExpect: NODE_STACKS.some((stack) => inStack(stack, entry)) })
   : `${id}: `);
 
+// The message a rule item carries when the spec gives none: the ID and the title, without Markdown. The full rule text stands once
+// per entry, as a comment. An entry without a title gets the first sentence of its text.
+export const messageOf = (id, entry) => {
+  if (!entry) return `${id}: `;
+  const keepExpect = NODE_STACKS.some((stack) => inStack(stack, entry));
+  if (entry.title) return becauseText(id, entry.title, { keepExpect });
+  const full = textOf(id, entry);
+  return /^.*?[.;](?= |$)/.exec(full)?.[0] ?? full;
+};
+
 // What one entry gives the rules of a fragment: `items` are `{ id, spec, text }`. Per rule name (`eslint/x` and `x` are
 // one rule, written bare) the contributions in entry order, each with its setting carrying the rule ID in its messages.
 function contributionsByRule(items) {
   const byRule = new Map();
-  for (const { id, spec, text } of items) {
+  for (const { id, spec, text, message = text } of items) {
     for (const [name, setting] of Object.entries(spec.rules)) {
       const bare = bareName(name);
       const list = byRule.get(bare) ?? [];
-      list.push({ id, text, setting: withMessages(name, setting, id, text), files: spec.files, exempt: spec.exempt });
+      list.push({ id, text, setting: withMessages(name, setting, id, message), files: spec.files, exempt: spec.exempt });
       byRule.set(bare, list);
     }
   }
@@ -236,20 +246,34 @@ export function fragmentOf(items, { proof = false, header = false } = {}) {
   const rows = [];
   const blocks = [];
   const lastBlock = new Map();
-  for (const [name, contributions] of byRule) {
-    const plan = planOverrides(name, contributions);
+  const plans = [...byRule].map(([name, contributions]) => ({ name, plan: planOverrides(name, contributions) }));
+  // A rule that carries messages gets the full text of an entry once in the file: at the base rule when the entry has a base
+  // setting, else above the first override block that carries it. The other rules keep a comment wherever they are.
+  const commented = new Set();
+  for (const { name, plan } of plans) {
     problems.push(...plan.problems);
-    if (plan.base !== undefined) rows.push({ name, setting: plan.base, texts: plan.baseIds.map((id) => textOfId.get(id)) });
+    if (plan.base === undefined) continue;
+    const ids = takesMessage(name) ? plan.baseIds.filter((id) => !commented.has(id)) : plan.baseIds;
+    if (takesMessage(name)) for (const id of ids) commented.add(id);
+    rows.push({ name, setting: plan.base, texts: ids.map((id) => textOfId.get(id)) });
+  }
+  for (const { name, plan } of plans) {
     for (const override of plan.overrides) {
       const files = JSON.stringify(override.files);
       const at = blocks.findIndex((b, i) => JSON.stringify(b.files) === files && i > (lastBlock.get(name) ?? -1));
-      const block = at === -1 ? blocks[blocks.push({ files: override.files, rules: {}, ids: [] }) - 1] : blocks[at];
+      const block = at === -1 ? blocks[blocks.push({ files: override.files, rules: {}, ids: [], messageIds: [] }) - 1] : blocks[at];
       block.rules[name] = override.setting;
       lastBlock.set(name, blocks.indexOf(block));
-      if (override.setting !== 'off' && !takesMessage(name)) block.ids.push(...override.ids);
+      if (override.setting === 'off') continue;
+      block.ids.push(...(takesMessage(name) ? [] : override.ids));
+      block.messageIds.push(...(takesMessage(name) ? override.ids : []));
     }
   }
-  for (const block of blocks) block.texts = [...new Set(block.ids)].map((id) => textOfId.get(id));
+  for (const block of blocks) {
+    const fresh = [...new Set(block.messageIds)].filter((id) => !commented.has(id));
+    for (const id of fresh) commented.add(id);
+    block.texts = [...new Set([...block.ids, ...fresh])].map((id) => textOfId.get(id));
+  }
   const has = (field) => items.flatMap((i) => i.spec[field] ?? []);
   const json = writeConfig({
     plugins: [...new Set(has('plugins'))].sort(),
@@ -271,7 +295,7 @@ export function oxlintItems(catalog, oxlintSpec, stack, { drafts = false } = {})
     const spec = oxlintSpec.entries[id];
     if (!inStack(stack, entry) || isSuperseded(spec, stack)) continue;
     if (entry.status !== 'active' || !spec?.rules || (!drafts && check.status !== 'verified')) continue;
-    items.push({ id, spec, text: textOf(id, entry) });
+    items.push({ id, spec, text: textOf(id, entry), message: messageOf(id, entry) });
   }
   return items;
 }
@@ -457,10 +481,11 @@ export function proveNodeOxlint({ id, entry }, entrySpec, ctx, others = []) {
   const badFiles = exampleFiles(entry, 'bad', own);
   const goodFiles = exampleFiles(entry, 'good', own);
   const text = textOf(id, entry);
+  const message = messageOf(id, entry);
   const crashed = (why) => ({ proven: false, crashed: true, reason: `Oxlint could not run the rules: ${why}` });
   const unproven = (reason) => ({ proven: false, reason });
   for (const name of Object.keys(entrySpec.rules)) {
-    const config = fragmentOf([{ id, spec: rulesOf(entrySpec, [name]), text }], { proof: true }).json;
+    const config = fragmentOf([{ id, spec: rulesOf(entrySpec, [name]), text, message }], { proof: true }).json;
     const runs = [badFiles, goodFiles].map((files) => lintProject(ctx, { stack: own, files, config }));
     const [badRun, goodRun] = runs;
     const countsOf = (run) => (run.crashed ? run : {
@@ -473,7 +498,7 @@ export function proveNodeOxlint({ id, entry }, entrySpec, ctx, others = []) {
       return unproven(`The good example has no file inside the files of ${name} and outside its exempt globs, so passing proves nothing.`);
     }
   }
-  const all = fragmentOf([{ id, spec: entrySpec, text }], { proof: true }).json;
+  const all = fragmentOf([{ id, spec: entrySpec, text, message }], { proof: true }).json;
   const conflicts = [];
   for (const other of others) {
     const run = lintProject(ctx, { stack: other.stack, files: other.files, config: all });
@@ -483,7 +508,7 @@ export function proveNodeOxlint({ id, entry }, entrySpec, ctx, others = []) {
   if (conflicts.length > 0) return { proven: false, conflicts: conflicts.sort(), reason: `The rules trip on the good example of ${conflicts.sort().join(', ')}.` };
   for (const stack of ctx.stacks) {
     const items = ctx.itemsOf(stack);
-    if (!items.some((item) => item.id === id)) items.push({ id, spec: entrySpec, text });
+    if (!items.some((item) => item.id === id)) items.push({ id, spec: entrySpec, text, message });
     const { json, problems } = fragmentOf(items.sort((a, b) => (a.id < b.id ? -1 : 1)), { proof: true });
     if (problems.length > 0) return unproven(`The whole ${stack} fragment cannot be written: ${problems.join('; ')}`);
     const run = lintProject(ctx, { stack: projectStackOf([stack]), files: badFiles, config: json });
