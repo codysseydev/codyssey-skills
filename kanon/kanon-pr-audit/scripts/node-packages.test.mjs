@@ -1050,7 +1050,7 @@ test('vue run: no Vue app with a changed file is no run; a Nuxt app, a Vue 2 app
   const nuxt = vuePlan(repo, 'nuxt').plan;
   assert.deepEqual(kinds(nuxt), { 'apps/site': 'nuxt' });
   assert.deepEqual(familiesOf(nuxt, 'apps/site/app/app.vue'), ['core']);
-  assert.match(noteOf(nuxt, 'Not covered: the Nuxt rules'), /^Not covered: the Nuxt rules of 14 of 14 families/);
+  assert.match(noteOf(nuxt, 'Not covered: the Nuxt rules'), /^Not covered: the Nuxt rules of 15 of 15 families/);
   assert.ok(nuxt.not_covered['nuxt-structure'].includes('apps/site/app/app.vue'));
   const node = planOf(repo).plan;
   assert.match(noteOf(node, 'Not covered: not audited'), /a Vue app: see the Vue plan/);

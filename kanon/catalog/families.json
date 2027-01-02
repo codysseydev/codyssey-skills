@@ -67,6 +67,7 @@
   { "family": "nuxt-data", "prefix": "NUXTDATA", "reference": "kanon/nuxt-kanon/references/nuxt-data.md" },
   { "family": "nuxt-server", "prefix": "NUXTSRV", "reference": "kanon/nuxt-kanon/references/nuxt-server.md" },
   { "family": "nuxt-tooling", "prefix": "NUXTTOOL", "reference": "kanon/nuxt-kanon/references/nuxt-tooling.md" },
+  { "family": "nuxt-page", "prefix": "NUXTPAGE", "reference": "kanon/nuxt-kanon/references/nuxt-page.md" },
   { "family": "sql-migrations", "prefix": "SQL", "shared": true },
   { "family": "mysql-migrations", "prefix": "MYSQL", "reference": "kanon/mysql-kanon/references/mysql-migrations.md", "include": ["sql-migrations"] },
   { "family": "postgresql-migrations", "prefix": "PGSQL", "reference": "kanon/postgresql-kanon/references/postgresql-migrations.md", "include": ["sql-migrations"] },
