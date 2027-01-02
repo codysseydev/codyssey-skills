@@ -1,0 +1,35 @@
+{
+  "family": "nestjs-http",
+  "title": "nestjs-http",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NESTHTTP-002",
+          "family": "nestjs-http",
+          "scope": "nestjs",
+          "keyword": "MUST",
+          "title": "A global pipe, guard, interceptor or filter is an `APP_*` provider in `src/app.module.ts`.",
+          "rule": "That is `APP_PIPE`, `APP_GUARD`, `APP_INTERCEPTOR` or `APP_FILTER` from `@nestjs/core`. `useGlobalPipes()`, `useGlobalGuards()`, `useGlobalInterceptors()` and `useGlobalFilters()` are not called. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `no-restricted-properties`, with one entry for each of the four names.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "export function start(app: { useGlobalPipes(pipe: object): void }): void {\n  app.useGlobalPipes({});\n}\n",
+            "good": "export function start(app: { listen(port: number): void }): void {\n  app.listen(3000);\n}\n"
+          }
+        }
+      ]
+    }
+  ]
+}

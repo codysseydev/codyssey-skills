@@ -1,0 +1,55 @@
+{
+  "family": "node-tooling",
+  "title": "node-tooling",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NTOOL-002",
+          "family": "node-tooling",
+          "scope": "node",
+          "keyword": "MUST",
+          "title": "Only syntax that Node can erase.",
+          "rule": "`erasableSyntaxOnly` is on, so the code has no `enum`, no parameter property and no `namespace` with runtime code. Decorators are out too. Where TS-006 asks for an enum, write an `as const` object and a union type of the same name: `export const OrderStatus = { Paid: 'paid' } as const;` with `export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];`. `nestjs-kanon` overrides this rule, because Nest needs decorators and parameter properties. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "tsc",
+              "coverage": "`tsc` reports an `enum`, a parameter property or a `namespace` with runtime code (TS1294).",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "export enum OrderStatus {\n  Paid,\n  Failed,\n}\n",
+            "good": "export const OrderStatus = { Paid: 'paid', Failed: 'failed' } as const;\nexport type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];\n"
+          }
+        },
+        {
+          "id": "NTOOL-005",
+          "family": "node-tooling",
+          "scope": "node",
+          "keyword": "MUST",
+          "title": "A relative import names the file that exists, extension included.",
+          "rule": "Write `../billing/index.ts`, never `../billing/index.js`, `../billing/index` or the folder. `tsconfig.json` has no `paths`. An alias is a `#` entry under `imports` in `package.json` whose target carries the extension, such as `\"#modules/*\": \"./src/modules/*.ts\"`. A Nest app that is built first may import `.js`. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Vitest",
+              "coverage": "Guard-test row `NTOOL-005` in `guard-rows.md` of `node-kanon`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { total } from './total.js';\n\nexport const amount = total;\n",
+            "good": "import { total } from './total.ts';\n\nexport const amount = total;\n"
+          }
+        }
+      ]
+    }
+  ]
+}

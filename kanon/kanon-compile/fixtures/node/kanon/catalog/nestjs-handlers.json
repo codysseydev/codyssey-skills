@@ -1,0 +1,35 @@
+{
+  "family": "nestjs-handlers",
+  "title": "nestjs-handlers",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NESTHAND-003",
+          "family": "nestjs-handlers",
+          "scope": "nestjs",
+          "keyword": "SHOULD",
+          "title": "The controller injects its handler, not a command bus.",
+          "rule": "The Nest form of NARCH-007: no `CommandBus` and no `QueryBus` of `@nestjs/cqrs`. A project that adds one writes down which behavior has to run around most of its handlers. **SHOULD**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Oxlint",
+              "coverage": "Oxlint `no-restricted-imports` with the package name `@nestjs/cqrs`, merged with the list of NISO-011.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { CommandBus } from '@nestjs/cqrs';\n\nexport const bus = CommandBus;\n",
+            "good": "export class PlaceOrderController {\n  constructor(private readonly handler: { handle(): void }) {}\n\n  post(): void {\n    this.handler.handle();\n  }\n}\n"
+          }
+        }
+      ]
+    }
+  ]
+}

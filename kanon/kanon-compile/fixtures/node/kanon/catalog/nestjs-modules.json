@@ -1,0 +1,57 @@
+{
+  "family": "nestjs-modules",
+  "title": "nestjs-modules",
+  "intro": [
+    "A fixture family for the tests of kanon-compile. The rules and the rule texts are the real ones."
+  ],
+  "sections": [
+    {
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NESTMOD-002",
+          "family": "nestjs-modules",
+          "scope": "nestjs",
+          "keyword": "MUST",
+          "title": "`exports` lists the facades of the module and nothing else.",
+          "rule": "The Nest form of NISO-007: a class that `index.ts` exports for other modules is in `exports`, and no handler, repository, token or re-exported module is. A module that needs the facade lists the owner's module class in `imports`. It never lists a class of another module in its own `providers`. **MUST**.",
+          "status": "active",
+          "checks": [
+            {
+              "tool": "Vitest",
+              "coverage": "Guard-test row `NESTMOD-002` in `guard-rows.md` of `nestjs-kanon`.",
+              "status": "verified"
+            }
+          ],
+          "examples": {
+            "bad": "import { Module } from '@nestjs/common';\nimport { GetCreditLimitHandler } from './get-credit-limit.handler.ts';\n\n@Module({ providers: [GetCreditLimitHandler], exports: [GetCreditLimitHandler] })\nexport class BillingModule {}\n",
+            "good": "import { Module } from '@nestjs/common';\nimport { BillingFacade } from './billing.facade.ts';\nimport { GetCreditLimitHandler } from './get-credit-limit.handler.ts';\n\n@Module({ providers: [BillingFacade, GetCreditLimitHandler], exports: [BillingFacade] })\nexport class BillingModule {}\n",
+            "bad_project": {
+              "path": "src/modules/billing/billing.module.ts",
+              "files": [
+                {
+                  "path": "src/modules/billing/get-credit-limit.handler.ts",
+                  "code": "export class GetCreditLimitHandler {}\n"
+                }
+              ]
+            },
+            "good_project": {
+              "path": "src/modules/billing/billing.module.ts",
+              "files": [
+                {
+                  "path": "src/modules/billing/billing.facade.ts",
+                  "code": "export class BillingFacade {}\n"
+                },
+                {
+                  "path": "src/modules/billing/get-credit-limit.handler.ts",
+                  "code": "export class GetCreditLimitHandler {}\n"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

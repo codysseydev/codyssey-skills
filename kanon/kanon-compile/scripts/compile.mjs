@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// kanon-compile: turns each Kanon catalog entry's PHPArkitect, PHPStan, Deptrac and Oxlint check into project config and proves it.
+// kanon-compile: turns each Kanon catalog entry's PHPArkitect, PHPStan, Deptrac, Oxlint, tsc and Vitest check into project config and proves it.
 //
 //   node kanon/kanon-compile/scripts/compile.mjs check [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs prove [--write] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--only <ID,ID>] [--check] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs|node|nestjs --out <json> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs tsc --stack node|nestjs --out <json> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs vitest --stack node|nestjs --out <ts> [--allowlists <json>] [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
 // `--only` on phparkitect and phpstan writes just the named rules, and writes nothing unless every named rule is in the
@@ -20,12 +22,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import {
-  NOT_GENERATED, PER_TOKENS, STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, lintAll, readJson, stacksOf,
+  NODE_STACKS, NOT_GENERATED, PER_TOKENS, STACKS, TOOL_STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, lintAll, readJson, stacksOf,
   substitute, timedOutText, tokensIn, toolOutput,
 } from './shared.mjs';
 
+import { checkTscSpec, compileTsc, proveTscEntry, runTsc } from './tsconfig.mjs';
+import { checkAllowlists, checkVitestSpec, compileVitest, proveGuardRow, runVitest } from './guard-rows.mjs';
+import { NODE_PINS, checkExampleFiles, effectiveStacks, exampleFiles, installNode, openNode, pinnedVersions, projectStackOf } from './example-project.mjs';
 import { checkDeptracSpec, compileDeptrac, proveDeptracEntry, runDeptrac, deptracBin } from './deptrac.mjs';
-import { checkOxlintSpec, compileOxlint, installOxlint, openOxlint, OXLINT_VERSION, oxlintExtras, proveOxlintEntry } from './oxlint.mjs';
+import { checkOxlintSpec, compileOxlint, installOxlint, openOxlint, OXLINT_VERSION, oxlintExtras, oxlintItems, packageOfSpecifier, proveNodeOxlint, proveOxlintEntry, runOxlint } from './oxlint.mjs';
 import { checkStanSpec, compileStan, phpstanBin, proveStanEntry, runPhpstan } from './phpstan.mjs';
 import { inScratchRun, scratchRun } from './scratch-run.mjs';
 
@@ -56,12 +61,14 @@ export const EXPRESSIONS = new Set([
 // ---- catalog and spec loading ------------------------------------------------------------
 
 // The tools kanon-compile reads checks of, and the spec file each has.
-export const TOOLS = ['PHPArkitect', 'PHPStan', 'Deptrac', 'Oxlint'];
+export const TOOLS = ['PHPArkitect', 'PHPStan', 'Deptrac', 'Oxlint', 'tsc', 'Vitest'];
 export const SPEC_FILES = {
   PHPArkitect: SPEC_FILE,
   PHPStan: 'kanon/kanon-compile/phpstan.json',
   Deptrac: 'kanon/kanon-compile/deptrac.json',
   Oxlint: 'kanon/kanon-compile/oxlint.json',
+  tsc: 'kanon/kanon-compile/tsc.json',
+  Vitest: 'kanon/kanon-compile/vitest.json',
 };
 
 // Every catalog entry with a check of one of the tools: `{ id, file, entry, check }` per tool in `byTool`, plus the IDs
@@ -105,7 +112,16 @@ export const loadSpecs = (root) => ({
   phpstan: loadOptional(root, 'PHPStan'),
   deptrac: loadOptional(root, 'Deptrac'),
   oxlint: loadOptional(root, 'Oxlint'),
+  tsc: loadOptional(root, 'tsc'),
+  vitest: loadOptional(root, 'Vitest'),
+  root,
 });
+
+// A package pinned at two versions across the spec files of the Node tools.
+function checkPinConflicts(specs) {
+  const files = Object.fromEntries(NODE_SPECS.map(([file, key]) => [file, specs[key]]));
+  return pinnedVersions(files, { oxlint: OXLINT_VERSION }).problems;
+}
 
 export function checkAll(specs, catalog) {
   return [
@@ -113,6 +129,10 @@ export function checkAll(specs, catalog) {
     ...checkStanSpec(specs.phpstan, specs.shared, catalog, SPEC_FILES.PHPStan),
     ...checkDeptracSpec(specs.deptrac, specs.shared, catalog, SPEC_FILES.Deptrac),
     ...checkOxlintSpec(specs.oxlint ?? { entries: {} }, catalog, SPEC_FILES.Oxlint),
+    ...checkTscSpec(specs.tsc ?? { entries: {} }, catalog, SPEC_FILES.tsc),
+    ...checkVitestSpec(specs.vitest ?? { entries: {} }, catalog, SPEC_FILES.Vitest, specs.root),
+    ...checkExampleFiles(catalog),
+    ...checkPinConflicts(specs),
   ];
 }
 
@@ -544,23 +564,90 @@ function lazyOxlint() {
   };
 }
 
+// The same for the install that the node and nestjs proofs of all three tools share, with the packages it holds.
+function lazyNode() {
+  let state;
+  return {
+    get: (packages) => (state ??= installNode(packages)),
+    dir: () => state?.dir,
+    dispose: () => state?.dispose?.(),
+  };
+}
+
 // The good examples of every other entry in the Next.js stack, whatever its tool.
 const oxlintOthers = ({ id }, catalog) => catalog.all
   .filter((o) => o.id !== id && typeof o.entry.examples?.good === 'string' && stacksOf(o.entry).includes('nextjs'))
   .map((o) => ({ id: o.id, good: o.entry.examples.good }));
 
+// ---- the node and nestjs proofs -----------------------------------------------------------
+
+const NODE_SPECS = [['oxlint.json', 'oxlint'], ['tsc.json', 'tsc'], ['vitest.json', 'vitest']];
+const isNodeItem = ({ entry }) => stacksOf(entry).some((stack) => NODE_STACKS.includes(stack));
+
+// The stacks a spec of any of the three tools says another pack replaces the entry in.
+const supersededStacks = (specs, id) => [...new Set(NODE_SPECS.flatMap(([, key]) => Object.keys(specs[key]?.entries?.[id]?.superseded_in ?? {})))];
+const effectiveOf = (specs, { id, entry }) => effectiveStacks(id, entry, (i) => supersededStacks(specs, i));
+// The stacks an entry is in effect in for its own proof by one tool: the tool's own spec says where another pack replaces it, because
+// the compile step reads no other spec. The other entries of a cross-check use the union over the three spec files.
+export const ownStacksOf = (entrySpec, { id, entry }) => effectiveStacks(id, entry, () => Object.keys(entrySpec?.superseded_in ?? {}));
+
+// The good examples of the other entries that are in effect in a stack this one is in effect in, each as the files of its
+// own project and the stack its tsconfig follows.
+export function nodeOthers(item, catalog, specs, entrySpec) {
+  const mine = ownStacksOf(entrySpec, item);
+  return catalog.all
+    .filter((o) => o.id !== item.id && typeof o.entry.examples?.good === 'string')
+    .map((o) => ({ o, stacks: effectiveOf(specs, o) }))
+    .filter(({ stacks }) => stacks.some((stack) => mine.includes(stack)))
+    .map(({ o, stacks }) => {
+      const stack = projectStackOf(stacks);
+      return { id: o.id, stack, files: exampleFiles(o.entry, 'good', stack) };
+    });
+}
+
+// What the node install holds: oxlint, typescript, vitest and `@types/node`, and every package a spec entry of the two stacks
+// needs (`needs`, the JS plugins and oxlint-tsgolint of an Oxlint entry), so that the cross-check and the whole-fragment run
+// can load what they run over, and an example may import vitest while only its Oxlint check is proved. The list does not
+// depend on the tool or on `--only`.
+export function nodePackages(catalog, specs) {
+  const { versions } = pinnedVersions(Object.fromEntries(NODE_SPECS.map(([file, key]) => [file, specs[key]])), { oxlint: OXLINT_VERSION });
+  const names = new Set(['@types/node', 'oxlint', 'typescript', 'vitest']);
+  for (const [, key] of NODE_SPECS) {
+    for (const [id, value] of Object.entries(specs[key]?.entries ?? {})) {
+      const item = catalog.all.find((o) => o.id === id);
+      if (!item || !isNodeItem(item)) continue;
+      for (const name of value.needs ?? []) names.add(name);
+      for (const specifier of value.jsPlugins ?? []) names.add(packageOfSpecifier(specifier));
+      if (value.typeAware) names.add('oxlint-tsgolint');
+    }
+  }
+  return Object.fromEntries([...names].sort().filter((name) => versions[name] !== undefined).map((name) => [name, versions[name]]));
+}
+
+// The entries of a tool that are in a node stack, have something to prove and are not held back by `only`.
+const nodeTasks = (plan, catalog, only) => [...catalog.byTool[plan.tool].values()]
+  .filter((item) => isNodeItem(item) && (!only || only.has(item.id)) && plan.provable(plan.spec.entries[item.id] ?? {}));
+
 // One tool's proof: its spec, how to tell an entry has something to prove, and how to prove it.
-function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
+function toolPlans(specs, run, runners, { oxlint, node, catalog, only }) {
   const shared = specs.shared;
-  const oxlintIds = [...catalog.byTool.Oxlint.keys()].filter((id) => !only || only.has(id));
+  const oxlintIds = [...catalog.byTool.Oxlint.entries()].filter(([id, item]) => !isNodeItem(item) && (!only || only.has(id))).map(([id]) => id);
   const installed = () => oxlint.get(oxlintExtras(specs.oxlint, oxlintIds));
-  return [
+  const nodeTools = () => new Set(plansOf().filter((plan) => plan.node && nodeTasks(plan, catalog, only).length > 0).map((plan) => plan.tool));
+  const nodeEnv = () => node.get(nodePackages(catalog, specs));
+  const nodeMissing = () => (nodeTools().size > 0 && runners.node === undefined && nodeEnv().error !== undefined ? [nodeEnv().error] : []);
+  const nodeContext = (item, entrySpec, binName, runTool) => {
+    const env = runners.node ?? nodeEnv();
+    return { run: (job) => runTool(env.bin(binName), job), dir: env.dir, stacks: ownStacksOf(entrySpec, item) };
+  };
+  const plansOf = () => plans;
+  const plans = [
     {
       tool: 'PHPArkitect',
       spec: shared,
       provable: (entrySpec) => entrySpec.rules?.length > 0,
       prove: (item, entrySpec, others) => proveEntry(item, shared, entrySpec, run, others),
-      binMissing: () => run === runPhparkitect && !existsSync(phparkitectBin()),
+      missing: () => (run === runPhparkitect && catalog.byTool.PHPArkitect.size > 0 && !existsSync(phparkitectBin()) ? [MISSING_BIN.PHPArkitect()] : []),
       always: true,
     },
     {
@@ -568,42 +655,70 @@ function toolPlans(specs, run, runners, { oxlint, catalog, only }) {
       spec: specs.phpstan,
       provable: (entrySpec) => Boolean(entrySpec.disallowed || entrySpec.identifiers || entrySpec.rules),
       prove: (item, entrySpec, others) => proveStanEntry(item, shared, entrySpec, runners.phpstan ?? runPhpstan, others),
-      binMissing: () => runners.phpstan === undefined && !existsSync(phpstanBin()),
+      missing: () => (runners.phpstan === undefined && !existsSync(phpstanBin()) ? [MISSING_BIN.PHPStan()] : []),
     },
     {
       tool: 'Deptrac',
       spec: specs.deptrac,
       provable: (entrySpec) => Boolean(entrySpec.layers),
       prove: (item, entrySpec, others) => proveDeptracEntry(item, shared, entrySpec, runners.deptrac ?? runDeptrac, others),
-      binMissing: () => runners.deptrac === undefined && !existsSync(deptracBin()),
+      missing: () => (runners.deptrac === undefined && !existsSync(deptracBin()) ? [MISSING_BIN.Deptrac()] : []),
     },
     {
       tool: 'Oxlint',
       spec: specs.oxlint,
+      node: true,
       provable: (entrySpec) => Boolean(entrySpec.rules),
-      others: (item) => oxlintOthers(item, catalog),
-      prove: (item, entrySpec, others) => (runners.oxlint
-        ? proveOxlintEntry(item, entrySpec, runners.oxlint, others)
-        : proveOxlintEntry(item, entrySpec, installed().run, others, { dir: installed().dir })),
-      binMissing: () => runners.oxlint === undefined
-        && oxlintIds.some((id) => specs.oxlint.entries[id]?.rules)
-        && installed().error !== undefined,
-      installError: () => installed().error,
+      others: (item) => (isNodeItem(item) ? nodeOthers(item, catalog, specs, specs.oxlint.entries[item.id]) : oxlintOthers(item, catalog)),
+      prove: (item, entrySpec, others) => {
+        if (isNodeItem(item)) {
+          const ctx = nodeContext(item, entrySpec, 'oxlint', runOxlint);
+          return proveNodeOxlint(item, entrySpec, { ...ctx, itemsOf: (stack) => oxlintItems(catalog, specs.oxlint, stack, { drafts: true }) }, others);
+        }
+        return runners.oxlint
+          ? proveOxlintEntry(item, entrySpec, runners.oxlint, others)
+          : proveOxlintEntry(item, entrySpec, installed().run, others, { dir: installed().dir });
+      },
+      missing: () => [
+        ...(runners.oxlint === undefined && oxlintIds.some((id) => specs.oxlint.entries[id]?.rules) && installed().error !== undefined ? [installed().error] : []),
+        ...nodeMissing(),
+      ],
+    },
+    {
+      tool: 'tsc',
+      spec: specs.tsc,
+      node: true,
+      provable: (entrySpec) => Boolean(entrySpec.options),
+      others: (item) => nodeOthers(item, catalog, specs, specs.tsc.entries[item.id]),
+      prove: (item, entrySpec, others) => proveTscEntry(item, entrySpec, nodeContext(item, entrySpec, 'tsc', runTsc), others),
+      missing: nodeMissing,
+    },
+    {
+      tool: 'Vitest',
+      spec: specs.vitest,
+      node: true,
+      provable: (entrySpec) => typeof entrySpec.rows === 'string',
+      others: (item) => nodeOthers(item, catalog, specs, specs.vitest.entries[item.id]),
+      prove: (item, entrySpec, others) => proveGuardRow(item, entrySpec, { ...nodeContext(item, entrySpec, 'vitest', runVitest), root: specs.root, helper: specs.vitest.helper }, others),
+      missing: nodeMissing,
     },
   ];
+  return plans;
 }
 
 // `run` runs PHPArkitect; `runners` may replace the PHPStan, Deptrac and Oxlint runs. Without an Oxlint runner the
 // pinned oxlint is installed into a scratch folder, which is removed when the proof ends.
 export function prove(root, options, run = runPhparkitect, runners = {}) {
   const oxlint = lazyOxlint();
+  const node = lazyNode();
   try {
-    const job = prepareProof(root, options, run, runners, oxlint);
+    const job = prepareProof(root, options, run, runners, { oxlint, node });
     if (job.stop) return job.stop;
     const results = new Map(job.tasks.map((task) => [task.key, proveTask(job, task)]));
     return concludeProof(root, options, job, results);
   } finally {
     oxlint.dispose();
+    node.dispose();
   }
 }
 
@@ -620,19 +735,21 @@ export async function proveInParallel(root, options, {
   workers = PROOF_WORKERS, workerFile = new URL('./prove-worker.mjs', import.meta.url), answerWithin = ANSWER_WITHIN_MS,
 } = {}) {
   const oxlint = lazyOxlint();
+  const node = lazyNode();
   try {
-    const job = prepareProof(root, options, runPhparkitect, {}, oxlint);
+    const job = prepareProof(root, options, runPhparkitect, {}, { oxlint, node });
     if (job.stop) return job.stop;
-    const results = await shareOut(root, job, oxlint.dir(), { count: Math.min(workers, job.tasks.length), workerFile, answerWithin });
+    const results = await shareOut(root, job, { oxlintDir: oxlint.dir(), nodeDir: node.dir() }, { count: Math.min(workers, job.tasks.length), workerFile, answerWithin });
     return concludeProof(root, options, job, results);
   } finally {
     oxlint.dispose();
+    node.dispose();
   }
 }
 
 // Hands the tasks to `count` workers, one at a time each. Rejects when a worker fails or does not answer in time, so a
 // check without a result cannot be read as anything else.
-async function shareOut(root, job, oxlintDir, { count, workerFile, answerWithin }) {
+async function shareOut(root, job, dirs, { count, workerFile, answerWithin }) {
   const results = new Map();
   if (count === 0) return results;
   // PHPStan checks take longest, so they go first and no worker is left alone with one at the end.
@@ -640,7 +757,7 @@ async function shareOut(root, job, oxlintDir, { count, workerFile, answerWithin 
   const lint = lintAll(job.catalog.all
     .filter((o) => typeof o.entry.examples?.good === 'string')
     .map((o) => buildExample(o.entry.examples.good, importsOf(job.specs, o.id))));
-  const workers = Array.from({ length: count }, () => new Worker(workerFile, { workerData: { root, oxlintDir, lint } }));
+  const workers = Array.from({ length: count }, () => new Worker(workerFile, { workerData: { root, ...dirs, lint } }));
   // After a failure no new check starts, and the running ones finish, so each removes its own scratch folder.
   const ends = await Promise.allSettled(workers.map((worker) => new Promise((resolve, reject) => {
     let timer;
@@ -670,19 +787,19 @@ async function shareOut(root, job, oxlintDir, { count, workerFile, answerWithin 
   return results;
 }
 
-// What a worker proves with: the catalog and specs of `root` and the oxlint the main thread installed.
-export function proofWorker(root, oxlintDir) {
-  const job = loadProof(root, {}, runPhparkitect, {}, { get: () => openOxlint(oxlintDir) });
+// What a worker proves with: the catalog and specs of `root` and the installs the main thread made.
+export function proofWorker(root, oxlintDir, nodeDir) {
+  const job = loadProof(root, {}, runPhparkitect, {}, { oxlint: { get: () => openOxlint(oxlintDir) }, node: { get: () => openNode(nodeDir) } });
   return ({ tool, id }) => {
     const plan = job.plans.find((p) => p.tool === tool);
     return proveTask(job, { plan, item: job.catalog.byTool[tool].get(id) });
   };
 }
 
-function loadProof(root, { only }, run, runners, oxlint) {
+function loadProof(root, { only }, run, runners, installs) {
   const catalog = loadCatalog(root);
   const specs = loadSpecs(root);
-  const plans = toolPlans(specs, run, runners, { oxlint, catalog, only }).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
+  const plans = toolPlans(specs, run, runners, { ...installs, catalog, only }).filter((plan) => plan.always || catalog.byTool[plan.tool].size > 0);
   return { catalog, specs, plans };
 }
 
@@ -690,13 +807,13 @@ const itemsOf = (plan, catalog, only) => [...catalog.byTool[plan.tool].values()]
 const taskKey = (plan, item) => `${plan.tool} ${item.id}`;
 
 // The checks to prove as `tasks`, or `stop` with the answer when there is nothing to run.
-function prepareProof(root, options, run, runners, oxlint) {
+function prepareProof(root, options, run, runners, installs) {
   const { write, only } = options;
-  const job = loadProof(root, options, run, runners, oxlint);
+  const job = loadProof(root, options, run, runners, installs);
   const problems = checkAll(job.specs, job.catalog);
   if (problems.length > 0) return { stop: { lines: problems, code: 1 } };
   if (only && write) return { stop: { lines: ['--only cannot be combined with --write'], code: 2 } };
-  const missing = job.plans.filter((plan) => plan.binMissing()).map((plan) => (plan.tool === 'Oxlint' ? plan.installError() : MISSING_BIN[plan.tool]()));
+  const missing = [...new Set(job.plans.flatMap((plan) => plan.missing()))];
   if (missing.length > 0) return { stop: { lines: missing, code: 1 } };
   const tasks = job.plans.flatMap((plan) => itemsOf(plan, job.catalog, only)
     .filter((item) => plan.provable(plan.spec.entries[item.id]))
@@ -882,10 +999,39 @@ function deptracCommand(root, options) {
 
 function oxlintCommand(root, options) {
   const catalog = loadCatalog(root);
-  const { json, rules, checks } = compileOxlint(catalog, loadSpecs(root).oxlint, options.stack);
+  const { json, rules, checks, problems } = compileOxlint(catalog, loadSpecs(root).oxlint, options.stack);
+  if (problems.length > 0) return { lines: problems, code: 1 };
   if (rules === 0) return { lines: [`nothing compiled: no verified Oxlint check applies to the ${options.stack} stack, ${options.out} not written`], code: 1 };
   writeFileSync(path.resolve(options.out), json);
   return { lines: [`wrote ${options.out}: ${rules} rule(s) from ${checks} check(s)`], code: 0 };
+}
+
+function tscCommand(root, options) {
+  const catalog = loadCatalog(root);
+  const { json, options: count, checks, problems } = compileTsc(catalog, loadSpecs(root).tsc, options.stack);
+  if (problems.length > 0) return { lines: problems, code: 1 };
+  if (count === 0) return { lines: [`nothing compiled: no verified tsc check applies to the ${options.stack} stack, ${options.out} not written`], code: 1 };
+  writeFileSync(path.resolve(options.out), json);
+  return { lines: [`wrote ${options.out}: ${count} option(s) from ${checks} check(s)`], code: 0 };
+}
+
+function vitestCommand(root, options) {
+  const catalog = loadCatalog(root);
+  let allowlists;
+  if (options.allowlists !== undefined) {
+    try {
+      allowlists = JSON.parse(readFileSync(path.resolve(options.allowlists), 'utf8'));
+    } catch (error) {
+      return { lines: [`${options.allowlists}: cannot read the allowlists: ${error.message}`], code: 1 };
+    }
+    const shape = checkAllowlists(allowlists);
+    if (shape.length > 0) return { lines: shape.map((p) => `${options.allowlists}: ${p}`), code: 1 };
+  }
+  const { ts, rows, problems } = compileVitest(root, catalog, loadSpecs(root).vitest, options.stack, allowlists);
+  if (problems.length > 0) return { lines: problems, code: 1 };
+  if (rows === 0) return { lines: [`nothing compiled: no verified Vitest check applies to the ${options.stack} stack, ${options.out} not written`], code: 1 };
+  writeFileSync(path.resolve(options.out), ts);
+  return { lines: [`wrote ${options.out}: ${rows} row(s)`], code: 0 };
 }
 
 // ---- cli ---------------------------------------------------------------------------------
@@ -896,11 +1042,14 @@ const USAGE = [
   '       compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--only <ID,ID>] [--check] [--root <dir>]',
   '       compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]',
   '       compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]',
-  '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
+  '       compile.mjs oxlint --stack nextjs|node|nestjs --out <json> [--root <dir>]',
+  '       compile.mjs tsc --stack node|nestjs --out <json> [--root <dir>]',
+  '       compile.mjs vitest --stack node|nestjs --out <ts> [--allowlists <json>] [--root <dir>]',
 ].join('\n');
 
 // The flags and valued options each command takes. A Map, so an inherited property such as `constructor` is not a command.
 const PHP_OPTIONS = ['--root', '--params', '--out', '--stack'];
+const PHP_TOOLS = ['phparkitect', 'phpstan', 'deptrac'];
 const COMMAND_OPTIONS = new Map([
   ['check', { flags: [], valued: ['--root'] }],
   ['prove', { flags: ['--write'], valued: ['--root', '--only'] }],
@@ -908,11 +1057,13 @@ const COMMAND_OPTIONS = new Map([
   ['phpstan', { flags: ['--check'], valued: [...PHP_OPTIONS, '--only'] }],
   ['deptrac', { flags: [], valued: PHP_OPTIONS }],
   ['oxlint', { flags: [], valued: PHP_OPTIONS }],
+  ['tsc', { flags: [], valued: ['--root', '--out', '--stack'] }],
+  ['vitest', { flags: [], valued: ['--root', '--out', '--stack', '--allowlists'] }],
 ]);
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  const compiling = ['phparkitect', 'phpstan', 'deptrac', 'oxlint'];
+  const compiling = ['phparkitect', 'phpstan', 'deptrac', 'oxlint', 'tsc', 'vitest'];
   if (!COMMAND_OPTIONS.has(command)) return {};
   const { flags, valued } = COMMAND_OPTIONS.get(command);
   const options = { root: path.resolve(COMPILE_DIR, '..', '..') };
@@ -923,9 +1074,8 @@ function parseArgs(argv) {
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
-  // The PHP tools take a laravel, symfony or php stack and the params of the spec files; Oxlint takes the nextjs stack and none.
-  const stacks = command === 'oxlint' ? ['nextjs'] : ['laravel', 'symfony', 'php'];
-  if (compiling.includes(command) && (!options.out || !stacks.includes(options.stack) || (command !== 'oxlint' && !options.params))) return {};
+  // Each compiling command takes the stacks of TOOL_STACKS. The PHP tools also need the params of the spec files.
+  if (compiling.includes(command) && (!options.out || !TOOL_STACKS[command].includes(options.stack) || (PHP_TOOLS.includes(command) && !options.params))) return {};
   options.root = path.resolve(options.root);
   if (options.only !== undefined) options.only = new Set(options.only.split(',').filter(Boolean));
   if (options.only?.size === 0 && command !== 'prove') return {};
@@ -949,6 +1099,8 @@ async function main(argv) {
       phpstan: () => phpstanCommand(options.root, options),
       deptrac: () => deptracCommand(options.root, options),
       oxlint: () => oxlintCommand(options.root, options),
+      tsc: () => tscCommand(options.root, options),
+      vitest: () => vitestCommand(options.root, options),
     }[command]();
     for (const line of result.lines) console.log(line);
     return result.code;

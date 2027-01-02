@@ -34,6 +34,30 @@
         "note": { "$ref": "#/$defs/line" }
       }
     },
+    "project_path": {
+      "type": "string",
+      "pattern": "^(?![A-Za-z]:)(?![/\\\\])(?!.*\\\\)(?!.*//)(?!(?:.*/)?\\.{1,2}(?:/|$)).+$"
+    },
+    "example_project": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/project_path" },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["path", "code"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "$ref": "#/$defs/project_path" },
+              "code": { "type": "string", "pattern": "\\S" }
+            }
+          }
+        }
+      }
+    },
     "provenance_item": {
       "type": "object",
       "required": ["url", "quote", "package"],
@@ -92,7 +116,9 @@
           "additionalProperties": false,
           "properties": {
             "bad": { "type": "string", "pattern": "\\S" },
-            "good": { "type": "string", "pattern": "\\S" }
+            "good": { "type": "string", "pattern": "\\S" },
+            "bad_project": { "$ref": "#/$defs/example_project" },
+            "good_project": { "$ref": "#/$defs/example_project" }
           }
         },
         "sources": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "\\S" } },

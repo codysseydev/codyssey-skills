@@ -1,0 +1,7 @@
+{
+  "entries": {
+    "DESIGN-004": {
+      "draft": "tsc checks are compiled for the node and nestjs stacks only. This one is a Next.js check, and the Next.js proof runs Oxlint on one Example.tsx and no tsc."
+    }
+  }
+}

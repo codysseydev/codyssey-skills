@@ -206,13 +206,21 @@ test('a file deleted from references/ is reported at the row that points to it',
   assertOneProblem(check(), SYMFONY, lineOf(read(SYMFONY), 'references/departures.md'), '`references/departures.md`');
 });
 
-test('a path to a sibling in the same row does not stand in for the skill\'s own file', (t) => {
-  withMove(t, 'kanon/nestjs-kanon/references/guard-rows.md', path.join(scratch, 'guard-rows.md'));
-  assertOneProblem(check(), NESTJS, lineOf(read(NESTJS), '../node-kanon/references/guard-rows.md'), '`references/guard-rows.md`');
-});
-
 const linesWith = (rel, text) => read(rel).split('\n').flatMap((line, i) => (line.includes(text) ? [`${rel}:${i + 1}`] : []));
 const placesIn = (lines) => [...new Set(lines.map((line) => line.split(': ')[0]))];
+
+test('a path to a sibling in the same row does not stand in for the skill\'s own file', (t) => {
+  const moved = 'kanon/nestjs-kanon/references/guard-rows.md';
+  withMove(t, moved, path.join(scratch, 'guard-rows.md'));
+  const { status, out, lines } = check();
+  const own = `${NESTJS}:${lineOf(read(NESTJS), '../node-kanon/references/guard-rows.md')}`;
+  const elsewhere = buildIndex(root).skills.flatMap(({ file }) => linesWith(file, moved));
+  assert.equal(status, 1, out);
+  assert.deepEqual(placesIn(lines).sort(), [...elsewhere, own].sort(), out);
+  const reports = lines.filter((line) => line.startsWith(`${own}: `));
+  assert.equal(reports.length, 1, out);
+  assert.ok(reports[0].includes('`references/guard-rows.md`'), out);
+});
 
 for (const [renamed, to, text] of [
   ['kanon/kanon-compile/phpstan.json', 'kanon/kanon-compile/static-analysis.json', '`phpstan.json`'],
