@@ -44,9 +44,39 @@ export const STACKS = {
     ],
     scopes: ['nextjs', 'language-agnostic'],
   },
+  // The Node stacks read the reference files of kanon/typescript-kanon and kanon/node-kanon (a family is a file name
+  // there), and nestjs adds the six of kanon/nestjs-kanon. A test keeps the lists equal to those folders. Their rules
+  // are prose today, so nothing in the real catalog is in them yet.
+  node: {
+    families: [
+      'ts-design', 'ts-tests', 'ts-tooling', 'ts-types',
+      'node-architecture', 'node-http', 'node-isolation', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
+    ],
+    scopes: ['typescript', 'node', 'language-agnostic'],
+  },
+  nestjs: {
+    families: [
+      'ts-design', 'ts-tests', 'ts-tooling', 'ts-types',
+      'node-architecture', 'node-http', 'node-isolation', 'node-persistence', 'node-reliability', 'node-security', 'node-testing', 'node-tooling',
+      'nestjs-handlers', 'nestjs-http', 'nestjs-modules', 'nestjs-persistence', 'nestjs-testing', 'nestjs-tooling',
+    ],
+    scopes: ['typescript', 'node', 'nestjs', 'language-agnostic'],
+  },
 };
+// The stacks each command takes. One table, read by the argument parser and by the messages that name them.
+export const TOOL_STACKS = {
+  phparkitect: ['laravel', 'symfony', 'php'],
+  phpstan: ['laravel', 'symfony', 'php'],
+  deptrac: ['laravel', 'symfony', 'php'],
+  oxlint: ['nextjs', 'node', 'nestjs'],
+  tsc: ['node', 'nestjs'],
+  vitest: ['node', 'nestjs'],
+};
+export const NODE_STACKS = ['node', 'nestjs'];
 export const inStack = (stack, entry) => STACKS[stack].families.includes(entry.family) && STACKS[stack].scopes.includes(entry.scope);
 export const stacksOf = (entry) => Object.keys(STACKS).filter((stack) => inStack(stack, entry));
+// The stacks of a catalog item (`{ entry, check }`). An item without an entry, as a test helper may pass, shares every stack.
+export const stacksOfItem = (item) => (item?.entry ? stacksOf(item.entry) : Object.keys(STACKS));
 
 export const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
@@ -84,15 +114,16 @@ export function substitute(value, ctx) {
   return value;
 }
 
-// Markdown stripped, and any clause that talks about Pest dropped: no generated file may mention it.
-export function becauseText(id, rule) {
+// Markdown stripped, and any clause that talks about Pest dropped: no generated PHP, Next.js or Deptrac file may mention it. The
+// Node stacks keep every clause (`keepExpect`): a Vitest rule is about `expect(` on purpose.
+export function becauseText(id, rule, { keepExpect = false } = {}) {
   const plain = rule
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  const kept = plain.split(/(?<=[.;]) /).filter((clause) => !NOT_GENERATED.test(clause));
+  const kept = plain.split(/(?<=[.;]) /).filter((clause) => keepExpect || !NOT_GENERATED.test(clause));
   return `${id}: ${kept.join(' ').replace(/;$/, '.')}`;
 }
 
@@ -170,6 +201,22 @@ export function tokenProblems(label, value, declared, used) {
   }
   return problems;
 }
+
+// A spec entry may say that another pack replaces it in a stack: `superseded_in: { "nestjs": "<ID>: <why>" }`. The entry is
+// then left out of that stack's output, its clash check and the cross-check. `item` is the catalog item of the entry.
+export function checkSuperseded(id, value, item) {
+  if (value.superseded_in === undefined) return [];
+  if (!isPlainObject(value.superseded_in) || Object.keys(value.superseded_in).length === 0) {
+    return [`${id}: "superseded_in" must be an object of stack name to reason`];
+  }
+  return Object.entries(value.superseded_in).flatMap(([stack, why]) => {
+    if (!Object.hasOwn(STACKS, stack)) return [`${id}: superseded_in names "${stack}", which is not a stack (${Object.keys(STACKS).join(', ')})`];
+    if (typeof why !== 'string' || why.trim() === '') return [`${id}: superseded_in for ${stack} needs a reason`];
+    if (!stacksOfItem(item).includes(stack)) return [`${id}: superseded_in names the ${stack} stack, which does not take this entry`];
+    return [];
+  });
+}
+export const isSuperseded = (value, stack) => typeof value?.superseded_in?.[stack] === 'string';
 
 export const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const isStringList = (v) => Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string');

@@ -6,7 +6,7 @@
 //   node kanon/kanon-compile/scripts/compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--only <ID,ID>] [--check] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]
 //   node kanon/kanon-compile/scripts/compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]
-//   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]
+//   node kanon/kanon-compile/scripts/compile.mjs oxlint --stack nextjs|node|nestjs --out <json> [--root <dir>]
 //
 // Plain node, no packages. `check` and `prove` print one line per problem and exit 1 if there is any.
 // `--only` on phparkitect and phpstan writes just the named rules, and writes nothing unless every named rule is in the
@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import {
-  NOT_GENERATED, PER_TOKENS, STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, lintAll, readJson, stacksOf,
+  NOT_GENERATED, PER_TOKENS, STACKS, TOOL_STACKS, TOOL_TIMEOUT_MS, becauseText, buildExample, embeddedTokens, inStack, lintAll, readJson, stacksOf,
   substitute, timedOutText, tokensIn, toolOutput,
 } from './shared.mjs';
 
@@ -884,7 +884,8 @@ function deptracCommand(root, options) {
 
 function oxlintCommand(root, options) {
   const catalog = loadCatalog(root);
-  const { json, rules, checks } = compileOxlint(catalog, loadSpecs(root).oxlint, options.stack);
+  const { json, rules, checks, problems } = compileOxlint(catalog, loadSpecs(root).oxlint, options.stack);
+  if (problems.length > 0) return { lines: problems, code: 1 };
   if (rules === 0) return { lines: [`nothing compiled: no verified Oxlint check applies to the ${options.stack} stack, ${options.out} not written`], code: 1 };
   writeFileSync(path.resolve(options.out), json);
   return { lines: [`wrote ${options.out}: ${rules} rule(s) from ${checks} check(s)`], code: 0 };
@@ -898,11 +899,12 @@ const USAGE = [
   '       compile.mjs phparkitect --stack laravel|symfony|php --params <json> --out <php> [--only <ID,ID>] [--check] [--root <dir>]',
   '       compile.mjs phpstan --stack laravel|symfony|php --params <json> --out <neon> [--only <ID,ID>] [--check] [--root <dir>]',
   '       compile.mjs deptrac --stack laravel|symfony|php --params <json> --out <yaml> [--root <dir>]',
-  '       compile.mjs oxlint --stack nextjs --out <json> [--root <dir>]',
+  '       compile.mjs oxlint --stack nextjs|node|nestjs --out <json> [--root <dir>]',
 ].join('\n');
 
 // The flags and valued options each command takes. A Map, so an inherited property such as `constructor` is not a command.
 const PHP_OPTIONS = ['--root', '--params', '--out', '--stack'];
+const PHP_TOOLS = ['phparkitect', 'phpstan', 'deptrac'];
 const COMMAND_OPTIONS = new Map([
   ['check', { flags: [], valued: ['--root'] }],
   ['prove', { flags: ['--write'], valued: ['--root', '--only'] }],
@@ -925,9 +927,8 @@ function parseArgs(argv) {
     else if (valued.includes(rest[i]) && rest[i + 1] !== undefined) options[rest[i].slice(2)] = rest[(i += 1)];
     else return {};
   }
-  // The PHP tools take a laravel, symfony or php stack and the params of the spec files; Oxlint takes the nextjs stack and none.
-  const stacks = command === 'oxlint' ? ['nextjs'] : ['laravel', 'symfony', 'php'];
-  if (compiling.includes(command) && (!options.out || !stacks.includes(options.stack) || (command !== 'oxlint' && !options.params))) return {};
+  // Each compiling command takes the stacks of TOOL_STACKS. The PHP tools also need the params of the spec files.
+  if (compiling.includes(command) && (!options.out || !TOOL_STACKS[command].includes(options.stack) || (PHP_TOOLS.includes(command) && !options.params))) return {};
   options.root = path.resolve(options.root);
   if (options.only !== undefined) options.only = new Set(options.only.split(',').filter(Boolean));
   if (options.only?.size === 0 && command !== 'prove') return {};

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collectProblems, validate } from '../../scripts/catalog.mjs';
 import { FRAMEWORK_FAMILIES } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { GlobError, globMatches, inScope, intersectGlobs, mergeSettings, parseGlob, planOverrides, withMessages } from './option-sets.mjs';
 import { STACKS, TOOL_TIMEOUT_MS, lintAll, phpParses, rememberLinted, stacksOf } from './shared.mjs';
 import { OXLINT_VERSION, checkOxlintSpec, compileOxlint, installOxlint, judgeOxlint, oxlintExtras, packageOfSpecifier, parseOxlint, proveOxlintEntry, renderOxlint } from './oxlint.mjs';
 import {
@@ -43,7 +44,7 @@ const repoRoot = path.resolve(here, '..', '..', '..');
 const script = path.join(here, 'compile.mjs');
 
 // A stack takes an entry only from its families, so each test scope gets a family of its stack.
-const FAMILY_OF_SCOPE = { laravel: 'architecture', filament: 'filament', 'php-core': 'php-core', symfony: 'symfony-di', 'language-agnostic': 'php-core', nextjs: 'tooling' };
+const FAMILY_OF_SCOPE = { laravel: 'architecture', filament: 'filament', 'php-core': 'php-core', symfony: 'symfony-di', 'language-agnostic': 'php-core', nextjs: 'tooling', typescript: 'ts-tooling', node: 'node-tooling', nestjs: 'nestjs-tooling' };
 function entry(id, tool = 'PHPArkitect', extra = {}) {
   const made = { id, rule: `Rule ${id}.`, scope: 'laravel', status: 'active', checks: [{ tool, coverage: 'c', status: 'draft' }], ...extra };
   return { family: FAMILY_OF_SCOPE[made.scope], ...made };
@@ -3907,4 +3908,310 @@ test('example projects: check refuses a project that names one path twice, and t
   const run = cli('check', '--root', root);
   assert.equal(run.code, 1);
   assert.equal(run.out.trim(), 'X-001: bad_project names src/a.ts twice');
+});
+
+// ---- Option sets ---------------------------------------------------------------------------------
+
+// The oracle is node's own matcher. A glob without a slash matches at any depth, as it does in Oxlint.
+const oracle = (glob, file) => path.matchesGlob(file, glob.includes('/') ? glob : `**/${glob}`);
+const GLOBS = ['src/**', '**/*.test.ts', 'src/modules/*/persistence/**', 'server/**', 'server/api/**', '**/*.vue', 'app/**', 'src/main.ts', '*.config.ts', 'src/{a,modules}/**', '*.ts', 'server/api/*.ts'];
+const FILES = [
+  'src/main.ts', 'src/a.ts', 'src/a.test.ts', 'src/modules/x/persistence/repo.ts', 'src/modules/x/persistence/repo.test.ts', 'src/modules/x/y.ts',
+  'src/modules/x/y.test.ts', 'src/modules/x/persistence/deep/z.ts', 'src/modules/x/persistence/a.vue', 'server/api/a.ts', 'server/api/a.test.ts',
+  'server/b.ts', 'server/api/deep/c.ts', 'server/page.vue', 'app/page.vue', 'app/x/y.ts', 'app/x/y.test.ts', 'app/a.config.ts', 'vite.config.ts',
+  'src/vite.config.ts', 'nuxt.config.ts', 'main.ts', 'x.test.ts', 'readme.md', 'a/b/c/d.ts', 'src/a/deep/q.test.ts',
+];
+
+// A small generator with a fixed seed, so a failing case can be replayed.
+function random(seed) {
+  let state = seed;
+  return (n) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state % n;
+  };
+}
+
+test('globs: the intersection of two globs matches exactly the files both match, and a glob matches like node\'s matcher', () => {
+  const next = random(7);
+  const compact = (glob) => parseGlob(glob).map((segments) => segments.join('/'));
+  for (const a of GLOBS) {
+    for (const b of GLOBS) {
+      const both = intersectGlobs(compact(a), compact(b));
+      for (const file of FILES) {
+        assert.equal(both.some((glob) => oracle(glob, file)), oracle(a, file) && oracle(b, file), `${a} and ${b} as ${both.join(' ')} on ${file}`);
+      }
+    }
+    for (const file of FILES) assert.equal(globMatches(a, file), oracle(a, file), `${a} on ${file}`);
+  }
+  // Three-way, and globs with ?, * inside a segment and a brace.
+  const more = ['src/*/*.ts', 'src/?/**', '**/a*.ts', '**/*a.ts', 'src/a*/**', '{src,server}/**/*.test.ts', '**/*.{test,spec}.ts', 'a/**/d.ts', '**/c/d.ts'];
+  for (let i = 0; i < 200; i += 1) {
+    const [a, b, c] = [0, 0, 0].map(() => [...GLOBS, ...more][next(GLOBS.length + more.length)]);
+    const all = intersectGlobs(intersectGlobs(compact(a), compact(b)), compact(c));
+    for (const file of FILES) assert.equal(all.some((glob) => oracle(glob, file)), oracle(a, file) && oracle(b, file) && oracle(c, file), `${a} ${b} ${c} on ${file}`);
+  }
+  assert.deepEqual(intersectGlobs(compact('server/**'), compact('src/**')), []);
+  assert.deepEqual(intersectGlobs(compact('*.config.ts'), compact('src/main.ts')), []);
+  assert.deepEqual(intersectGlobs(compact('server/**'), compact('server/api/**')), ['server/api/**']);
+});
+
+test('globs: syntax that is not supported is refused with the glob in the message', () => {
+  for (const glob of ['src/[ab].ts', '!src/**', 'src/a**b', 'src/**x/y', '', '/src/**', 'src//a', 'src/../a', 'a\\b', 'src/{a,b', 'src/+(a|b).ts']) {
+    assert.throws(() => parseGlob(glob), (error) => error instanceof GlobError && (glob === '' || error.message.includes(glob)), glob);
+  }
+  assert.deepEqual(parseGlob('src/{a,b}/**'), [['src', 'a', '**', '*'], ['src', 'b', '**', '*']]);
+  assert.deepEqual(parseGlob('*.test.ts'), [['**', '*.test.ts']]);
+});
+
+// The merge of the contributions that apply to one file, worked out directly.
+function applying(contributions, file) {
+  const list = contributions.filter((c) => (c.files === undefined || c.files.some((g) => oracle(g, file))) && !(c.exempt ?? []).some((g) => oracle(g, file)));
+  return list.length === 0 ? null : mergeSettings('no-restricted-imports', list).setting;
+}
+
+function effective(plan, file) {
+  const hit = plan.overrides.filter((o) => o.files.some((g) => oracle(g, file))).at(-1);
+  if (hit) return hit.setting === 'off' ? null : hit.setting;
+  return plan.base ?? null;
+}
+
+test('option sets: for any mix of entries, the last override that matches a file gives the merge of the entries that apply to it', () => {
+  const next = random(20261219);
+  const pick = () => Array.from({ length: 1 + next(2) }, () => GLOBS[next(GLOBS.length)]);
+  let withOverrides = 0;
+  for (let round = 0; round < 400; round += 1) {
+    const contributions = Array.from({ length: 1 + next(4) }, (_, i) => ({
+      id: `X-${i}`,
+      setting: ['error', i % 2 === 0 ? `m${i}` : { name: `n${i}`, message: `X-${i}: text` }],
+      ...(next(2) === 0 ? { files: pick() } : {}),
+      ...(next(2) === 0 ? { exempt: pick() } : {}),
+    }));
+    const plan = planOverrides('no-restricted-imports', contributions);
+    assert.deepEqual(plan.problems, []);
+    if (plan.overrides.length > 0) withOverrides += 1;
+    for (const file of FILES) {
+      assert.deepEqual(effective(plan, file), applying(contributions, file), `${JSON.stringify(contributions)} on ${file}: ${JSON.stringify(plan)}`);
+    }
+  }
+  assert.ok(withOverrides > 200, `${withOverrides} of the cases had overrides`);
+});
+
+test('option sets: one entry with an exempt list keeps that list as one override, and the base holds the rest', () => {
+  const plan = planOverrides('no-console', [{ id: 'A-1', setting: 'error', exempt: ['**/*.test.ts', '**/*.stories.tsx'] }]);
+  assert.deepEqual(plan, { base: 'error', baseIds: ['A-1'], overrides: [{ files: ['**/*.test.ts', '**/*.stories.tsx'], setting: 'off', ids: [] }], problems: [] });
+  const none = planOverrides('no-console', [{ id: 'A-1', setting: 'error' }]);
+  assert.deepEqual(none.overrides, []);
+  const zone = planOverrides('no-restricted-imports', [
+    { id: 'A-1', setting: ['error', 'a'] },
+    { id: 'A-2', setting: ['error', 'b'], files: ['src/modules/*/persistence/**'] },
+  ]);
+  assert.deepEqual(zone.base, ['error', 'a']);
+  assert.deepEqual(zone.overrides, [{ files: ['src/modules/*/persistence/**'], setting: ['error', 'a', 'b'], ids: ['A-1', 'A-2'] }]);
+  const only = planOverrides('no-console', [{ id: 'A-1', setting: 'error', files: ['src/**'] }]);
+  assert.equal(only.base, undefined);
+  assert.deepEqual(only.overrides.map((o) => o.files), [['src/**']]);
+});
+
+test('option sets: merging adds items, writes a duplicate once, and refuses a severity or a text that differs', () => {
+  const a = { id: 'A-1', setting: ['error', { name: 'x', message: 'A-1: one' }] };
+  const b = { id: 'A-2', setting: ['error', { name: 'x', message: 'A-2: two' }, { name: 'y', message: 'A-2: y' }] };
+  assert.deepEqual(mergeSettings('no-restricted-imports', [a, b]).setting, ['error', a.setting[1], b.setting[1], b.setting[2]]);
+  assert.deepEqual(mergeSettings('no-restricted-imports', [a, { ...b, setting: a.setting }]).setting, a.setting);
+  assert.deepEqual(mergeSettings('no-restricted-imports', [
+    { id: 'A-1', setting: ['error', { paths: ['p'] }] }, { id: 'A-2', setting: ['error', { patterns: ['z/*'] }] },
+  ]).setting, ['error', { paths: ['p'], patterns: ['z/*'] }]);
+  assert.match(mergeSettings('no-restricted-imports', [a, { ...b, setting: ['warn', 'x'] }]).problem, /A-2: rule no-restricted-imports is warn but A-1 sets it to error/);
+  const matchers = (id, map) => ({ id, setting: ['error', map] });
+  assert.deepEqual(mergeSettings('vitest/no-restricted-matchers', [matchers('A-1', { toBe: 'A-1: x' }), matchers('A-2', { toBe: 'A-1: x', toEqual: 'A-2: y' })]).setting, ['error', { toBe: 'A-1: x', toEqual: 'A-2: y' }]);
+  assert.match(mergeSettings('vitest/no-restricted-matchers', [matchers('A-1', { toBe: 'A-1: x' }), matchers('A-2', { toBe: 'A-2: y' })]).problem, /A-2: rule .* gives toBe another text than A-1/);
+  assert.equal(mergeSettings('no-console', [{ id: 'A-1', setting: 'error' }, { id: 'A-2', setting: 'error' }]).setting, 'error');
+  assert.equal(mergeSettings('no-console', [{ id: 'A-1', setting: 'error' }, { id: 'A-2', setting: ['error', { x: 1 }] }]).problem, 'A-2: rule no-console is set differently from A-1, and a fragment holds one setting per rule');
+  assert.equal(mergeSettings('eslint/no-console', [{ id: 'A-1', setting: 'error' }, { id: 'A-2', setting: 'warn' }]).problem.startsWith('A-2'), true);
+});
+
+test('option sets: messages carry the rule ID, and the plan names a conflict and a runaway split', () => {
+  const text = 'A-1: rule text';
+  assert.deepEqual(withMessages('no-restricted-imports', ['error', 'awilix', { name: 'x', message: 'no' }, { name: 'y', message: 'A-1: yes' }], 'A-1', text), [
+    'error', { name: 'awilix', message: text }, { name: 'x', message: 'A-1: no' }, { name: 'y', message: 'A-1: yes' },
+  ]);
+  assert.deepEqual(withMessages('no-restricted-imports', ['error', { paths: ['p'], patterns: ['z/*', { group: ['w/*'] }] }], 'A-1', text), [
+    'error', { paths: [{ name: 'p', message: text }], patterns: [{ group: ['z/*'], message: text }, { group: ['w/*'], message: text }] },
+  ]);
+  assert.deepEqual(withMessages('no-restricted-globals', ['error', 'window'], 'A-1', text), ['error', { name: 'window', message: text }]);
+  assert.deepEqual(withMessages('no-restricted-properties', ['error', { object: 'a', property: 'b' }], 'A-1', text), ['error', { object: 'a', property: 'b', message: text }]);
+  assert.deepEqual(withMessages('vitest/no-restricted-matchers', ['error', { toBe: 'plain', toEqual: 'A-1: ok' }], 'A-1', text), ['error', { toBe: 'A-1: plain', toEqual: 'A-1: ok' }]);
+  assert.equal(withMessages('no-console', 'error', 'A-1', text), 'error');
+  assert.equal(withMessages('no-restricted-imports', 'error', 'A-1', text), 'error');
+  const conflict = planOverrides('no-console', [{ id: 'A-1', setting: 'error' }, { id: 'A-2', setting: 'warn', files: ['src/**'] }]);
+  assert.deepEqual(conflict.problems, ['A-2: rule no-console is warn but A-1 sets it to error']);
+  const many = Array.from({ length: 5 }, (_, i) => ({ id: `B-${i}`, setting: ['error', `m${i}`], files: [`**/a${i}/**`], exempt: [`**/b${i}/**`] }));
+  const runaway = planOverrides('no-restricted-imports', many, { cap: 50 });
+  assert.match(runaway.problems[0], /^no-restricted-imports: .* more than 50 regions/);
+  assert.equal(inScope('src/a.ts', { files: ['src/**'], exempt: ['**/*.test.ts'] }), true);
+  assert.equal(inScope('src/a.test.ts', { files: ['src/**'], exempt: ['**/*.test.ts'] }), false);
+  assert.equal(inScope('lib/a.ts', { files: ['src/**'] }), false);
+});
+
+// ---- Node and NestJS stacks and the Oxlint fragment -------------------------------------------------
+
+const mdFamilies = (folder) => readdirSync(path.join(repoRoot, 'kanon', folder, 'references'))
+  .filter((f) => f.endsWith('.md') && f !== 'index.md' && f !== 'guard-rows.md').map((f) => f.replace(/\.md$/, '')).sort();
+
+test('Node stacks: their families are the reference files of typescript-kanon, node-kanon and nestjs-kanon, and nestjs adds six', () => {
+  const base = [...mdFamilies('typescript-kanon'), ...mdFamilies('node-kanon')].sort();
+  assert.deepEqual([...STACKS.node.families].sort(), base);
+  assert.deepEqual([...STACKS.nestjs.families].sort(), [...base, ...mdFamilies('nestjs-kanon')].sort());
+  assert.equal(mdFamilies('nestjs-kanon').length, 6);
+  assert.deepEqual(STACKS.node.scopes, ['typescript', 'node', 'language-agnostic']);
+  assert.deepEqual(STACKS.nestjs.scopes, ['typescript', 'node', 'nestjs', 'language-agnostic']);
+  for (const stack of ['laravel', 'symfony', 'php', 'nextjs']) {
+    assert.equal(STACKS[stack].families.some((f) => STACKS.nestjs.families.includes(f) && f !== 'php-core'), false, stack);
+  }
+  assert.equal(STACKS.nestjs.families.includes('php-core'), false);
+});
+
+test('Node stacks: a node entry is in node and nestjs, a nestjs entry in nestjs only, and neither is in the Next.js stack', () => {
+  assert.deepEqual(stacksOf(entry('N-001', 'Oxlint', { scope: 'node' })), ['node', 'nestjs']);
+  assert.deepEqual(stacksOf(entry('N-001', 'Oxlint', { scope: 'typescript' })), ['node', 'nestjs']);
+  assert.deepEqual(stacksOf(entry('N-001', 'Oxlint', { scope: 'nestjs', family: 'nestjs-http' })), ['nestjs']);
+  assert.deepEqual(stacksOf(entry('N-001', 'Oxlint', { scope: 'nextjs' })), ['nextjs']);
+  assert.deepEqual(stacksOf(entry('N-001', 'Oxlint', { scope: 'node', family: 'nestjs-http' })), ['nestjs'], 'a nestjs family is in the nestjs stack only');
+  assert.deepEqual(stacksOf(entry('N-001', 'Oxlint', { scope: 'nestjs', family: 'ts-types' })), ['nestjs'], 'the nestjs scope is only in the nestjs stack');
+});
+
+const nodeEntry = (id, extra = {}) => entry(id, 'Oxlint', { scope: 'node', checks: OX_VERIFIED, ...extra });
+const nestEntry = (id, extra = {}) => entry(id, 'Oxlint', { scope: 'nestjs', family: 'nestjs-http', checks: OX_VERIFIED, ...extra });
+
+function nodeFragment(t, entries, spec, stack) {
+  const root = makeRoot(t, entries, { entries: {} }, { oxlint: spec });
+  const out = path.join(root, 'kanon.oxlintrc.json');
+  const run = cli('oxlint', '--stack', stack, '--out', out, '--root', root);
+  return { run, out, root, json: existsSync(out) ? readFileSync(out, 'utf8') : undefined };
+}
+
+test('Oxlint node: the fragment has a generated header, IDs in every message, bare names, and a comment naming each ID', (t) => {
+  const entries = [
+    nodeEntry('N-001', { title: 'No containers', rule: 'Wire by hand, with no DI container.' }),
+    nodeEntry('N-002', { rule: 'No `process.env` outside config.' }),
+    nestEntry('N-003', { rule: 'A controller is thin.' }),
+  ];
+  const spec = { entries: {
+    'N-001': { rules: { 'eslint/no-restricted-imports': ['error', 'awilix', { name: 'tsyringe', message: 'Wire by hand.' }, { name: 'inversify', message: 'N-001: a container.' }] } },
+    'N-002': { rules: { 'no-restricted-imports': ['error', 'typedi'], 'no-restricted-properties': ['error', { object: 'process', property: 'env' }] }, exempt: ['src/config/**'] },
+    'N-003': { rules: { 'no-restricted-globals': ['error', 'window'], 'no-console': 'error' } },
+  } };
+  const node = nodeFragment(t, entries, spec, 'node');
+  assert.equal(node.run.code, 0, node.run.out);
+  assert.match(node.run.out, /wrote .*: 2 rule\(s\) from 2 check\(s\)/);
+  assert.match(node.json, /^\/\/ @generated by kanon\/kanon-compile/);
+  assert.equal(isGenerated(node.json), true);
+  const config = JSON.parse(noComments(node.json));
+  const banned = [
+    { name: 'awilix', message: 'N-001: No containers Wire by hand, with no DI container.' },
+    { name: 'tsyringe', message: 'N-001: Wire by hand.' },
+    { name: 'inversify', message: 'N-001: a container.' },
+  ];
+  assert.deepEqual(config.rules['no-restricted-imports'], ['error', ...banned, { name: 'typedi', message: 'N-002: No process.env outside config.' }]);
+  assert.deepEqual(config.rules['no-restricted-properties'], ['error', { object: 'process', property: 'env', message: 'N-002: No process.env outside config.' }]);
+  assert.equal(config.rules['eslint/no-restricted-imports'], undefined);
+  assert.equal(config.rules['no-restricted-globals'], undefined, 'a nestjs entry is not in the node stack');
+  assert.match(node.json, /\/\/ N-001: No containers Wire by hand, with no DI container\.\n    \/\/ N-002: No process\.env outside config\.\n    "no-restricted-imports"/);
+  // In src/config N-002 is off, so the import ban keeps only N-001's items and the property ban goes off, in one block.
+  assert.deepEqual(config.overrides, [{ files: ['src/config/**'], rules: { 'no-restricted-imports': ['error', ...banned], 'no-restricted-properties': 'off' } }]);
+  const nest = nodeFragment(t, entries, spec, 'nestjs');
+  assert.equal(nest.run.code, 0, nest.run.out);
+  const nestConfig = JSON.parse(noComments(nest.json));
+  assert.deepEqual(nestConfig.rules['no-restricted-globals'], ['error', { name: 'window', message: 'N-003: A controller is thin.' }]);
+  assert.equal(nestConfig.rules['no-console'], 'error');
+  assert.equal(nodeFragment(t, entries, spec, 'nextjs').run.code, 1, 'a node entry is not in the Next.js stack');
+});
+
+test('Oxlint node: a zone ban on top of a base ban gives the zone one merged option set, and a stack holds only its own entries', (t) => {
+  const entries = [
+    nodeEntry('N-001', { rule: 'No DI container.' }),
+    nestEntry('N-002', { rule: 'Persistence stays in its folder.' }),
+    nodeEntry('N-003', { rule: 'No console.' }),
+  ];
+  const spec = { entries: {
+    'N-001': { rules: { 'no-restricted-imports': ['error', 'awilix'] } },
+    'N-002': { rules: { 'no-restricted-imports': ['error', { name: 'typeorm', message: 'Use the repository.' }] }, files: ['src/modules/*/handlers/**'], exempt: ['**/*.test.ts'] },
+    'N-003': { rules: { 'no-console': 'error' }, exempt: ['**/*.test.ts', 'scripts/**'] },
+  } };
+  const awilix = { name: 'awilix', message: 'N-001: No DI container.' };
+  const typeorm = { name: 'typeorm', message: 'N-002: Use the repository.' };
+  const nest = nodeFragment(t, entries, spec, 'nestjs');
+  assert.equal(nest.run.code, 0, nest.run.out);
+  const config = JSON.parse(noComments(nest.json));
+  assert.deepEqual(config.rules, { 'no-restricted-imports': ['error', awilix], 'no-console': 'error' });
+  assert.deepEqual(config.overrides, [
+    { files: ['src/modules/*/handlers/**'], rules: { 'no-restricted-imports': ['error', awilix, typeorm] } },
+    { files: ['src/modules/*/handlers/**/*.test.ts'], rules: { 'no-restricted-imports': ['error', awilix] } },
+    { files: ['**/*.test.ts', 'scripts/**'], rules: { 'no-console': 'off' } },
+  ]);
+  // A file gets what applies to it: both bans in a handler, the base ban in a handler's test and anywhere else.
+  const itemsAt = (file) => (config.overrides.filter((o) => o.files.some((g) => globMatches(g, file))).at(-1)?.rules['no-restricted-imports'] ?? config.rules['no-restricted-imports']).length - 1;
+  assert.deepEqual(['src/modules/a/handlers/x.ts', 'src/modules/a/handlers/deep/x.ts', 'src/modules/a/handlers/x.test.ts', 'src/app.ts', 'scripts/x.ts'].map(itemsAt), [2, 2, 1, 1, 1]);
+  const node = nodeFragment(t, entries, spec, 'node');
+  const nodeConfig = JSON.parse(noComments(node.json));
+  assert.deepEqual(nodeConfig.rules['no-restricted-imports'], ['error', awilix]);
+  assert.deepEqual(nodeConfig.overrides, [{ files: ['**/*.test.ts', 'scripts/**'], rules: { 'no-console': 'off' } }]);
+  assert.match(node.json, /\/\/ N-001: No DI container\.\n    "no-restricted-imports"/);
+});
+
+test('Oxlint node: superseded_in leaves an entry out of one stack, its clash check included, and it needs a stack and a reason', (t) => {
+  const TYPE_IMPORTS = 'typescript/consistent-type-imports';
+  const entries = [nodeEntry('N-001', { scope: 'typescript', family: 'ts-tooling', rule: 'Type imports.' }), nestEntry('N-002', { family: 'nestjs-tooling', rule: 'Value imports.' })];
+  const base = { entries: {
+    'N-001': { plugins: ['typescript'], rules: { [TYPE_IMPORTS]: 'error' } },
+    'N-002': { plugins: ['typescript'], rules: { [TYPE_IMPORTS]: ['error', { prefer: 'no-type-imports' }] } },
+  } };
+  const withSuperseded = structuredClone(base);
+  withSuperseded.entries['N-001'].superseded_in = { nestjs: 'N-002: decorator metadata needs a value import.' };
+  const catalog = loadCatalog(makeRoot(t, entries, { entries: {} }, { oxlint: withSuperseded }));
+  assert.deepEqual(checkOxlintSpec(base, catalog, 'oxlint.json'), ['N-002: rule typescript/consistent-type-imports is set differently from N-001, and a fragment holds one setting per rule']);
+  assert.deepEqual(checkOxlintSpec(withSuperseded, catalog, 'oxlint.json'), []);
+  const nest = nodeFragment(t, entries, withSuperseded, 'nestjs');
+  const node = nodeFragment(t, entries, withSuperseded, 'node');
+  assert.deepEqual(JSON.parse(noComments(nest.json)).rules[TYPE_IMPORTS], ['error', { prefer: 'no-type-imports' }]);
+  assert.deepEqual(JSON.parse(noComments(node.json)).rules[TYPE_IMPORTS], 'error');
+  assert.doesNotMatch(nest.json, /N-001/);
+
+  const bad = (superseded) => checkOxlintSpec({ entries: { ...base.entries, 'N-001': { ...base.entries['N-001'], superseded_in: superseded } } }, catalog, 'oxlint.json').filter((p) => p.startsWith('N-001'));
+  assert.deepEqual(bad({ rails: 'N-002: x' }), ['N-001: superseded_in names "rails", which is not a stack (laravel, symfony, php, nextjs, node, nestjs)']);
+  assert.deepEqual(bad({ nestjs: '  ' }), ['N-001: superseded_in for nestjs needs a reason']);
+  assert.deepEqual(bad({ nextjs: 'N-002: x' }), ['N-001: superseded_in names the nextjs stack, which does not take this entry']);
+  assert.deepEqual(bad([]), ['N-001: "superseded_in" must be an object of stack name to reason']);
+});
+
+test('Oxlint node: the spec check names a bad glob, a rule written twice, a severity clash, a runaway split and an unpinned package', (t) => {
+  const entries = Array.from({ length: 8 }, (_, i) => nodeEntry(`N-00${i + 1}`));
+  const many = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`N-00${i + 3}`, { rules: { 'no-restricted-imports': ['error', `m${i}`] }, files: [`**/a${i}/**`], exempt: [`**/b${i}/**`] }]));
+  const spec = { packages: { zod: '4.0.0' }, entries: {
+    'N-001': { rules: { 'no-console': 'error' }, files: ['src/[ab].ts'], exempt: ['**/**.test.ts', 'a//b'] },
+    'N-002': { rules: { 'no-debugger': 'error', 'eslint/no-debugger': 'warn' }, needs: ['zod', 'nope'] },
+    ...many,
+    'N-008': { draft: 'later' },
+  } };
+  const catalog = loadCatalog(makeRoot(t, entries, { entries: {} }, { oxlint: spec }));
+  const text = checkOxlintSpec(spec, catalog, 'oxlint.json').join('\n');
+  assert.match(text, /N-001: files src\/\[ab\]\.ts uses glob syntax that is not supported/);
+  assert.match(text, /N-001: exempt \*\*\/\*\*\.test\.ts has \*\* inside a segment/);
+  assert.match(text, /N-001: exempt a\/\/b has an empty path segment/);
+  assert.match(text, /N-002: rules names no-debugger twice/);
+  assert.match(text, /N-002: needs nope, which is not pinned in "packages" of oxlint\.json/);
+  assert.doesNotMatch(text, /N-002: needs zod/);
+  assert.match(text, /no-restricted-imports: the files and exempt lists of its entries split the files into more than \d+ regions/);
+  const clash = { entries: { 'N-001': { rules: { 'no-console': 'error' } }, 'N-002': { rules: { 'no-console': 'warn' }, files: ['src/**'] } } };
+  assert.deepEqual(checkOxlintSpec(clash, catalog, 'oxlint.json').filter((p) => /no-console/.test(p)), ['N-002: rule no-console is warn but N-001 sets it to error']);
+});
+
+test('Oxlint usage: --stack takes nextjs, node and nestjs, and nothing else', (t) => {
+  const root = makeRoot(t, [nodeEntry('N-001', { rule: 'r.' })], { entries: {} }, { oxlint: { entries: { 'N-001': { rules: { 'no-console': 'error' } } } } });
+  const out = path.join(root, 'x.json');
+  for (const stack of ['node', 'nestjs']) assert.equal(cli('oxlint', '--stack', stack, '--out', out, '--root', root).code, 0, stack);
+  for (const stack of ['laravel', 'php', 'vue', 'constructor']) {
+    const bad = cli('oxlint', '--stack', stack, '--out', out, '--root', root);
+    assert.equal(bad.code, 2, stack);
+    assert.match(bad.err, /oxlint --stack nextjs\|node\|nestjs/);
+  }
 });

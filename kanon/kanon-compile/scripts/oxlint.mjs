@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { TOOL_TIMEOUT_MS, becauseText, checkToolEntries, inStack, isPlainObject, isStringList } from './shared.mjs';
+import { NODE_STACKS, STACKS, TOOL_TIMEOUT_MS, becauseText, checkSuperseded, checkToolEntries, inStack, isPlainObject, isStringList, isSuperseded, stacksOfItem } from './shared.mjs';
+import { bareName, globProblems, planOverrides, takesMessage, withMessages } from './option-sets.mjs';
 
 // Oxlint 1.94 is the release the Next.js catalog entries name in their `coverage` lines ("a rule Oxlint 1.94 lists
 // under that name").
@@ -33,7 +34,7 @@ export const packageOfSpecifier = (specifier) => specifier.split('/').slice(0, s
 
 // The spec file's `packages`: the exact version of every extra npm package a check needs next to Oxlint (a JS plugin,
 // or oxlint-tsgolint for type-aware rules).
-function checkPackages(packages, specFile) {
+export function checkPackages(packages, specFile) {
   if (packages === undefined) return [];
   if (!isPlainObject(packages)) return [`${specFile}: "packages" must be an object of package name to exact version`];
   return Object.entries(packages)
@@ -41,10 +42,51 @@ function checkPackages(packages, specFile) {
     .map(([name, version]) => `${specFile}: package ${name} must have an exact version such as 1.2.3, not ${JSON.stringify(version)}`);
 }
 
+// The text a rule's comment and messages carry: its ID, the title and the rule, without Markdown. The Node stacks keep
+// a clause that holds `expect(`.
+export const textOf = (id, entry) => (entry
+  ? becauseText(id, [entry.title, entry.rule].filter(Boolean).join(' '), { keepExpect: NODE_STACKS.some((stack) => inStack(stack, entry)) })
+  : `${id}: `);
+
+// What one entry gives the rules of a fragment: `items` are `{ id, spec, text }`. Per rule name (`eslint/x` and `x` are
+// one rule, written bare) the contributions in entry order, each with its setting carrying the rule ID in its messages.
+function contributionsByRule(items) {
+  const byRule = new Map();
+  for (const { id, spec, text } of items) {
+    for (const [name, setting] of Object.entries(spec.rules)) {
+      const bare = bareName(name);
+      const list = byRule.get(bare) ?? [];
+      list.push({ id, text, setting: withMessages(name, setting, id, text), files: spec.files, exempt: spec.exempt });
+      byRule.set(bare, list);
+    }
+  }
+  return byRule;
+}
+
+// The problems that two or more entries of one stack give each other, or a single entry's globs give a rule: a setting
+// that cannot merge, and a rule whose regions run past the cap. The same rule in two stacks is judged per stack.
+function clashProblems(spec, catalog) {
+  const problems = new Set();
+  for (const stack of Object.keys(STACKS)) {
+    const items = Object.entries(spec.entries ?? {})
+      .filter(([id, value]) => isUsable(value) && catalog.byTool.Oxlint.has(id) && stacksOfItem(catalog.byTool.Oxlint.get(id)).includes(stack) && !isSuperseded(value, stack))
+      .map(([id, value]) => ({ id, spec: value, text: textOf(id, catalog.byTool.Oxlint.get(id)?.entry) }));
+    for (const [name, contributions] of contributionsByRule(items)) {
+      for (const problem of planOverrides(name, contributions).problems) problems.add(problem);
+    }
+  }
+  return [...problems];
+}
+
+// An entry whose spec the clash check can read.
+const isUsable = (value) => isPlainObject(value?.rules) && Object.keys(value.rules).length > 0 && Object.values(value.rules).every(validRule)
+  && [value.files, value.exempt].every((globs) => globs === undefined || (isStringList(globs) && globProblems('', '', globs).length === 0));
+
 // An entry's spec: `rules` (Oxlint rule name -> "error", "warn" or [severity, ...options]), optional `plugins`
 // (Oxlint plugin names the rules need), `jsPlugins` (JS plugin specifiers, each from a package in the top-level
-// `packages`), `typeAware: true` (the rules need type information, so `packages` holds oxlint-tsgolint) and `exempt`
-// (globs where the rules are off), or a `draft` reason.
+// `packages`), `typeAware: true` (the rules need type information, so `packages` holds oxlint-tsgolint), `files`
+// (globs where the rules are on, default everywhere), `exempt` (globs where they are off), `needs` (npm packages the
+// examples import, each pinned in `packages`) and `superseded_in`, or a `draft` reason.
 export function checkOxlintSpec(spec, catalog, specFile) {
   const packages = isPlainObject(spec.packages) ? spec.packages : {};
   const problems = checkPackages(spec.packages, specFile);
@@ -67,9 +109,17 @@ export function checkOxlintSpec(spec, catalog, specFile) {
           for (const [name, setting] of Object.entries(value.rules)) {
             if (!validRule(setting)) own.push(`${id}: rule ${name} must be "error", "warn" or [severity, ...options]`);
           }
+          const names = Object.keys(value.rules).map(bareName);
+          for (const name of new Set(names.filter((n, i) => names.indexOf(n) !== i))) {
+            own.push(`${id}: rules names ${name} twice (eslint/${name} and ${name} are one rule)`);
+          }
         }
         if (value.plugins !== undefined && !isStringList(value.plugins)) own.push(`${id}: "plugins" must be a non-empty list of plugin names`);
-        if (value.exempt !== undefined && !isStringList(value.exempt)) own.push(`${id}: "exempt" must be a non-empty list of globs`);
+        for (const field of ['files', 'exempt']) {
+          if (value[field] === undefined) continue;
+          if (!isStringList(value[field])) own.push(`${id}: "${field}" must be a non-empty list of globs`);
+          else own.push(...globProblems(id, field, value[field]));
+        }
         if (value.jsPlugins !== undefined) {
           if (!isStringList(value.jsPlugins)) own.push(`${id}: "jsPlugins" must be a non-empty list of package specifiers`);
           else {
@@ -82,57 +132,67 @@ export function checkOxlintSpec(spec, catalog, specFile) {
         if (value.typeAware !== undefined && value.typeAware !== true) own.push(`${id}: "typeAware" must be true when present`);
         if (value.typeAware === true && !Object.hasOwn(packages, TSGOLINT)) own.push(`${id}: "typeAware" needs the package ${TSGOLINT} in "packages" of ${specFile}`);
       }
+      own.push(...checkNeeds(id, value, packages, specFile), ...checkSuperseded(id, value, catalog.byTool.Oxlint.get(id)));
       if (value.note !== undefined && !hasSpec) own.push(`${id}: "note" belongs on an entry with "rules"; a "draft" reason already says what is missing`);
       if (value.note !== undefined && (typeof value.note !== 'string' || value.note.trim() === '')) own.push(`${id}: "note" must be a non-empty string`);
       return { problems: own, used: new Set(), hasSpec };
     },
   }));
-  // One rule name set twice would make the fragment ambiguous: two entries may share it only with one setting.
-  const first = new Map();
-  for (const [id, value] of Object.entries(spec.entries ?? {})) {
-    if (!isPlainObject(value?.rules)) continue;
-    for (const [name, setting] of Object.entries(value.rules)) {
-      const key = JSON.stringify([setting, value.exempt ?? []]);
-      const seen = first.get(name);
-      if (!seen) first.set(name, { id, key });
-      else if (seen.key !== key) problems.push(`${id}: rule ${name} is set differently from ${seen.id}, and a fragment holds one setting per rule`);
-    }
-  }
+  problems.push(...clashProblems(spec, catalog));
   return problems;
+}
+
+// `needs`: the npm packages an entry's examples import, each pinned in the spec file's `packages`.
+export function checkNeeds(id, value, packages, specFile) {
+  if (value.needs === undefined) return [];
+  if (!isStringList(value.needs)) return [`${id}: "needs" must be a non-empty list of package names`];
+  return value.needs.filter((name) => !Object.hasOwn(packages, name)).map((name) => `${id}: needs ${name}, which is not pinned in "packages" of ${specFile}`);
 }
 
 // ---- rendering ---------------------------------------------------------------------------
 
-// groups: `{ ids, texts, plugins, jsPlugins, typeAware, rules: [[name, setting]], exempt }`, one per catalog entry (a
-// rule two entries share is in the first group, and its comment lists every ID). The fragment is JSON with `//`
-// comments, which Oxlint reads in a config file: each rule has a comment naming its rule ID. `jsPlugins` are bare
-// package specifiers, which Oxlint resolves from the config file's folder; `options.typeAware` turns on type-aware
-// rules, which Oxlint skips without it.
-export function renderOxlint(groups, { proof = false } = {}) {
-  const plugins = [...new Set(groups.flatMap((g) => g.plugins))].sort();
-  const jsPlugins = [...new Set(groups.flatMap((g) => g.jsPlugins ?? []))].sort();
-  const rows = groups.flatMap((g) => g.rules.map(([name, setting]) => ({ name, setting, texts: [...g.texts, ...(g.shared?.[name] ?? [])] })));
-  const lines = ['{'];
+const GENERATED_HEADER = '// @generated by kanon/kanon-compile from the Kanon catalog. Do not edit: run the same command again.';
+
+// rows: `{ name, setting, texts }` become the `rules` with one comment line per text. blocks: `{ files, rules, texts }`
+// become the `overrides`; a block that turns rules off has no comment, any other has its texts above it.
+function writeConfig({ plugins, jsPlugins, typeAware, rows, blocks }, { proof = false, header = false } = {}) {
+  const lines = header ? [GENERATED_HEADER, '{'] : ['{'];
   if (proof) lines.push('  "categories": { "correctness": "off" },');
   lines.push(`  "plugins": ${JSON.stringify(plugins)},`);
   if (jsPlugins.length > 0) lines.push(`  "jsPlugins": ${JSON.stringify(jsPlugins)},`);
-  if (groups.some((g) => g.typeAware)) lines.push('  "options": { "typeAware": true },');
-  const overrides = overridesOf(groups);
-  lines.push('  "rules": {');
+  if (typeAware) lines.push('  "options": { "typeAware": true },');
+  lines.push(rows.length === 0 ? `  "rules": {}${blocks.length > 0 ? ',' : ''}` : '  "rules": {');
   rows.forEach(({ name, setting, texts }, i) => {
     for (const text of texts) lines.push(`    // ${text}`);
     lines.push(`    ${JSON.stringify(name)}: ${JSON.stringify(setting)}${i < rows.length - 1 ? ',' : ''}`);
   });
-  lines.push(overrides.length > 0 ? '  },' : '  }');
-  if (overrides.length > 0) {
+  if (rows.length > 0) lines.push(blocks.length > 0 ? '  },' : '  }');
+  if (blocks.length > 0) {
     lines.push('  "overrides": [');
-    overrides.forEach((o, i) => {
-      lines.push(`    { "files": ${JSON.stringify(o.files)}, "rules": ${JSON.stringify(Object.fromEntries(o.names.map((n) => [n, 'off'])))} }${i < overrides.length - 1 ? ',' : ''}`);
+    blocks.forEach((block, i) => {
+      for (const text of block.texts ?? []) lines.push(`    // ${text}`);
+      lines.push(`    { "files": ${JSON.stringify(block.files)}, "rules": ${JSON.stringify(block.rules)} }${i < blocks.length - 1 ? ',' : ''}`);
     });
     lines.push('  ]');
   }
   lines.push('}');
   return `${lines.join('\n')}\n`;
+}
+
+// groups: `{ ids, texts, plugins, jsPlugins, typeAware, rules: [[name, setting]], exempt }`, one per catalog entry (a
+// rule two entries share is in the first group, and its comment lists every ID). The fragment is JSON with `//`
+// comments, which Oxlint reads in a config file: each rule has a comment naming its rule ID. `jsPlugins` are bare
+// package specifiers, which Oxlint resolves from the config file's folder; `options.typeAware` turns on type-aware
+// rules, which Oxlint skips without it. This is the fragment the Next.js proof runs; `fragmentOf` writes the output.
+export function renderOxlint(groups, { proof = false } = {}) {
+  const rows = groups.flatMap((g) => g.rules.map(([name, setting]) => ({ name, setting, texts: [...g.texts, ...(g.shared?.[name] ?? [])] })));
+  return writeConfig({
+    plugins: [...new Set(groups.flatMap((g) => g.plugins))].sort(),
+    jsPlugins: [...new Set(groups.flatMap((g) => g.jsPlugins ?? []))].sort(),
+    typeAware: groups.some((g) => g.typeAware),
+    rows,
+    blocks: overridesOf(groups).map((o) => ({ files: o.files, rules: Object.fromEntries(o.names.map((n) => [n, 'off'])) })),
+  }, { proof });
 }
 
 // One override per distinct glob list: the rules of the groups that carry it, off in those files.
@@ -160,32 +220,61 @@ const groupOf = (id, entry, entrySpec) => ({
 
 // ---- compile -----------------------------------------------------------------------------
 
-// The rules of the active entries in the stack whose Oxlint check is verified, as one fragment. A rule two entries
-// share is written once, with the text of each.
-export function compileOxlint(catalog, oxlintSpec, stack) {
-  const groups = [];
-  const owner = new Map();
-  const compiled = new Set();
+// The fragment of `items` (`{ id, spec, text }`, in ID order): each rule as a base setting and the overrides the
+// planner works out, so a file that several entries constrain gets one setting that holds them all. Overrides of
+// several rules with the same files share one block, and a rule's overrides keep their order.
+// Returns `{ json, rules, checks, problems }`; `problems` (a setting that cannot merge, too many regions) mean `json` is not written.
+export function fragmentOf(items, { proof = false, header = false } = {}) {
+  const byRule = contributionsByRule(items);
+  const textOfId = new Map(items.map((i) => [i.id, i.text]));
+  const problems = [];
+  const rows = [];
+  const blocks = [];
+  const lastBlock = new Map();
+  for (const [name, contributions] of byRule) {
+    const plan = planOverrides(name, contributions);
+    problems.push(...plan.problems);
+    if (plan.base !== undefined) rows.push({ name, setting: plan.base, texts: plan.baseIds.map((id) => textOfId.get(id)) });
+    for (const override of plan.overrides) {
+      const files = JSON.stringify(override.files);
+      const at = blocks.findIndex((b, i) => JSON.stringify(b.files) === files && i > (lastBlock.get(name) ?? -1));
+      const block = at === -1 ? blocks[blocks.push({ files: override.files, rules: {}, ids: [] }) - 1] : blocks[at];
+      block.rules[name] = override.setting;
+      lastBlock.set(name, blocks.indexOf(block));
+      if (override.setting !== 'off' && !takesMessage(name)) block.ids.push(...override.ids);
+    }
+  }
+  for (const block of blocks) block.texts = [...new Set(block.ids)].map((id) => textOfId.get(id));
+  const has = (field) => items.flatMap((i) => i.spec[field] ?? []);
+  const json = writeConfig({
+    plugins: [...new Set(has('plugins'))].sort(),
+    jsPlugins: [...new Set(has('jsPlugins'))].sort(),
+    typeAware: items.some((i) => i.spec.typeAware === true),
+    rows,
+    blocks,
+  }, { proof, header });
+  return { json, rules: byRule.size, checks: items.length, problems };
+}
+
+// The entries of a stack that have an Oxlint spec with rules, in ID order. Only `active` entries count; `drafts` also
+// takes the ones whose check is not verified yet (the whole-fragment proof runs those too). An entry
+// that its spec says another pack replaces in this stack is left out.
+export function oxlintItems(catalog, oxlintSpec, stack, { drafts = false } = {}) {
+  const items = [];
   for (const id of [...catalog.byTool.Oxlint.keys()].sort()) {
     const { entry, check } = catalog.byTool.Oxlint.get(id);
-    const entrySpec = oxlintSpec.entries[id];
-    if (!inStack(stack, entry)) continue;
-    if (entry.status !== 'active' || check.status !== 'verified' || !entrySpec?.rules) continue;
-    const group = groupOf(id, entry, entrySpec);
-    group.rules = group.rules.filter(([name]) => {
-      const first = owner.get(name);
-      if (!first) return true;
-      first.shared ??= {};
-      first.shared[name] ??= [];
-      if (!first.shared[name].includes(group.texts[0])) first.shared[name].push(group.texts[0]);
-      return false;
-    });
-    compiled.add(id);
-    for (const [name] of group.rules) owner.set(name, group);
-    if (group.rules.length > 0) groups.push(group);
+    const spec = oxlintSpec.entries[id];
+    if (!inStack(stack, entry) || isSuperseded(spec, stack)) continue;
+    if (entry.status !== 'active' || !spec?.rules || (!drafts && check.status !== 'verified')) continue;
+    items.push({ id, spec, text: textOf(id, entry) });
   }
-  const rules = groups.reduce((n, g) => n + g.rules.length, 0);
-  return { json: renderOxlint(groups), rules, checks: compiled.size };
+  return items;
+}
+
+// The rules of the active entries in the stack whose Oxlint check is verified, as one fragment. A rule two entries
+// share is written once, with the text of each. The Node stacks get a `@generated` header line.
+export function compileOxlint(catalog, oxlintSpec, stack) {
+  return fragmentOf(oxlintItems(catalog, oxlintSpec, stack), { header: stack !== 'nextjs' });
 }
 
 // ---- running Oxlint ----------------------------------------------------------------------
