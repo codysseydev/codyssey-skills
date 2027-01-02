@@ -2,17 +2,21 @@
 // Kanon drift: compares two findings files per rule and per module and writes a markdown report.
 //
 //   node drift.mjs --previous <findings.json> --current <findings.json>
-//     [--previous-label <text>] [--current-label <text>] --out <report.md>
+//     [--previous-label <text>] [--current-label <text>] [--rule-changes <json>] --out <report.md>
 //
+// --rule-changes takes the JSON of rule-changes.mjs: a rule that changed between the two Kanon commits is not counted as drift.
 // Plain node, no packages, no network. Exit 0 ok, 1 unexpected error, 2 bad input.
 // Needs kanon-pr-audit installed next to this skill: it validates both files with that skill's schema.
-import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateFindingsFile } from '../../kanon-pr-audit/scripts/findings.mjs';
+import { readRuleChanges, sameFile, writeOutputs } from './rule-changes.mjs';
 
 const NO_MODULE = '(no module)';
-const FLAGS = ['previous', 'current', 'previous-label', 'current-label', 'out'];
+const FLAGS = ['previous', 'current', 'previous-label', 'current-label', 'rule-changes', 'out'];
+// When one of these changed, the audit looks for something else, although the rule asks for the same.
+const AUDIT_FIELDS = ['detect', 'checks', 'duplicate_of'];
 
 // Plain code-unit order, so the output does not depend on the locale.
 const byteOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -74,9 +78,12 @@ const table = (header, rows) => {
   return [line(header), `| ${header.map(() => '---').join(' | ')} |`, ...rows.map(line)];
 };
 
-// `side` is { label, path, file } for each run. Returns the report text.
-export function renderDriftReport(previous, current) {
-  const { rules, modules, totals } = compareFindings(previous.file, current.file);
+// `side` is { label, path, file } for each run. `ruleChanges` is { path, data } or undefined. Returns the report text.
+export function renderDriftReport(previous, current, ruleChanges) {
+  // A changed rule is taken out before the comparison, so both tables count the same rules and still add up.
+  const changed = new Map((ruleChanges?.data.changes ?? []).map((c) => [c.id, c]));
+  const unchanged = (side) => ({ ...side.file, findings: side.file.findings.filter((f) => !changed.has(f.id)) });
+  const { rules, modules, totals } = compareFindings(unchanged(previous), unchanged(current));
   const a = previous.label;
   const b = current.label;
   const familiesOf = (side) => side.file.run.families_audited;
@@ -89,6 +96,10 @@ export function renderDriftReport(previous, current) {
   const out = [`## Kanon drift - ${a} to ${b}`, ''];
   out.push(describe('Previous', previous), describe('Current', current));
   out.push(`Suggestions, not counted: ${suggestionCount(previous)} in ${a}, ${suggestionCount(current)} in ${b}.`);
+  if (ruleChanges) {
+    const { from, to } = ruleChanges.data;
+    out.push(`Rule changes: Kanon ${from.slice(0, 12)} to ${to.slice(0, 12)} (\`${ruleChanges.path}\`).`);
+  }
 
   const warnings = [];
   if (previous.file.run.mode !== current.file.run.mode) {
@@ -102,20 +113,56 @@ export function renderDriftReport(previous, current) {
   if (previous.file.run.mode !== current.file.run.mode || suggestionCount(previous) + suggestionCount(current) > 0) {
     warnings.push('a finding that turned into a suggestion counts as fixed.');
   }
+  const moved = new Set(rules.filter((r) => r.new + r.fixed > 0).map((r) => r.name));
+  for (const entry of ruleChanges?.data.no_duty ?? []) {
+    const fields = entry.fields.filter((f) => AUDIT_FIELDS.includes(f));
+    if (moved.has(entry.id) && fields.length > 0) {
+      warnings.push(`what the audit looks for under ${entry.id} changed (${fields.join(', ')}), so its count may have moved without a change in the code.`);
+    }
+  }
   for (const w of warnings) out.push(`Warning: ${w}`);
 
   out.push('', `**Totals:** ${totals.new} new, ${totals.fixed} fixed, ${totals.stillOpen} still open (${a}: ${totals.previous}, ${b}: ${totals.current}).`);
+  // Only the counts of the changed rules are wanted, not what is new or fixed among them.
+  const countsIn = (side, id) => side.file.findings.filter((f) => f.kind === 'finding' && f.id === id).length;
+  const familyCell = (family) => (onlyIn.has(family) ? `${family} (audited in ${onlyIn.get(family)} only)` : family);
+  const changedRows = [...changed.keys()].sort(byteOrder)
+    .map((id) => ({ ...changed.get(id), previous: countsIn(previous, id), current: countsIn(current, id) }))
+    .filter((r) => r.previous + r.current > 0);
+  if (ruleChanges) {
+    const sum = (key) => changedRows.reduce((n, r) => n + r[key], 0);
+    out.push('', `**Changed rules, not counted as drift:** ${sum('previous')} in ${a}, ${sum('current')} in ${b}, under ${changedRows.length} rules.`);
+  }
   out.push('', '### By rule', '');
   out.push(...table(
     ['Rule', 'Family', 'Keyword', a, b, 'New', 'Fixed', 'Still open'],
     rules.map((r) => [
       r.name,
-      onlyIn.has(r.family) ? `${r.family} (audited in ${onlyIn.get(r.family)} only)` : r.family,
+      familyCell(r.family),
       r.keyword, r.previous, r.current, r.new, r.fixed, r.stillOpen,
     ]),
   ));
   out.push('', '### By module', '');
   out.push(...table(['Module', a, b, 'New', 'Fixed', 'Still open'], modules.map((m) => [m.name, m.previous, m.current, m.new, m.fixed, m.stillOpen])));
+  if (ruleChanges) {
+    const found = new Map([...previous.file.findings, ...current.file.findings].map((f) => [f.id, f]));
+    out.push('', '### Rules that changed', '');
+    out.push(...table(
+      ['Rule', 'Family', 'Keyword', 'Change', a, b],
+      changedRows.map((r) => {
+        const moved = r.from && r.to && r.from.keyword !== r.to.keyword;
+        return [
+          r.id,
+          familyCell(found.get(r.id).family),
+          moved ? `${r.from.keyword} -> ${r.to.keyword}` : found.get(r.id).keyword,
+          r.fields.length > 0 ? `${r.change}: ${r.fields.join(', ')}` : r.change,
+          r.previous,
+          r.current,
+        ];
+      }),
+    ));
+    if (changedRows.length > 0) out.push('', 'A real new violation of one of these rules is in this table too, so read its findings.');
+  }
   return out.join('\n') + '\n';
 }
 
@@ -141,18 +188,6 @@ function parseArgs(argv) {
   return args;
 }
 
-// Compares file identity, so a case variant of a path on a case-insensitive disk, a link and a hard link all match.
-function sameFile(a, b) {
-  if (path.resolve(a) === path.resolve(b)) return true;
-  try {
-    const x = statSync(a);
-    const y = statSync(b);
-    return x.dev === y.dev && x.ino === y.ino;
-  } catch {
-    return false;
-  }
-}
-
 function run(argv) {
   let args;
   try {
@@ -162,7 +197,8 @@ function run(argv) {
     return 2;
   }
   const out = path.resolve(args.out);
-  if ([args.previous, args.current].some((p) => sameFile(p, out))) {
+  const inputs = [args.previous, args.current, args['rule-changes']].filter((p) => p !== undefined);
+  if (inputs.some((p) => sameFile(p, out))) {
     console.error(`drift.mjs: --out is the same file as an input (${out}); nothing was changed`);
     return 2;
   }
@@ -182,13 +218,20 @@ function run(argv) {
     console.error(`drift.mjs: the runs are for different frameworks: ${args.previous} is ${previous.file.run.framework}, ${args.current} is ${current.file.run.framework}`);
     return 2;
   }
-  const temp = `${out}.${process.pid}.tmp`;
+  let ruleChanges;
+  if (args['rule-changes'] !== undefined) {
+    try {
+      ruleChanges = { path: args['rule-changes'], data: readRuleChanges(args['rule-changes']) };
+    } catch (error) {
+      console.error(`drift.mjs: ${error.message}`);
+      return 2;
+    }
+  }
+  const text = renderDriftReport(previous, current, ruleChanges);
   try {
-    writeFileSync(temp, renderDriftReport(previous, current));
-    renameSync(temp, out);
+    writeOutputs([[out, text]]);
   } catch (error) {
-    rmSync(temp, { force: true });
-    console.error(`drift.mjs: cannot write ${out}: ${error.message}`);
+    console.error(`drift.mjs: ${error.message}`);
     return 2;
   }
   return 0;

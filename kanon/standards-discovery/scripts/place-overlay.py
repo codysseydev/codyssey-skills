@@ -123,7 +123,7 @@ def in_the_way_at(repo, sha, files):
 
 
 # The keys a person sets and discovery never writes, in the order they are written back.
-OWNER_KEYS = ("runtime", "database", "small_tables")
+OWNER_KEYS = ("runtime", "database", "small_tables", "kanon_sha")
 
 
 def kept_keys(repo, read_at, work_bytes):
@@ -160,6 +160,9 @@ def kept_keys(repo, read_at, work_bytes):
         if key == "small_tables":
             # Quoted, because a name such as on, 2fa_codes or a$b cannot stand bare; a table name holds no quote.
             lines += ["small_tables:"] + [f"  - '{name}'" for name in value]
+        elif key == "kanon_sha":
+            # Quoted, because a sha can start with a digit, which the parser refuses bare, or look like a number.
+            lines.append(f"{key}: '{value}'")
         else:
             lines.append(f"{key}: {value}")
     return "".join(line + "\n" for line in lines).encode(), None

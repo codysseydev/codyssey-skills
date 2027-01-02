@@ -386,6 +386,17 @@ class PlaceUsesPlumbing(Placement):
         code, again, _ = self.place_yes()
         self.assertEqual(again["result"], "already-placed", again)
 
+    def test_a_kanon_sha_of_the_committed_overlay_survives_a_rerun_in_quotes(self):
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        self.commit_overlay(f"mode: canon-first\nkanon_sha: \"{sha}\"\n")
+        code, out, _ = self.place_yes()
+        self.assertEqual((code, out["result"]), (0, "placed"), out)
+        placed = git(self.repo, "show", "sd/probe:.ai/kanon.yml")
+        self.assertEqual([l for l in placed.splitlines() if l.startswith("kanon_sha")], [f"kanon_sha: '{sha}'"])
+        self.assertEqual(load_script("check-overlay.py").parse_kanon_yml(placed)["kanon_sha"], sha)
+        code, again, _ = self.place_yes()
+        self.assertEqual(again["result"], "already-placed", again)
+
     def test_each_owner_key_is_kept_unless_the_work_overlay_sets_it(self):
         self.commit_overlay("mode: canon-first\nruntime: octane-swoole\ndatabase: mysql\nsmall_tables:\n  - plans\n")
         put(self.work, ".ai/kanon.yml", read(self.work, ".ai/kanon.yml").rstrip("\n") + "\nruntime: octane-roadrunner\n")
@@ -400,6 +411,7 @@ class PlaceUsesPlumbing(Placement):
             ("mode: canon-first\ndatabase: mysql # mine\n", "database"),
             ("mode: canon-first\nsmall_tables:\n  - a b\n", "small_tables"),
             ("mode: canon-first\nsmall_tables: [plans]\n", "small_tables"),
+            ("mode: canon-first\nkanon_sha: 0123456789abcdef0123456789abcdef01234567\n", "kanon_sha"),
         ):
             with self.subTest(text=text):
                 self.commit_overlay(text)

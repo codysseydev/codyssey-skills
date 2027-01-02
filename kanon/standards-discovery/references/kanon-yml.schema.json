@@ -28,6 +28,11 @@
       "minItems": 1,
       "items": { "type": "string", "pattern": "^[A-Za-z0-9_$]+(\\.[A-Za-z0-9_$]+)?$" }
     },
+    "kanon_sha": {
+      "description": "The codyssey-skills commit whose rules the project was written against, as a full commit sha. A person adds it. It is the sha in the .installed-sha in the folder of the installed kanon-pr-audit skill. For a --project install, it is the sha the installer prints. standards-discovery never writes it, and no audit result depends on it. Quote the value, because a sha can start with a digit or look like a number.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
     "overlay": {
       "description": "One entry per Kanon rule the project adopts, changes or switches off. A bare overlay: key is null to YAML readers, so the list has at least one item.",
       "type": "array",

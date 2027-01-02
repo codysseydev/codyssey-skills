@@ -365,3 +365,74 @@ test('a module named "(no module)" stays a separate row from the null module', (
   assert.deepEqual(modules.map((c) => c.slice(1)), [['0', '2', '2', '0', '0'], ['0', '1', '1', '0', '0']]);
   assert.deepEqual(modules.map((c) => c[0]), ['(no module)', '(no module)']);
 });
+
+// PERS-001 and AUTH-003 changed; the rest of the entries change no duty. GONE-001 has no finding in either run.
+const ruleChanges = () => {
+  const changed = (id, more) => ({
+    id, change: 'edited', violations: 'review', families: ['x'], fields: [], other_fields: [], from: { keyword: 'MUST' }, to: { keyword: 'MUST' }, ...more,
+  });
+  const noDuty = (id, field) => ({ id, change: 'edited', families: ['x'], status: { from: 'active', to: 'active' }, fields: [field] });
+  return {
+    format: 'kanon-rule-changes/1',
+    from: 'a'.repeat(40),
+    to: 'b'.repeat(40),
+    changes: [
+      changed('AUTH-003', { fields: ['keyword', 'rule'], to: { keyword: 'SHOULD' } }),
+      changed('GONE-001', { change: 'new', violations: 'start', from: null }),
+      changed('PERS-001', { change: 'switched-on', violations: 'start' }),
+    ],
+    no_duty: [noDuty('ARCH-004', 'why'), noDuty('AUTH-002', 'duplicate_of'), noDuty('PERS-004', 'detect'), noDuty('TEST-003', 'checks')],
+  };
+};
+
+test('--rule-changes takes the changed rules out of the counts and lists them apart', (t) => {
+  const dir = scratch(t);
+  const file = writeJson(dir, 'changes.json', ruleChanges());
+  const out = path.join(dir, 'report.md');
+  const r = drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--rule-changes', file, '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+  const report = readFileSync(out, 'utf8');
+  assert.ok(report.includes(`\nRule changes: Kanon aaaaaaaaaaaa to bbbbbbbbbbbb (\`${file}\`).\n`), report);
+  assert.match(report, /^\*\*Totals:\*\* 2 new, 4 fixed, 4 still open \(2026-10: 8, 2026-11: 6\)\.$/m);
+  assert.match(report, /^\*\*Changed rules, not counted as drift:\*\* 3 in 2026-10, 3 in 2026-11, under 2 rules\.$/m);
+  assert.deepEqual(rows(report, 'Rules that changed'), [
+    ['AUTH-003', 'authorization', 'MUST -> SHOULD', 'edited: keyword, rule', '2', '3'],
+    ['PERS-001', 'persistence', 'MUST', 'switched-on', '1', '0'],
+  ]);
+  assert.deepEqual(rows(report, 'By rule').map((c) => c[0]), ['TEST-003', 'ARCH-004', 'AUTH-002', 'PERS-004']);
+  const total = (table) => table.reduce((acc, row) => row.map((n, i) => (acc[i] ?? 0) + Number(n)), []);
+  assert.deepEqual(total(rows(report, 'By rule').map((c) => c.slice(3))), total(rows(report, 'By module').map((c) => c.slice(1))));
+  assert.match(report, /^A real new violation of one of these rules is in this table too, so read its findings\.$/m);
+  // Only a rule whose count moved and whose detect, checks or duplicate_of changed gets a warning.
+  assert.deepEqual(report.match(/^Warning: what the audit .*$/gm), [
+    'Warning: what the audit looks for under AUTH-002 changed (duplicate_of), so its count may have moved without a change in the code.',
+    'Warning: what the audit looks for under TEST-003 changed (checks), so its count may have moved without a change in the code.',
+  ]);
+});
+
+test('--rule-changes with no changed rule in either run prints None.', (t) => {
+  const dir = scratch(t);
+  const file = writeJson(dir, 'changes.json', { ...ruleChanges(), changes: [], no_duty: [] });
+  const out = path.join(dir, 'report.md');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, ...labels, '--rule-changes', file, '--out', out]).code, 0);
+  const report = readFileSync(out, 'utf8');
+  assert.match(report, /^\*\*Changed rules, not counted as drift:\*\* 0 in 2026-10, 0 in 2026-11, under 0 rules\.$/m);
+  assert.match(report, /### Rules that changed\n\nNone\.\n$/);
+});
+
+test('a bad --rule-changes file, or --out on it, exits 2 and writes nothing', (t) => {
+  const dir = scratch(t);
+  const out = path.join(dir, 'report.md');
+  writeFileSync(out, 'old report');
+  const bad = writeJson(dir, 'bad.json', { ...ruleChanges(), format: 'x' });
+  for (const file of [bad, path.join(dir, 'missing.json')]) {
+    const r = drift(['--previous', PREVIOUS, '--current', CURRENT, '--rule-changes', file, '--out', out]);
+    assert.equal(r.code, 2, r.stderr);
+    assert.ok(r.stderr.includes(file), r.stderr);
+    assert.equal(readFileSync(out, 'utf8'), 'old report');
+  }
+  const good = writeJson(dir, 'changes.json', ruleChanges());
+  const before = readFileSync(good, 'utf8');
+  assert.equal(drift(['--previous', PREVIOUS, '--current', CURRENT, '--rule-changes', good, '--out', good]).code, 2);
+  assert.equal(readFileSync(good, 'utf8'), before);
+});

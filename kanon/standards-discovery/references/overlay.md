@@ -31,6 +31,12 @@ small_tables:
   - public.roles
 ```
 
+The file may also hold `kanon_sha`, the codyssey-skills commit whose rules the project was written against. It is optional. A person adds it. The value is the sha in the `.installed-sha` in the folder of the installed `kanon-pr-audit` skill. For a `--project` install, it is the sha the installer prints. This skill never writes it, and `place-overlay.py place` keeps it as it does the keys above. Always quote it, because a sha can start with a digit or look like a number. No audit result changes because of it.
+
+```yaml
+kanon_sha: '0123456789abcdef0123456789abcdef01234567'
+```
+
 ## Naming a Kanon rule
 
 One entry names one Kanon rule by its catalog ID, for example `ORCH-011` or `TEST-003`. The ID must exist in `kanon/catalog/<family>.json`. Two entries for the same ID fail.
