@@ -156,8 +156,9 @@ Each rule in the reference files starts with its ID, a stable code such as `GOER
 
 ## Detection
 
-A repository holds Go when it has a `go.mod` outside `tools/`. Each Go file belongs to
-the Go module of the nearest `go.mod` above it.
+A repository holds Go when a `go.mod` exists at the root or in a folder above a changed
+file, not counting a `go.mod` in a folder named `tools`. Each Go file belongs to the Go
+module of the nearest `go.mod` above it.
 
 - A `go.mod` in `tools/` only pins tools, so on its own it does not make a repository a
   Go repository.
@@ -166,7 +167,11 @@ the Go module of the nearest `go.mod` above it.
 - A root with both `composer.json` and `go.mod`: stop and ask the user which pack to
   load, as `kanon-pr-audit` does for `composer.json` plus `next`.
 
-This is skill text only. The audits and the installer do not detect Go yet.
+`kanon-pr-audit` finds Go by this rule and stops, because Go is not audited yet. When the
+repository also holds something it can audit, it audits that and notes that the changed Go
+files are not reviewed. With `composer.json` and `go.mod` both at the root and no `next`,
+it asks first which one to audit. `playbooks/scripts/install.mjs --project` reads only a
+`go.mod` at the project root.
 
 ## Companions
 
@@ -176,7 +181,7 @@ This is skill text only. The audits and the installer do not detect Go yet.
 
 ## Status
 
-The nine reference files hold their scope and section headings. Their rules come in
-later stages; until then the files have none. `kanon-pr-audit` stops today on a repo
-with no `composer.json` and no `next` (its step "Find the framework"), so it cannot
-audit a Go repo. The audit is a later stage.
+Every Go rule in the rule catalog is a candidate and none is active, so the nine
+reference files hold only their scope and section headings. `kanon-pr-audit` finds a Go
+repo (its step "Find the framework") and stops with "Go is not audited yet". The audit
+is a later stage.

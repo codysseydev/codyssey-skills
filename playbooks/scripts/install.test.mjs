@@ -958,6 +958,8 @@ const LARAVEL_SET = ['core-kanon', 'kanon-pr-audit', 'laravel-kanon', 'php-kanon
 const SYMFONY_SET = ['core-kanon', 'kanon-pr-audit', 'php-kanon', 'symfony-kanon'];
 const NEXTJS_SET = ['core-kanon', 'kanon-pr-audit', 'nextjs-kanon', 'nextjs-kanon-audit'];
 const VUE_SET = ['core-kanon', 'kanon-pr-audit', 'typescript-kanon', 'vue-kanon'];
+const GO_SET = ['core-kanon', 'go-kanon', 'kanon-pr-audit'];
+const GO_MOD = 'module example.com/app\n';
 const LARAVEL_JSON = JSON.stringify({ require: { 'laravel/framework': '^12.0' } });
 const NEXT_JSON = JSON.stringify({ dependencies: { next: '16.0.0' } });
 const VUE_JSON = JSON.stringify({ dependencies: { vue: '^3.5.0' } });
@@ -1027,6 +1029,24 @@ test('--project detects symfony from composer.json and nextjs from any of the th
     const { code, stderr } = runProject(f, dir);
     assert.equal(code, 0, stderr);
     assert.deepEqual(folders(dir), set);
+  }
+});
+
+test('--project detects go from a root go.mod', () => {
+  const f = projectFixture();
+  for (const files of [{ 'go.mod': GO_MOD }, { 'go.mod': GO_MOD, 'package.json': JSON.stringify({ devDependencies: { prettier: '^3' } }) }]) {
+    const dir = projectDir(f, files);
+    const { code, out, stderr } = runProject(f, dir);
+    assert.equal(code, 0, stderr);
+    assert.equal(out.stack, 'go');
+    assert.deepEqual(folders(dir), GO_SET);
+  }
+  for (const path of ['tools/go.mod', 'services/api/go.mod']) {
+    const dir = projectDir(f, { [path]: GO_MOD });
+    const { code, stderr } = runProject(f, dir);
+    assert.equal(code, 2, `${path}: ${stderr}`);
+    assert.match(stderr, /no stack found/);
+    assert.ok(!existsSync(join(dir, '.claude')), stderr);
   }
 });
 
@@ -1122,13 +1142,21 @@ test('--project takes next over vue, a PHP framework over a Vue 2 frontend, and 
 test('--project with no stack, two stacks or a broken manifest is a usage error that writes nothing', () => {
   const f = projectFixture();
   const cases = [
-    [{}, /no stack found.*--stack laravel\|symfony\|nextjs\|vue/],
+    [{}, /no stack found.*--stack laravel\|symfony\|nextjs\|vue\|go/],
     [{ 'composer.json': 'null', 'package.json': '{}' }, /no stack found/],
     [{ 'package.json': JSON.stringify({ peerDependencies: { next: '1' } }) }, /no stack found/],
     [{ 'composer.json': LARAVEL_JSON, 'package.json': NEXT_JSON }, /laravel and nextjs.*--stack/],
     [{ 'composer.json': LARAVEL_JSON, 'package.json': VUE_JSON }, /laravel and vue.*--stack/],
     [{ 'composer.json': JSON.stringify({ require: { 'symfony/framework-bundle': '*' } }), 'package.json': VUE_JSON }, /symfony and vue.*--stack/],
     [{ 'composer.json': JSON.stringify({ require: { 'laravel/framework': '1', 'symfony/framework-bundle': '1' } }) }, /laravel and symfony.*--stack/],
+    [{ 'composer.json': '{}', 'go.mod': GO_MOD }, /found composer\.json and go\.mod.*--stack/],
+    [{ 'composer.json': 'null', 'go.mod': GO_MOD }, /found composer\.json and go\.mod.*--stack/],
+    [{ 'composer.json': '{}', 'package.json': NEXT_JSON, 'go.mod': GO_MOD }, /found composer\.json and go\.mod.*--stack/],
+    [{ 'composer.json': LARAVEL_JSON, 'go.mod': GO_MOD }, /found laravel and go in .*--stack/],
+    [{ 'package.json': NEXT_JSON, 'go.mod': GO_MOD }, /found nextjs and go in .*--stack/],
+    [{ 'package.json': VUE_JSON, 'go.mod': GO_MOD }, /found vue and go in .*--stack/],
+    [{ 'package.json': JSON.stringify({ dependencies: { nuxt: '^4.0.0' } }), 'go.mod': GO_MOD }, /Nuxt or Vue 2 package\.json and go\.mod.*--stack/],
+    [{ 'package.json': JSON.stringify({ dependencies: { vue: '^2.7.0' } }), 'go.mod': GO_MOD }, /Nuxt or Vue 2 package\.json and go\.mod.*--stack/],
     [{ 'composer.json': '{nope' }, /composer\.json is not valid JSON/],
     [{ 'composer.json': LARAVEL_JSON, 'package.json': '{nope' }, /package\.json is not valid JSON/],
   ];
@@ -1155,7 +1183,7 @@ test('--project flag usage errors exit 2 and write nothing', () => {
     [['--project', join(dir, 'composer.json')], /not a directory/],
     [['--project'], /--project needs a value/],
     [['--project', ''], /--project needs a value/],
-    [['--project', dir, '--stack', 'constructor'], /unknown stack: constructor \(known: laravel, symfony, nextjs, vue\)/],
+    [['--project', dir, '--stack', 'constructor'], /unknown stack: constructor \(known: laravel, symfony, nextjs, vue, go\)/],
   ];
   for (const [args, message] of cases) {
     const { code, stderr } = f.run('--source', f.source, '--ref', 'HEAD', ...args);

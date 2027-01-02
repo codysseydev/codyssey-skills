@@ -1680,8 +1680,9 @@ function nodeRun(repo) {
   }
 }
 
-// Step 2 as SKILL.md words it: the root composer.json and package.json at the head.
-function frameworkOf(repo) {
+// Step 2 as SKILL.md words it: the root composer.json and package.json and every go.mod at the head. `changed` holds the
+// changed files. It runs the Node plan, not the Vue and Nuxt plans.
+function frameworkOf(repo, changed = []) {
   const read = (file) => {
     const r = sh(repo, ['show', `HEAD:${file}`]);
     return r.status === 0 ? JSON.parse(r.out.join('\n')) : null;
@@ -1690,10 +1691,18 @@ function frameworkOf(repo) {
   const pkg = read('package.json');
   const lists = (name) => ['dependencies', 'devDependencies', 'optionalDependencies'].some((k) => pkg?.[k] && name in pkg[k]);
   const next = lists('next');
-  if (composer === null && !next) return nodeRun(repo) ? 'node' : 'stop: not a Composer-based PHP repo, a Next.js app or a repo with a Node or TypeScript package';
+  const goModules = sh(repo, ['ls-tree', '-r', '--name-only', 'HEAD']).out
+    .filter((file) => path.posix.basename(file) === 'go.mod')
+    .map((file) => path.posix.dirname(file))
+    .filter((dir) => path.posix.basename(dir) !== 'tools');
+  const rootGo = goModules.includes('.');
+  const holdsGo = rootGo || goModules.some((dir) => changed.some((file) => file.startsWith(`${dir}/`)));
+  if (composer === null && !next && nodeRun(repo)) return 'node';
+  if (composer === null && !next) return holdsGo ? 'stop: Go is not audited yet' : 'stop: not a Composer-based PHP repo, a Next.js app or a repo with a Node or TypeScript package';
   if (composer === null && lists('@nestjs/core')) return 'ask: audit it as nextjs or not';
   if (composer === null) return 'nextjs';
   if (next) return 'ask: PHP framework or nextjs';
+  if (rootGo) return 'ask: PHP framework or Go, which is not audited yet';
   const require = composer.require ?? {};
   const laravel = 'laravel/framework' in require;
   const symfony = 'symfony/framework-bundle' in require;
@@ -1742,6 +1751,46 @@ test('step 2: node needs a Node or TypeScript package, and never comes from a re
   const step2 = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
   assert.match(step2, /A root `composer.json` never gives a Node audit/);
   assert.match(step2, /`next` and `@nestjs\/core` both present in the root `package.json`: stop and ask/);
+});
+
+test('step 2: Go is found by the nearest go.mod, tools/go.mod does not count, and composer.json at the root with go.mod stops and asks', (t) => {
+  const goMod = 'module example.com/app\n\ngo 1.27.0\n';
+  const repo = (files) => {
+    const dir = makeRepo({ 'README.md': 'x\n', ...files });
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+  };
+  const withGoMod = (source, folder = '.') => committedRepo(t, source, (dir) => {
+    mkdirSync(path.join(dir, folder), { recursive: true });
+    writeFileSync(path.join(dir, folder, 'go.mod'), goMod);
+  });
+  const goStop = 'stop: Go is not audited yet';
+  const oldStop = /^stop: not a Composer-based PHP repo/;
+
+  assert.equal(frameworkOf(repo({ 'go.mod': goMod }), ['README.md']), goStop);
+
+  const nested = repo({ 'services/api/go.mod': goMod });
+  assert.equal(frameworkOf(nested, ['services/api/cmd/main.go']), goStop);
+  assert.match(frameworkOf(nested, ['README.md']), oldStop);
+  assert.match(frameworkOf(nested, ['services/api-docs/x.md']), oldStop);
+
+  assert.match(frameworkOf(repo({ 'tools/go.mod': goMod }), ['tools/gen/main.go']), oldStop);
+  assert.equal(frameworkOf(repo({ 'tools/go.mod': goMod, 'go.mod': goMod }), ['tools/gen/main.go']), goStop);
+
+  const workspace = repo({ 'go.work': 'go 1.27.0\n\nuse ./billing\n', 'billing/go.mod': goMod });
+  assert.equal(frameworkOf(workspace, ['billing/main.go']), goStop);
+  assert.match(frameworkOf(workspace, ['README.md']), oldStop);
+
+  assert.equal(frameworkOf(withGoMod(plainPhp), ['main.go']), 'ask: PHP framework or Go, which is not audited yet');
+  assert.equal(frameworkOf(withGoMod(plainPhp, 'services/api'), ['services/api/main.go']), 'php');
+  assert.equal(frameworkOf(withGoMod(nextFixture), ['main.go']), 'nextjs');
+  assert.equal(frameworkOf(withGoMod(path.join(here, 'fixtures', 'node-monorepo')), ['package.json']), 'node');
+
+  const step2 = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
+  assert.match(step2, /Go is not audited yet/);
+  assert.match(step2, /A repository holds Go when a `go\.mod` exists at the root or in a folder above a changed file, not counting a `go\.mod` in a folder named `tools`\./);
+  const step5 = skillMd.slice(skillMd.indexOf('### 5. Synthesize'), skillMd.indexOf('## A trial of candidate rules'));
+  assert.match(step5, /--note 'Not covered: Go is not audited yet/);
 });
 
 // ---- cited line check (#412) ----------------------------------------------------------------

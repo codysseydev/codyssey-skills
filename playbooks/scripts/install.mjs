@@ -4,7 +4,7 @@
 //
 // Usage:
 //   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] [--kanon-only]
-//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> [--stack laravel|symfony|nextjs|vue]
+//   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> [--stack laravel|symfony|nextjs|vue|go]
 //   node install.mjs --source <codyssey-skills checkout> [--ref <ref>] --project <dir> --standards-discovery
 //
 // Without --ref it runs `git fetch -q origin` in the checkout and installs origin/main. With
@@ -49,9 +49,9 @@
 // With --project the install writes one stack's set to <dir>/.claude/skills/, or with --standards-discovery
 // that skill and its snapshot instead. It reads playbooks/scripts/stack-sets.json from the commit it
 // installs, so the list and the files always match; the global install reads only the snapshot paths, from
-// the stack-sets.json beside this file. The stack comes from <dir>/composer.json or <dir>/package.json
-// unless --stack names it. Test files and fixtures are left out. It ignores claim locks, deletes nothing,
-// records no sha and writes nothing outside <dir>.
+// the stack-sets.json beside this file. The stack comes from <dir>/composer.json, <dir>/package.json
+// or <dir>/go.mod unless --stack names it. Test files and fixtures are left out. It ignores claim locks,
+// deletes nothing, records no sha and writes nothing outside <dir>.
 //
 // Targets: FACTORY_AGENTS_DIR (default ~/.agents), FACTORY_SKILLS_DIR (default ~/.claude/skills),
 // FACTORY_TASKS_DIR (default ~/.claude/scheduled-tasks), FACTORY_CLAUDE_AGENTS_DIR (default
@@ -389,22 +389,31 @@ export function isVue2(range) {
 }
 
 // The one stack the project's manifests show. The `next` rule is step 2 of kanon/kanon-pr-audit/SKILL.md, and the `vue`
-// rule is the Detection table of kanon/vue-kanon/SKILL.md. A Nuxt app matches no stack.
+// rule is the Detection table of kanon/vue-kanon/SKILL.md. A Nuxt app matches no stack. The `go` rule is a go.mod in the
+// project folder. A go.mod in a folder below it, `tools/` included, is not looked at.
 function detectStack(project, stacks) {
-  const composer = readManifest(join(project, 'composer.json'))?.require ?? {};
+  const usage = (what) => new UsageError(`${what} in ${project}; pass --stack ${Object.keys(stacks).join('|')}`);
+  const composerFile = join(project, 'composer.json');
+  const composer = readManifest(composerFile)?.require ?? {};
   const pkg = readManifest(join(project, 'package.json'));
   const found = [];
   if (Object.hasOwn(composer, 'laravel/framework')) found.push('laravel');
   if (Object.hasOwn(composer, 'symfony/framework-bundle')) found.push('symfony');
+  const php = found.length > 0;
   // The values package.json gives a name. peerDependencies never count.
   const listed = (name) => ['dependencies', 'devDependencies', 'optionalDependencies']
     .filter((key) => Object.hasOwn(pkg?.[key] ?? {}, name))
     .map((key) => pkg[key][name]);
   if (listed('next').length) found.push('nextjs');
   else if (!listed('nuxt').length && listed('vue').some((range) => !isVue2(range))) found.push('vue');
+  if (existsSync(join(project, 'go.mod'))) {
+    if (!php && existsSync(composerFile)) throw usage('found composer.json and go.mod');
+    // A Nuxt or Vue 2 app matches no stack, so without this check the project would be read as Go alone.
+    if (!found.length && (listed('nuxt').length || listed('vue').length)) throw usage('found a Nuxt or Vue 2 package.json and go.mod');
+    found.push('go');
+  }
   if (found.length === 1) return found[0];
-  const what = found.length ? `found ${found.join(' and ')}` : 'no stack found';
-  throw new UsageError(`${what} in ${project}; pass --stack ${Object.keys(stacks).join('|')}`);
+  throw usage(found.length ? `found ${found.join(' and ')}` : 'no stack found');
 }
 
 // -> {status: 'installed', sha, project, stack | standardsDiscovery: true, changed: [dest paths], skipped: [], removed: []}
