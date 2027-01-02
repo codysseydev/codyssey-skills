@@ -1284,7 +1284,7 @@
           "family": "models-domain",
           "scope": "laravel",
           "keyword": "MUST NOT",
-          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup on the module's own models; use `findOrFail()` and let `ModelNotFoundException` become the 404. An owned record looked up for a user is not a plain id lookup: its finder throws the 403 exception of AUTH-003. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are reserved for genuine domain errors needing a specific status or message.",
+          "rule": "A custom not-found exception **MUST NOT** be invented for a plain id lookup on the module's own models; use `findOrFail()` and let `ModelNotFoundException` become the 404. An owned record looked up with a user's id is not a plain id lookup: its finder throws the 403 exception of AUTH-003. Other lookups **MUST** use `findByXOrFail()` model methods, not `find()` plus a null check in the caller. One exception: a lookup through the cross-module read route (ISO-007) has no model to call `findOrFail()` on, so it **MAY** throw a named not-found exception of the reading module. Other custom exceptions are reserved for genuine domain errors needing a specific status or message.",
           "detect": {
             "signals": [
               "findOrFail()",
