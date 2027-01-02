@@ -406,7 +406,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "The deploy preset is written in nuxt.config.ts.",
-          "rule": "`nitro.preset` names the preset of the hosting target, such as `node-server`. An app whose pages are all generated at build time sets `static` and builds with `nuxt generate`. An app with any other preset has no `generate` script. No workflow, script or hosting setting sets `NITRO_PRESET`, `SERVER_PRESET`, `--preset` or `--target`, because each of them wins over the file. **MUST**.",
+          "rule": "`nitro.preset` names the preset of the hosting target, such as `node-server`. An app whose pages are all generated at build time sets a static preset, `static` or the static preset of its provider, and builds with `nuxt generate`. An app with a server preset has no `generate` script, and its build has no `--prerender`. No workflow, script or hosting setting sets `NITRO_PRESET`, `SERVER_PRESET`, `--preset` or `--target`, because each of them wins over the file. **MUST**.",
           "why": "without a preset Nuxt picks one from the variables of the build machine. The same build wrote `.output/` on a plain machine, `dist/` with `CF_PAGES=1` and `.vercel/output/` with `VERCEL=1`. Each exited 0, and the log named the target in one line without a warning. With the preset in the file the build ignored both variables. With `node-server` in the file, `nuxt generate` exits 0 and writes no `index.html` and no server. The Nitro docs recommend the variable `NITRO_PRESET` for CI. This rule keeps the choice in the file, so a build gives the same output on every machine.",
           "tags": [
             "deploy"
@@ -414,7 +414,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "`grep -n 'preset:' nuxt.config.ts` finds the preset, and `grep -rnE 'NITRO_PRESET|SERVER_PRESET|--preset|--target' package.json .github` prints nothing. A config without a preset and a workflow with `NITRO_PRESET` were reported. It does not read the settings of the hosting provider, and it passes a preset that is commented out, so review reads both.",
+              "coverage": "`grep -n 'preset:' nuxt.config.ts` finds the preset, and `grep -rnE 'NITRO_PRESET|SERVER_PRESET|--preset|--target' package.json .github` prints nothing. A config without a preset and a workflow with `NITRO_PRESET` were reported. It does not read the settings of the hosting provider, it does not look for `--prerender`, and it passes a preset that is commented out, so review reads all three.",
               "status": "verified"
             }
           ],
