@@ -3,8 +3,12 @@
 //
 //   node runs.mjs --repo <root> --base <sha> (--head <sha> | --worktree) [--runs 1|2]
 //
-// The list is references/two-run-triggers.json: path words, and API calls in a changed line, for each subject. A path
-// word is a whole word of a file name or folder name, so `auth` matches `OAuth2Callback` and `(auth)` and not `author`.
+// The list is references/two-run-triggers.json: three keys about the path, and API calls in a changed line.
+//   path_words: words for each subject. A path word is a whole word of a file name or folder name, so `auth` matches
+//     `OAuth2Callback` and `(auth)` and not `author`.
+//   harmless_phrases: words that together mean something else, as in `privacy-policy`. They count for nothing. The other
+//     words of the path still count.
+//   path_endings: files that a framework makes a route gate by their name, for each subject.
 // Every changed file counts by its path, a deleted file and the old name of a renamed file too. Its content counts for the
 // lines that the change added or removed. Style files, documentation, images, fonts, lockfiles and what no audit reads
 // never count. A file too large to read counts by its path only, and the reason says so.
@@ -29,15 +33,27 @@ export const TRIGGERS = JSON.parse(readFileSync(path.join(path.dirname(fileURLTo
 const WORD = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
 const wordsOf = (segment) => (segment.match(WORD) ?? []).map((word) => word.toLowerCase());
 
-// The entries of a subject as word lists: `sign-in` is the two words `sign` and `in`.
-const ENTRIES = TRIGGERS.subjects.map((subject) => ({ subject, entries: TRIGGERS.path_words[subject].map((entry) => entry.split('-')) }));
+// The entries as word lists: `sign-in` is the two words `sign` and `in`.
+const split = (entries) => entries.map((entry) => entry.split('-'));
+const ENTRIES = TRIGGERS.subjects.map((subject) => ({ subject, entries: split(TRIGGERS.path_words[subject]), endings: TRIGGERS.path_endings[subject] ?? [] }));
+const PHRASES = split(TRIGGERS.harmless_phrases);
 
-const standsIn = (words, entry) => words.some((_, i) => entry.every((word, j) => words[i + j] === word));
+const standsAt = (words, entry, at) => entry.every((word, j) => words[at + j] === word);
+const standsIn = (words, entry) => words.some((_, i) => standsAt(words, entry, i));
 
-// The subjects whose words stand in the path. An entry of two words needs them next to each other in one name.
+// A masked word stays as null, so that the words around a phrase do not become neighbours.
+function maskedWordsOf(segment) {
+  const words = wordsOf(segment);
+  const masked = [...words];
+  for (const phrase of PHRASES) words.forEach((_, i) => standsAt(words, phrase, i) && masked.fill(null, i, i + phrase.length));
+  return masked;
+}
+
+// The subjects whose words or file endings stand in the path. An entry of two words needs them next to each other in one name.
 export function pathSubjects(file) {
-  const segments = file.split('/').map(wordsOf);
-  return ENTRIES.filter(({ entries }) => segments.some((words) => entries.some((entry) => standsIn(words, entry)))).map(({ subject }) => subject);
+  const segments = file.split('/').map(maskedWordsOf);
+  const endsAs = (ending) => file === ending || file.endsWith(`/${ending}`);
+  return ENTRIES.filter(({ entries, endings }) => endings.some(endsAs) || segments.some((words) => entries.some((entry) => standsIn(words, entry)))).map(({ subject }) => subject);
 }
 
 const NEVER_EXTENSIONS = new Set(TRIGGERS.never_count.extensions);

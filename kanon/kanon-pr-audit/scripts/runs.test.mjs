@@ -70,6 +70,7 @@ test('the list is one JSON file with subjects, words, patterns that carry an exa
   assert.deepEqual(TRIGGERS.subjects, ['sign-in', 'access', 'money']);
   assert.deepEqual(Object.keys(TRIGGERS.path_words), TRIGGERS.subjects);
   assert.deepEqual(Object.keys(TRIGGERS.content_patterns), TRIGGERS.subjects);
+  for (const subject of Object.keys(TRIGGERS.path_endings)) assert.ok(TRIGGERS.subjects.includes(subject), subject);
   for (const word of ['auth', 'session', 'sign-in', 'login', 'permission', 'policy', 'role', 'payment', 'billing', 'invoice', 'checkout']) {
     assert.ok(Object.values(TRIGGERS.path_words).flat().includes(word), word);
   }
@@ -85,7 +86,7 @@ test('the list is one JSON file with subjects, words, patterns that carry an exa
 test('path words match whole words and their forms, across every way a name is written', () => {
   const hits = (file) => pathSubjects(file);
   for (const [file, subjects] of Object.entries({
-    'src/auth/guard.ts': ['sign-in'],
+    'src/auth/guard.ts': ['sign-in', 'access'],
     'app/Http/Controllers/Auth/LoginController.php': ['sign-in'],
     'app/(auth)/page.tsx': ['sign-in'],
     'app/[session]/page.tsx': ['sign-in'],
@@ -126,6 +127,51 @@ test('path words match whole words and their forms, across every way a name is w
   assert.deepEqual(hits('src/sign/x/in.ts'), []);
 });
 
+test('every path word hits its own subject, also in the written forms of a name', () => {
+  for (const [subject, entries] of Object.entries(TRIGGERS.path_words)) {
+    for (const entry of entries) assert.ok(pathSubjects(`src/${entry}.ts`).includes(subject), `${subject}: ${entry}`);
+    assert.equal(new Set(entries).size, entries.length, `${subject} holds a word twice`);
+  }
+  for (const [name, subject] of Object.entries({
+    '2FA': 'sign-in', twoFactor: 'sign-in', SignUp: 'sign-in', WebAuthn: 'sign-in', PassKey: 'sign-in', OpenID: 'sign-in', APIKey: 'sign-in',
+    PayPal: 'money', LemonSqueezy: 'money',
+  })) assert.deepEqual(pathSubjects(`src/${name}.ts`), [subject], name);
+  // A folder of design tokens is not a sign-in.
+  assert.deepEqual(pathSubjects('src/tokens/colors.ts'), []);
+});
+
+test('the words of a harmless phrase count for nothing, and the other words of the path still count', () => {
+  assert.ok(TRIGGERS.harmless_phrases.length > 0);
+  for (const phrase of TRIGGERS.harmless_phrases) assert.deepEqual(pathSubjects(`src/${phrase}.ts`), [], phrase);
+  for (const [file, subjects] of Object.entries({
+    'app/Http/Controllers/PrivacyPolicyController.php': [],
+    'resources/js/pages/privacy-policy.tsx': [],
+    'src/utils/typeGuards.ts': [],
+    'app/Policies/PrivacyPolicy.php': ['access'],
+    'src/auth/privacy-policy.tsx': ['sign-in'],
+    'src/PrivacyPolicyRoles.ts': ['access'],
+    'src/privacy-policy-and-cookie-policy.ts': [],
+    // A class of this name holds the refund rules.
+    'src/Order/RefundPolicy.php': ['access', 'money'],
+    // The written form GraphQLSubscription splits into graph, ql and subscription.
+    'src/GraphQLSubscription.ts': [],
+    'src/resolvers/GraphQLSubscriptions.ts': [],
+    // The words around a phrase do not become neighbours.
+    'src/sign-privacy-policy-in.ts': [],
+    'src/webhook-subscription.ts': ['money'],
+  })) assert.deepEqual(pathSubjects(file), subjects, file);
+});
+
+test('a route gate that a framework fixes by file name counts by the end of its path', () => {
+  for (const file of [
+    'middleware.ts', 'middleware.js', 'proxy.ts', 'proxy.js', 'src/middleware.ts', 'src/proxy.js', 'apps/web/src/middleware.ts',
+    'routes/channels.php', 'backend/routes/channels.php',
+  ]) assert.deepEqual(pathSubjects(file), ['access'], file);
+  for (const file of [
+    'server/middleware/redirects.ts', 'src/myproxy.ts', 'src/proxy.ts.bak', 'src/channels.php', 'myroutes/channels.php',
+  ]) assert.deepEqual(pathSubjects(file), [], file);
+});
+
 test('style files, documentation, images, fonts, lockfiles and what no audit reads never count, also with a name on the list', () => {
   for (const file of [
     'docs/authentication.md', 'login/login.module.css', 'src/auth/logo.svg', 'src/auth/Login.SCSS', 'fonts/auth.woff2', 'src/billing.less',
@@ -142,7 +188,32 @@ test('every API pattern matches its own example, says which pattern it was, and 
       assert.ok(contentHits(example).some((hit) => hit.subject === subject && hit.name === name), `${subject}: ${name}`);
     }
   }
+  // One line for each branch of the patterns that an example alone does not reach.
+  for (const [subject, branches] of Object.entries({
+    'sign-in': [
+      'if (password_verify($password, $hash)) {', '$hash = password_hash($password, PASSWORD_DEFAULT);', 'session_start();', 'session_regenerate_id(true);', "$_SESSION['user'] = $id;",
+      'Password::sendResetLink($data);', '$status = Password::reset($data, $callback);', "Socialite::driver('github')->user();", "$user->createToken('api');",
+      'const { payload } = await jose.jwtVerify(jwt, secret);', 'await new SignJWT(claims).sign(secret);', 'await new jose.SignJWT(claims).sign(secret);',
+      'this.jwtService.sign(payload);', 'await this.jwtService.signAsync(payload);', 'this.jwtService.verify(token);', 'await this.jwtService.verifyAsync(token);',
+      'await verifyAuthenticationResponse({ response });', 'await verifyRegistrationResponse({ response });', 'export const auth = betterAuth({});',
+      'export default clerkMiddleware();', 'await supabase.auth.signInWithPassword(credentials);',
+    ],
+    access: [
+      '@UseGuards(RolesGuard)', "  @Roles(['admin'])", 'export class AuthGuard implements CanActivate {', "Broadcast::channel('orders.{id}', $callback);", 'router.beforeEach((to) => {',
+    ],
+    money: [
+      '$this->stripe->paymentIntents->create([]);', "$gateway = new Braintree\\Gateway(['environment' => 'sandbox']);", 'Mollie::send(new CreatePaymentRequest($data));',
+      '$stripe->refunds->create([]);', "$client = new \\Stripe\\StripeClient($key);", 'use Stripe\\Webhook;',
+      'const mollie = createMollieClient({ apiKey });', 'Mollie::api()->payments->create($data);', 'const gateway = new braintree.BraintreeGateway({});', 'paypal.Buttons().render(el);',
+      'await stripe.prices.create(p);', 'await stripe.coupons.create(c);', 'await stripe.billingPortal.sessions.create(s);', 'await stripe.subscriptionItems.create(i);',
+    ],
+  })) for (const line of branches) assert.ok(contentHits(line).some((hit) => hit.subject === subject), `${subject}: ${line}`);
   for (const line of [
+    "'password' => Password::min(8),", 'if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {', 'my_session_started();', '$tokens = $lexer->createTokenizer();',
+    'const s = new SignJWTBuilder();', 'this.jwtService.signature;', 'const u = supabase.authors;', 'export class X implements CanActivateChild {', '@RolesDoc()',
+    "Broadcast::event($order);", 'router.beforeResolveAll(x);', '$stripes->count();', 'use App\\Support\\Stripes\\Pattern;', "$table->string('stripe_id');",
+    'const p = stripe.pricesList;', 'paypal.Messages().render(el);',
+    '$this->stripes->count();', 'Mollie::sender($data);', 'use Braintree\\GatewayTimeout;',
     '$author = $post->author;', 'const design = designIn(x);', 'function assignIn(a) { return a; }', 'class Author extends Model {}',
     'const total = items.reduce((a, b) => a + b, 0);', "$this->format('Y-m-d');", '// sign in with your account', 'echo "Auth: none";',
     'const status = stripped.length;', 'let gate = 1; gate.open();', 'foo->charged(3);', "return view('home');", 'import { signInButton } from "./ui";',
@@ -156,6 +227,9 @@ test('no API pattern is slow on a line that the change chose', () => {
     'a'.repeat(60_000), ' '.repeat(60_000), `${' '.repeat(60_000)}x`, 'signIn'.repeat(10_000), 'Auth:'.repeat(12_000), '->'.repeat(30_000),
     "->can('".repeat(8_000), 'new '.repeat(15_000), '@'.repeat(60_000), `middleware:${' \t'.repeat(30_000)}x`, `#[IsGranted${'\\'.repeat(60_000)}`, '\\b'.repeat(30_000),
     '"auth'.repeat(20_000), 'ROLE_'.repeat(12_000), `await${' '.repeat(60_000)}x`, `middleware:[${' '.repeat(60_000)}x`, `middleware:${'[ '.repeat(30_000)}x`, `${'stripe.'.repeat(8_000)}x`, `extends ${'V'.repeat(60_000)}`, `'can:${'a'.repeat(60_000)}`,
+    ...['password_', 'session_', '$_SESSION', 'Password::', 'new jose.', 'jwtService.', 'verify', '@UseGuards', '@Roles', 'implements ', 'implements\t', '$stripe-', 'Stripe', 'Mollie::', 'paypal.', 'router.', 'supabase.', '$this->', '$this->stripe-', 'Braintree\\'].flatMap((start) => [
+      start.repeat(8_000), `${start}${' '.repeat(60_000)}x`,
+    ]),
   ];
   for (const { pattern } of Object.values(TRIGGERS.content_patterns).flat()) {
     const regex = new RegExp(pattern);

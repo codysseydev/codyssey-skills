@@ -3,14 +3,49 @@
   "path_words": {
     "sign-in": [
       "auth", "oauth", "authn", "authenticate", "authenticated", "authentication", "authenticator", "session",
-      "sessions", "sign-in", "sign-ins", "signin", "login", "logins", "log-in", "log-ins"
+      "sessions", "sign-in", "sign-ins", "signin", "login", "logins", "log-in", "log-ins", "passkey", "passkeys",
+      "pass-key", "pass-keys", "webauthn", "password", "passwords", "passwd", "credential", "credentials", "saml",
+      "sso", "oidc", "openid", "open-id", "jwt", "jwts", "otp", "totp", "mfa", "2-fa", "two-factor", "twofactor",
+      "2-factor", "multi-factor", "magic-link", "magic-links", "signup", "sign-up", "sign-ups", "signups", "register",
+      "registration", "registrations", "logout", "log-out", "signout", "sign-out", "signed-in", "logged-in", "token",
+      "access-tokens", "refresh-tokens", "api-tokens", "api-key", "api-keys", "csrf", "xsrf", "verify-email",
+      "email-verification", "fortify", "sanctum", "passport", "socialite", "clerk", "keycloak", "okta", "cognito",
+      "nextauth"
     ],
     "access": [
       "authz", "authorize", "authorized", "authorization", "authorise", "authorised", "authorisation", "permission",
-      "permissions", "policy", "policies", "role", "roles", "authorizer", "authorizers"
+      "permissions", "policy", "policies", "role", "roles", "authorizer", "authorizers", "security", "acl", "acls",
+      "rbac", "abac", "ability", "abilities", "voter", "voters", "guard", "guards", "access-control", "access-level",
+      "access-levels", "access-rule", "access-rules", "user-access", "can-access", "invite", "invites", "invitation",
+      "invitations", "membership", "memberships", "team-member", "team-members", "tenant", "tenants", "tenancy",
+      "impersonate", "impersonation", "impersonator", "protected-route", "protected-routes", "private-route",
+      "private-routes", "public-route", "public-routes", "dal"
     ],
     "money": [
-      "payment", "payments", "billing", "invoice", "invoices", "invoicing", "checkout", "checkouts"
+      "payment", "payments", "billing", "invoice", "invoices", "invoicing", "checkout", "checkouts", "stripe",
+      "paddle", "cashier", "mollie", "paypal", "pay-pal", "braintree", "adyen", "klarna", "razorpay", "chargebee",
+      "recurly", "lemonsqueezy", "lemon-squeezy", "revenuecat", "revenue-cat", "subscription", "subscriptions",
+      "price", "prices", "pricing", "coupon", "coupons", "discount", "discounts", "promotion", "promotions",
+      "promo-code", "promo-codes", "voucher", "vouchers", "refund", "refunds", "refunded", "charge", "charges", "tax",
+      "taxes", "taxation", "vat", "cart", "carts", "basket", "baskets", "place-order", "order-total", "order-totals",
+      "payout", "payouts", "purchase", "purchases", "credit-note", "credit-notes", "credit-card", "credit-cards",
+      "wallet", "wallets", "money", "fee", "fees", "commission", "commissions", "donation", "donations", "ledger",
+      "ledgers", "license-key", "license-keys", "licence-key", "licence-keys", "webhook", "webhooks"
+    ]
+  },
+  "harmless_phrases": [
+    "privacy-policy", "privacy-policies", "cookie-policy", "cookies-policy", "return-policy",
+    "returns-policy", "shipping-policy", "cache-policy", "retry-policy", "eviction-policy", "retention-policy",
+    "referrer-policy", "aria-role", "aria-roles", "media-session", "training-session", "training-sessions",
+    "workout-session", "workout-sessions", "type-guard", "type-guards", "design-token", "token-bucket", "token-count",
+    "token-counter", "token-usage", "register-service-worker", "service-worker-registration",
+    "newsletter-subscription", "newsletter-subscriptions", "push-subscription", "push-subscriptions",
+    "event-subscription", "event-subscriptions", "notification-subscription", "notification-subscriptions",
+    "graphql-subscription", "graphql-subscriptions", "graph-ql-subscription", "graph-ql-subscriptions", "git-checkout"
+  ],
+  "path_endings": {
+    "access": [
+      "middleware.ts", "middleware.js", "proxy.ts", "proxy.js", "routes/channels.php"
     ]
   },
   "content_patterns": {
@@ -24,7 +59,17 @@
       { "name": "Node token call", "pattern": "\\b(?:jwt\\.(?:verify|sign)|passport\\.authenticate|bcrypt\\.compare|argon2\\.verify)\\(", "example": "const payload = jwt.verify(token, secret);" },
       { "name": "Nuxt session helper", "pattern": "\\b(?:setUserSession|replaceUserSession|clearUserSession|requireUserSession|getUserSession)\\(", "example": "await setUserSession(event, { user });" },
       { "name": "Auth middleware name", "pattern": "['\"]auth(?::[\\w,]+)?['\"]", "example": "Route::middleware('auth')->group(function () {" },
-      { "name": "Auth.js auth() call", "pattern": "\\bawait[ \\t]+auth\\(\\)", "example": "const session = await auth();" }
+      { "name": "Auth.js auth() call", "pattern": "\\bawait[ \\t]+auth\\(\\)", "example": "const session = await auth();" },
+      { "name": "PHP password or session function", "pattern": "\\b(?:password_verify|password_hash|session_start|session_regenerate_id)\\(|\\$_SESSION\\b", "example": "if (password_verify($password, $user->password_hash)) {" },
+      { "name": "Laravel password reset call", "pattern": "\\bPassword::(?:sendResetLink|reset)\\(", "example": "$status = Password::sendResetLink($request->only('email'));" },
+      { "name": "Laravel Socialite call", "pattern": "\\bSocialite::", "example": "return Socialite::driver('github')->redirect();" },
+      { "name": "Sanctum token creation", "pattern": "->createToken\\(", "example": "$token = $request->user()->createToken($request->token_name);" },
+      { "name": "jose token call", "pattern": "\\bjwtVerify\\(|\\bnew (?:jose\\.)?SignJWT\\(", "example": "const { payload } = await jwtVerify(jwt, secret);" },
+      { "name": "NestJS token call", "pattern": "\\bjwtService\\.(?:sign|verify)(?:Async)?\\(", "example": "return this.jwtService.signAsync(payload);" },
+      { "name": "SimpleWebAuthn check", "pattern": "\\bverify(?:Authentication|Registration)Response\\(", "example": "verification = await verifyRegistrationResponse({ response: body });" },
+      { "name": "Better Auth setup", "pattern": "\\bbetterAuth\\(", "example": "export const auth = betterAuth({" },
+      { "name": "Clerk middleware", "pattern": "\\bclerkMiddleware\\(", "example": "export default clerkMiddleware();" },
+      { "name": "Supabase auth call", "pattern": "\\bsupabase\\.auth\\.", "example": "const { data, error } = await supabase.auth.signInWithPassword({ email, password });" }
     ],
     "access": [
       { "name": "Laravel Gate facade", "pattern": "\\bGate::", "example": "Gate::define('update-post', fn ($user, $post) => $user->id === $post->user_id);" },
@@ -40,14 +85,19 @@
       { "name": "Node permission check", "pattern": "\\b(?:hasPermission|hasRole|checkPermission|requireRole|requirePermission)\\(", "example": "if (!hasPermission(user, 'posts:write')) throw new ForbiddenError();" },
       { "name": "Nuxt auth middleware", "pattern": "\\bmiddleware:[ \\t]*(?:\\[[ \\t]*)?['\"]auth", "example": "definePageMeta({ middleware: 'auth' });" },
       { "name": "Symfony role constant", "pattern": "\\bROLE_[A-Z]", "example": "- { path: ^/admin, roles: ROLE_ADMIN }" },
-      { "name": "Vue route guard meta", "pattern": "\\brequiresAuth\\b", "example": "meta: { requiresAuth: true }," }
+      { "name": "Vue route guard meta", "pattern": "\\brequiresAuth\\b", "example": "meta: { requiresAuth: true }," },
+      { "name": "NestJS guard", "pattern": "@(?:UseGuards|Roles)\\(|\\bimplements[ \\t]+CanActivate\\b", "example": "@UseGuards(RolesGuard)" },
+      { "name": "Laravel broadcast channel", "pattern": "\\bBroadcast::channel\\(", "example": "Broadcast::channel('orders.{orderId}', function (User $user, int $orderId) {" },
+      { "name": "Vue Router guard", "pattern": "\\brouter\\.beforeEach\\(", "example": "router.beforeEach((to, from) => {" }
     ],
     "money": [
       { "name": "Stripe client", "pattern": "\\bnew Stripe\\(|\\bStripeClient\\(|\\bloadStripe\\(", "example": "const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);" },
-      { "name": "Stripe API resource", "pattern": "\\bstripe\\.(?:paymentIntents|checkout|customers|subscriptions|charges|refunds|invoices)\\b", "example": "await stripe.paymentIntents.create({ amount, currency });" },
+      { "name": "Stripe API resource", "pattern": "\\bstripe\\.(?:paymentIntents|checkout|customers|subscriptions|charges|refunds|invoices|prices|coupons|billingPortal|subscriptionItems)\\b", "example": "await stripe.paymentIntents.create({ amount, currency });" },
       { "name": "Stripe webhook check", "pattern": "\\bwebhooks\\.constructEvent\\(", "example": "const event = stripe.webhooks.constructEvent(body, signature, secret);" },
       { "name": "Laravel Cashier call", "pattern": "->(?:newSubscription|createAsStripeCustomer|invoiceFor|checkoutCharge|charge|refund)\\(|\\bCashier::", "example": "$user->newSubscription('default', $price)->create($paymentMethod);" },
-      { "name": "Paddle or Lemon Squeezy call", "pattern": "\\bPaddle\\.|\\blemonSqueezySetup\\(", "example": "Paddle.Checkout.open({ items });" }
+      { "name": "Paddle or Lemon Squeezy call", "pattern": "\\bPaddle\\.|\\blemonSqueezySetup\\(", "example": "Paddle.Checkout.open({ items });" },
+      { "name": "Stripe PHP call", "pattern": "\\$(?:this->)?stripe->|\\bStripe\\\\", "example": "$stripe = new \\Stripe\\StripeClient($key);" },
+      { "name": "Payment client call", "pattern": "\\bcreateMollieClient\\(|\\bMollie::(?:api|send)\\(|\\bBraintree\\\\Gateway\\b|\\bBraintreeGateway\\(|\\bpaypal\\.Buttons\\(", "example": "const mollie = createMollieClient({ apiKey });" }
     ]
   },
   "never_count": {

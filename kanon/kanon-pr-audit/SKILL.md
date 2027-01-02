@@ -144,7 +144,7 @@ A repo with several runs still gets at most one database auditor, and the databa
 
 ### 4. Fan out
 
-Decide the number of runs first: run `runs.mjs` once for the whole change, before any auditor is spawned. A run is one full fan-out: every auditor of the framework spawned once; it is not a "framework run" (the nextjs, node, vue, nuxt or PHP run that step 2 finds). One answer holds for every framework run of the repository. The audit runs twice when the change touches sign-in, access or money (`references/two-run-triggers.json` lists the path words and the API calls) and once otherwise.
+Decide the number of runs first: run `runs.mjs` once for the whole change, before any auditor is spawned. A run is one full fan-out: every auditor of the framework spawned once; it is not a "framework run" (the nextjs, node, vue, nuxt or PHP run that step 2 finds). One answer holds for every framework run of the repository. The audit runs twice when the change touches sign-in, access or money (`references/two-run-triggers.json` holds the list) and once otherwise.
 
 ```bash
 node <skill>/scripts/runs.mjs --repo "$PWD" --base <base-sha> --head <head-sha> [--runs 1|2]
