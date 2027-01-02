@@ -4342,7 +4342,7 @@ test('example projects: check refuses the paths the schema refuses, a trailing s
   assert.match(run({ files: [{ path: 'src//b.ts', code: 'x' }] }), /src\/\/b\.ts/);
   assert.match(run({ files: [{ path: 'src/dir/', code: 'x' }] }), /trailing slash/);
   assert.match(run({ files: [{ path: 'src/a', code: 'x' }, { path: 'src/a/b.ts', code: 'x' }] }), /has src\/a as a file and a folder/);
-  assert.match(run({ files: [{ path: 'src/example.ts', code: 'x' }] }), /src\/example\.ts is where the bad text goes by default/);
+  assert.match(run({ files: [{ path: 'src/example.ts', code: 'x' }] }), /a file at src\/example\.ts, which is where the bad text goes by default/);
   assert.equal(run({ path: 'src/own.ts', files: [{ path: 'src/example.ts', code: 'x' }] }), '');
   assert.match(run({ path: 'src', files: [{ path: 'src/a.ts', code: 'x' }] }), /has src as a file and a folder/);
   assert.equal(run({ files: [{ path: 'src/dep.ts', code: 'x' }] }), '');
