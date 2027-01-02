@@ -61,10 +61,15 @@ export function effectiveStacks(id, entry, supersededIn) {
 // The schema's own pattern for a project path, read from the file so the two cannot drift.
 const PATH_PATTERN = new RegExp(JSON.parse(readFileSync(new URL('../../catalog/schema.json', import.meta.url), 'utf8')).$defs.project_path.pattern);
 
+// The file systems of macOS and Windows ignore the case of a name. They also take some other letters for an ASCII one (U+017F for
+// `s`), which `toLowerCase` does not, so `refusedName` refuses every name that is not ASCII.
+const sameCase = (file) => file.toLowerCase();
+
 // Why an example may not hold a file of this name, or undefined. An example is data: no tool of a proof may load a file of it as its
-// own config or package. No guard row reads one of these names. The case is ignored, as the file system of macOS and Windows does.
+// own config or package. The refusal stands also where a guard row could read the name, as NTOOL-005 could with `vite.config.ts`.
 function refusedName(file) {
-  const name = file.toLowerCase();
+  if (/[^\x20-\x7e]/.test(file)) return 'has a character that is not printable ASCII, and a file system may take it for another one';
+  const name = sameCase(file);
   const segments = name.split('/');
   if (segments.includes('node_modules')) return 'is in node_modules, where it would stand in for an installed package';
   if (segments.some((segment) => segment.startsWith('.'))) return 'has a segment that starts with a dot, and tools read such files as settings';
@@ -74,8 +79,9 @@ function refusedName(file) {
 }
 
 // One line per example project path that the catalog check must refuse: a path the schema refuses, a name that `refusedName`
-// refuses, a trailing slash, a path named twice, a path that is a file and also the folder of another, and a file at the default
-// path of the text (`bad` or `good`) when the project gives that text no path of its own.
+// refuses, a trailing slash, a declaration file for the text (`bad` or `good`), a path named twice, a path that is a file and also
+// the folder of another, and a file at the default path of the text when the project gives that text no path of its own. The last
+// three ignore the case.
 export function checkExampleFiles(catalog) {
   const problems = [];
   for (const { id, entry } of catalog.all ?? []) {
@@ -94,16 +100,27 @@ export function checkExampleFiles(catalog) {
           const why = refusedName(file);
           if (why) problems.push(`${where} path ${file} ${why}`);
         }
+        if (/\.d\.(?:[^/]*\.)?[cm]?ts$/i.test(project.path ?? '')) {
+          problems.push(`${where} path ${project.path} is a declaration file, and tsc and Oxlint report nothing in one; give the ${kind} text another name`);
+        }
       }
       const defaults = typeof entry.examples?.[kind] === 'string' && project?.path === undefined
         ? stacksOf(entry).filter((stack) => NODE_STACKS.includes(stack)).map((stack) => DEFAULT_EXAMPLE_PATH[stack])
         : [];
-      for (const file of new Set(defaults.filter((d) => (project?.files ?? []).some((f) => f.path === d)))) {
+      const others = (project?.files ?? []).map((f) => f.path).filter((p) => typeof p === 'string');
+      for (const file of new Set(others.filter((p) => defaults.some((d) => sameCase(d) === sameCase(p))))) {
         problems.push(`${where} has a file at ${file}, which is where the ${kind} text goes by default; give the project a "path" for the text`);
       }
       const all = [...new Set([...named, ...defaults])].filter((p) => typeof p === 'string');
-      for (const file of new Set(named.filter((p, i) => named.indexOf(p) !== i))) problems.push(`${where} names ${file} twice`);
-      for (const file of all.filter((p) => all.some((q) => q.startsWith(`${p}/`)))) problems.push(`${where} has ${file} as a file and a folder`);
+      const first = new Map();
+      const twice = new Set();
+      for (const file of named.filter((p) => typeof p === 'string')) {
+        const known = first.get(sameCase(file));
+        if (known === undefined) first.set(sameCase(file), file);
+        else twice.add(known === file ? `names ${file} twice` : `names ${known} and ${file}, which are one file where the case of a name is ignored`);
+      }
+      for (const why of twice) problems.push(`${where} ${why}`);
+      for (const file of all.filter((p) => all.some((q) => sameCase(q).startsWith(`${sameCase(p)}/`)))) problems.push(`${where} has ${file} as a file and a folder`);
     }
   }
   return problems;

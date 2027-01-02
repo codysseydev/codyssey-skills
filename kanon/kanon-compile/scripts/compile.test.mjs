@@ -4414,6 +4414,27 @@ test('example projects: check refuses the paths the schema refuses, a trailing s
   assert.equal(run({ files: [{ path: 'src/dep.ts', code: 'x' }] }), '');
 });
 
+test('example projects: check compares paths without their case, and refuses a name that is not ASCII and a declaration file for the text', () => {
+  const problems = (kind, project) => checkExampleFiles({ all: [{ id: 'N-001', entry: { scope: 'node', family: 'ts-tooling', examples: { bad: 'export {};\n', good: 'export {};\n', [`${kind}_project`]: project } } }] });
+  const file = (name) => ({ path: name, code: 'x' });
+  for (const kind of ['bad', 'good']) {
+    const where = `N-001: ${kind}_project`;
+    assert.deepEqual(problems(kind, { files: [file('src/Example.ts')] }), [`${where} has a file at src/Example.ts, which is where the ${kind} text goes by default; give the project a "path" for the text`]);
+    assert.deepEqual(problems(kind, { path: 'src/a.ts', files: [file('SRC/A.ts')] }), [`${where} names src/a.ts and SRC/A.ts, which are one file where the case of a name is ignored`]);
+    assert.deepEqual(problems(kind, { files: [file('src/b.ts'), file('src/b.ts')] }), [`${where} names src/b.ts twice`]);
+    assert.deepEqual(problems(kind, { files: [file('SRC')] }), [`${where} has SRC as a file and a folder`]);
+    assert.deepEqual(problems(kind, { files: [file('lib/A'), file('LIB/a/b.ts')] }), [`${where} has lib/A as a file and a folder`]);
+    for (const name of ['t\u017fconfig.json', 'node_module\u017f/vitest/index.js', 'src/caf\u00e9.ts', 'src/cafe\u0301.ts', 'src/\u212a.ts']) {
+      assert.deepEqual(problems(kind, { files: [file(name)] }), [`${where} path ${name} has a character that is not printable ASCII, and a file system may take it for another one`]);
+    }
+    for (const name of ['src/a.d.ts', 'src/a.d.mts', 'src/a.D.cts', 'src/a.d.css.ts']) {
+      assert.deepEqual(problems(kind, { path: name }), [`${where} path ${name} is a declaration file, and tsc and Oxlint report nothing in one; give the ${kind} text another name`]);
+      assert.deepEqual(problems(kind, { files: [file(name)] }), [], 'another file of the project may be one');
+    }
+    for (const name of ['src/d.ts', 'src/a.d/b.ts', 'src/ad.ts']) assert.deepEqual(problems(kind, { path: name }), [], name);
+  }
+});
+
 test('example projects: check refuses a file that a tool of the proof would load as its own, or that the proof writes, in any case', (t) => {
   const examples = { bad: 'export {};\n', good: 'export {};\n' };
   const problems = (kind, project) => checkExampleFiles({ all: [{ id: 'N-001', entry: { scope: 'node', family: 'ts-tooling', examples: { ...examples, [`${kind}_project`]: project } } }] });
