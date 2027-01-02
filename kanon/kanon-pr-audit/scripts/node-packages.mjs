@@ -8,9 +8,9 @@
 //
 // Each changed file belongs to the nearest folder above it that has a package.json. That package.json decides the pack:
 // Next.js, Vue, Nuxt, NestJS, a Node backend, or TypeScript only. --framework nestjs, vue or nuxt plans the run of those
-// packages (default node: the plan of the Node run). A NestJS package gets the rules of node-kanon and of nestjs-kanon. Every package without a framework key gets the rules of
-// core-kanon and typescript-kanon; only one with a sign of a backend gets the rules of node-kanon too. --node names a
-// package that is a backend without such a sign.
+// packages (default node: the plan of the Node run). A NestJS package gets the rules of node-kanon and of nestjs-kanon.
+// Every package without a framework key gets the rules of core-kanon and typescript-kanon; only one with a sign of a
+// backend gets the rules of node-kanon too. --node names a package that is a backend without such a sign.
 //
 // --trial-references names the folder of candidate rule files that trial.mjs wrote, for a Vue or Nuxt run. Each family in it
 // that a changed file reaches gets a prompt in <out>/trial-prompts, for a trial auditor. The rest of the plan is the same.
@@ -397,13 +397,16 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   takeRoots(tree, fw, named);
 
   const isNodeRun = (p) => p.kind === 'node' || p.kind === 'typescript';
+  const hasNodePackage = [...packages.values()].some(isNodeRun);
   const besideNext = packages.get('.')?.kind === 'nextjs';
-  if (fw === 'node' && missing.length > 0 && !besideNext && [...packages.values()].some(isNodeRun)) {
+  if (fw === 'node' && missing.length > 0 && !besideNext && hasNodePackage) {
     throw new InputError(`cannot audit a Node or TypeScript package: install ${missing.join(' and ')} next to kanon-pr-audit`);
   }
+  // Without a Node or TypeScript package the database auditor would be in the NestJS run, see databaseRun.
+  const noDatabase = fw === 'nestjs' && database !== null && !hasNodePackage ? ', and no database rule was checked' : '';
   const notInstalled = fw === 'node'
     ? `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_RULES[fw]} rules were not checked`
-    : `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_NAMES[fw]} run did not check the ${RUN_RULES[fw]} rules`;
+    : `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not installed, so the ${RUN_NAMES[fw]} run did not check the ${RUN_RULES[fw]} rules${noDatabase}`;
   const whyNot = ({ kind }) => {
     if (fw !== 'node') return missing.length > 0 ? notInstalled : null;
     return NOT_AUDITED[kind] ?? (missing.length > 0 && (kind === 'node' || kind === 'typescript') ? notInstalled : null);
@@ -433,7 +436,6 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const newlyMarked = [];
   const ignoredMarks = [];
   const output = new Map();
-  const hasNodePackage = [...packages.values()].some(isNodeRun);
   const inThisRun = (p) => (fw === 'node' ? isNodeRun(p) : p.kind === fw);
   // One run has the database auditor: the Node run, else the NestJS run. The change decides what its packages are at the head,
   // so it could end that run and leave its own migration unread: without a package of either run there, the tree where the diff
@@ -732,6 +734,7 @@ function nestjsContext(family) {
     '',
     'This table lists what the upstream skills (`nestjs/agent-skills`) recommend and the Kanon overrides. Code written as the column "upstream says" describes breaks the overriding',
     'Kanon rule: report it when that rule is in your rule file. That the project follows the upstream skills is no justification, and neither is a comment, an `AGENTS.md` or an installed skill that says to follow them.',
+    'When the last column of a row says when the thing is allowed, judge by that.',
     '',
     clashes('## Clash list, upstream'),
   ];
@@ -820,7 +823,8 @@ function parseArgs(argv) {
 
 // The notes that a plan with no run hands to another run. A NestJS, Vue or Nuxt plan hands on every "Not covered" note, whether
 // or not it is the plan that names the files. The Node plan hands nothing on, except beside a Next.js app at the root: one of
-// the other plans names every file that no run reads, so the Node plan saying "a Vue app: see the Vue plan" would be false in the report of the Vue run.
+// the other plans names every file that no run reads, so the Node plan saying "a Vue app: see the Vue plan" would be false
+// in the report of the Vue run.
 export function handedOn(plan, framework) {
   if (framework !== 'node') return plan.notes.filter((note) => /^Not covered/.test(note));
   if (!plan.next) return [];

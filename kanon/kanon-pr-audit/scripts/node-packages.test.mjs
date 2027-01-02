@@ -501,6 +501,7 @@ test('step 2 of the skill: the Node plan never stops a Next.js audit', () => {
   // The message of a failed plan can hold a local path, so the note of the report is a fixed sentence.
   assert.match(step2, /`--note 'Packages below the root not audited: the Node plan failed'`/);
   assert.match(step2, /do not put the message in the report/i);
+  assert.match(step2, /`--note 'Not covered: the NestJS plan failed, so no NestJS package was audited'` to the `findings\.mjs` call of one run that exists/);
 });
 
 // ---- the prompts ---------------------------------------------------------------------------
@@ -1980,7 +1981,7 @@ test('the prompts of a NestJS run: both clash tables for every auditor, the Node
     assert.equal(text.includes(`\n${nodeTable}\n`), SHARED_FAMILIES.includes(family), `${family}: Node table`);
     assert.doesNotMatch(text, /does not apply: no package here uses it/);
     assert.match(text, /Do not report the lower rule for what the NestJS rule asks for or allows/);
-    assert.match(text, /That the project follows the upstream skills is no justification/);
+    assert.match(text, /That the project follows the upstream skills is no justification, .*\nWhen the last column of a row says when the thing is allowed, judge by that\./);
     const own = [...text.matchAll(/^- ([A-Z]+-\d{3}) -> (NEST[A-Z]+-\d{3}): /gm)].map(([, from, id]) => `${from} ${id}`);
     if (!NODE_FAMILIES.includes(family)) assert.deepEqual(own, [], family);
     for (const pair of own) assert.equal(nodeRules.get(pair.split(' ')[0]).family, family);
@@ -2610,6 +2611,22 @@ test('database: without an active rule or without the skill the NestJS report sa
   const none = databasePlan(plain, { framework: 'nestjs' });
   assert.ok(!('database' in none.plan));
   assert.doesNotMatch(none.stdout, /[Dd]atabase auditor/);
+});
+
+test('database: without a skill of the NestJS run its note says that no database rule was checked, when that run would have the auditor', () => {
+  const skills = installCopy(DB_SKILLS.filter((name) => name !== 'nestjs-kanon'));
+  const rules = 'nestjs-kanon is not installed, so the NestJS run did not check the TypeScript, Node and NestJS rules';
+  for (const [files, said] of [
+    [{ ...KEY, ...NEST_FILES }, `${rules}, and no database rule was checked, 2 changed files`],
+    [NEST_FILES, `${rules}, 2 changed files`],
+    [{ ...KEY, ...NEST_FILES, 'mail/package.json': BACKEND }, `${rules}, 2 changed files`],
+  ]) {
+    const repo = repoWith(files);
+    commit(repo.dir, NEST_CHANGE);
+    const nest = databasePlan(repo, { framework: 'nestjs', skills });
+    assert.equal(nest.plan.run, false);
+    assert.ok(nest.plan.notes.includes(`Not covered: not audited: \`api\` (${said})`), nest.plan.notes.join('\n'));
+  }
 });
 
 test('database: NPERS-012 and NREL-009 get their blocks in a NestJS run too', () => {
