@@ -327,7 +327,8 @@
       "keyword": "MUST",
       "paths": [
         "**/*Controller.php",
-        "app/Http/Controllers/**"
+        "app/Http/Controllers/**",
+        "**/*Handler.php"
       ],
       "signals": [
         "::find($",
@@ -339,7 +340,9 @@
         "find($command->",
         "findOrFail($command->",
         "find($query->",
-        "findOrFail($query->"
+        "findOrFail($query->",
+        "signedRoute(",
+        "temporarySignedRoute("
       ]
     },
     {

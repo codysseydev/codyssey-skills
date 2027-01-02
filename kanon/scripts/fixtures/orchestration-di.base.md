@@ -118,7 +118,7 @@ jobs, application services, middleware.
 - A controller **MUST** only turn the validated request into a command or query,
   dispatch it and build the response; it **MUST NOT** hold business rules or
   construct or call domain entities or models.
-- A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler. One exception: when that handler looks the record up for its user and this work loads it without the user's id in the query (the three cases of AUTH-003), the work has a command and a handler of its own. Both handlers call the same model method for the change, so the use-case logic still exists once.
+- A console command or queued job **MUST NOT** duplicate use-case logic; it dispatches the same command or query the controller uses, to the same handler. One exception: when that handler looks the record up for its user and this work loads it without the user's id in the query (the three cases of AUTH-003), the work has its own command and handler, separate from that user's. Both handlers call the same model method for the change, so the use-case logic still exists once.
 - A command or query **MUST** declare one typed constructor property per input field
   and the controller **MUST** fill each from the request by name; a command or query
   **MUST NOT** carry a request-shaped `array` of attributes.
