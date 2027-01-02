@@ -2777,13 +2777,20 @@
       "id": "MD-042",
       "family": "models-domain",
       "keyword": "MUST",
+      "paths": [
+        "**/*CommandHandler.php",
+        "**/*Listener.php"
+      ],
       "signals": [
         "->transaction(",
         "DB::transaction(",
         "beginTransaction(",
         "afterCommit(",
         "ShouldDispatchAfterCommit",
-        "ShouldHandleEventsAfterCommit"
+        "ShouldHandleEventsAfterCommit",
+        "ShouldQueueAfterCommit",
+        "$afterCommit",
+        "beforeCommit("
       ]
     },
     {
@@ -3331,11 +3338,14 @@
       "keyword": "MUST",
       "paths": [
         "**/*Listener.php",
-        "**/Listeners/**"
+        "**/Listeners/**",
+        "config/queue.php"
       ],
       "signals": [
         "ShouldQueueAfterCommit",
-        "viaQueue("
+        "viaQueue(",
+        "after_commit",
+        "$afterCommit"
       ]
     },
     {
@@ -3524,8 +3534,18 @@
       "id": "PERS-004",
       "family": "persistence",
       "keyword": "MUST",
+      "paths": [
+        "**/migrations/**",
+        "**/Migrations/**"
+      ],
       "signals": [
-        "->foreign()"
+        "->foreign()",
+        "foreignId(",
+        "foreignUlid(",
+        "foreignUuid(",
+        "->constrained(",
+        "foreignIdFor(",
+        "->references("
       ]
     },
     {
@@ -4618,7 +4638,8 @@
       "family": "symfony-messenger",
       "keyword": "MUST",
       "signals": [
-        "DispatchAfterCurrentBusStamp"
+        "DispatchAfterCurrentBusStamp",
+        "#[AsMessage"
       ]
     },
     {

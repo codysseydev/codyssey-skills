@@ -93,14 +93,29 @@
             "a same-module foreign key"
           ],
           "detect": {
+            "paths": [
+              "**/migrations/**",
+              "**/Migrations/**"
+            ],
             "signals": [
-              "->foreign()"
+              "->foreign()",
+              "foreignId(",
+              "foreignUlid(",
+              "foreignUuid(",
+              "->constrained(",
+              "foreignIdFor(",
+              "->references("
             ]
           },
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "Flags a ->foreign() call in a migration that references a table owned by another module. A same-module reference without a foreign key is not reported.",
+              "coverage": "Flags a ->foreign() call in a migration that references a table owned by another module.",
+              "status": "draft"
+            },
+            {
+              "tool": "review",
+              "coverage": "Reads every migration for three things. A foreign key to a table of another module, in any form (`->constrained()`, `->foreign()`, `->references()->on()`), is a violation. So is a migration that changes a table of another module. A new column that refers to a table of the same module, such as `foreignId()`, `foreignIdFor()` or `unsignedBigInteger('author_id')`, without a foreign key is reported as a SHOULD; a polymorphic reference (`morphs()`) cannot have one and is not reported. This part does not cover tables that Laravel's own migrations create, such as `sessions`. When the repository does not show which module owns a table, the reviewer says so and reports nothing about it.",
               "status": "draft"
             }
           ],
@@ -152,6 +167,13 @@
               "Schema::create("
             ]
           },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "Read the engine first: `database` in `.ai/kanon.yml`, then `DB_CONNECTION` in `.env.example`, `config/database.php`, and the Compose or deploy files. The `sqlite` default of a new project does not show it. The check covers new tables of the domain, not at the tables that Laravel's own migrations create (such as `sessions`, `cache`, `job_batches`, `password_reset_tokens`) and not at a pivot table without an id of its own. On MySQL a violation is a primary key that is not a `bigint`. On PostgreSQL a violation is a key that is none of `bigint`, ULID, UUIDv7 and snowflake, such as `increments()` or a UUIDv4. A `uuid` column whose version the repository does not show is not reported. An exposed id that can be counted through is reported under MD-014, so it is one finding. When the repository does not show the engine of production, the reviewer says so and reports nothing about the form of the key.",
+              "status": "draft"
+            }
+          ],
           "examples": {
             "bad": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL: the 26-character key is stored again in every other index of the table\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->ulid('id')->primary();\n            $table->string('number');\n            $table->index('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};",
             "good": "use Illuminate\\Database\\Migrations\\Migration;\nuse Illuminate\\Database\\Schema\\Blueprint;\nuse Illuminate\\Support\\Facades\\Schema;\n\nreturn new class extends Migration\n{\n    public function up(): void\n    {\n        // MySQL, for a table whose id appears in a URL or an API payload\n        Schema::create('invoices', function (Blueprint $table): void {\n            $table->id();\n            $table->ulid('public_id')->unique();\n            $table->string('number');\n        });\n    }\n\n    public function down(): void\n    {\n        Schema::dropIfExists('invoices');\n    }\n};\n\n// On PostgreSQL the first form is allowed too:\n//\n//     $table->ulid('id')->primary();"
