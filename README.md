@@ -211,7 +211,7 @@ After you edit a `SKILL.md`, or rename or remove a file one points to, run `node
   in the brain, writes each code repo's `.factory/playbook.md` through `factory-onboard`'s
   `write-playbook.py`, and proves each repo's recipe from a clean clone. Local only: it never
   creates GitHub repositories or pushes. Needs a brain template and a stack pack (Laravel,
-  Symfony or Next.js).
+  Symfony, Node or Next.js).
 - `factory-onboard`: writes or updates a repository's `.factory/recipe.yml` (setup, checks,
   teardown) from its documented gates (workflow files, scripts, docs), proves it from a
   clean clone with `prove-recipe.py`, and opens a PR with the evidence. It also writes a
