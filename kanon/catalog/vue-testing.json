@@ -5,7 +5,9 @@
     "**/*.test.ts",
     "**/*.spec.ts",
     "**/tests/**",
+    "**/*.vue",
     "vitest.config.*",
+    "vitest.setup.*",
     "vite.config.ts"
   ],
   "render_notes": true,
@@ -47,7 +49,7 @@
           "scope": "vue",
           "keyword": "MUST",
           "title": "The Vitest config builds on the Vite config.",
-          "rule": "The test settings are in `vite.config.ts`, or in a `vitest.config.ts` that passes the Vite config and its own settings to `mergeConfig`. A `vitest.config.ts` that does not merge is not used. In a Nuxt app `nuxt-kanon` sets the Vitest config, not this rule. **MUST**.",
+          "rule": "The test settings are in `vite.config.ts`, or in a `vitest.config.ts` that passes the Vite config and its own settings to `mergeConfig`. A `vitest.config.ts` that does not merge is not allowed. In a Nuxt app `nuxt-kanon` sets the Vitest config, not this rule. **MUST**.",
           "why": "when both files exist, Vitest reads only `vitest.config.ts`. A config that does not merge replaces the Vite config and loses all its options, the Vue plugin included. For example, a spec that imports `HelloWorld.vue` stopped in Vitest 5.1.2 with \"Install @vitejs/plugin-vue to handle .vue files\".",
           "checks": [
             {
@@ -92,7 +94,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "Mounted components are unmounted after each test.",
-          "rule": "One setup file, listed in `test.setupFiles` of the Vitest config, calls `enableAutoUnmount(afterEach)` from `@vue/test-utils`. A test file does not call it again. This is the Vue form of TSTEST-005. **SHOULD**.",
+          "rule": "One setup file, such as `vitest.setup.ts`, listed in `test.setupFiles` of the Vitest config, calls `enableAutoUnmount(afterEach)` from `@vue/test-utils`. A test file does not call it again. This is the Vue form of TSTEST-005. **SHOULD**.",
           "why": "Vue Test Utils does not unmount a component by itself, so the cleanup in `onUnmounted` never runs. For example a component that listens to `keydown` on `document` still counted a key press in the next test, which mounted nothing. With the setup file that count was 0.",
           "checks": [
             {
@@ -137,7 +139,7 @@
           "keyword": "SHOULD",
           "title": "A test file is in a `__tests__` folder beside the code it tests.",
           "rule": "A test file is in a `__tests__` folder beside the code and has the name of that code with `.spec.ts`: `src/components/__tests__/UserCard.spec.ts` tests `src/components/UserCard.vue`. The guard test keeps its own place and name, `test/architectureRules.test.ts`. Playwright tests are in `e2e/`. In a Nuxt app `nuxt-kanon` sets the place of every test file, the Playwright folder included. **SHOULD**.",
-          "why": "the `tsconfig.vitest.json` of `create-vue` includes `src/**/__tests__/*`, so a file in such a folder is typechecked with the settings for tests. A spec in another folder, such as `test/`, is not typechecked until the folder is added (VTOOL-004), and no message says so: with the configs of `create-vue`, `vue-tsc --build` did not report a string passed to a prop of type `number` in a spec in `test/`. A spec directly beside the component is checked with the settings of the app.",
+          "why": "the `tsconfig.vitest.json` of `create-vue` includes only the tests in `src/**/__tests__/*`, so a file in such a folder is typechecked with the settings for tests. A spec in another folder gets those settings only when the folder is added, as VTOOL-004 does for `test/`, and no message names a folder that is missing. For example, with the untouched configs of `create-vue` 3.20261210.1, `vue-tsc --build` did not report a string passed to a prop of type `number` in a spec in `test/`. A spec directly beside the component is checked with the settings of the app.",
           "checks": [
             {
               "tool": "Oxlint",
@@ -375,12 +377,12 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "The shared TypeScript test rules hold for component and composable tests.",
-          "rule": "TSTEST-001, TSTEST-002, TSTEST-003, TSTEST-005, TSTEST-006 and TSTEST-007 hold in a Vue project, each with its own keyword. VTEST-004 is the Vue form of TSTEST-005, and VTEST-016 says which module a test replaces when it follows TSTEST-002. **SHOULD**.",
-          "why": "without this list a reader has to guess whether a rule about functions also holds for a component. For example a component that shows a total falls under TSTEST-001 in the same way as the function that calculates it.",
+          "rule": "TSTEST-001, TSTEST-002, TSTEST-003, TSTEST-005, TSTEST-006 and TSTEST-007 hold in a Vue project, each with its own keyword. In a `.ts` file a finding cites the TSTEST id. In a `.vue` file a finding cites this rule and names the TSTEST id in its text, because the audit gives the TypeScript rules `.ts` and `.tsx` files only. Three of them can meet a `.vue` file: logic in the component that a plain function could hold (TSTEST-003), a copied constant without a sync test (TSTEST-006) and new logic without a test (TSTEST-007). The other three are about test files, which are `.ts`. VTEST-004 is the Vue form of TSTEST-005, and VTEST-016 says which module a test replaces when it follows TSTEST-002. **SHOULD**.",
+          "why": "without this list a reader has to guess whether a rule about functions also holds for a component. For example the test of a component that shows a total falls under TSTEST-001 in the same way as the test of the function that calculates it.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the cited rules have their checks in `typescript-kanon`, where they have one, and a reviewer applies them to the specs of components and composables.",
+              "coverage": "no deterministic check: in a `.ts` file the cited rules have their checks in `typescript-kanon`, where they have one. In a `.vue` file a reviewer looks for logic that a plain function could hold, for a copied constant and for new logic without a test.",
               "status": "draft"
             }
           ],
@@ -447,7 +449,7 @@
           "scope": "vue",
           "keyword": "SHOULD",
           "title": "A composable that needs a component is tested inside one.",
-          "rule": "A composable that uses only reactivity functions is called directly in the test. One that uses a lifecycle hook or `inject` runs in the `setup` of a small host component, which the test unmounts (VTEST-004 does it after each test). One that is called directly and has a watcher or `onScopeDispose` runs in an `effectScope()` that the test stops. **SHOULD**.",
+          "rule": "A composable that uses only reactivity functions is called directly in the test. One that uses a lifecycle hook or `inject` runs in the `setup` of a small host component, which the setup file of VTEST-004 unmounts after the test. One that is called directly and has a watcher or `onScopeDispose` runs in an `effectScope()` that the test stops. **SHOULD**.",
           "why": "a lifecycle hook belongs to a component. Without one, `onMounted` prints a warning and its callback never runs, so a composable that reads `window.innerWidth` there still returns its first value, `0`. A watcher has the same problem at the end: outside a component or a scope nothing stops it. With Vue 3.5.49, `scope.stop()` did.",
           "checks": [
             {
@@ -458,7 +460,7 @@
           ],
           "examples": {
             "bad": "// src/composables/__tests__/useWindowWidth.spec.ts; the composable reads the width in onMounted\nimport { expect, it } from 'vitest';\n\nimport { useWindowWidth } from '../useWindowWidth';\n\nit('reads the window width', () => {\n  const { width } = useWindowWidth();\n\n  // fails: onMounted did not run, and the width is still 0\n  expect(width.value).toBe(1024);\n});\n",
-            "good": "// src/composables/__tests__/useWindowWidth.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\nimport { h, nextTick } from 'vue';\n\nimport { useWindowWidth } from '../useWindowWidth';\n\nit('reads the window width', async () => {\n  const wrapper = mount({\n    setup() {\n      const { width } = useWindowWidth();\n      return () => h('p', width.value);\n    },\n  });\n  await nextTick();\n\n  expect(wrapper.text()).toBe('1024');\n\n  wrapper.unmount();\n});\n\n// src/composables/__tests__/useTermHistory.spec.ts; the composable has a watcher and no hook\nimport { expect, it } from 'vitest';\nimport { effectScope, nextTick, ref } from 'vue';\n\nimport { useTermHistory } from '../useTermHistory';\n\nit('records each new term', async () => {\n  const term = ref('');\n  const scope = effectScope();\n  const history = scope.run(() => useTermHistory(term));\n\n  term.value = 'vue';\n  await nextTick();\n\n  expect(history?.terms.value).toEqual(['vue']);\n\n  scope.stop();\n});\n"
+            "good": "// src/composables/__tests__/useWindowWidth.spec.ts\nimport { mount } from '@vue/test-utils';\nimport { expect, it } from 'vitest';\nimport { h, nextTick } from 'vue';\n\nimport { useWindowWidth } from '../useWindowWidth';\n\nit('reads the window width', async () => {\n  const wrapper = mount({\n    setup() {\n      const { width } = useWindowWidth();\n      return () => h('p', width.value);\n    },\n  });\n  await nextTick();\n\n  expect(wrapper.text()).toBe('1024');\n});\n\n// src/composables/__tests__/useTermHistory.spec.ts; the composable has a watcher and no hook\nimport { expect, it } from 'vitest';\nimport { effectScope, nextTick, ref } from 'vue';\n\nimport { useTermHistory } from '../useTermHistory';\n\nit('records each new term', async () => {\n  const term = ref('');\n  const scope = effectScope();\n  const history = scope.run(() => useTermHistory(term));\n\n  term.value = 'vue';\n  await nextTick();\n\n  expect(history?.terms.value).toEqual(['vue']);\n\n  scope.stop();\n});\n"
           },
           "sources": [
             "Vue guide, Testing, testing composables https://vuejs.org/guide/scaling-up/testing.html#testing-composables",
