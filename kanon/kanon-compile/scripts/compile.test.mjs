@@ -4997,6 +4997,41 @@ test('Node proofs: a package.json of an example that has the name of a JS plugin
   assert.deepEqual(result, { proven: true });
 });
 
+test('Node proofs: a JS plugin is the file that Oxlint itself would load, and one that is not in the install is a crash that names its entry', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
+  const install = sharedInstall();
+  const name = 'kanon-compile-test-resolve';
+  const installed = path.join(install.dir, 'node_modules', name);
+  t.after(() => rmSync(installed, { recursive: true, force: true }));
+  mkdirSync(installed);
+  const plugin = (message) => `{ meta: { name: 'kanon-test' }, rules: { 'no-debugger': { create: (context) => ({ DebuggerStatement: (node) => context.report({ node, message: '${message}' }) }) } } };\n`;
+  writeFileSync(path.join(installed, 'package.json'), JSON.stringify({ name, version: '1.0.0', exports: { '.': { import: './both.mjs', require: './both.cjs' }, './esm': { import: './both.mjs' }, './cjs/*': './*.cjs' } }));
+  writeFileSync(path.join(installed, 'both.mjs'), `export default ${plugin('from import')}`);
+  writeFileSync(path.join(installed, 'both.cjs'), `module.exports = ${plugin('from require')}`);
+  const messages = [];
+  const run = (job) => {
+    const result = runOxlint(install.bin('oxlint'), job);
+    messages.push(...JSON.parse(result.stdout).diagnostics.map((d) => d.message));
+    return result;
+  };
+  const examples = { bad: 'debugger;\nexport {};\n', good: 'export {};\n' };
+  const item = { id: 'P-001', entry: { id: 'P-001', family: 'node-isolation', scope: 'node', rule: 'r.', examples } };
+  const specOf = (specifier) => ({ jsPlugins: [specifier], rules: { 'kanon-test/no-debugger': 'error' } });
+  const proveWith = (specifier, items = []) => {
+    messages.length = 0;
+    const result = proveNodeOxlint(item, specOf(specifier), { run, dir: install.dir, stacks: ['node'], itemsOf: () => items });
+    return { ...result, from: [...new Set(messages)] };
+  };
+  assert.deepEqual(proveWith(name), { proven: true, from: ['from import'] });
+  assert.deepEqual(proveWith(`${name}/esm`), { proven: true, from: ['from import'] });
+  assert.deepEqual(proveWith(`${name}/cjs/both`), { proven: true, from: ['from require'] });
+  const own = proveWith(`${name}/nope`);
+  assert.deepEqual([own.proven, own.crashed], [false, true]);
+  assert.match(own.reason, /^Oxlint could not run the rules: the JS plugin kanon-compile-test-resolve\/nope of P-001 is not in the install: Package subpath '\.\/nope' is not defined/);
+  const other = proveWith(name, [{ id: 'P-002', spec: specOf('kanon-compile-test-gone'), text: 'P-002: r.' }]);
+  assert.deepEqual([other.proven, other.crashed], [false, true]);
+  assert.match(other.reason, /^Oxlint could not run the rules: on the whole node fragment: the JS plugin kanon-compile-test-gone of P-002 is not in the install: Cannot find module/);
+});
+
 test('Node proofs: a tsc check is proven only when tsc reads the main file of both examples with the options of the proof', { skip: needsRegistry(), timeout: 600_000 }, () => {
   const install = sharedInstall();
   const bad = 'export enum Status {\n  Paid,\n}\n';

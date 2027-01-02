@@ -472,11 +472,40 @@ function lintProject(ctx, { stack, files, config }) {
   });
 }
 
-// The spec with each JS plugin as the file that the install folder gives for it. Oxlint looks a package name up from the folder of the
-// config, which is the example's: a `package.json` there with that name would put its own code in the place of the plugin.
-const installedPlugins = (spec, dir) => (spec.jsPlugins === undefined ? spec : {
-  ...spec, jsPlugins: spec.jsPlugins.map((specifier) => createRequire(path.join(dir, 'package.json')).resolve(specifier)),
-});
+// The file that `import` of a specifier loads from the folder of the process, or nothing. Node resolves for another folder than the
+// module's own only behind a flag, so this runs as a process in that folder.
+const IMPORTED_FILE = `import { statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const file = fileURLToPath(import.meta.resolve(process.argv[1]));
+if (statSync(file).isFile()) process.stdout.write(file);
+`;
+const pluginFiles = new Map();
+
+// The file of a JS plugin in the install folder. Oxlint resolves it as `import` does, and also finds a path without its extension,
+// as `require` does. Throws what `require` says when neither finds it.
+function pluginFile(specifier, dir) {
+  const key = JSON.stringify([dir, specifier]);
+  if (!pluginFiles.has(key)) {
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', IMPORTED_FILE, '--', specifier], { encoding: 'utf8', cwd: dir, timeout: TOOL_TIMEOUT_MS });
+    pluginFiles.set(key, run.status === 0 && run.stdout !== '' ? run.stdout : createRequire(path.join(dir, 'package.json')).resolve(specifier));
+  }
+  return pluginFiles.get(key);
+}
+
+// The spec with each JS plugin as the file that the install folder gives for it, or `{ missing }`. Oxlint looks a package name up from
+// the folder of the config, which is the example's: a `package.json` there with that name would put its own code in the place of the plugin.
+function installedPlugins(id, spec, dir) {
+  if (spec.jsPlugins === undefined) return { spec };
+  const files = [];
+  for (const specifier of spec.jsPlugins) {
+    try {
+      files.push(pluginFile(specifier, dir));
+    } catch (error) {
+      return { missing: `the JS plugin ${specifier} of ${id} is not in the install: ${error.message.split('\n')[0]}` };
+    }
+  }
+  return { spec: { ...spec, jsPlugins: files } };
+}
 
 const rulesOf = (entrySpec, names) => ({ ...entrySpec, rules: Object.fromEntries(Object.entries(entrySpec.rules).filter(([name]) => names.includes(name))) });
 
@@ -486,7 +515,6 @@ const rulesOf = (entrySpec, names) => ({ ...entrySpec, rules: Object.fromEntries
 // a shared stack. Each rule runs alone, with the entry's `files` and `exempt`, on its bad and good project. Then all its
 // rules run over the good project of each other entry, and last the whole fragment of each stack runs over the bad project.
 export function proveNodeOxlint({ id, entry }, givenSpec, ctx, others = []) {
-  const entrySpec = installedPlugins(givenSpec, ctx.dir);
   const { bad, good } = entry.examples ?? {};
   if (!bad && !good) return { proven: false, reason: 'No examples yet.' };
   if (!bad || !good) return { proven: false, reason: `The entry has no ${bad ? 'good' : 'bad'} example.` };
@@ -497,6 +525,8 @@ export function proveNodeOxlint({ id, entry }, givenSpec, ctx, others = []) {
   const message = messageOf(id, entry);
   const crashed = (why) => ({ proven: false, crashed: true, reason: `Oxlint could not run the rules: ${why}` });
   const unproven = (reason) => ({ proven: false, reason });
+  const { spec: entrySpec, missing } = installedPlugins(id, givenSpec, ctx.dir);
+  if (missing) return crashed(missing);
   for (const name of Object.keys(entrySpec.rules)) {
     const config = fragmentOf([{ id, spec: rulesOf(entrySpec, [name]), text, message }], { proof: true }).json;
     const runs = [badFiles, goodFiles].map((files) => lintProject(ctx, { stack: own, files, config }));
@@ -521,7 +551,9 @@ export function proveNodeOxlint({ id, entry }, givenSpec, ctx, others = []) {
   }
   if (conflicts.length > 0) return { proven: false, conflicts: conflicts.sort(), reason: `The rules trip on the good example of ${conflicts.sort().join(', ')}.` };
   for (const stack of ctx.stacks) {
-    const items = ctx.itemsOf(stack).map((item) => ({ ...item, spec: installedPlugins(item.spec, ctx.dir) }));
+    const items = ctx.itemsOf(stack).map((item) => ({ ...item, ...installedPlugins(item.id, item.spec, ctx.dir) }));
+    const broken = items.find((item) => item.missing);
+    if (broken) return crashed(`on the whole ${stack} fragment: ${broken.missing}`);
     if (!items.some((item) => item.id === id)) items.push({ id, spec: entrySpec, text, message });
     const { json, problems } = fragmentOf(items.sort((a, b) => (a.id < b.id ? -1 : 1)), { proof: true });
     if (problems.length > 0) return unproven(`The whole ${stack} fragment cannot be written: ${problems.join('; ')}`);
