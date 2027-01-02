@@ -14,7 +14,7 @@
   ],
   "render_notes": true,
   "intro": [
-    "The `server/` folder of a Nuxt app, which Nitro runs: routes, validation, runtime config, repositories, imports, the boundary with `app/` and `shared/`, server middleware and Nitro plugins. Nitro is the server engine inside Nuxt. The handlers are written with `defineEventHandler`, the auto-imported function of h3, the HTTP layer of Nitro 2. The rules for `server/` apply only where the folder exists: a frontend-only app may have none.",
+    "The `server/` folder of a Nuxt app, which Nitro runs: routes, validation, runtime config, repositories, imports, the boundary with `app/` and `shared/`, server middleware, Nitro plugins and cached functions. Nitro is the server engine inside Nuxt. The handlers are written with `defineEventHandler`, the auto-imported function of h3, the HTTP layer of Nitro 2. The rules for `server/` apply only where the folder exists: a frontend-only app may have none.",
     "Severity: each entry ends with its keyword. **MUST** and **MUST NOT** are absolute. **SHOULD** and **SHOULD NOT** hold unless there is a concrete reason not to, and the reason is stated. **MAY** is optional. A `Check:` line names the guard-test row, the lint rule, or the sheet's check idea for a rule, where one exists."
   ],
   "sections": [
@@ -29,7 +29,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A route file exports one event handler.",
-          "rule": "A file in `server/api/` or `server/routes/` default-exports one event handler, the function that answers a request. It is written with `defineEventHandler`, or with `defineCachedEventHandler` when Nitro stores the answer (`NUXTSRV-007`). A handler from `defineWebSocketHandler`, from `defineLazyEventHandler`, from a library or from a wrapper function of the project is fine too. A schema, a type or a small helper that only this route uses may stay in its file. `*.test.ts` and `*.spec.ts` files may stay in the two folders, because they are not routes. Code that another file imports, and any other file that is not a route, lives outside, because Nitro turns the other files there into routes. **MUST**.",
+          "rule": "A file in `server/api/` or `server/routes/` default-exports one event handler, the function that answers a request. It is written with `defineEventHandler`, or with `defineCachedEventHandler` when the answer is the same for every caller (`NUXTSRV-007`). A handler from `defineWebSocketHandler`, from `defineLazyEventHandler`, from a library or from a wrapper function of the project is fine too. A schema, a type or a small helper that only this route uses may stay in its file. `*.test.ts` and `*.spec.ts` files may stay in the two folders, because they are not routes. Code that another file imports, and any other file that is not a route, lives outside, because Nitro turns the other files there into routes. **MUST**.",
           "why": "a helper file in the wrong folder becomes a broken address, and nothing says so. Tried on Nuxt 4.7.1: a `server/api/helpers.ts` with only a named export built with no warning, and `GET /api/helpers` answered 500. A route file whose handler was a named export instead of the default one did the same.",
           "tags": [
             "handler-shape"
@@ -222,9 +222,9 @@
           "family": "nuxt-server",
           "scope": "nuxt",
           "keyword": "MUST",
-          "title": "A cached answer does not reach another user.",
-          "rule": "`defineCachedEventHandler` stores the answer of a handler under a key and sends it again to each request with the same key. A handler whose answer depends on the user is written with `defineEventHandler` and is not cached, or its key holds the user. Without `getKey`, the key is the full address plus the headers listed in `varies`, such as `cookie`. A `getKey` function replaces that whole key, the address included. Its result then holds every value that changes the answer, the user id included, as a hash: `createHash('sha256').update(JSON.stringify(['orders', userId, orderId])).digest('hex')` (from `node:crypto`). The key also differs between routes: a text that names the route, such as `'orders'`, is in the hash, or each handler has its own `name` option. A `swr` or `cache` route rule in `nuxt.config.ts` caches a route in the same way, so a route whose answer depends on the user has no such rule, or has a `cache` rule that lists the header that holds the user in `varies`. **MUST**.",
-          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. Two kinds of `getKey` leaked as well. Nitro deletes every character of the result outside `A-Z`, `a-z`, `0-9` and `_`, so `1:23` and `12:3` became one key, and user 12 got the answer of user 1; `ab@x.com` and `a.b@x.com` became one key too. And `varies: ['cookie']`, which kept two users apart on its own, added nothing to the key next to a `getKey` that held only the order, so the second user got the answer of the first. A hash has only letters and digits, and with it each user got their own answer. Two routes whose `getKey` returned the same hash for the same user and id shared one stored answer, and the invoices route sent the answer of the orders route; with the name of the route in the hash, or a `name` option for each handler, each route sent its own. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all. The route rules `{ swr: 60 }` and `{ cache: { maxAge: 60 } }` leaked in the same way: the second user got the answer of the first. With `varies: ['cookie']` in the `cache` rule, each user got their own.",
+          "title": "An answer for some callers only is not cached as a response.",
+          "rule": "An answer that depends on the user, or that only some callers may get, is not cached as a response. Its handler uses `defineEventHandler`, and no `swr`, `cache` or `isr` route rule matches its route or its page, a wildcard such as `/api/**` included. A `cache: false` rule is fine: on a narrower address it turns off a wider `swr` or `cache` rule. The handler checks access on every request, and the result of that check is not cached. The answer carries `cache-control: no-store` or `cache-control: private`, set in the handler or by a `headers` route rule. Work that is slow may be in a `defineCachedFunction` that the handler calls after the check (`NUXTSRV-024`). An answer that is the same for every caller may use `defineCachedEventHandler`. **MUST**.",
+          "why": "a cache in front of the server does not know which user an answer belongs to. Tried on the built server of Nuxt 4.7.1, with the cache of undici as the HTTP cache. A cached handler with the user in its `getKey`, and a `cache` rule with `varies: ['cookie']`, gave each user their own answer when asked directly. But both sent `max-age=60` with no `private` and no `Vary`, so an HTTP cache in front gave the second user the answer of the first. With `varies: ['cookie']` and the header `Vary: Cookie` no answer reached another user, but a user whose access was taken away still got the stored one. A cached handler that set `private` was not stored by Nitro at all. A cached handler with the access check inside answered an anonymous caller with 200 after a member's request. A page under a `swr` or `cache` rule showed the first user's name to the second user. A plain handler sends no `cache-control`, and a cache set up to store such answers, as a CDN with a \"cache everything\" rule is, leaked too. `private` keeps shared caches out. It does not protect two sign-ins in one browser: a private cache gave the second user the answer of the first when the answer also had `max-age` or `Last-Modified`, or when the cache stores by default. With `no-store` it did not. On the Node server an `isr` rule stored nothing. The Nuxt docs say that the Vercel and Netlify presets read it, and that Nitro does not remove the request headers there; those two were not run.",
           "tags": [
             "handler-shape"
           ],
@@ -239,7 +239,7 @@
           "checks": [
             {
               "tool": "unit test",
-              "coverage": "a test of each cached route sends the same request as two users and expects each to get their own answer. Where `getKey` uses a parameter, a second case uses two users whose ids and parameters join to the same text, such as user 1 with order 23 and user 12 with order 3. Where two routes use `getKey`, a third case requests both as the same user with the same id, one right after the other, and expects each route to send its own answer. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler` and each new `swr` or `cache` route rule.",
+              "coverage": "a test of each such route sends the request as two users and with no session. It expects each user's own answer, and a 401 with no session, or the answer for visitors where the route has one. It asserts that the 200 has `cache-control` with `no-store` or `private`, because direct requests give the right answer also when a cache in front would leak. It takes a user's access away after a first answer and expects a refusal. It does not cover a route or a page that has no such test, so a reviewer looks at each new `defineCachedEventHandler`, and at each new `swr`, `cache` or `isr` rule whose pattern matches such a route or page.",
               "status": "draft"
             }
           ],
@@ -577,7 +577,7 @@
           "scope": "nuxt",
           "keyword": "MUST",
           "title": "A value of one request is not kept at module level.",
-          "rule": "Data of one request or one user, such as the signed-in user or a request id, travels in `event.context`, an object that each request has for itself, or as an argument. It is never in a variable at module level, which is a variable declared outside every function. A set of open WebSocket connections, a rate limiter or a cache keyed by user is not a breach. `NUXTSRV-007` covers a cached handler that reads `event.context`. **MUST**.",
+          "rule": "Data of one request or one user, such as the signed-in user or a request id, travels in `event.context`, an object that each request has for itself, or as an argument. It is never in a variable at module level, which is a variable declared outside every function. A set of open WebSocket connections, a rate limiter or a cache keyed by user is not a breach. For a value of one user in a cache of Nitro, a finding cites `NUXTSRV-007` (a cached response) or `NUXTSRV-024` (a cached function). **MUST**.",
           "why": "one server process serves many requests at once, and all of them share the variables at module level. For example, a file starts with `let currentUser`. Request A sets it and waits for the database, request B sets it to another user, and request A goes on with the user of request B. The Nuxt docs warn of the same fault in the Vue app: a `ref` declared outside a component is shared across requests on the server.",
           "tags": [
             "imports"
@@ -809,6 +809,47 @@
           "sources": [
             "https://nuxt.com/docs/4.x/directory-structure/server/plugins",
             "https://v2.nitro.build/guide/plugins"
+          ],
+          "status": "candidate"
+        }
+      ]
+    },
+    {
+      "heading": "Cached functions",
+      "intro": [],
+      "list": "bullet",
+      "entries": [
+        {
+          "id": "NUXTSRV-024",
+          "family": "nuxt-server",
+          "scope": "nuxt",
+          "keyword": "MUST",
+          "title": "The key of a cached function holds every value that changes the result.",
+          "rule": "`defineCachedFunction` stores the result of a function under a name and a key, and gives it to every call with the same two. Each cached function, and each cached handler with a `getKey`, sets its own `name` option. The key is a hash of every value that changes the result, such as an id, a role or a tenant, built as in the example: the values in an array, `JSON.stringify`, then SHA-256. When the result depends on the user, the user id is one of the values. It comes from the session, never from a route parameter, the query or the body. A handler does not change the object it got from a cached function, because a parallel request can hold the same object. For a response that is cached for the wrong caller, a finding cites `NUXTSRV-007`; for a wrong or missing name or key, it cites this rule. **MUST**.",
+          "why": "a wrong key gives one caller the data of another, and nothing reports it. Tried on the built server of Nuxt 4.7.1. A key without the user gave the second user the data of the first. A user id taken from the query let one user read the data of another. Without the `name` option the name in the store was `_`, also for a function with a name of its own. The Nuxt docs list `_` as the default, while the docs of Nitro 2 say that the name is taken from the function. Two functions with the same key then shared one entry: with `swr` on, which is the default, the first call of the second function returned the result of the first one. Two functions made by one factory shared it with `swr: false` too. A hash of joined text made `1` + `2:3` equal to `1:2` + `3`; a hash of the array did not. A raw key loses text: a cached handler drops every character other than letters, digits and `_`, and a cached function cut the key at a `?`, and the user id behind it was gone. Without `getKey` Nitro hashes the arguments, and with the event as the only argument the second user got the data of the first. When two users waited for the same first result and the handler wrote the user into it, one of them got the name of the other; later calls got a copy of their own. A demoted user kept the fields of the old role while the role was not in the key.",
+          "tags": [
+            "handler-shape"
+          ],
+          "detect": {
+            "paths": [
+              "server/**",
+              "layers/*/server/**"
+            ]
+          },
+          "checks": [
+            {
+              "tool": "unit test",
+              "coverage": "a test calls each cached function for two users with the same other values and expects each user's own data. It calls two functions with the same values, the second right after the first, and expects each function's own result. It uses values that join to the same text, such as `1` and `2:3`, then `1:2` and `3`. It sends two parallel first requests to a handler that adds a field to the result, and expects each answer to hold its own field. It does not find a value that the test does not vary, such as a role, and it does not cover a function that has no such test. So a reviewer compares each new cached function with its key and looks for the `name` option.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "// server/reports/spendingReport.ts, no name, and the user is not in the key\nimport { findSpending } from '#server/orders/orderRepository';\n\nexport const getSpendingReport = defineCachedFunction(\n  (tenantId: string, userId: string) => findSpending(tenantId, userId),\n  {\n    maxAge: 300,\n    getKey: (tenantId: string) => tenantId,\n  },\n);\n",
+            "good": "// server/reports/spendingReport.ts\nimport { createHash } from 'node:crypto';\nimport { findSpending } from '#server/orders/orderRepository';\n\nexport const getSpendingReport = defineCachedFunction(\n  (tenantId: string, userId: string) => findSpending(tenantId, userId),\n  {\n    name: 'spendingReport',\n    maxAge: 300,\n    getKey: (tenantId: string, userId: string) =>\n      createHash('sha256').update(JSON.stringify([tenantId, userId])).digest('hex'),\n  },\n);\n\n// server/api/reports/spending.get.ts\nimport { getSpendingReport } from '#server/reports/spendingReport';\nimport { requireUser } from '#server/session/requireUser';\n\nexport default defineEventHandler(async (event) => {\n  const user = await requireUser(event);\n  setResponseHeader(event, 'cache-control', 'no-store');\n\n  return getSpendingReport(user.tenantId, user.id);\n});\n"
+          },
+          "sources": [
+            "https://nuxt.com/docs/4.x/guide/nitro/cache",
+            "https://v2.nitro.build/guide/cache"
           ],
           "status": "candidate"
         }

@@ -24,7 +24,7 @@ A rule of a lower layer is cited by its id and never restated here. A `vue-kanon
 |---|---|---|---|
 | `nuxt-structure.md` | `nuxt-structure` | `NUXT` | project layout, `nuxt.config.ts`, modules, layers, plugins, middleware, auto-import rules |
 | `nuxt-data.md` | `nuxt-data` | `NUXTDATA` | `useFetch`, `useAsyncData`, `$fetch`, `useState`, payload and cache keys |
-| `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, repositories, imports, the boundary with `app/` and `shared/`, server middleware, Nitro plugins |
+| `nuxt-server.md` | `nuxt-server` | `NUXTSRV` | Nitro routes in `server/`, validation, runtime config, repositories, imports, the boundary with `app/` and `shared/`, server middleware, Nitro plugins, cached functions |
 | `nuxt-tooling.md` | `nuxt-tooling` | `NUXTTOOL` | Nuxt CLI, generated types and tsconfig, test utils, build and deploy settings |
 | `nuxt-page.md` | `nuxt-page` | `NUXTPAGE` | fonts, link prefetch, images, head tags, structured data, the caller check of a server handler |
 
@@ -90,7 +90,7 @@ One section per file. Each rule issue fills only its own table.
 | `NUXTSRV-004` | API routes are in server/api, and server/routes is for addresses without the prefix. | new |
 | `NUXTSRV-005` | No import from nuxt/server. | new |
 | `NUXTSRV-006` | createError holds no internal detail. | new |
-| `NUXTSRV-007` | A cached answer does not reach another user. | new |
+| `NUXTSRV-007` | An answer for some callers only is not cached as a response. | new |
 | `NUXTSRV-008` | Input is read with the validated helpers. | new |
 | `NUXTSRV-009` | The validator is a function, and bad input is refused. | new |
 | `NUXTSRV-010` | No process.env in server and app code. | new |
@@ -107,6 +107,7 @@ One section per file. Each rule issue fills only its own table.
 | `NUXTSRV-021` | Server middleware holds only work that every request needs. | new |
 | `NUXTSRV-022` | Server middleware returns no value. | new |
 | `NUXTSRV-023` | A Nitro plugin registers hooks, opens a connection or starts a background service. | new |
+| `NUXTSRV-024` | The key of a cached function holds every value that changes the result. | new |
 
 ### `nuxt-tooling.md`
 
