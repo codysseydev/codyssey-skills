@@ -204,8 +204,8 @@ export function usedNames(statement) {
     const next = tokens[k + 1];
     const afterDot = prev?.t === 'p' && prev.s === '.' && tokens[k - 2]?.s !== '.';
     if (afterDot) return;
-    if (next?.t === 'p' && next.s === ':' && !(prev?.t === 'p' && prev.s === '?')) {
-      if (tokens[k - 1]?.s !== '?') used.add(`${token.s}:`);
+    if (next?.t === 'p' && next.s === ':' && prev?.t === 'p' && (prev.s === '{' || prev.s === ',')) {
+      used.add(`${token.s}:`);
       return;
     }
     used.add(token.s);
@@ -274,8 +274,8 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
   for (const statement of all.filter((s) => s.row === undefined)) for (const name of statement.names) declaredBy.set(name, statement);
   const rowsById = new Map();
   for (const statement of all.filter((s) => s.row !== undefined)) {
-    if (rowsById.has(statement.row)) problems.push(`${statement.row}: two rows have this ID (${rowsById.get(statement.row).file} and ${statement.file})`);
-    else rowsById.set(statement.row, statement);
+    if (!rowsById.has(statement.row)) rowsById.set(statement.row, statement);
+    else if (wanted.some((w) => w.id === statement.row)) problems.push(`${statement.row}: two rows have this ID (${rowsById.get(statement.row).file} and ${statement.file})`);
   }
   const chosen = [];
   for (const { id, rows } of wanted) {
@@ -331,7 +331,8 @@ export function buildGuardFile(root, helper, wanted, allowlists = {}) {
         problems.push(`${id}: the row has no "allowlist: []," line to put the entries in`);
         return '';
       }
-      text = text.replace(/\ballowlist:\s*\[\],/, `allowlist: [\n${entries.map((e) => `    { key: ${quote(e.key)}, reason: ${quote(e.reason)} },`).join('\n')}\n  ],`);
+      const literal = `allowlist: [\n${entries.map((e) => `    { key: ${quote(e.key)}, reason: ${quote(e.reason)} },`).join('\n')}\n  ],`;
+      text = text.replace(/\ballowlist:\s*\[\],/, () => literal);
     }
     return `// ${texts.get(id)}\n${text.replace(/\n+$/, '')}`;
   });
@@ -427,6 +428,9 @@ export function compileVitest(root, catalog, spec, stack, allowlists) {
   const items = vitestItems(catalog, spec, stack);
   const shape = allowlists === undefined ? [] : checkAllowlists(allowlists);
   if (shape.length > 0) return { ts: '', rows: 0, problems: shape };
+  if (items.length === 0) {
+    return { ts: '', rows: 0, problems: Object.keys(allowlists ?? {}).map((id) => `${id}: an allowlist entry for a row that is not in the output`) };
+  }
   const built = buildGuardFile(root, spec.helper, items.map((i) => ({ id: i.id, text: i.text, rows: i.spec.rows })), allowlists ?? {});
   return { ts: built.ts, rows: items.length, problems: built.problems };
 }

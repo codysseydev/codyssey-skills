@@ -585,11 +585,14 @@ const isNodeItem = ({ entry }) => stacksOf(entry).some((stack) => NODE_STACKS.in
 // The stacks a spec of any of the three tools says another pack replaces the entry in.
 const supersededStacks = (specs, id) => [...new Set(NODE_SPECS.flatMap(([, key]) => Object.keys(specs[key]?.entries?.[id]?.superseded_in ?? {})))];
 const effectiveOf = (specs, { id, entry }) => effectiveStacks(id, entry, (i) => supersededStacks(specs, i));
+// The stacks an entry is in effect in for its own proof by one tool: the tool's own spec says where another pack replaces it, because
+// the compile step reads no other spec. The other entries of a cross-check use the union over the three spec files.
+export const ownStacksOf = (entrySpec, { id, entry }) => effectiveStacks(id, entry, () => Object.keys(entrySpec?.superseded_in ?? {}));
 
 // The good examples of the other entries that are in effect in a stack this one is in effect in, each as the files of its
 // own project and the stack its tsconfig follows.
-export function nodeOthers(item, catalog, specs) {
-  const mine = effectiveOf(specs, item);
+export function nodeOthers(item, catalog, specs, entrySpec) {
+  const mine = ownStacksOf(entrySpec, item);
   return catalog.all
     .filter((o) => o.id !== item.id && typeof o.entry.examples?.good === 'string')
     .map((o) => ({ o, stacks: effectiveOf(specs, o) }))
@@ -634,9 +637,9 @@ function toolPlans(specs, run, runners, { oxlint, node, catalog, only }) {
   const nodeTools = () => new Set(plansOf().filter((plan) => plan.node && nodeTasks(plan, catalog, only).length > 0).map((plan) => plan.tool));
   const nodeEnv = () => node.get(nodePackages(catalog, specs, nodeTools()));
   const nodeMissing = () => (nodeTools().size > 0 && runners.node === undefined && nodeEnv().error !== undefined ? [nodeEnv().error] : []);
-  const nodeContext = (item, binName, runTool) => {
+  const nodeContext = (item, entrySpec, binName, runTool) => {
     const env = runners.node ?? nodeEnv();
-    return { run: (job) => runTool(env.bin(binName), job), dir: env.dir, stacks: effectiveOf(specs, item) };
+    return { run: (job) => runTool(env.bin(binName), job), dir: env.dir, stacks: ownStacksOf(entrySpec, item) };
   };
   const plansOf = () => plans;
   const plans = [
@@ -667,10 +670,10 @@ function toolPlans(specs, run, runners, { oxlint, node, catalog, only }) {
       spec: specs.oxlint,
       node: true,
       provable: (entrySpec) => Boolean(entrySpec.rules),
-      others: (item) => (isNodeItem(item) ? nodeOthers(item, catalog, specs) : oxlintOthers(item, catalog)),
+      others: (item) => (isNodeItem(item) ? nodeOthers(item, catalog, specs, specs.oxlint.entries[item.id]) : oxlintOthers(item, catalog)),
       prove: (item, entrySpec, others) => {
         if (isNodeItem(item)) {
-          const ctx = nodeContext(item, 'oxlint', runOxlint);
+          const ctx = nodeContext(item, entrySpec, 'oxlint', runOxlint);
           return proveNodeOxlint(item, entrySpec, { ...ctx, itemsOf: (stack) => oxlintItems(catalog, specs.oxlint, stack, { drafts: true }) }, others);
         }
         return runners.oxlint
@@ -687,8 +690,8 @@ function toolPlans(specs, run, runners, { oxlint, node, catalog, only }) {
       spec: specs.tsc,
       node: true,
       provable: (entrySpec) => Boolean(entrySpec.options),
-      others: (item) => nodeOthers(item, catalog, specs),
-      prove: (item, entrySpec, others) => proveTscEntry(item, entrySpec, nodeContext(item, 'tsc', runTsc), others),
+      others: (item) => nodeOthers(item, catalog, specs, specs.tsc.entries[item.id]),
+      prove: (item, entrySpec, others) => proveTscEntry(item, entrySpec, nodeContext(item, entrySpec, 'tsc', runTsc), others),
       missing: nodeMissing,
     },
     {
@@ -696,8 +699,8 @@ function toolPlans(specs, run, runners, { oxlint, node, catalog, only }) {
       spec: specs.vitest,
       node: true,
       provable: (entrySpec) => typeof entrySpec.rows === 'string',
-      others: (item) => nodeOthers(item, catalog, specs),
-      prove: (item, entrySpec, others) => proveGuardRow(item, entrySpec, { ...nodeContext(item, 'vitest', runVitest), root: specs.root, helper: specs.vitest.helper }, others),
+      others: (item) => nodeOthers(item, catalog, specs, specs.vitest.entries[item.id]),
+      prove: (item, entrySpec, others) => proveGuardRow(item, entrySpec, { ...nodeContext(item, entrySpec, 'vitest', runVitest), root: specs.root, helper: specs.vitest.helper }, others),
       missing: nodeMissing,
     },
   ];
