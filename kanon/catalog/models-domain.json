@@ -166,8 +166,7 @@
               "guessFactoryNamesUsing(",
               "guessModelNamesUsing(",
               "UseModel",
-              "protected $model",
-              "protected static $factory"
+              "protected $model"
             ]
           },
           "checks": [
@@ -331,7 +330,7 @@
           "checks": [
             {
               "tool": "grep",
-              "coverage": "grep: `DB::transaction(`, `->transaction(` or `beginTransaction(` in a controller, console command or queued job class; a hit is a violation when a handler call or a dispatch runs inside that transaction",
+              "coverage": "grep: `DB::transaction(`, `->transaction(` or `beginTransaction(` in a controller, console command or queued job class; a hit is a violation when the transaction body calls a handler or dispatches a command or query",
               "status": "draft"
             }
           ],

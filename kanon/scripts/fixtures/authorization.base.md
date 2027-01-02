@@ -17,10 +17,11 @@ rule.
   method that asserts membership/ownership and throws:
   `Team::findByIdForMemberOrFail($teamId, $userId)` for reads,
   `findByIdForAdminOrFail(...)` or an `*AsAdmin(...)` write method for privileged
-  writes. Never `find()` plus a manual check in the handler. The finder puts both
-  ids in its query (AUTH-002); it does not load the record by id and compare the
-  owner afterwards. When no row comes back it throws the exception of AUTH-004, so
-  an unknown id and another user's record get the same 403.
+  writes. Never `find()` plus a manual check in the handler. The model method **MUST** put
+  both ids in its query (AUTH-002), not load the record by id and compare the owner
+  afterwards. When no row comes back it **MUST** throw the domain exception that
+  renders itself as 403 (AUTH-004), so an unknown id and another user's record get
+  the same answer.
 - The ownership gate **MUST** run before any state check, so a non-owner learns nothing
   about the resource's state.
 - An ownership comparison **MUST** be strict (`!==`) on integer-cast id columns, never

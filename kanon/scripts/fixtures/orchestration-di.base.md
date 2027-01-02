@@ -58,11 +58,14 @@ jobs, application services, middleware.
 - A production class **MUST NOT** receive the container itself (`Container`,
   `ContainerInterface`) in its constructor.
 - A class bound as a container singleton **MUST NOT** hold per-request or
-  per-job state. When a class has to hold such a value (the current tenant, the
-  delivery country), it is immutable, receives the value in its constructor and is
-  bound with `scoped()`: the binding reads the value, and the class has no setter and
-  fills no property later (PHP-061). A singleton that receives such a class in its
-  constructor holds that state too, because it keeps the first instance.
+  per-job state. A class that has to hold such a value (a correlation id for the logs,
+  for example) **MUST** be bound with `scoped()`, receive the value in its constructor
+  and never change it afterwards (PHP-061). A singleton that receives such a class in
+  its constructor holds that state too, because it keeps the first instance. A value
+  the use case works with, such as the acting user, the tenant or a request field,
+  does not go through the container: the controller passes it on the command
+  (ORCH-021, ORCH-049). A queue worker has no request to read, so a job carries the
+  value in its payload.
 
 ## Class shape
 
@@ -102,9 +105,10 @@ jobs, application services, middleware.
   NOT** read the authenticated user, and a command that starts or ends a session
   only runs from an HTTP request.
 - A controller **MUST NOT** call or inject another controller; shared work **MUST**
-  move into a handler both call. Both controllers then live in one action folder,
-  together with the shared command or query and its handler, so the folder is still
-  a complete slice (ARCH-016).
+  move into a handler both call. Both controllers then live in the action folder of
+  the shared command or query, next to its handler, so the folder is still a complete
+  slice (ARCH-016). Each controller keeps its own name, route and user intent
+  (HTTP-002).
 - Controllers **MUST** return an API Resource or `JsonResponse` with an explicit
   status, never a bare array.
 - Controllers **MUST NOT** try/catch domain exceptions; domain exceptions render
@@ -151,15 +155,19 @@ jobs, application services, middleware.
 - Jobs that talk to external systems **MUST** declare explicit `$tries` and
   `$backoff`.
 - Queued jobs **MUST NOT** hold Eloquent models; they **MUST** carry ids or a small
-  DTO with the values the job needs. Same rule as events (see `models-domain.md`).
-  With the `SerializesModels` trait, which `Illuminate\Foundation\Queue\Queueable`
-  includes, the payload holds the model's id and the names of its loaded relations,
-  and the worker reads the row again before the job's middleware and `handle()` run.
-  If the row is gone, the job fails at that point, or is dropped silently when
-  `$deleteWhenMissingModels` is set, so the job's own code cannot react. A job that
-  carries the id does its own lookup and can. Without the trait, or when the model
-  sits in an array or a plain object on the job, the whole model with its loaded
-  state goes into the payload and can be stale when the job runs.
+  DTO with the values the job needs. Same rule as events (see `models-domain.md`):
+  a held model is either read again by the worker before the job's own code runs, or
+  written whole into the queue payload, where it goes stale. The first happens with
+  the `SerializesModels` trait, which `Illuminate\Foundation\Queue\Queueable`
+  includes: the payload holds the model's id and the names of its loaded relations.
+  If the row is deleted before the job runs, the job fails before its middleware,
+  `handle()` and `failed()` are called, or is dropped silently when
+  `$deleteWhenMissingModels` is set; an Eloquent collection loses the missing rows
+  and the job runs with the rest. The second happens without the trait, and for a
+  model inside an array or a plain object. A job that carries the id passes it on to
+  the handler (ORCH-048). A deleted row is then an exception inside the job's
+  `handle()`, so the job middleware, `$tries` and `failed()` work as for any other
+  failure.
 - Queued notifications and queued listeners **MUST** follow these queued-job rules: the queue comes from the `QueueName` enum (`viaQueue()` on a queued listener, which Laravel 13 reads instead of a `$queue` property), `$tries` and `$backoff` are set when they reach an external system, and they carry ids instead of models. The method injection of ORCH-009 is not one of them. A queued listener takes its services in the constructor: the worker builds it from the container, and its `handle()` receives only the event. A queued notification **MUST NOT** take services in its constructor, because the notification object itself is serialized into the queue payload.
 - A queued job **MUST** fail at once on a domain failure a retry cannot fix (the
   `FailOnException` job middleware) and let infrastructure errors propagate so

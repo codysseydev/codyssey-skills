@@ -149,7 +149,7 @@
           "family": "http-api",
           "scope": "laravel",
           "keyword": "MUST",
-          "rule": "Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`, `whereUuid()`), so a malformed id is a router 404 and reaches neither the controller nor the database. Without the constraint the result depends on the parameter type and the column. `abc` is a 500 from a `TypeError` when the controller takes an `int`, a 500 from a `QueryException` on a PostgreSQL `uuid` or `bigint` column, and a 404 after a needless query on a ULID column. On a MySQL `bigint` column a string `12abc` finds row 12. `whereNumber()` checks for digits, not for size, so a number above `PHP_INT_MAX` still causes the `TypeError`.",
+          "rule": "Every route id parameter **MUST** carry a pattern constraint (`whereNumber()`, `whereUlid()`, `whereUuid()`), so an id with the wrong format is a router 404 and reaches neither the controller nor the database. Without the constraint the result of a request with the id `abc` depends on the parameter type and the column: a 500 (`TypeError`) when the controller takes an `int`, a 500 (`QueryException`) on a PostgreSQL `uuid` or `bigint` column, and a 404 after a needless query on a ULID column. On a MySQL `bigint` column a string `12abc` finds row 12. `whereNumber()` checks for digits, not for size: a number above `PHP_INT_MAX` still passes it, and is a 500 when the controller takes an `int` or when a string reaches a PostgreSQL `bigint` column.",
           "detect": {
             "paths": [
               "routes/**",
