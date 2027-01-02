@@ -37,6 +37,10 @@
               "->sum(\n"
             ]
           },
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Catalog\\ListNewArrivals;\n\nuse App\\Catalog\\Book\\Book;\nuse App\\Catalog\\Book\\BookStatus;\n\nfinal readonly class ListNewArrivalsQuery\n{\n    public function __construct(public int $limit) {}\n}\n\nfinal readonly class BookSummary\n{\n    public function __construct(public string $id, public string $title) {}\n}\n\nfinal readonly class ListNewArrivalsQueryHandler\n{\n    /** @return list<BookSummary> */\n    public function handle(ListNewArrivalsQuery $query): array\n    {\n        return Book::query()\n            ->get(['id', 'title', 'status', 'added_at'])\n            ->where('status', BookStatus::AVAILABLE)\n            ->sortByDesc('added_at')\n            ->take($query->limit)\n            ->map(fn (Book $book): BookSummary => new BookSummary($book->id, $book->title))\n            ->values()\n            ->all();\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Catalog\\ListNewArrivals;\n\nuse App\\Catalog\\Book\\Book;\nuse App\\Catalog\\Book\\BookStatus;\n\nfinal readonly class ListNewArrivalsQuery\n{\n    public function __construct(public int $limit) {}\n}\n\nfinal readonly class BookSummary\n{\n    public function __construct(public string $id, public string $title) {}\n}\n\nfinal readonly class ListNewArrivalsQueryHandler\n{\n    /** @return list<BookSummary> */\n    public function handle(ListNewArrivalsQuery $query): array\n    {\n        return Book::query()\n            ->select(['id', 'title'])\n            ->where('status', BookStatus::AVAILABLE)\n            ->orderByDesc('added_at')\n            ->limit($query->limit)\n            ->get()\n            ->map(fn (Book $book): BookSummary => new BookSummary($book->id, $book->title))\n            ->all();\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-wherehas-instead-of-a-collection-filter",
             "https://codyssey.dev/quick-tips/dont-filter-in-php-what-the-database-can-filter",

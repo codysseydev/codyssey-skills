@@ -174,6 +174,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Library\\Shelf;\n\nuse Illuminate\\Database\\Eloquent\\Concerns\\HasUlids;\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\nuse Illuminate\\Database\\Eloquent\\Factories\\HasFactory;\nuse Illuminate\\Database\\Eloquent\\Model;\n\nfinal class Shelf extends Model\n{\n    /** @use HasFactory<ShelfFactory> */\n    use HasFactory;\n    use HasUlids;\n}\n\n/** @extends Factory<Shelf> */\nfinal class ShelfFactory extends Factory\n{\n    /** @return array<string, mixed> */\n    #[\\Override]\n    public function definition(): array\n    {\n        return ['label' => fake()->unique()->bothify('Shelf ??-##')];\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Library\\Shelf;\n\nuse Illuminate\\Database\\Eloquent\\Attributes\\UseFactory;\nuse Illuminate\\Database\\Eloquent\\Concerns\\HasUlids;\nuse Illuminate\\Database\\Eloquent\\Factories\\Attributes\\UseModel;\nuse Illuminate\\Database\\Eloquent\\Factories\\Factory;\nuse Illuminate\\Database\\Eloquent\\Factories\\HasFactory;\nuse Illuminate\\Database\\Eloquent\\Model;\n\n#[UseFactory(ShelfFactory::class)]\nfinal class Shelf extends Model\n{\n    /** @use HasFactory<ShelfFactory> */\n    use HasFactory;\n    use HasUlids;\n}\n\n/** @extends Factory<Shelf> */\n#[UseModel(Shelf::class)]\nfinal class ShelfFactory extends Factory\n{\n    /** @return array<string, mixed> */\n    #[\\Override]\n    public function definition(): array\n    {\n        return ['label' => fake()->unique()->bothify('Shelf ??-##')];\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-folder-structure-is-not-an-architecture"
           ],
@@ -328,6 +332,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\CloseBillingPeriod;\n\nuse App\\Billing\\BillingPeriod\\BillingPeriod;\nuse Illuminate\\Console\\Attributes\\Signature;\nuse Illuminate\\Console\\Command;\nuse Illuminate\\Contracts\\Bus\\Dispatcher as BusDispatcher;\nuse Illuminate\\Contracts\\Events\\Dispatcher as EventDispatcher;\nuse Illuminate\\Database\\ConnectionInterface;\nuse Throwable;\n\nfinal readonly class CloseBillingPeriodCommand {}\n\nfinal readonly class BillingPeriodClosed\n{\n    public function __construct(public string $periodId) {}\n}\n\nfinal readonly class CloseBillingPeriodCommandHandler\n{\n    public function __construct(private ConnectionInterface $connection, private EventDispatcher $events) {}\n\n    public function handle(CloseBillingPeriodCommand $command): void\n    {\n        $period = BillingPeriod::findOpenOrFail();\n\n        $this->connection->transaction(function () use ($period): void {\n            $period->close();\n        });\n\n        $this->events->dispatch(new BillingPeriodClosed($period->id));\n    }\n}\n\n#[Signature('billing:close-period')]\nfinal class CloseBillingPeriodConsoleCommand extends Command\n{\n    public function __construct(\n        private readonly BusDispatcher $bus,\n        private readonly ConnectionInterface $connection,\n    ) {\n        parent::__construct();\n    }\n\n    public function handle(): int\n    {\n        $this->connection->beginTransaction();\n\n        try {\n            $this->bus->dispatch(new CloseBillingPeriodCommand());\n            $this->connection->commit();\n        } catch (Throwable $exception) {\n            $this->connection->rollBack();\n\n            throw $exception;\n        }\n\n        return self::SUCCESS;\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\CloseBillingPeriod;\n\nuse App\\Billing\\BillingPeriod\\BillingPeriod;\nuse Illuminate\\Console\\Attributes\\Signature;\nuse Illuminate\\Console\\Command;\nuse Illuminate\\Contracts\\Bus\\Dispatcher as BusDispatcher;\nuse Illuminate\\Contracts\\Events\\Dispatcher as EventDispatcher;\nuse Illuminate\\Database\\ConnectionInterface;\n\nfinal readonly class CloseBillingPeriodCommand {}\n\nfinal readonly class BillingPeriodClosed\n{\n    public function __construct(public string $periodId) {}\n}\n\nfinal readonly class CloseBillingPeriodCommandHandler\n{\n    public function __construct(private ConnectionInterface $connection, private EventDispatcher $events) {}\n\n    public function handle(CloseBillingPeriodCommand $command): void\n    {\n        $period = BillingPeriod::findOpenOrFail();\n\n        $this->connection->transaction(function () use ($period): void {\n            $period->close();\n        });\n\n        $this->events->dispatch(new BillingPeriodClosed($period->id));\n    }\n}\n\n#[Signature('billing:close-period')]\nfinal class CloseBillingPeriodConsoleCommand extends Command\n{\n    public function __construct(private readonly BusDispatcher $bus)\n    {\n        parent::__construct();\n    }\n\n    public function handle(): int\n    {\n        $this->bus->dispatch(new CloseBillingPeriodCommand());\n\n        return self::SUCCESS;\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers"
           ],
@@ -355,6 +363,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Warehouse\\Restock;\n\nuse App\\Warehouse\\Product\\Product;\n\nfinal readonly class RestockQuantityCalculator\n{\n    private const int TARGET_WEEKS_OF_COVER = 4;\n\n    public function calculate(Product $product): int\n    {\n        $shortfall = self::TARGET_WEEKS_OF_COVER * $product->units_sold_per_week - $product->units_on_hand;\n\n        if ($shortfall <= 0) {\n            return 0;\n        }\n\n        return intdiv($shortfall + $product->units_per_case - 1, $product->units_per_case) * $product->units_per_case;\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Warehouse\\Restock;\n\nfinal readonly class RestockQuantityCalculator\n{\n    private const int TARGET_WEEKS_OF_COVER = 4;\n\n    public function calculate(int $unitsOnHand, int $unitsSoldPerWeek, int $unitsPerCase): int\n    {\n        $shortfall = self::TARGET_WEEKS_OF_COVER * $unitsSoldPerWeek - $unitsOnHand;\n\n        if ($shortfall <= 0) {\n            return 0;\n        }\n\n        return intdiv($shortfall + $unitsPerCase - 1, $unitsPerCase) * $unitsPerCase;\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-queued-mailables-that-carry-eloquent-models",
             "Top 20 Mistakes Laravel Developers Make https://codyssey.dev/insights/top-20-laravel-developer-mistakes"
@@ -427,6 +439,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Shipping\\Shipment;\n\nuse Illuminate\\Database\\Eloquent\\Casts\\Attribute;\nuse Illuminate\\Database\\Eloquent\\Concerns\\HasUlids;\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\HasMany;\n\nfinal class Shipment extends Model\n{\n    use HasUlids;\n\n    public function parcels(): HasMany\n    {\n        return $this->hasMany(Parcel::class);\n    }\n\n    protected function totalWeightGrams(): Attribute\n    {\n        return Attribute::get(fn (): int => (int) $this->parcels()->sum('weight_grams'));\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Shipping\\Shipment;\n\nuse Illuminate\\Database\\Eloquent\\Concerns\\HasUlids;\nuse Illuminate\\Database\\Eloquent\\Model;\nuse Illuminate\\Database\\Eloquent\\Relations\\HasMany;\n\nfinal class Shipment extends Model\n{\n    use HasUlids;\n\n    public function parcels(): HasMany\n    {\n        return $this->hasMany(Parcel::class);\n    }\n\n    /** The query must load it with withSum('parcels', 'weight_grams'). */\n    public function totalWeightGrams(): int\n    {\n        return (int) $this->parcels_sum_weight_grams;\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-accessors-that-run-queries",
             "https://codyssey.dev/quick-tips/never-run-a-query-inside-an-accessor",
@@ -1272,6 +1288,10 @@
               "findOrFail()",
               "ModelNotFoundException"
             ]
+          },
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Catalog\\ShowBook;\n\nuse App\\Catalog\\Book\\Book;\nuse App\\Catalog\\Book\\BookNotFoundException;\n\nfinal readonly class ShowBookQuery\n{\n    public function __construct(public string $bookId) {}\n}\n\nfinal readonly class BookDetails\n{\n    public function __construct(public string $id, public string $title) {}\n}\n\nfinal readonly class ShowBookQueryHandler\n{\n    public function handle(ShowBookQuery $query): BookDetails\n    {\n        $book = Book::query()->find($query->bookId, ['id', 'title']);\n\n        if (! $book) {\n            throw new BookNotFoundException($query->bookId);\n        }\n\n        return new BookDetails($book->id, $book->title);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Catalog\\ShowBook;\n\nuse App\\Catalog\\Book\\Book;\n\nfinal readonly class ShowBookQuery\n{\n    public function __construct(public string $bookId) {}\n}\n\nfinal readonly class BookDetails\n{\n    public function __construct(public string $id, public string $title) {}\n}\n\nfinal readonly class ShowBookQueryHandler\n{\n    public function handle(ShowBookQuery $query): BookDetails\n    {\n        $book = Book::query()->findOrFail($query->bookId, ['id', 'title']);\n\n        return new BookDetails($book->id, $book->title);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/code-reviews/ergodnc-business-logic-out-of-laravel-controllers",

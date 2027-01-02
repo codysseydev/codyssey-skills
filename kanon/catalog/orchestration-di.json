@@ -78,6 +78,10 @@
               "->forceFill("
             ]
           },
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\VoidInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse App\\Billing\\Invoice\\InvoiceStatus;\nuse Illuminate\\Contracts\\Events\\Dispatcher;\n\nfinal readonly class VoidInvoiceCommand\n{\n    public function __construct(\n        public string $invoiceId,\n        public int $actorId,\n    ) {}\n}\n\nfinal readonly class InvoiceVoided\n{\n    public function __construct(public string $invoiceId) {}\n}\n\nfinal readonly class VoidInvoiceCommandHandler\n{\n    public function __construct(private Dispatcher $events) {}\n\n    public function handle(VoidInvoiceCommand $command): void\n    {\n        $invoice = Invoice::findByIdForOwnerOrFail($command->invoiceId, $command->actorId);\n\n        $invoice->forceFill(['status' => InvoiceStatus::VOID])->save();\n\n        $this->events->dispatch(new InvoiceVoided($invoice->id));\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\VoidInvoice;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Contracts\\Events\\Dispatcher;\n\nfinal readonly class VoidInvoiceCommand\n{\n    public function __construct(\n        public string $invoiceId,\n        public int $actorId,\n    ) {}\n}\n\nfinal readonly class InvoiceVoided\n{\n    public function __construct(public string $invoiceId) {}\n}\n\nfinal readonly class VoidInvoiceCommandHandler\n{\n    public function __construct(private Dispatcher $events) {}\n\n    public function handle(VoidInvoiceCommand $command): void\n    {\n        $invoice = Invoice::findByIdForOwnerOrFail($command->invoiceId, $command->actorId);\n\n        $invoice->void();\n\n        $this->events->dispatch(new InvoiceVoided($invoice->id));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/anemic-models-vs-rich-models",
@@ -276,6 +280,10 @@
               "\n            app("
             ]
           },
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\ExtendInvoiceDueDate;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class ExtendInvoiceDueDateCommand\n{\n    public function __construct(\n        public string $invoiceId,\n        public int $actorId,\n    ) {}\n}\n\nfinal readonly class InvoiceDueDateExtended\n{\n    public function __construct(public string $invoiceId) {}\n}\n\nfinal readonly class ExtendInvoiceDueDateCommandHandler\n{\n    public function handle(ExtendInvoiceDueDateCommand $command): void\n    {\n        $invoice = Invoice::findByIdForOwnerOrFail($command->invoiceId, $command->actorId);\n\n        $invoice->extendDueDate(now());\n\n        event(new InvoiceDueDateExtended($invoice->id));\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\ExtendInvoiceDueDate;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Carbon\\CarbonImmutable;\nuse Illuminate\\Contracts\\Events\\Dispatcher;\n\nfinal readonly class ExtendInvoiceDueDateCommand\n{\n    public function __construct(\n        public string $invoiceId,\n        public int $actorId,\n    ) {}\n}\n\nfinal readonly class InvoiceDueDateExtended\n{\n    public function __construct(public string $invoiceId) {}\n}\n\nfinal readonly class ExtendInvoiceDueDateCommandHandler\n{\n    public function __construct(private Dispatcher $events) {}\n\n    public function handle(ExtendInvoiceDueDateCommand $command): void\n    {\n        $invoice = Invoice::findByIdForOwnerOrFail($command->invoiceId, $command->actorId);\n\n        $invoice->extendDueDate(CarbonImmutable::now());\n\n        $this->events->dispatch(new InvoiceDueDateExtended($invoice->id));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/service-location-is-a-hidden-dependency",
             "https://codyssey.dev/quick-tips/a-facade-is-service-location-too",
@@ -373,6 +381,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse DateInterval;\nuse DateTimeImmutable;\nuse Illuminate\\Contracts\\Container\\Container;\n\ninterface HolidayCalendar\n{\n    public function nextBusinessDay(DateTimeImmutable $date): DateTimeImmutable;\n}\n\nfinal readonly class PaymentDueDate\n{\n    private const int PAYMENT_TERM_DAYS = 30;\n\n    public function __construct(private Container $container) {}\n\n    public function from(DateTimeImmutable $issuedOn): DateTimeImmutable\n    {\n        $calendar = $this->container->make(HolidayCalendar::class);\n\n        return $calendar->nextBusinessDay($issuedOn->add(new DateInterval('P'.self::PAYMENT_TERM_DAYS.'D')));\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\IssueInvoice;\n\nuse DateInterval;\nuse DateTimeImmutable;\n\ninterface HolidayCalendar\n{\n    public function nextBusinessDay(DateTimeImmutable $date): DateTimeImmutable;\n}\n\nfinal readonly class PaymentDueDate\n{\n    private const int PAYMENT_TERM_DAYS = 30;\n\n    public function __construct(private HolidayCalendar $calendar) {}\n\n    public function from(DateTimeImmutable $issuedOn): DateTimeImmutable\n    {\n        return $this->calendar->nextBusinessDay($issuedOn->add(new DateInterval('P'.self::PAYMENT_TERM_DAYS.'D')));\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/dependency-injection-vs-service-location"
           ],
@@ -399,6 +411,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Shipping;\n\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class ParcelDestination\n{\n    private ?string $countryCode = null;\n\n    public function select(string $countryCode): void\n    {\n        $this->countryCode = $countryCode;\n    }\n\n    public function countryCode(): ?string\n    {\n        return $this->countryCode;\n    }\n}\n\nfinal class ShippingServiceProvider extends ServiceProvider\n{\n    #[\\Override]\n    public function register(): void\n    {\n        $this->app->singleton(ParcelDestination::class);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Shipping;\n\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class ParcelDestination\n{\n    private ?string $countryCode = null;\n\n    public function select(string $countryCode): void\n    {\n        $this->countryCode = $countryCode;\n    }\n\n    public function countryCode(): ?string\n    {\n        return $this->countryCode;\n    }\n}\n\nfinal class ShippingServiceProvider extends ServiceProvider\n{\n    #[\\Override]\n    public function register(): void\n    {\n        $this->app->scoped(ParcelDestination::class);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/the-singleton-pattern"
           ],
@@ -703,6 +719,10 @@
               "Controller $"
             ]
           },
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Shipping\\ShowShipment;\n\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Http\\Resources\\Json\\JsonResource;\nuse Knuckles\\Scribe\\Attributes\\Authenticated;\nuse Knuckles\\Scribe\\Attributes\\Endpoint;\nuse Knuckles\\Scribe\\Attributes\\Group;\nuse Knuckles\\Scribe\\Attributes\\Response;\nuse Knuckles\\Scribe\\Attributes\\UrlParam;\n\nfinal class PackingSlipResource extends JsonResource\n{\n    /** @return array{shipment_id: string, reference: string} */\n    #[\\Override]\n    public function toArray(Request $request): array\n    {\n        return ['shipment_id' => $this->id, 'reference' => $this->reference];\n    }\n}\n\n#[Group('Shipments')]\nfinal readonly class ShowPackingSlipController\n{\n    public function __construct(private ShowShipmentController $showShipment) {}\n\n    #[Endpoint('Show the packing slip of a shipment')]\n    #[Authenticated]\n    #[UrlParam('shipmentId', 'string', 'ULID of the shipment.', example: '01ARZ3NDEKTSV4RRFFQ69G5FAV')]\n    #[Response(content: ['data' => ['shipment_id' => '01ARZ3NDEKTSV4RRFFQ69G5FAV', 'reference' => 'SHP-1001']], status: 200)]\n    public function __invoke(Request $request, string $shipmentId): PackingSlipResource\n    {\n        $shipment = ($this->showShipment)($request, $shipmentId);\n\n        return new PackingSlipResource($shipment->resource);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Shipping\\ShowShipment;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Http\\Request;\nuse Illuminate\\Http\\Resources\\Json\\JsonResource;\nuse Knuckles\\Scribe\\Attributes\\Authenticated;\nuse Knuckles\\Scribe\\Attributes\\Endpoint;\nuse Knuckles\\Scribe\\Attributes\\Group;\nuse Knuckles\\Scribe\\Attributes\\Response;\nuse Knuckles\\Scribe\\Attributes\\UrlParam;\n\nfinal readonly class ShowShipmentQuery\n{\n    public function __construct(\n        public string $shipmentId,\n        public int $actorId,\n    ) {}\n}\n\nfinal class PackingSlipResource extends JsonResource\n{\n    /** @return array{shipment_id: string, reference: string} */\n    #[\\Override]\n    public function toArray(Request $request): array\n    {\n        return ['shipment_id' => $this->id, 'reference' => $this->reference];\n    }\n}\n\n#[Group('Shipments')]\nfinal readonly class ShowPackingSlipController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    #[Endpoint('Show the packing slip of a shipment')]\n    #[Authenticated]\n    #[UrlParam('shipmentId', 'string', 'ULID of the shipment.', example: '01ARZ3NDEKTSV4RRFFQ69G5FAV')]\n    #[Response(content: ['data' => ['shipment_id' => '01ARZ3NDEKTSV4RRFFQ69G5FAV', 'reference' => 'SHP-1001']], status: 200)]\n    public function __invoke(Request $request, string $shipmentId): PackingSlipResource\n    {\n        $details = $this->bus->dispatch(new ShowShipmentQuery(\n            shipmentId: $shipmentId,\n            actorId: (int) $request->user()->getAuthIdentifier(),\n        ));\n\n        return new PackingSlipResource($details);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/quick-tips/never-inject-a-controller-into-another-controller",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/refactoring-legacy-code",
@@ -811,6 +831,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\MarkInvoicePaid;\n\nuse App\\Billing\\Invoice\\Invoice;\n\nfinal readonly class MarkInvoicePaidCommand\n{\n    public function __construct(\n        public Invoice $invoice,\n        public int $actorId,\n        public string $paymentReference,\n    ) {}\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\MarkInvoicePaid;\n\nfinal readonly class MarkInvoicePaidCommand\n{\n    public function __construct(\n        public string $invoiceId,\n        public int $actorId,\n        public string $paymentReference,\n    ) {}\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-pattern-commands-and-command-handlers",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-auth-user-inside-the-use-case"
@@ -835,6 +859,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\CommandBus;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class CommandBusServiceProvider extends ServiceProvider\n{\n    public function boot(Dispatcher $bus): void\n    {\n        $bus->pipeThrough([LogHandledCommands::class]);\n        $bus->pipeThrough([MeasureCommandTime::class]);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\CommandBus;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Support\\ServiceProvider;\n\nfinal class CommandBusServiceProvider extends ServiceProvider\n{\n    public function boot(Dispatcher $bus): void\n    {\n        $bus->pipeThrough([LogHandledCommands::class, MeasureCommandTime::class]);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/command-bus"
           ],
@@ -890,6 +918,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\MarkInvoiceOverdue;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse Illuminate\\Console\\Attributes\\Description;\nuse Illuminate\\Console\\Attributes\\Signature;\nuse Illuminate\\Console\\Command;\nuse Illuminate\\Contracts\\Validation\\Factory as ValidatorFactory;\n\n#[Signature('invoices:mark-overdue {invoiceId}')]\n#[Description('Mark one invoice as overdue')]\nfinal class MarkInvoiceOverdueConsoleCommand extends Command\n{\n    public function __construct(private readonly ValidatorFactory $validator)\n    {\n        parent::__construct();\n    }\n\n    public function handle(): int\n    {\n        $input = $this->validator->make(\n            ['invoiceId' => $this->argument('invoiceId')],\n            ['invoiceId' => ['required', 'string', 'ulid']],\n        )->validate();\n\n        Invoice::findOrFail($input['invoiceId'])->markOverdue();\n\n        return self::SUCCESS;\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\MarkInvoiceOverdue;\n\nuse Illuminate\\Console\\Attributes\\Description;\nuse Illuminate\\Console\\Attributes\\Signature;\nuse Illuminate\\Console\\Command;\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Contracts\\Validation\\Factory as ValidatorFactory;\n\nfinal readonly class MarkInvoiceOverdueCommand\n{\n    public function __construct(public string $invoiceId) {}\n}\n\n#[Signature('invoices:mark-overdue {invoiceId}')]\n#[Description('Mark one invoice as overdue')]\nfinal class MarkInvoiceOverdueConsoleCommand extends Command\n{\n    public function __construct(\n        private readonly Dispatcher $bus,\n        private readonly ValidatorFactory $validator,\n    ) {\n        parent::__construct();\n    }\n\n    public function handle(): int\n    {\n        $input = $this->validator->make(\n            ['invoiceId' => $this->argument('invoiceId')],\n            ['invoiceId' => ['required', 'string', 'ulid']],\n        )->validate();\n\n        $this->bus->dispatch(new MarkInvoiceOverdueCommand($input['invoiceId']));\n\n        return self::SUCCESS;\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-architectures/the-request-lifecycle-through-the-layers",
             "https://codyssey.dev/courses/laravel-best-practices/laravel-command-bus-for-a-use-case-without-a-shape",
@@ -922,6 +954,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Shipping\\RemeasureParcel;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Foundation\\Http\\FormRequest;\nuse Illuminate\\Http\\JsonResponse;\nuse Knuckles\\Scribe\\Attributes\\Authenticated;\nuse Knuckles\\Scribe\\Attributes\\Endpoint;\nuse Knuckles\\Scribe\\Attributes\\Group;\nuse Knuckles\\Scribe\\Attributes\\Response;\nuse Knuckles\\Scribe\\Attributes\\UrlParam;\n\nfinal class RemeasureParcelRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return [\n            'length_mm' => ['required', 'integer', 'min:1'],\n            'width_mm' => ['required', 'integer', 'min:1'],\n            'height_mm' => ['required', 'integer', 'min:1'],\n        ];\n    }\n}\n\nfinal readonly class RemeasureParcelCommand\n{\n    /**\n     * @param array<string, mixed> $attributes\n     */\n    public function __construct(\n        public string $parcelId,\n        public int $actorId,\n        public array $attributes,\n    ) {}\n}\n\n#[Group('Parcels')]\nfinal readonly class RemeasureParcelController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    #[Endpoint('Remeasure a parcel')]\n    #[Authenticated]\n    #[UrlParam('parcelId', 'string', 'ULID of the parcel.', example: '01ARZ3NDEKTSV4RRFFQ69G5FAV')]\n    #[Response(status: 204, description: 'The parcel was remeasured.')]\n    public function __invoke(RemeasureParcelRequest $request, string $parcelId): JsonResponse\n    {\n        $this->bus->dispatch(new RemeasureParcelCommand(\n            parcelId: $parcelId,\n            actorId: (int) $request->user()->getAuthIdentifier(),\n            attributes: $request->validated(),\n        ));\n\n        return new JsonResponse(status: 204);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Shipping\\RemeasureParcel;\n\nuse Illuminate\\Contracts\\Bus\\Dispatcher;\nuse Illuminate\\Foundation\\Http\\FormRequest;\nuse Illuminate\\Http\\JsonResponse;\nuse Knuckles\\Scribe\\Attributes\\Authenticated;\nuse Knuckles\\Scribe\\Attributes\\Endpoint;\nuse Knuckles\\Scribe\\Attributes\\Group;\nuse Knuckles\\Scribe\\Attributes\\Response;\nuse Knuckles\\Scribe\\Attributes\\UrlParam;\n\nfinal class RemeasureParcelRequest extends FormRequest\n{\n    public function authorize(): bool\n    {\n        return true;\n    }\n\n    /**\n     * @return array<string, list<string>>\n     */\n    public function rules(): array\n    {\n        return [\n            'length_mm' => ['required', 'integer', 'min:1'],\n            'width_mm' => ['required', 'integer', 'min:1'],\n            'height_mm' => ['required', 'integer', 'min:1'],\n        ];\n    }\n}\n\nfinal readonly class RemeasureParcelCommand\n{\n    public function __construct(\n        public string $parcelId,\n        public int $actorId,\n        public int $lengthMm,\n        public int $widthMm,\n        public int $heightMm,\n    ) {}\n}\n\n#[Group('Parcels')]\nfinal readonly class RemeasureParcelController\n{\n    public function __construct(private Dispatcher $bus) {}\n\n    #[Endpoint('Remeasure a parcel')]\n    #[Authenticated]\n    #[UrlParam('parcelId', 'string', 'ULID of the parcel.', example: '01ARZ3NDEKTSV4RRFFQ69G5FAV')]\n    #[Response(status: 204, description: 'The parcel was remeasured.')]\n    public function __invoke(RemeasureParcelRequest $request, string $parcelId): JsonResponse\n    {\n        $this->bus->dispatch(new RemeasureParcelCommand(\n            parcelId: $parcelId,\n            actorId: (int) $request->user()->getAuthIdentifier(),\n            lengthMm: $request->integer('length_mm'),\n            widthMm: $request->integer('width_mm'),\n            heightMm: $request->integer('height_mm'),\n        ));\n\n        return new JsonResponse(status: 204);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/courses/laravel-best-practices/laravel-mass-assignment-straight-from-the-request",
             "Stop Writing Laravel APIs Like This https://codyssey.dev/insights/stop-writing-laravel-apis-like-this"
@@ -1163,6 +1199,10 @@
               "SerializesModels",
               ", ShouldQueue"
             ]
+          },
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace App\\Billing\\ArchiveInvoicePdf;\n\nuse App\\Billing\\Invoice\\Invoice;\nuse App\\Billing\\QueueName;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Foundation\\Queue\\Queueable;\n\ninterface InvoiceArchive\n{\n    public function store(string $invoiceId): void;\n}\n\nfinal class ArchiveInvoicePdfJob implements ShouldQueue\n{\n    use Queueable;\n\n    public int $tries = 3;\n\n    public int $backoff = 30;\n\n    public function __construct(public readonly Invoice $invoice)\n    {\n        $this->queue = QueueName::DOCUMENTS->value;\n    }\n\n    public function handle(InvoiceArchive $archive): void\n    {\n        $archive->store($this->invoice->id);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace App\\Billing\\ArchiveInvoicePdf;\n\nuse App\\Billing\\QueueName;\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Foundation\\Queue\\Queueable;\n\ninterface InvoiceArchive\n{\n    public function store(string $invoiceId): void;\n}\n\nfinal class ArchiveInvoicePdfJob implements ShouldQueue\n{\n    use Queueable;\n\n    public int $tries = 3;\n\n    public int $backoff = 30;\n\n    public function __construct(public readonly string $invoiceId)\n    {\n        $this->queue = QueueName::DOCUMENTS->value;\n    }\n\n    public function handle(InvoiceArchive $archive): void\n    {\n        $archive->store($this->invoiceId);\n    }\n}"
           },
           "sources": [
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/active-record-vs-data-mapper",

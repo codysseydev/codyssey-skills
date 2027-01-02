@@ -93,6 +93,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Tests\\Unit\\Shipping;\n\nuse App\\Shipping\\ParcelWeight;\nuse InvalidArgumentException;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class ParcelWeightTest extends TestCase\n{\n    #[Test]\n    public function test_weight(): void\n    {\n        $this->assertSame(250, (new ParcelWeight(250))->grams);\n    }\n\n    #[Test]\n    public function test_parcel(): void\n    {\n        $this->expectException(InvalidArgumentException::class);\n\n        new ParcelWeight(0);\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Tests\\Unit\\Shipping;\n\nuse App\\Shipping\\ParcelWeight;\nuse InvalidArgumentException;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class ParcelWeightTest extends TestCase\n{\n    #[Test]\n    public function it_keeps_the_grams_it_was_built_with(): void\n    {\n        $this->assertSame(250, (new ParcelWeight(250))->grams);\n    }\n\n    #[Test]\n    public function it_rejects_a_weight_of_zero_grams(): void\n    {\n        $this->expectException(InvalidArgumentException::class);\n\n        new ParcelWeight(0);\n    }\n}"
+          },
           "sources": [
             "https://codyssey.dev/code-reviews/reviewing-ergodnc-clean-laravel-api",
             "https://codyssey.dev/courses/building-maintainable-php-applications-patterns-and-principles/behavior-driven-development"
@@ -237,6 +241,10 @@
               "status": "draft"
             }
           ],
+          "examples": {
+            "bad": "declare(strict_types=1);\n\nnamespace Tests\\Feature\\Lending;\n\nuse App\\Lending\\LoanTerms;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class LoanTermsTest extends TestCase\n{\n    #[Test]\n    public function it_sets_the_due_date_fourteen_days_out(): void\n    {\n        $dueAt = $this->app->make(LoanTerms::class)->dueAt();\n\n        $this->assertSame(now()->addDays(14)->toDateString(), $dueAt->toDateString());\n    }\n}",
+            "good": "declare(strict_types=1);\n\nnamespace Tests\\Feature\\Lending;\n\nuse App\\Lending\\LoanTerms;\nuse Carbon\\CarbonImmutable;\nuse PHPUnit\\Framework\\Attributes\\Test;\nuse Tests\\TestCase;\n\nfinal class LoanTermsTest extends TestCase\n{\n    #[Test]\n    public function it_sets_the_due_date_fourteen_days_out(): void\n    {\n        $this->travelTo(CarbonImmutable::parse('2027-03-01 10:00:00'));\n\n        $dueAt = $this->app->make(LoanTerms::class)->dueAt();\n\n        $this->assertSame('2027-03-15', $dueAt->toDateString());\n    }\n}"
+          },
           "sources": [
             "Claude Code Found 14 Rule Breaks in Merged Laravel Code https://codyssey.dev/insights/claude-code-found-14-rule-breaks-in-merged-laravel-code",
             "Build a Booking System for a Coaching Studio https://codyssey.dev/projects/build-a-booking-system-for-a-coaching-studio",
