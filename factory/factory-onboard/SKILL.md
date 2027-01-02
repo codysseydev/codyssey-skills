@@ -35,7 +35,7 @@ teardown:
 - `setup` and `teardown` may be `[]`. `checks` needs at least one step.
 - Setup steps run in order and the first failure stops the run. Checks run in order. Teardown always runs.
 
-A stack pack from `bootstrap` (Laravel, Symfony or Next.js) writes this file for a fresh repo. For any other repo, write it from what the repo already says.
+A stack pack from `bootstrap` (Laravel, Symfony, Node or Next.js) writes this file for a fresh repo. For any other repo, write it from what the repo already says.
 
 ## The project file
 
@@ -77,7 +77,7 @@ Options: `--rev REV` (the commit to prove, default `HEAD`; the evidence `head` i
 
 ## Trusted commands
 
-The gates depend on the recipe, so the recipe is trusted input. A PR that edits `.factory/recipe.yml`, `.factory/playbook.md`, the phpstan, phparkitect, phpunit, rector, PHP CS Fixer (`.php-cs-fixer.dist.php`) or Pint (`pint.json`) configs, the Vite+ config (`vite.config.ts`, which holds the Oxlint, Oxfmt and Vitest config), the TypeScript configs (`tsconfig.json`, `tsconfig.scripts.json`), `knip.json`, `playwright.config.ts`, the Vitest setup file (`tests/setup.ts`), the size budget (`scripts/size-budget.ts`, `scripts/lib/sizeBudget.ts`, `scripts/size-budget.baseline.json`), the architecture guard with its rows and allowlists (`src/lib/tests/architectureRules.test.ts`, `src/lib/tests/guard*.ts`), composer or `package.json` scripts, `.ai/rules/` or workflow files, which list gate commands, can switch off a gate, so a human reads it carefully before merge. Say so in the PR description when your change touches any of them.
+The gates depend on the recipe, so the recipe is trusted input. A PR that edits `.factory/recipe.yml`, `.factory/playbook.md`, the phpstan, phparkitect, phpunit, rector, PHP CS Fixer (`.php-cs-fixer.dist.php`) or Pint (`pint.json`) configs, the Vite+ config (`vite.config.ts`, which holds the Oxlint, Oxfmt and Vitest config), the TypeScript configs (`tsconfig.json`, `tsconfig.scripts.json`), `knip.json`, `playwright.config.ts`, the Vitest setup file (`tests/setup.ts`), the size budget (`scripts/size-budget.ts`, `scripts/lib/sizeBudget.ts`, `scripts/size-budget.baseline.json`), the architecture guard with its rows and allowlists (`src/lib/tests/architectureRules.test.ts`, `src/lib/tests/guard*.ts`), the pnpm settings (`pnpm-workspace.yaml`, where `scriptShell` can make every `pnpm` check pass without running it), the Node stack's Oxlint (`.oxlintrc.json`), Prettier (`.prettierrc.json`, `.prettierignore`) and Vitest (`vitest.config.ts`) configs, its architecture guard (`test/architectureRules.test.ts`), the Compose file of its test database (`docker-compose.factory.yml`), its Kanon copies (`.claude/skills/`) and its audit mode (`.ai/kanon.yml`), composer or `package.json` scripts, `.ai/rules/` or workflow files, which list gate commands, can switch off a gate, so a human reads it carefully before merge. Say so in the PR description when your change touches any of them.
 
 ## Return
 

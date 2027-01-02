@@ -94,10 +94,12 @@ class BootstrapTest(unittest.TestCase):
     def test_stack_picks_its_pack(self):
         laravel = fake(self.tmp, "laravel-pack", FAKE_PACK.replace("echo %s", "echo laravel-%s"))
         symfony = fake(self.tmp, "symfony-pack", FAKE_PACK.replace("echo %s", "echo symfony-%s"))
-        env = dict(os.environ, FACTORY_LARAVEL_PACK=laravel, FACTORY_SYMFONY_PACK=symfony)
+        node = fake(self.tmp, "node-pack", FAKE_PACK.replace("echo %s", "echo node-%s"))
+        env = dict(os.environ, FACTORY_LARAVEL_PACK=laravel, FACTORY_SYMFONY_PACK=symfony, FACTORY_NODE_PACK=node)
         for n, (extra, marker) in enumerate((
                 (("--stack", "symfony"), "symfony-Billing"),
                 (("--stack", "laravel"), "laravel-Billing"),
+                (("--stack", "node"), "node-Billing"),
                 ((), "laravel-Billing"))):
             with self.subTest(extra=extra):
                 p = self.run_stack(env, *extra, root=os.path.join(self.tmp, f"root{n}"))
