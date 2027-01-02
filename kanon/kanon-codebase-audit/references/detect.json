@@ -328,7 +328,9 @@
       "paths": [
         "**/*Controller.php",
         "app/Http/Controllers/**",
-        "**/*Handler.php"
+        "**/*Handler.php",
+        "**/*Listener.php",
+        "**/*Mail.php"
       ],
       "signals": [
         "::find($",
