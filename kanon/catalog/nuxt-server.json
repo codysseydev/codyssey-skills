@@ -210,7 +210,7 @@
           "keyword": "MUST",
           "title": "A cached answer does not reach another user.",
           "rule": "`defineCachedEventHandler` stores the answer of a handler under a key and sends it again to each request with the same key. A handler whose answer depends on the user is written with `defineEventHandler` and is not cached, or its key holds the user. Without `getKey`, the key is the full address plus the headers listed in `varies`, such as `cookie`. A `getKey` function replaces that whole key. Its result then holds every value that changes the answer, the user id included, as a hash: `createHash('sha256').update(JSON.stringify([userId, orderId])).digest('hex')` (from `node:crypto`). **MUST**.",
-          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. Two kinds of `getKey` leaked as well. Nitro deletes every character of the result outside `A-Z`, `a-z`, `0-9` and `_`, so `1:23` and `12:3` became one key, and user 12 got the answer of user 1; `ab@x.com` and `a.b@x.com` became one key too. And `varies: ['cookie']`, which kept two users apart on its own, did nothing next to a `getKey` that held only the order. A hash has only letters and digits, and with it each user got their own answer. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all.",
+          "why": "a user that server middleware put on `event.context` is not part of the default key. Tried on the built server of Nuxt 4.7.1 with two users: the second one got the answer of the first. Two kinds of `getKey` leaked as well. Nitro deletes every character of the result outside `A-Z`, `a-z`, `0-9` and `_`, so `1:23` and `12:3` became one key, and user 12 got the answer of user 1; `ab@x.com` and `a.b@x.com` became one key too. And `varies: ['cookie']`, which kept two users apart on its own, added nothing to the key next to a `getKey` that held only the order, so the second user got the answer of the first. A hash has only letters and digits, and with it each user got their own answer. A header that is not in `varies` is removed before the handler runs, so a cached handler that read the cookie itself saw no user at all.",
           "tags": [
             "handler-shape"
           ],
@@ -222,7 +222,7 @@
           "checks": [
             {
               "tool": "unit test",
-              "coverage": "a test of each cached route sends requests as two users whose ids and parameters join to the same text, such as user 1 with order 23 and user 12 with order 3, and expects each to get their own answer. For a route with no parameter, both users send the same request. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler`.",
+              "coverage": "a test of each cached route sends the same request as two users and expects each to get their own answer. Where `getKey` uses a parameter, a second case uses two users whose ids and parameters join to the same text, such as user 1 with order 23 and user 12 with order 3. It does not cover a cached route that has no such test, so a reviewer checks each new `defineCachedEventHandler`.",
               "status": "draft"
             }
           ],
@@ -379,7 +379,7 @@
           "scope": "nuxt",
           "keyword": "MUST NOT",
           "title": "No private value from the environment is written into the build.",
-          "rule": "`nuxt.config.ts` does not read a private value, such as a password or an API key, from `process.env` into a place that is written into the build: a default in `runtimeConfig`, or an option such as `nitro.storage` or `nitro.database`. The default of a private key is an empty string, and its `NUXT_` variable fills it when the server starts (`NUXTSRV-011`). A storage driver or a database connection that needs a password is set up in a Nitro plugin (`NUXTSRV-014`). A secret that only the build uses is exempt, such as a token that uploads source maps or downloads a private layer. **MUST NOT**.",
+          "rule": "`nuxt.config.ts` does not read a private value, such as a password or an API key, from `process.env` into a place that is written into the build: a default in `runtimeConfig`, or an option such as `nitro.storage` or `nitro.database`. The default of a private key is an empty string, and its `NUXT_` variable fills it when the server starts (`NUXTSRV-011`). A storage driver that needs a password is mounted in a Nitro plugin (`NUXTSRV-014`). A secret that only the build uses is exempt, such as a token that uploads source maps or downloads a private layer. **MUST NOT**.",
           "why": "`nuxt.config.ts` runs when the app is built, so the value is written into the server bundle. Tried on Nuxt 4.7.1: a secret read from `process.env` as a `runtimeConfig` default was readable in a file under `.output/server`, and the server used it when no variable was set at start. Anyone who gets the build output, for example inside a container image, then has the secret. The Nuxt docs say that the options of `nitro.storage` and `nitro.database` are written into the build too.",
           "tags": [
             "runtime-config"
@@ -686,7 +686,7 @@
           "scope": "nuxt",
           "keyword": "SHOULD",
           "title": "Server middleware holds only work that every request needs.",
-          "rule": "A file in `server/middleware/` holds only work that every request needs, such as reading the session or logging, and no business logic. One exception is a CORS answer for the API, which lets pages of another origin call it. A file such as `users.get.ts` does not answer `OPTIONS`, the request that a browser may send first. Work that only some routes need is a function that the handlers of those routes call. A route that needs access control checks it in its handler, because some requests skip the middleware. A WebSocket route checks it in the `upgrade` hook of its handler, and a `redirect` or `proxy` route rule is not used for an address that needs the check. The files run in alphabetical order of their names as text, so a number in the name is zero-padded: `01.session.ts`, `02.log.ts`. **SHOULD**.",
+          "rule": "A file in `server/middleware/` holds only work that every request needs, such as reading the session or logging, and no business logic. One exception is a CORS answer for the API, which lets pages of another origin call it, because a file such as `users.get.ts` does not answer `OPTIONS`. Work that only some routes need is a function that the handlers of those routes call. A route that needs access control checks it in its handler, because some requests skip the middleware. A WebSocket route checks it in the `upgrade` hook of its handler, and a `redirect` or `proxy` route rule is not used for an address that needs the check. The files run in alphabetical order of their names as text, so a number in the name is zero-padded: `01.session.ts`, `02.log.ts`. **SHOULD**.",
           "why": "work for one route slows down all the others, and a path check in middleware misses a route that is added later at another address. The Nuxt docs say that middleware does not run for the request that opens a WebSocket, or for a request that a `redirect` or `proxy` route rule handles. Tried on Nuxt 4.7.1: it ran for pages, API routes and unknown addresses, and not for the built files under `/_nuxt/`. `10.a.ts` ran before `2.b.ts`, because names are compared as text.",
           "tags": [
             "middleware-plugins"
@@ -699,7 +699,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: a reviewer asks of each new middleware whether every page and every API route needs it, whether a route that needs access control also checks it in its handler, and whether the numbers in the file names are zero-padded.",
+              "coverage": "no deterministic check: a reviewer asks of each new middleware whether every page and every API route needs it; a CORS answer for the API is fine. The reviewer also checks that a route that needs access control checks it in its handler, or in the `upgrade` hook for a WebSocket route, and that the numbers in the file names are zero-padded.",
               "status": "draft"
             }
           ],
