@@ -390,6 +390,73 @@
           "allowed_in": [
             "read-model query classes (SYM-074, SYM-076)"
           ]
+        },
+        {
+          "id": "SYM-134",
+          "family": "symfony-domain",
+          "scope": "symfony",
+          "keyword": "MAY",
+          "rule": "The allowed transitions of a long-running process **MAY** live in a `state_machine` of the Workflow component (`symfony/workflow` 8.0+) when the state graph is the main complexity, for example many states with several ways out. The entity still writes its own state: its method asks `getEnabledTransition()`, throws a product exception when the answer is null, and sets the enum (SYM-064, SYM-082). The entity gets the workflow as a method argument and does not store it. `apply()` with the built-in marking store needs a public setter or a publicly writable property, which SYM-064 advises against. The component does not save anything and does not guard against concurrent changes (SYM-131), and it has no timeouts, retries or compensation: the module has to add them. Without `apply()` only the `guard` events fire, so history comes from the module's own events (SYM-019). For a few states, a condition in the entity method is enough.",
+          "applies_to": [
+            "Doctrine entities",
+            "the workflow config"
+          ],
+          "why": "when the state graph is the main complexity",
+          "detect": {
+            "signals": [
+              "state_machine",
+              "WorkflowInterface",
+              "getEnabledTransition",
+              "->apply("
+            ]
+          },
+          "checks": [
+            {
+              "tool": "review",
+              "coverage": "No deterministic check: the reviewer reads the workflow config and the entity it supports. In a project that uses the component, an entity with a public state setter for the marking store, a workflow kept in a property of the entity, and a `NotEnabledTransitionException` that reaches the caller are findings. A process with many states and no workflow is not a finding.",
+              "status": "draft"
+            }
+          ],
+          "examples": {
+            "bad": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\DependencyInjection\\Attribute\\Target;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\nuse Symfony\\Component\\Workflow\\WorkflowInterface;\n\nenum FulfilmentStatus: string\n{\n    case AWAITING_PAYMENT = 'awaiting_payment';\n    case PAID = 'paid';\n    case PICKING = 'picking';\n    case SHIPPED = 'shipped';\n    case DELIVERED = 'delivered';\n    case RETURNED = 'returned';\n    case REFUNDED = 'refunded';\n    case CANCELLED = 'cancelled';\n}\n\n/** The state of the process that follows one order. */\n#[ORM\\Entity]\n#[ORM\\Table(name: 'fulfilments')]\nfinal class Fulfilment\n{\n    #[ORM\\Column(length: 20, enumType: FulfilmentStatus::class)]\n    private FulfilmentStatus $status = FulfilmentStatus::AWAITING_PAYMENT;\n\n    #[ORM\\Column(length: 40, nullable: true)]\n    private ?string $trackingNumber = null;\n\n    private function __construct(\n        #[ORM\\Id]\n        #[ORM\\Column(type: 'uuid')]\n        private Uuid $orderId,\n    ) {}\n\n    public static function start(Uuid $orderId): self\n    {\n        return new self($orderId);\n    }\n\n    public function pay(WorkflowInterface $workflow): void\n    {\n        $this->move($workflow, 'pay');\n    }\n\n    public function startPicking(WorkflowInterface $workflow): void\n    {\n        $this->move($workflow, 'start_picking');\n    }\n\n    public function ship(WorkflowInterface $workflow, string $trackingNumber): void\n    {\n        $this->move($workflow, 'ship');\n        $this->trackingNumber = $trackingNumber;\n    }\n\n    public function getStatus(): FulfilmentStatus\n    {\n        return $this->status;\n    }\n\n    // apply() needs this setter, and now every caller can write any state, past the graph\n    public function setStatus(FulfilmentStatus $status): void\n    {\n        $this->status = $status;\n    }\n\n    private function move(WorkflowInterface $workflow, string $transition): void\n    {\n        if (!$workflow->can($this, $transition)) {\n            throw new TransitionNotAllowed(sprintf('\"%s\" is not possible from \"%s\".', $transition, $this->status->value));\n        }\n\n        $workflow->apply($this, $transition);\n    }\n}\n\nabstract class FulfilmentException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class FulfilmentNotFound extends FulfilmentException {}\n\n#[WithHttpStatus(409)]\nfinal class TransitionNotAllowed extends FulfilmentException {}\n\ninterface FulfilmentRepository\n{\n    public function get(Uuid $orderId): Fulfilment;\n\n    public function add(Fulfilment $fulfilment): void;\n}\n\nfinal readonly class ShipOrderCommand\n{\n    public function __construct(public Uuid $orderId, public string $trackingNumber) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ShipOrderCommandHandler\n{\n    public function __construct(\n        private FulfilmentRepository $fulfilments,\n        #[Target('fulfilment')]\n        private WorkflowInterface $workflow,\n    ) {}\n\n    public function __invoke(ShipOrderCommand $command): void\n    {\n        $this->fulfilments->get($command->orderId)->ship($this->workflow, $command->trackingNumber);\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Fulfilment;\nuse Billing\\Order\\FulfilmentNotFound;\nuse Billing\\Order\\FulfilmentRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineFulfilmentRepository implements FulfilmentRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $orderId): Fulfilment\n    {\n        return $this->entityManager->find(Fulfilment::class, $orderId) ?? throw new FulfilmentNotFound('Fulfilment not found.');\n    }\n\n    public function add(Fulfilment $fulfilment): void\n    {\n        $this->entityManager->persist($fulfilment);\n    }\n}\n\n/* config/packages/workflow.yaml\nframework:\n    workflows:\n        fulfilment:\n            type: state_machine\n            supports: [Billing\\Order\\Fulfilment]\n            marking_store: { type: method, property: status }\n            places: 'Billing\\Order\\FulfilmentStatus::*'\n            transitions:\n                pay: { from: awaiting_payment, to: paid }\n                start_picking: { from: paid, to: picking }\n                ship: { from: picking, to: shipped }\n                deliver: { from: shipped, to: delivered }\n                send_back: { from: [shipped, delivered], to: returned }\n                refund: { from: [paid, returned], to: refunded }\n                cancel: { from: awaiting_payment, to: cancelled }\n*/",
+            "good": "namespace Billing\\Order;\n\nuse Doctrine\\ORM\\Mapping as ORM;\nuse Symfony\\Component\\DependencyInjection\\Attribute\\Target;\nuse Symfony\\Component\\HttpKernel\\Attribute\\WithHttpStatus;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Uid\\Uuid;\nuse Symfony\\Component\\Workflow\\WorkflowInterface;\n\nenum FulfilmentStatus: string\n{\n    case AWAITING_PAYMENT = 'awaiting_payment';\n    case PAID = 'paid';\n    case PICKING = 'picking';\n    case SHIPPED = 'shipped';\n    case DELIVERED = 'delivered';\n    case RETURNED = 'returned';\n    case REFUNDED = 'refunded';\n    case CANCELLED = 'cancelled';\n}\n\n/** The state of the process that follows one order. */\n#[ORM\\Entity]\n#[ORM\\Table(name: 'fulfilments')]\nfinal class Fulfilment\n{\n    #[ORM\\Column(length: 20, enumType: FulfilmentStatus::class)]\n    public private(set) FulfilmentStatus $status = FulfilmentStatus::AWAITING_PAYMENT; // the workflow reads it, only this class writes it\n\n    #[ORM\\Column(length: 40, nullable: true)]\n    private ?string $trackingNumber = null;\n\n    private function __construct(\n        #[ORM\\Id]\n        #[ORM\\Column(type: 'uuid')]\n        private Uuid $orderId,\n    ) {}\n\n    public static function start(Uuid $orderId): self\n    {\n        return new self($orderId);\n    }\n\n    public function pay(WorkflowInterface $workflow): void\n    {\n        $this->move($workflow, 'pay');\n    }\n\n    public function startPicking(WorkflowInterface $workflow): void\n    {\n        $this->move($workflow, 'start_picking');\n    }\n\n    public function ship(WorkflowInterface $workflow, string $trackingNumber): void\n    {\n        $this->move($workflow, 'ship');\n        $this->trackingNumber = $trackingNumber;\n    }\n\n    /** The workflow answers, the entity writes its own state. */\n    private function move(WorkflowInterface $workflow, string $transition): void\n    {\n        $enabled = $workflow->getEnabledTransition($this, $transition)\n            ?? throw new TransitionNotAllowed(sprintf('\"%s\" is not possible from \"%s\".', $transition, $this->status->value));\n\n        $this->status = FulfilmentStatus::from($enabled->getTos()[0]); // a state machine has one target\n    }\n}\n\nabstract class FulfilmentException extends \\RuntimeException {}\n\n#[WithHttpStatus(404)]\nfinal class FulfilmentNotFound extends FulfilmentException {}\n\n#[WithHttpStatus(409)]\nfinal class TransitionNotAllowed extends FulfilmentException {}\n\ninterface FulfilmentRepository\n{\n    public function get(Uuid $orderId): Fulfilment;\n\n    public function add(Fulfilment $fulfilment): void;\n}\n\nfinal readonly class ShipOrderCommand\n{\n    public function __construct(public Uuid $orderId, public string $trackingNumber) {}\n}\n\n#[AsMessageHandler(bus: 'command.bus')]\nfinal readonly class ShipOrderCommandHandler\n{\n    public function __construct(\n        private FulfilmentRepository $fulfilments,\n        #[Target('fulfilment')]\n        private WorkflowInterface $workflow,\n    ) {}\n\n    public function __invoke(ShipOrderCommand $command): void\n    {\n        $this->fulfilments->get($command->orderId)->ship($this->workflow, $command->trackingNumber);\n    }\n}\n\nnamespace Billing\\Infrastructure;\n\nuse Billing\\Order\\Fulfilment;\nuse Billing\\Order\\FulfilmentNotFound;\nuse Billing\\Order\\FulfilmentRepository;\nuse Doctrine\\ORM\\EntityManagerInterface;\nuse Symfony\\Component\\Uid\\Uuid;\n\nfinal readonly class DoctrineFulfilmentRepository implements FulfilmentRepository\n{\n    public function __construct(private EntityManagerInterface $entityManager) {}\n\n    public function get(Uuid $orderId): Fulfilment\n    {\n        return $this->entityManager->find(Fulfilment::class, $orderId) ?? throw new FulfilmentNotFound('Fulfilment not found.');\n    }\n\n    public function add(Fulfilment $fulfilment): void\n    {\n        $this->entityManager->persist($fulfilment);\n    }\n}\n\n/* config/packages/workflow.yaml\nframework:\n    workflows:\n        fulfilment:\n            type: state_machine\n            supports: [Billing\\Order\\Fulfilment]\n            marking_store: { type: method, property: status }\n            places: 'Billing\\Order\\FulfilmentStatus::*'\n            transitions:\n                pay: { from: awaiting_payment, to: paid }\n                start_picking: { from: paid, to: picking }\n                ship: { from: picking, to: shipped }\n                deliver: { from: shipped, to: delivered }\n                send_back: { from: [shipped, delivered], to: returned }\n                refund: { from: [paid, returned], to: refunded }\n                cancel: { from: awaiting_payment, to: cancelled }\n*/"
+          },
+          "sources": [
+            "https://codyssey.dev/courses/building-maintainable-php-applications-event-sourcing/saga-pattern-and-process-managers"
+          ],
+          "provenance": [
+            {
+              "url": "https://symfony.com/doc/8.1/workflow/workflow-and-state-machine.html",
+              "quote": "A state machine is a subset of a workflow and its purpose is to hold a state of",
+              "package": "symfony/workflow"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Workflow/WorkflowInterface.php",
+              "quote": "public function getEnabledTransition(object $subject, string $name): ?Transition;",
+              "package": "symfony/workflow 8.0+"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Workflow/CHANGELOG.md",
+              "quote": "Add support for `BackedEnum` in `MethodMarkingStore`",
+              "package": "symfony/workflow 7.4+"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/workflow.html",
+              "quote": "// getter/setter methods must exist for property access by the marking store",
+              "package": "symfony/workflow"
+            },
+            {
+              "url": "https://symfony.com/doc/8.1/workflow.html",
+              "quote": "special types of events called \"Guard events\". Their event listeners",
+              "package": "symfony/workflow"
+            },
+            {
+              "url": "https://github.com/symfony/symfony/blob/8.1/src/Symfony/Component/Workflow/Workflow.php",
+              "quote": "throw new NotEnabledTransitionException($subject, $transitionName, $this, $bestTransitionBlockerList, $context);",
+              "package": "symfony/workflow"
+            }
+          ],
+          "status": "candidate"
         }
       ]
     }
