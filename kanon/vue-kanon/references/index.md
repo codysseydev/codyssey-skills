@@ -224,7 +224,7 @@ The entries are `candidate`.
 |---|---|---|
 | `VSEC-001` | v-html shows only what the sanitizer returns. | new |
 | `VSEC-002` | No other code writes HTML. | new |
-| `VSEC-003` | HTML in an iframe srcdoc is sandboxed. | new |
+| `VSEC-003` | HTML from content in an iframe is sandboxed. | new |
 | `VSEC-004` | Content never becomes a component template. | new |
 | `VSEC-005` | A URL from content is checked before it loads a page or receives a form. | new |
 | `VSEC-006` | Content never supplies CSS text. | new |
