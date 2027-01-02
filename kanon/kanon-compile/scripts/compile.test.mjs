@@ -2570,6 +2570,32 @@ test('Oxlint spec check: packages hold exact versions, jsPlugins map to a packag
   assert.match(checkOxlintSpec({ entries: { 'N-001': { rules: { 'a/b': 'error' }, jsPlugins: ['x/y'] } } }, catalog, 'oxlint.json').join('\n'), /needs the package x in "packages"/);
 });
 
+test('spec check: a package name that npm would read as a flag, a URL or a path is refused by all three Node specs, and prove stops on it before npm runs', (t) => {
+  const catalog = oxCatalog([]);
+  const named = (name) => ({ packages: { [name]: '1.0.0' }, entries: {} });
+  const checks = [checkOxlintSpec, checkTscSpec, checkVitestSpec];
+  const empty = { ...catalog, byTool: { ...catalog.byTool, tsc: new Map(), Vitest: new Map() }, dupesByTool: { ...catalog.dupesByTool, tsc: new Set(), Vitest: new Set() } };
+  for (const name of ['--registry=x', '--force', '-g', 'https://example.test/x.tgz', 'git+ssh://example.test/x', 'npm:zod', 'user/repo', '.', '..', './x.js', '@scope', '@a/b/c', '@.a/b', '@a/.b', '@a/-b', '_x', 'a b', 'zod@file:..', '']) {
+    for (const check of checks) assert.deepEqual(check(named(name), empty, 'x.json'), [`x.json: package ${JSON.stringify(name)} is not an npm package name such as zod or @nestjs/common`], name);
+  }
+  for (const name of ['zod', 'oxlint-tsgolint', '@nestjs/common', '@types/node', 'vite-plus', 'socket.io', 'a_b', '7zip-bin']) {
+    for (const check of checks) assert.deepEqual(check(named(name), empty, 'x.json'), [], name);
+  }
+  const plugin = (specifier, packages) => checkOxlintSpec({ packages, entries: { 'N-001': { rules: { 'a/b': 'error' }, jsPlugins: [specifier] } } }, oxCatalog(['N-001']), 'x.json');
+  assert.deepEqual(plugin('./x.js', { '.': '1.0.0' }), ['x.json: package "." is not an npm package name such as zod or @nestjs/common', 'N-001: jsPlugins ./x.js has an empty, . or .. segment, so it can leave the package']);
+  assert.deepEqual(plugin('zod/../../x.js', { zod: '4.0.0' }), ['N-001: jsPlugins zod/../../x.js has an empty, . or .. segment, so it can leave the package']);
+
+  const bin = mkdtempSync(path.join(tmpdir(), 'kanon-compile-npm-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho "$@" >> '${path.join(bin, 'ran')}'\nexit 1\n`);
+  chmodSync(path.join(bin, 'npm'), 0o755);
+  const root = makeRoot(t, [entry('N-001', 'Oxlint', { scope: 'node', examples: { bad: 'b', good: 'g' } })], { entries: {} }, { oxlint: { packages: { '--registry=x': '1.0.0' }, entries: { 'N-001': { rules: { 'no-console': 'error' }, needs: ['--registry=x'] } } } });
+  const run = cliWith({ env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } }, 'prove', '--root', root);
+  assert.equal(run.code, 1);
+  assert.match(run.out, /package "--registry=x" is not an npm package name/);
+  assert.equal(existsSync(path.join(bin, 'ran')), false, 'npm did not run');
+});
+
 test('Oxlint render: jsPlugins are written once in a stable order and options.typeAware only when an entry needs it', () => {
   const plain = { ids: ['N-001'], texts: ['N-001: r'], plugins: ['react'], rules: [['react/button-has-type', 'error']], exempt: [] };
   const typed = { ...plain, ids: ['N-002'], texts: ['N-002: r'], plugins: ['typescript'], typeAware: true, jsPlugins: ['vite-plus/oxlint-plugin', '@tanstack/eslint-plugin-query'], rules: [['typescript/unbound-method', 'error']] };

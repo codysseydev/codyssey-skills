@@ -14,6 +14,8 @@ export const OXLINT_VERSION = '1.94.0';
 
 const SEVERITIES = new Set(['error', 'warn']);
 const EXACT_VERSION = /^\d+\.\d+\.\d+$/;
+// A name and a version become one argument of `npm install`, so a flag, a URL or a path must not pass as a name.
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 // The package that makes a rule type-aware: Oxlint hands such a rule to it.
 const TSGOLINT = 'oxlint-tsgolint';
 // What a run dir's tsconfig.json says: `strict` gives no-unnecessary-condition its strictNullChecks.
@@ -38,9 +40,10 @@ export const packageOfSpecifier = (specifier) => specifier.split('/').slice(0, s
 export function checkPackages(packages, specFile) {
   if (packages === undefined) return [];
   if (!isPlainObject(packages)) return [`${specFile}: "packages" must be an object of package name to exact version`];
-  return Object.entries(packages)
-    .filter(([, version]) => typeof version !== 'string' || !EXACT_VERSION.test(version))
-    .map(([name, version]) => `${specFile}: package ${name} must have an exact version such as 1.2.3, not ${JSON.stringify(version)}`);
+  return Object.entries(packages).flatMap(([name, version]) => [
+    ...(PACKAGE_NAME.test(name) ? [] : [`${specFile}: package ${JSON.stringify(name)} is not an npm package name such as zod or @nestjs/common`]),
+    ...(typeof version === 'string' && EXACT_VERSION.test(version) ? [] : [`${specFile}: package ${name} must have an exact version such as 1.2.3, not ${JSON.stringify(version)}`]),
+  ]);
 }
 
 // The text a rule's comment and messages carry: its ID, the title and the rule, without Markdown. The Node stacks keep
@@ -141,6 +144,7 @@ export function checkOxlintSpec(spec, catalog, specFile) {
             for (const specifier of value.jsPlugins) {
               const name = packageOfSpecifier(specifier);
               if (!Object.hasOwn(packages, name)) own.push(`${id}: jsPlugins ${specifier} needs the package ${name} in "packages" of ${specFile}`);
+              else if (specifier.split('/').some((part) => ['', '.', '..'].includes(part))) own.push(`${id}: jsPlugins ${specifier} has an empty, . or .. segment, so it can leave the package`);
             }
           }
         }
