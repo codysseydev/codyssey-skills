@@ -1765,13 +1765,15 @@ test('nextjs conditions: the catalog condition fields and the Condition lines of
 const skillMd = readFileSync(path.join(here, '..', 'SKILL.md'), 'utf8');
 const laravelAndNext = path.join(repoRoot, 'kanon', 'scripts', 'fixtures', 'laravel-and-next');
 
-// "Node run: yes" of the Node plan.
-function nodeRun(repo) {
+// "Node run: yes" of the Node plan, "NestJS run: yes" of the NestJS plan.
+function hasRun(repo, framework, name) {
   const out = mkdtempSync(path.join(tmpdir(), 'kanon-node-plan-'));
+  // The NestJS plan has a run only when a file of a NestJS package changed: here the last commit is the change.
+  const base = sh(repo, ['rev-parse', '-q', '--verify', 'HEAD~1']).status === 0 ? 'HEAD~1' : 'HEAD';
   try {
-    const plan = spawnSync('node', [path.join(here, 'node-packages.mjs'), '--repo', repo, '--base', 'HEAD', '--head', 'HEAD', '--out', out], { encoding: 'utf8' });
+    const plan = spawnSync('node', [path.join(here, 'node-packages.mjs'), '--repo', repo, '--base', base, '--head', 'HEAD', '--out', out, '--framework', framework], { encoding: 'utf8' });
     assert.equal(plan.status, 0, plan.stderr);
-    return plan.stdout.startsWith('Node run: yes');
+    return plan.stdout.startsWith(`${name} run: yes`);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -1794,7 +1796,8 @@ function frameworkOf(repo, changed = []) {
     .filter((dir) => path.posix.basename(dir) !== 'tools');
   const rootGo = goModules.includes('.');
   const holdsGo = rootGo || goModules.some((dir) => changed.some((file) => file.startsWith(`${dir}/`)));
-  if (composer === null && !next && nodeRun(repo)) return 'node';
+  if (composer === null && !next && hasRun(repo, 'node', 'Node')) return 'node';
+  if (composer === null && !next && hasRun(repo, 'nestjs', 'NestJS')) return 'nestjs';
   if (composer === null && !next) return holdsGo ? 'stop: Go is not audited yet' : 'stop: not a Composer-based PHP repo, a Next.js app or a repo with a Node or TypeScript package';
   if (composer === null && lists('@nestjs/core')) return 'ask: audit it as nextjs or not';
   if (composer === null) return 'nextjs';
@@ -1845,6 +1848,12 @@ test('step 2: node needs a Node or TypeScript package, and never comes from a re
   });
   assert.match(frameworkOf(only('pnpm-workspace.yaml')), /^stop/);
   assert.match(frameworkOf(withPackage(nextFixture, { dependencies: { next: '16', '@nestjs/core': '12' } })), /^ask/);
+  // Without a Node or TypeScript package a NestJS package gives the framework.
+  const nest = only('apps');
+  for (const name of ['billing', 'web']) rmSync(path.join(nest, 'apps', name), { recursive: true });
+  writeFileSync(path.join(nest, 'apps', 'api', 'src', 'added.ts'), 'export const added = 1;\n');
+  for (const args of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'y']]) assert.equal(spawnSync('git', args, { cwd: nest }).status, 0);
+  assert.equal(frameworkOf(nest), 'nestjs');
   const step2 = skillMd.slice(skillMd.indexOf('### 2. Find the framework'), skillMd.indexOf('### 3.'));
   assert.match(step2, /A root `composer.json` never gives a Node audit/);
   assert.match(step2, /`next` and `@nestjs\/core` both present in the root `package.json`: stop and ask/);
