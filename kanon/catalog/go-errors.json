@@ -52,7 +52,7 @@
           "keyword": "MUST",
           "title": "Wrap with `%w` what a caller may test for.",
           "rule": "An error that comes from another package or through an interface, and that a caller may test for, **MUST** be wrapped: `fmt.Errorf` with the verb `%w` and a few words that say what failed. The end of the context that the caller passed in, cancelled or timed out, is such an error. An error that no caller has a use for follows GOERR-006.",
-          "why": "the text says which step failed, and `%w` keeps the error inside, so `errors.Is` still finds it. With `%v` the text is the same but `errors.Is(err, context.Canceled)` is false, and the HTTP layer takes a request that the client gave up for a server fault. Wrong: `if err := s.rooms.Hold(ctx, roomID); err != nil { return err }`. Right: `if err := s.rooms.Hold(ctx, roomID); err != nil { return fmt.Errorf(\"hold room %d: %w\", roomID, err) }`.",
+          "why": "the text says which step failed, and `%w` keeps the error inside, so `errors.Is` still finds it. With `%v` the text is the same but `errors.Is(err, context.Canceled)` is false, and the HTTP layer takes a request that the client gave up for a server fault. Wrong: `if err := s.rooms.Hold(ctx, roomID); err != nil { return err }`. Right: `if err := s.rooms.Hold(ctx, roomID); err != nil { return fmt.Errorf(\"hold room %s: %w\", roomID, err) }`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -112,7 +112,7 @@
           "keyword": "MUST NOT",
           "title": "A broken business rule has an error of its module.",
           "rule": "A use case **MUST NOT** report a broken business rule with an error made on the spot by `errors.New` or `fmt.Errorf`, or with an error of a driver or library. It returns a named error of its own module (GOERR-003), and adds detail around it with `%w`.",
-          "why": "the HTTP edge picks the status from the error, and it has nothing to test when the error is only a text. Wrong: `return errors.New(\"the room is taken\")`. Right: `return fmt.Errorf(\"room %d: %w\", in.RoomID, ErrRoomTaken)`.",
+          "why": "the HTTP edge picks the status from the error, and it has nothing to test when the error is only a text. Wrong: `return errors.New(\"the room is taken\")`. Right: `return fmt.Errorf(\"room %s: %w\", in.RoomID, ErrRoomTaken)`.",
           "checks": [
             {
               "tool": "review",
@@ -155,7 +155,7 @@
           "keyword": "MUST",
           "title": "A driver or vendor error stays inside the module.",
           "rule": "A module **MUST** turn an error of a driver, vendor or library into an error of its own before it leaves the module: a named error for a case that a caller acts on, and for the rest a new error that keeps the text with `%v`. When the context that the caller passed in has ended, its `ctx.Err()` goes on with `%w` (GOERR-002). The module asks that context and does not test the error: a timeout of an `http.Client`, or of a context that the module derives itself, is a failure of that call and gets `%v`. Code outside the module tests no driver or vendor error.",
-          "why": "a wrapped driver error is part of what the module promises: once a caller tests for `sql.ErrNoRows`, the module cannot change its storage alone. The cost is that no code can look inside the new error, so its text has to say which step failed. Wrong: `if err != nil { return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, err) }`. Right: `switch { case errors.Is(err, sql.ErrNoRows): return Booking{}, ErrBookingNotFound; case err != nil && ctx.Err() != nil: return Booking{}, fmt.Errorf(\"find booking %d: %w\", id, ctx.Err()); case err != nil: return Booking{}, fmt.Errorf(\"find booking %d: %v\", id, err) }`.",
+          "why": "a wrapped driver error is part of what the module promises: once a caller tests for `sql.ErrNoRows`, the module cannot change its storage alone. The cost is that no code can look inside the new error, so its text has to say which step failed. Wrong: `if err != nil { return Booking{}, fmt.Errorf(\"find booking %s: %w\", id, err) }`. Right: `switch { case errors.Is(err, sql.ErrNoRows): return Booking{}, ErrBookingNotFound; case err != nil && ctx.Err() != nil: return Booking{}, fmt.Errorf(\"find booking %s: %w\", id, ctx.Err()); case err != nil: return Booking{}, fmt.Errorf(\"find booking %s: %v\", id, err) }`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -182,8 +182,8 @@
           "scope": "go",
           "keyword": "SHOULD",
           "title": "A batch import goes on after a bad row.",
-          "rule": "A batch import **SHOULD** record a row that fails with a named error of the module, together with its source reference such as the line number, and go on with the next row. Any other error, a cancelled context included, ends the import and is returned. On PostgreSQL each row is stored in its own transaction or savepoint.",
-          "why": "one bad row then does not cost the good ones, and the recorded line lets somebody repair the row and run it again. A lost database connection is no fault of the row, and going on would record every row that is left as bad. Wrong: `if err := s.importRow(ctx, row); err != nil { return failed, err }`. Right: `if errors.Is(err, ErrRowInvalid) { failed = append(failed, FailedRow{Line: row.Line, Err: err}); continue }`, then `if err != nil { return failed, fmt.Errorf(\"import line %d: %w\", row.Line, err) }`. A duplicate key aborts a PostgreSQL transaction: every later row fails with 25P02 and the commit stores nothing (pgx returns an error for it), unless the code rolls back to a savepoint. In pgx `pgx.BeginFunc(ctx, tx, insertRow)` on the open transaction does that. `database/sql` has no nested transaction, so the code runs `SAVEPOINT` and `ROLLBACK TO SAVEPOINT` itself.",
+          "rule": "A batch import **SHOULD** record a row that fails with a named error of the module, together with its source reference such as the line number, and go on with the next row. Any other error, a cancelled context included, ends the import and is returned. Unless the import runs in one transaction, the rows before it stay stored. A second run of the same file stores none of them again (GOCONC-013), and it may report each as a row that exists, such as with `ErrRoomExists`. On PostgreSQL each row is stored in its own transaction or savepoint.",
+          "why": "one bad row then does not cost the good ones, and the recorded line lets somebody repair the row and run it again. A lost database connection is no fault of the row, and going on would record every row that is left as bad. Wrong: `if err := s.importRow(ctx, row); err != nil { return failed, err }`. Right: `if errors.Is(err, ErrRowInvalid) || errors.Is(err, ErrRoomExists) { failed = append(failed, FailedRow{Line: row.Line, Err: err}); continue }`, then `if err != nil { return failed, fmt.Errorf(\"import line %d: %w\", row.Line, err) }`. A duplicate key aborts a PostgreSQL transaction: every later row fails with 25P02 and the commit stores nothing (pgx returns an error for it), unless the code rolls back to a savepoint. In pgx `pgx.BeginFunc(ctx, tx, insertRow)` on the open transaction does that. `database/sql` has no nested transaction, so the use case runs `SAVEPOINT import_row;` before each row, `ROLLBACK TO SAVEPOINT import_row;` after a bad one and `RELEASE SAVEPOINT import_row;` when the row is done, good or bad, all three as generated queries (GOPERS-001). Without the release PostgreSQL keeps every older savepoint of the same name until the transaction ends.",
           "checks": [
             {
               "tool": "review",
@@ -193,7 +193,9 @@
           ],
           "sources": [
             "PostgreSQL, Transactions https://www.postgresql.org/docs/current/tutorial-transactions.html",
-            "Package pgx, Transactions https://pkg.go.dev/github.com/jackc/pgx/v5#hdr-Transactions"
+            "PostgreSQL, SAVEPOINT https://www.postgresql.org/docs/current/sql-savepoint.html",
+            "Package pgx, Transactions https://pkg.go.dev/github.com/jackc/pgx/v5#hdr-Transactions",
+            "PostgreSQL, Error Codes https://www.postgresql.org/docs/current/errcodes-appendix.html"
           ],
           "from": "REL-001",
           "status": "candidate"

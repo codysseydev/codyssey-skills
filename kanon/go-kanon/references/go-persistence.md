@@ -1,8 +1,17 @@
 ---
 paths:
-  - '**/internal/**/*.go'
+  - '**/*.go'
   - '**/*.sql'
   - '**/sqlc.yaml'
+  - '.factory/recipe.yml'
+  - '.github/**'
+  - '**/scripts/**'
+  - '**/*.sh'
+  - '**/Dockerfile*'
+  - '**/docker-compose*.y*ml'
+  - '**/compose*.y*ml'
+  - '**/Makefile'
+  - '**/.env.example'
 ---
 
 <!-- Generated from kanon/catalog/go-persistence.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

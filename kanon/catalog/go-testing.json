@@ -2,8 +2,16 @@
   "family": "go-testing",
   "title": "Go testing",
   "paths": [
-    "**/*_test.go",
-    "**/testdata/**"
+    "**/*.go",
+    "**/migrations/**/*.sql",
+    "**/testdata/**",
+    ".factory/recipe.yml",
+    ".github/**",
+    "**/scripts/**",
+    "**/*.sh",
+    "**/Makefile",
+    "**/docker-compose*.y*ml",
+    "**/compose*.y*ml"
   ],
   "render_notes": true,
   "intro": [
@@ -23,7 +31,7 @@
           "keyword": "MUST",
           "title": "A change in behavior ships with its tests.",
           "rule": "A change in behavior **MUST** ship with tests of the happy path, the failures and the edge cases. Each rule of a parse function has a case that breaks it. A change of state is tested from every state it can start in, those that refuse it included. An endpoint, a use case or a rule without a test is unfinished work, not a follow-up.",
-          "why": "a state that no test starts from is one where nobody knows what the code does: when `Cancel` accepts a booking that is already cancelled, a test that starts only from a held booking still passes. Wrong, as the only case: `{\"cancels a held booking\", StatusHeld, nil}`. Right, one case per state: `{\"cancels a held booking\", StatusHeld, nil}, {\"cancels a confirmed booking\", StatusConfirmed, nil}, {\"refuses a cancelled booking\", StatusCancelled, ErrBookingCancelled}`.",
+          "why": "a state that no test starts from is one where nobody knows what the code does: when `Cancel` accepts a booking that is already cancelled, a test that starts only from a held booking still passes. Wrong, as the only case: `{\"cancels a held booking\", StatusHeld, nil}`. Right, one case per state: `{\"cancels a held booking\", StatusHeld, nil}, {\"cancels a confirmed booking\", StatusConfirmed, nil}, {\"refuses a cancelled booking\", StatusCancelled, ErrAlreadyCancelled}`.",
           "checks": [
             {
               "tool": "review",
@@ -40,12 +48,12 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Errors are tested at the lowest layer, access at each endpoint.",
-          "rule": "Each named error of a module (GOERR-004) **MUST** have a test that triggers it, once, at the lowest layer that enforces the rule: the domain type or the use case. Each slice also has one thin HTTP test of the status and the message that its errors turn into. That test does not check the business rule again, except where the HTTP answer itself is the rule, such as the same answer for a taken and a new email address. Each endpoint that needs a signed-in user has a test that answers 401 without one. Each endpoint of a resource that somebody owns has a test in which another user is refused; an endpoint that is reached through a signed link or a link with a token has a test with an invalid link instead.",
-          "why": "a rule that is tested at every layer breaks many tests with one change, and a missing owner check shows in no test that signs in as the owner. Wrong, as the only case: `{\"shows the booking to its owner\", \"Bearer guest-42\", http.StatusOK}`. Right, beside it: `{\"refuses a request without a token\", \"\", http.StatusUnauthorized}, {\"refuses a guest who does not own the booking\", \"Bearer guest-43\", http.StatusForbidden}`.",
+          "rule": "Each named error of a module (GOERR-004) **MUST** have a test that triggers it, once, at the lowest layer that enforces the rule: the domain type or the use case. Each slice also has one thin HTTP test of the status and the message that its errors turn into. That test does not check the business rule again, except where the HTTP answer itself is the rule, such as the same answer for a taken and a new email address. Each endpoint that needs a signed-in user has a test that answers 401 without one. Each endpoint of a resource that somebody owns has a test in which a stranger gets the same 404 as for a record that does not exist (GOHTTP-030). Where a user may see the record and not do the action, one more test answers 403 to that user (GOHTTP-025). Where a wrapper checks a capability first, one test answers 403 to a user without it (GOHTTP-032), and the stranger of the 404 test has the capability. An endpoint that is reached through a signed link or a link with a token has a test with an invalid link instead.",
+          "why": "a rule that is tested at every layer breaks many tests with one change, and a missing owner check shows in no test that signs in as the owner. Wrong, as the only case: `{\"cancels for the guest who booked\", \"Bearer guest-42\", http.StatusNoContent}`. Right, beside it: `{\"refuses a request without a token\", \"\", http.StatusUnauthorized}, {\"finds no booking for a stranger\", \"Bearer guest-44\", http.StatusNotFound}, {\"refuses the guest who stays but did not book\", \"Bearer guest-43\", http.StatusForbidden}`.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks which one test triggers each named error, and whether each endpoint has a test without a user and one with a user who is not the owner.",
+              "coverage": "no deterministic check: the reviewer asks which one test triggers each named error, and whether each endpoint has a test without a user, one with a stranger and, where somebody may see the record and not do the action, one with that user, and whether an endpoint behind a capability has a test with a user who lacks it.",
               "status": "draft"
             }
           ],
@@ -59,7 +67,7 @@
           "keyword": "MUST",
           "title": "A happy-path test compares the whole response body.",
           "rule": "The happy-path test of an endpoint **MUST** compare the whole response body, not a few fields of it. It decodes the body into `any`, not into the response struct of the production code, and compares the result with the wanted value through `cmp.Diff` (GOTEST-008).",
-          "why": "the production struct carries the JSON names of both directions, so a renamed key is written and read under the new name and the test passes while every client breaks. Wrong: `var got bookingResponse`. Right: `want := map[string]any{\"data\": map[string]any{\"id\": \"b7x2kq\", \"nights\": 2.0, \"status\": \"held\"}}`, `var got any` and `if diff := cmp.Diff(want, got); diff != \"\" {`. In `any` a JSON number is a `float64`, so two whole numbers above 2^53 can compare as equal; a `json.Decoder` with `UseNumber` keeps them apart, and the wanted value then holds a `json.Number` too.",
+          "why": "the production struct carries the JSON names of both directions, so a renamed key is written and read under the new name and the test passes while every client breaks. Wrong: `var got bookingResponse`. Right: `want := map[string]any{\"data\": map[string]any{\"id\": \"DD5SXAFUXG3MFTUI3KCLIBI4W3\", \"nights\": 2.0, \"status\": \"held\"}}`, `var got any` and `if diff := cmp.Diff(want, got); diff != \"\" {`. In `any` a JSON number is a `float64`, so two whole numbers above 2^53 can compare as equal; a `json.Decoder` with `UseNumber` keeps them apart, and the wanted value then holds a `json.Number` too.",
           "checks": [
             {
               "tool": "review",
@@ -195,17 +203,18 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "A side effect is asserted.",
-          "rule": "A test of a use case that has a side effect, such as a mail, a payment or an event, **MUST** check that effect with all its fields. For a call through an interface the test passes a fake: a small type in the test file, written by hand, that has the methods of the interface and keeps what it was given. For an event the test reads the outbox row, its kind and its payload (GOISO-018). No mock generator is used.",
-          "why": "a use case that forgets to send the mail still returns no error. Wrong, as the only check: `if err := s.Pay(t.Context(), PayInput{InvoiceID: 7}); err != nil { t.Fatal(err) }`. Right, with the fake `type fakeMailer struct{ sent []Mail }` and `func (f *fakeMailer) Send(_ context.Context, m Mail) error { f.sent = append(f.sent, m); return nil }`: `want := []Mail{{To: \"ana@example.com\", Subject: \"Invoice 7 is paid\"}}` and `if diff := cmp.Diff(want, mailer.sent); diff != \"\" {`.",
+          "rule": "A test of a use case or an outbox consumer that has a side effect, such as an event, a payment or a mail (a consumer sends it, see GOCONC-008), **MUST** check that effect with all its fields. For a call through an interface the test passes a fake: a small type in the test file, written by hand, that has the methods of the interface and keeps what it was given. For an event the test reads the outbox row: its kind, its payload and the time from which a worker may claim it (GOISO-018, GOCONC-010). No mock generator is used.",
+          "why": "a consumer that forgets to send the mail still returns no error, and no worker ever takes an outbox row whose `claimable_at` is `NULL`. Wrong, as the only check, with a message whose id is 7: `if err := c.Handle(t.Context(), msg); err != nil { t.Fatal(err) }`. Right, with the fake `type fakeMailer struct{ sent []Mail }` and `func (f *fakeMailer) Send(_ context.Context, m Mail) error { f.sent = append(f.sent, m); return nil }`: `want := []Mail{{Key: \"confirmation-mail:7\", To: \"ana@example.com\", Subject: \"Your booking is confirmed\"}}` and `if diff := cmp.Diff(want, mailer.sent); diff != \"\" {`. Right, for an event: `if err := db.QueryRowContext(t.Context(), \"SELECT kind, payload, claimable_at FROM booking_outbox WHERE payload->>'$.BookingID' = ?\", id).Scan(&got.Kind, &payload, &got.ClaimableAt); err != nil {`, then `if err := json.Unmarshal(payload, &got.Event); err != nil {`, `want := outboxRow{Kind: bookingevents.KindConfirmed, Event: bookingevents.Confirmed{BookingID: id, RoomID: roomID, ConfirmedAt: fixed}, ClaimableAt: sql.NullTime{Time: fixed, Valid: true}}` and `if diff := cmp.Diff(want, got); diff != \"\" {`. The payload is decoded first, because a MySQL `JSON` column gives the keys back in an order of its own.",
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks which test fails when the call that sends, charges or writes the event is taken out.",
+              "coverage": "no deterministic check: the reviewer asks which test fails when the call that sends, charges or writes the event is taken out, and which one fails when the outbox row has no `claimable_at`.",
               "status": "draft"
             }
           ],
           "sources": [
-            "Go wiki, Interfaces https://go.dev/wiki/CodeReviewComments#interfaces"
+            "Go wiki, Interfaces https://go.dev/wiki/CodeReviewComments#interfaces",
+            "MySQL 8.4 Reference Manual, Normalization, Merging, and Autowrapping of JSON Values https://dev.mysql.com/doc/refman/8.4/en/json.html#json-normalization"
           ],
           "from": "TEST-011, TEST-012",
           "status": "candidate"
@@ -217,7 +226,7 @@
           "keyword": "SHOULD",
           "title": "A test checks the outcome, not the number of calls.",
           "rule": "A test **SHOULD** check an outcome: the returned value, the stored row, or the content of what a fake was given. It does not count calls, and it does not test an unexported function for its own sake. A check of the calls and their order fits only where that sequence is the contract, such as a hold that has to come before the charge.",
-          "why": "a count of one says that something was charged, not that the amount was right, and a test of an unexported function breaks when the code is rearranged and still does the same. Wrong: `if len(payments.charges) != 1 {`. Right: `want := []ChargeInput{{InvoiceID: 7, Minor: 13250, Currency: \"EUR\"}}` and `if diff := cmp.Diff(want, payments.charges); diff != \"\" {`.",
+          "why": "a count of one says that something was charged, not that the amount was right, and a test of an unexported function breaks when the code is rearranged and still does the same. Wrong: `if len(payments.charges) != 1 {`. Right: `want := []ChargeInput{{InvoiceID: \"77URED7CK6FWK3TTC2NR6TI6G6\", Minor: 13250, Currency: \"EUR\"}}` and `if diff := cmp.Diff(want, payments.charges); diff != \"\" {`.",
           "checks": [
             {
               "tool": "review",
@@ -284,7 +293,7 @@
           "title": "Each test package has a database of its own.",
           "rule": "Each test package that uses the database **MUST** have a database of its own on the MySQL service of Docker Compose. `TestMain`, the function that Go runs once for all test files of a folder, creates it, applies the migrations of the module and drops it at the end. The code for that sits in a helper package at the root of the Go module, such as `testdb/`, and each test gets its connection from it, never from a package-level variable (GOLANG-021). The tests of a package share the database and run in any order: a test creates rows with keys of its own, removes them with `t.Cleanup`, truncates no table and counts no rows that it did not create. When no database is running, `TestMain` carries on and each test that opens the database fails with a message that says so; no test is skipped.",
           "condition": "The database is MySQL 8.4.",
-          "why": "`go test ./...` runs the test programs of several packages at the same time, so a package that empties a shared table takes away the rows of another. A transaction that is rolled back after each test does not help, because the use case opens its own. If `TestMain` stops without a database, the domain tests of the folder do not run either (GOTEST-012). Wrong: `db.ExecContext(t.Context(), \"TRUNCATE TABLE bookings\")`. Right, in `internal/booking/main_test.go`: `func TestMain(m *testing.M) { os.Exit(testdb.Run(m, \"migrations\")) }`. Right, in a test: `db := testdb.Open(t)`, and after the insert `t.Cleanup(func() { if _, err := db.ExecContext(context.WithoutCancel(t.Context()), \"DELETE FROM bookings WHERE id = ?\", id); err != nil { t.Errorf(\"delete booking %d: %v\", id, err) } })`. Inside `t.Cleanup` the context of the test is already cancelled, hence `context.WithoutCancel`. Cleanups run last in, first out, so a connection that is opened first is closed last.",
+          "why": "`go test ./...` runs the test programs of several packages at the same time, so a package that empties a shared table takes away the rows of another. A transaction that is rolled back after each test does not help, because the use case opens its own. If `TestMain` stops without a database, the domain tests of the folder do not run either (GOTEST-012). Wrong: `db.ExecContext(t.Context(), \"TRUNCATE TABLE bookings\")`. Right, in `internal/booking/main_test.go`: `func TestMain(m *testing.M) { os.Exit(testdb.Run(m, \"migrations\")) }`. Right, in a test: `db := testdb.Open(t)`, and after the insert `t.Cleanup(func() { if _, err := db.ExecContext(context.WithoutCancel(t.Context()), \"DELETE FROM bookings WHERE public_id = ?\", id); err != nil { t.Errorf(\"delete booking %s: %v\", id, err) } })`. Inside `t.Cleanup` the context of the test is already cancelled, hence `context.WithoutCancel`. Cleanups run last in, first out, so a connection that is opened first is closed last.",
           "checks": [
             {
               "tool": "go test",
@@ -306,8 +315,8 @@
           "scope": "go",
           "keyword": "MUST",
           "title": "Test data comes from factory functions.",
-          "rule": "Data that more than one test needs **MUST** come from a factory function: a plain function in a test file that returns one filled, valid value (TYPES-024). A variant that tests need again has a function with a name of its own, which starts from the first one. A test changes only the field that it is about. A factory of a type with a constructor calls the constructor, and a factory for a row leaves the id to the database or takes it from the test (GOTEST-013).",
-          "why": "a field that is added later is then filled in one place, and a test shows only what matters to it. Wrong, in each test: `in := PlaceInput{GuestID: 42, RoomID: 7, CheckIn: day(1), CheckOut: day(31)}`. Right: `func placeInput() PlaceInput { return PlaceInput{GuestID: 42, RoomID: 7, CheckIn: day(10), CheckOut: day(12)} }` and the variant `func longStayInput() PlaceInput { in := placeInput(); in.CheckOut = in.CheckIn.AddDate(0, 0, maxNights+1); return in }`.",
+          "rule": "Data that more than one test needs **MUST** come from a factory function: a plain function in a test file that returns one filled, valid value (TYPES-024). A variant that tests need again has a function with a name of its own, which starts from the first one. A test changes only the field that it is about. A factory of a type with a constructor calls the constructor and ends the test when that returns an error, and a factory for a row leaves the id to the database or takes it from the test (GOTEST-013).",
+          "why": "a field that is added later is then filled in one place, and a test shows only what matters to it. Wrong, in each test: `stay, err := NewStay(day(20), day(22))`, the handling of `err` and `in := PlaceInput{UserID: 42, RoomID: roomID, Stay: stay}`. Right: `func testStay(t *testing.T, checkIn, checkOut time.Time) Stay { t.Helper(); stay, err := NewStay(checkIn, checkOut); if err != nil { t.Fatalf(\"NewStay() error = %v\", err) }; return stay }`, `func placeInput(t *testing.T, roomID string) PlaceInput { t.Helper(); return PlaceInput{UserID: 42, RoomID: roomID, Stay: testStay(t, day(20), day(22))} }` and the variant, for a stay that has begun: `func startedStayInput(t *testing.T, roomID string) PlaceInput { t.Helper(); in := placeInput(t, roomID); in.Stay = testStay(t, day(9), day(22)); return in }`.",
           "checks": [
             {
               "tool": "review",
@@ -325,7 +334,7 @@
           "keyword": "MUST",
           "title": "A write test reads the row back.",
           "rule": "A test of code that creates, changes or deletes data **MUST** read the row back from the database and compare every column that the code writes with its exact value, also when the HTTP response already reports success. After a delete it checks that the row is gone. A test of a history or audit row compares the recorded content, such as who did it and the old and the new value, not only that a row exists. A test file may hold its own short SQL to read back and to delete its own rows; whether other Go files may hold SQL is a matter of the persistence file (`go-persistence.md`).",
-          "why": "a count says that something was written, not that it is right: a history row that holds the new status twice passes it. Wrong: `if err := db.QueryRowContext(t.Context(), \"SELECT COUNT(*) FROM booking_history WHERE booking_id = ?\", id).Scan(&n); err != nil {`, then `if n != 1 {`. Right: `if err := db.QueryRowContext(t.Context(), \"SELECT actor_id, old_status, new_status FROM booking_history WHERE booking_id = ?\", id).Scan(&got.Actor, &got.Old, &got.New); err != nil {`, then `want := history{Actor: 42, Old: StatusHeld, New: StatusCancelled}` and `if diff := cmp.Diff(want, got); diff != \"\" {`. Right, after a delete: `if err := db.QueryRowContext(t.Context(), \"SELECT status FROM bookings WHERE id = ?\", id).Scan(&status); !errors.Is(err, sql.ErrNoRows) {`.",
+          "why": "a count says that something was written, not that it is right: a history row that holds the new status twice passes it. Wrong: `if err := db.QueryRowContext(t.Context(), \"SELECT COUNT(*) FROM booking_history WHERE booking_id = ?\", id).Scan(&n); err != nil {`, then `if n != 1 {`. Right: `if err := db.QueryRowContext(t.Context(), \"SELECT actor_id, old_status, new_status FROM booking_history WHERE booking_id = ?\", id).Scan(&got.Actor, &got.Old, &got.New); err != nil {`, then `want := history{Actor: 42, Old: StatusHeld, New: StatusCancelled}` and `if diff := cmp.Diff(want, got); diff != \"\" {`. Right, after a delete: `if err := db.QueryRowContext(t.Context(), \"SELECT status FROM bookings WHERE public_id = ?\", id).Scan(&status); !errors.Is(err, sql.ErrNoRows) {`.",
           "checks": [
             {
               "tool": "review",

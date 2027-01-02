@@ -1,7 +1,8 @@
 ---
 paths:
-  - '**/internal/**/*.go'
-  - '**/cmd/**/*.go'
+  - '**/*.go'
+  - '**/*.sql'
+  - '**/sqlc.yaml'
 ---
 
 # Go isolation

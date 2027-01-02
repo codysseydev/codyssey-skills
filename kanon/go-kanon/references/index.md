@@ -14,7 +14,7 @@ A rule of a lower layer is cited by its id and never restated here. Where a lowe
 
 ## Files and id prefixes
 
-Ids are `<PREFIX>-<NNN>`, numbered from 001 in prose order within each file. The prefixes match `^[A-Z]+$` and collide with no prefix of the Kanon catalog (`kanon/catalog/families.json`), `nextjs-kanon`, `typescript-kanon` (`TS`, `TSTEST`, `TSDESIGN`, `TSTOOL`), `node-kanon` or `nestjs-kanon`. `GOMOD`, `GOSEC` and `GOARCH` are not used: they read as `go.mod`, as the name of a linter and as a Go environment variable.
+Ids are `<PREFIX>-<NNN>`, numbered from 001 within each file. A rule that is added later takes the next free number and stands in the section where it belongs, so the numbers do not always follow the order of the text. The prefixes match `^[A-Z]+$` and collide with no prefix of the Kanon catalog (`kanon/catalog/families.json`), `nextjs-kanon`, `typescript-kanon` (`TS`, `TSTEST`, `TSDESIGN`, `TSTOOL`), `node-kanon` or `nestjs-kanon`. `GOMOD`, `GOSEC` and `GOARCH` are not used: they read as `go.mod`, as the name of a linter and as a Go environment variable.
 
 | file | family | prefix | holds |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Each rule is an entry of its family's catalog file (`kanon/catalog/<family>.json
 
 ## Source policy
 
-A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A public documentation page cites its URL: go.dev, pkg.go.dev, google.github.io/styleguide/go, the documentation of a tool in the fixed stack, or codyssey.dev. A draft or a scheduled item that is not live yet is not cited.
+A source that is live on https://codyssey.dev/ when the rule is written cites its URL. A public documentation page cites its URL: go.dev, pkg.go.dev, google.github.io/styleguide/go, the documentation of a tool in the fixed stack, www.rfc-editor.org for the RFCs, dev.mysql.com for the MySQL documentation, www.postgresql.org for the PostgreSQL manual where a rule says what differs there, or codyssey.dev. A draft or a scheduled item that is not live yet is not cited.
 
 Text is paraphrased and cited, never copied.
 
@@ -72,6 +72,8 @@ The file and folder names of a Go backend that follows this pack:
 | `internal/<module>/migrations/` | the goose migrations of a module |
 | `sqlc.yaml` | the sqlc config, one entry per module |
 | `tools/go.mod` | the Go module that pins sqlc, goose and govulncheck apart from the product's dependencies |
+| `tools/vulngate/main.go` | the project's own program that runs govulncheck and lets an accepted finding pass until its last day (GOTOOL-015) |
+| `tools/vulngate/accepted.txt` | the accepted findings, one line each: id, last day, reason |
 | `.golangci.yml` | the project's own lint config, run on its own |
 | `kanon.golangci.yml` | the generated lint config of the Kanon: a second complete file that sits beside `go.mod` and is run with `golangci-lint run -c kanon.golangci.yml` |
 
@@ -168,6 +170,7 @@ One section per file. The rows come from the rule stages.
 | GOCASE-016 | A check on stored state does not run at the HTTP edge | PHP-070 |
 | GOCASE-017 | An input carries no row | ORCH-043 |
 | GOCASE-018 | An input has one typed field per value | ORCH-049 |
+| GOCASE-027 | Input from outside HTTP has its own parse function | ORCH-025 |
 | GOCASE-019 | The acting user is a field of the input | ORCH-021 |
 | GOCASE-020 | A session sits behind an interface of the module | ORCH-038 |
 | GOCASE-021 | The use case writes the event | ORCH-026 |
@@ -199,6 +202,7 @@ One section per file. The rows come from the rule stages.
 | GOHTTP-016 | The request struct is no database struct | HTTP-015 |
 | GOHTTP-017 | A list endpoint has a default and a maximum limit | HTTP-036 |
 | GOHTTP-018 | A malformed id is a 404 | HTTP-031 |
+| GOHTTP-036 | A request body has a maximum size | new |
 | GOHTTP-019 | A create answers 201, a change answers 204 | HTTP-016, HTTP-017 |
 | GOHTTP-020 | Each endpoint has its own response struct | HTTP-018, HTTP-030, HTTP-023 |
 | GOHTTP-021 | Success bodies have one shape | HTTP-021, HTTP-022 |
@@ -214,7 +218,7 @@ One section per file. The rows come from the rule stages.
 | GOHTTP-031 | The ownership check runs before any state check | AUTH-008 |
 | GOHTTP-032 | A capability is a typed constant | AUTH-006 |
 | GOHTTP-033 | Each surface has its own sign-in | AUTH-007 |
-| GOHTTP-034 | Register and sign-in do not reveal an account | HTTP-034 |
+| GOHTTP-034 | No endpoint reveals whether an address has an account | HTTP-034 |
 | GOHTTP-035 | An old webhook message is refused | HTTP-027 |
 
 ### `go-persistence.md`
@@ -235,9 +239,10 @@ One section per file. The rows come from the rule stages.
 | GOPERS-012 | Writes that belong together share a transaction | MD-036 |
 | GOPERS-013 | No transaction around a use case call | MD-038 |
 | GOPERS-014 | One aggregate per transaction | MD-007 |
-| GOPERS-015 | A message is sent after the commit | MD-042 |
+| GOPERS-015 | A message starts as an outbox row in the same transaction | MD-042 |
 | GOPERS-016 | A migration has a way back, or says why not | PERS-001 |
 | GOPERS-017 | A new required column lands in three steps | PERS-012 |
+| GOPERS-028 | Each module has its own goose version table | new |
 | GOPERS-018 | A unique index guarantees uniqueness | PHP-059 |
 | GOPERS-019 | A bulk insert does not report a duplicate | new |
 | GOPERS-020 | A public id cannot be guessed by counting | MD-014 |
@@ -308,4 +313,4 @@ One section per file. The rows come from the rule stages.
 | GOTOOL-012 | No secret has a default value in Go code | PERS-007 |
 | GOTOOL-013 | A constructor takes typed config values and refuses a bad one | INT-013 |
 | GOTOOL-014 | A default address is the vendor's real production host | INT-012 |
-| GOTOOL-015 | The gate runs `govulncheck ./...` with its default output | new |
+| GOTOOL-015 | The gate runs `govulncheck ./...` and fails on a finding | new |

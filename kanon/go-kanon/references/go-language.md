@@ -1,6 +1,8 @@
 ---
 paths:
   - '**/*.go'
+  - '**/migrations/**/*.sql'
+  - '**/docs/glossary.md'
 ---
 
 <!-- Generated from kanon/catalog/go-language.json in codysseydev/codyssey-skills by "node kanon/scripts/catalog.mjs generate". Do not edit by hand. -->

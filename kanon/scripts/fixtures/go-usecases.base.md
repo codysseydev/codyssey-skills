@@ -1,6 +1,7 @@
 ---
 paths:
   - '**/internal/**/*.go'
+  - '**/cmd/**/*.go'
 ---
 
 # Go slices and use cases

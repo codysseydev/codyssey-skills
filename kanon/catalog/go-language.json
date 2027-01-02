@@ -2,7 +2,9 @@
   "family": "go-language",
   "title": "Go language",
   "paths": [
-    "**/*.go"
+    "**/*.go",
+    "**/migrations/**/*.sql",
+    "**/docs/glossary.md"
   ],
   "render_notes": true,
   "intro": [
@@ -63,7 +65,7 @@
           "keyword": "SHOULD",
           "title": "A constructor names its source, a call names its arguments.",
           "rule": "A function that builds a value from another shape **SHOULD** say in its name what it builds from, such as `ParseAmount` or `NewStayFromRow`. A function that would have a `bool` parameter, or two or more parameters of the same basic type, takes a struct with named fields instead.",
-          "why": "the compiler accepts two `int64` ids in the wrong order, and a bare `true` says nothing at the call. Wrong: `rooms.Assign(41, 7, true)`. Right: `rooms.Assign(AssignInput{GuestID: 41, RoomID: 7, LateArrival: true})`. Wrong: `func Build(s string) (Amount, error)`. Right: `func ParseAmount(s string) (Amount, error)`.",
+          "why": "two ids are both a `string`, so the compiler accepts them in the wrong order, and a bare `true` says nothing at the call. Wrong, where the method takes the booking first: `rooms.Assign(ctx, roomID, bookingID, true)`. Right: `rooms.Assign(ctx, AssignInput{BookingID: bookingID, RoomID: roomID, LateArrival: true})`. Wrong: `func Build(s string) (Amount, error)`. Right: `func ParseAmount(s string) (Amount, error)`.",
           "checks": [
             {
               "tool": "review",
@@ -109,7 +111,7 @@
           "keyword": "SHOULD",
           "title": "Packages and exported names have a doc comment.",
           "rule": "A package and every exported name **SHOULD** have a doc comment: full sentences, the first of which starts with the name (an article may come before it). A package comment starts with `Package` and the package name and stands in one file. For a program under `cmd/` it starts with the name of the program.",
-          "why": "`go doc` and the editor show the comment at the call, where the code itself is not in view. Wrong: `// holds a room`, above `func (s *Service) Hold(roomID int64) error`. Right: `// Hold keeps a room free until the guest pays or the hold ends.` above the same line, and `// Package booking takes, changes and cancels bookings.` above `package booking`.",
+          "why": "`go doc` and the editor show the comment at the call, where the code itself is not in view. Wrong: `// holds a room`, above `func (s *Service) HoldRoom(ctx context.Context, in HoldRoomInput) error`. Right: `// HoldRoom keeps a room free until the guest pays or the hold ends.` above the same line, and `// Package booking takes, changes and cancels bookings.` above `package booking`.",
           "checks": [
             {
               "tool": "review",
@@ -199,7 +201,7 @@
           "keyword": "SHOULD",
           "title": "A map from kind to function replaces an `if` chain.",
           "rule": "Code that picks what to do by a kind **SHOULD** look the function up in a map, or use a `switch` that lists every kind (GOLANG-008), instead of a chain of `if` and `else if`. The map is built in a constructor or a function, never in a package-level variable (GOLANG-021), and a kind that is not in the map is an error.",
-          "why": "a new kind is then one new line, and a kind without an entry cannot pass as another one. The check is needed because a call of the missing function panics. Wrong: `if n.Channel == ChannelMail { return s.sendMail(n) } else if n.Channel == ChannelSMS { return s.sendSMS(n) }`. Right: `send, ok := s.senders[n.Channel]; if !ok { return fmt.Errorf(\"channel %q: %w\", n.Channel, ErrChannelUnknown) }; return send(n)`.",
+          "why": "a new kind is then one new line, and a kind without an entry cannot pass as another one. The check is needed because a call of the missing function panics. Wrong, in an outbox consumer: `if n.Channel == ChannelMail { return c.sendMail(ctx, n) } else if n.Channel == ChannelSMS { return c.sendSMS(ctx, n) }`. Right: `send, ok := c.senders[n.Channel]; if !ok { return fmt.Errorf(\"channel %q: %w\", n.Channel, ErrChannelUnknown) }; return send(ctx, n)`.",
           "checks": [
             {
               "tool": "review",
@@ -240,7 +242,7 @@
           "scope": "go",
           "keyword": "SHOULD",
           "title": "A constructor returns a finished value or an error.",
-          "rule": "A constructor whose arguments can be wrong **SHOULD** check them once and return `(T, error)`; one that cannot fail, such as `NewService(db *sql.DB) *Service`, returns the value alone. Either way the value needs no further step, and code does not start with an empty struct and fill it field by field.",
+          "rule": "A constructor whose arguments can be wrong **SHOULD** check them once and return `(T, error)`; one that cannot fail, such as `NewService(db *sql.DB, now func() time.Time) *Service`, returns the value alone. Either way the value needs no further step, and code does not start with an empty struct and fill it field by field.",
           "why": "a value that the constructor returned is valid, so its methods do not repeat the check. Go still allows the zero value, which no constructor has checked. A field that is added later is left empty in every place that fills the struct by hand. Wrong: `var b Booking; b.roomID = roomID; b.status = StatusHeld`. Right: `b, err := NewBooking(roomID, stay)`.",
           "checks": [
             {
@@ -285,7 +287,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks whether a `float32` or `float64` touches an amount, and whether each division states its rounding.",
+              "coverage": "no deterministic check: the reviewer asks whether a `float32` or `float64` touches an amount, whether each division states its rounding, and whether a money column in a migration is a `BIGINT` and not a `DECIMAL`, `FLOAT` or `DOUBLE`.",
               "status": "draft"
             }
           ],
@@ -306,7 +308,7 @@
           "checks": [
             {
               "tool": "review",
-              "coverage": "no deterministic check: the reviewer asks which currency each amount is in, and where the code says so.",
+              "coverage": "no deterministic check: the reviewer asks which currency each amount is in, and where the code or the table says so.",
               "status": "draft"
             }
           ],
@@ -402,7 +404,7 @@
           "keyword": "SHOULD NOT",
           "title": "No interface without a consumer that needs one.",
           "rule": "A constructor **SHOULD NOT** take an interface when one concrete type is all it ever gets: it takes that type, such as `*sql.DB` or `*slog.Logger`. The code that uses a value declares an interface when it needs one: for a second implementation, for a fake in a test, or for another module (GOISO-011).",
-          "why": "a Go type satisfies an interface without naming it, so the interface can be added on the day it is needed, and until then it is one more file to open on the way to the code. Wrong: `type BookingStore interface {` beside its only implementation, with `func NewService(store BookingStore) *Service`. Right: `func NewService(db *sql.DB) *Service`.",
+          "why": "a Go type satisfies an interface without naming it, so the interface can be added on the day it is needed, and until then it is one more file to open on the way to the code. Wrong: `type BookingStore interface {` beside its only implementation, with `func NewService(store BookingStore, now func() time.Time) *Service`. Right: `func NewService(db *sql.DB, now func() time.Time) *Service`.",
           "checks": [
             {
               "tool": "review",
@@ -466,7 +468,7 @@
           "keyword": "MUST NOT",
           "title": "No package-level variable holds a service.",
           "rule": "A package-level variable **MUST NOT** hold a service, a connection or a singleton, a `sync.Once` included, and an `init` function in our code sets up or registers nothing. `main` calls the constructors in order and passes each value on. An error value (GOERR-003) may stand at package level, and so may a pattern from `regexp.MustCompile`: it depends on nothing outside the file, does not change, and is safe for concurrent use. A table of values is built in a function, also in a test file.",
-          "why": "a constructor then shows everything that a type needs, a test passes its own values, and nothing connects to a database because a file was imported. Wrong: `var db *sql.DB` and `func init() {`, which opens it. Right: `func NewService(db *sql.DB) *Service { return &Service{db: db} }`, and in `cmd/api/main.go`: `bookings := booking.NewService(db)`.",
+          "why": "a constructor then shows everything that a type needs, a test passes its own values, and nothing connects to a database because a file was imported. Wrong: `var db *sql.DB` and `func init() {`, which opens it. Right: `func NewService(db *sql.DB, now func() time.Time) *Service { return &Service{db: db, now: now} }`, and in `cmd/api/main.go`: `bookings := booking.NewService(db, time.Now)`.",
           "checks": [
             {
               "tool": "golangci-lint",
@@ -489,7 +491,7 @@
           "keyword": "MUST",
           "title": "A service keeps nothing between calls.",
           "rule": "A service **MUST** keep nothing from one call for the next: its fields are set in the constructor and do not change. What belongs to one call is a parameter or a local variable. A value that is computed once from constructor arguments alone may be kept.",
-          "why": "one value of the type answers many requests at the same time, because the HTTP server starts a goroutine for each connection, so a field that is written in one request is read in another: one guest gets the booking of the other. Wrong: `s.guestID = in.GuestID`. Right: `return s.confirm(ctx, in)`.",
+          "why": "one value of the type answers many requests at the same time, because the HTTP server starts a goroutine for each connection, so a field that is written in one request is read in another: one guest gets the booking of the other. Wrong: `s.userID = in.UserID`. Right: `return s.confirm(ctx, in)`.",
           "checks": [
             {
               "tool": "review",
