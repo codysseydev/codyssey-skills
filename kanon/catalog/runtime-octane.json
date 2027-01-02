@@ -139,7 +139,7 @@
           "scope": "php-runtime",
           "keyword": "MUST NOT",
           "title": "A long-lived object does not receive the request.",
-          "rule": "An object that lives longer than one request, such as a singleton, **MUST NOT** receive the request in its constructor. Its methods get the values they need as arguments, such as a path or a query value.",
+          "rule": "An object that lives longer than one request, such as a singleton, **MUST NOT** receive the request in its constructor. Its methods get the values they need as arguments, such as a path or a query value. A closure that returns the current request, such as `fn () => $app['request']`, is allowed too, because it asks for the request on each call.",
           "why": "the object keeps the first request it was given and answers every later visitor with it. Measured on Octane 2.28.0 with Swoole 6.3.3: a singleton made in `boot()` read an empty request for everybody, with the path `/` and no query. A singleton that was injected into an event listener kept the first visitor, so the request of Bob read the query, the path and the email of Alice.",
           "detect": {
             "paths": [
@@ -153,7 +153,7 @@
           "checks": [
             {
               "tool": "PHPStan",
-              "coverage": "needs a custom rule that reports a request type in the constructor of a class that is bound as a singleton. Larastan's `OctaneCompatibilityRule` covers only `singleton` and `bind` calls with a closure. A `Request` parameter on a controller method or a route closure is not reported (RUN-005).",
+              "coverage": "needs a custom rule that reports a request type in the constructor of a class that is bound as a singleton. Larastan's `OctaneCompatibilityRule` covers only `singleton` and `bind` calls with a closure. A `Request` parameter on a controller method or a route closure is not reported (RUN-005), and neither is a closure that returns the request.",
               "status": "draft"
             }
           ],
@@ -165,6 +165,11 @@
             {
               "url": "https://laravel.com/docs/13.x/octane#request-injection",
               "quote": "you should avoid injecting the application service container or HTTP request instance into the constructors of other objects",
+              "package": "laravel/octane 2.0+"
+            },
+            {
+              "url": "https://laravel.com/docs/13.x/octane#request-injection",
+              "quote": "a request resolver closure into the service that always resolves the current request instance",
               "package": "laravel/octane 2.0+"
             },
             {
