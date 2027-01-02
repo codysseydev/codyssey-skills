@@ -436,8 +436,8 @@ export function proveOxlintEntry({ id, entry }, entrySpec, run, others = [], { d
 // ---- prove, Node and NestJS ---------------------------------------------------------------
 
 // An Oxlint JSON report as `{ crashed }` when it printed none or could not read the example's tsconfig, else
-// `{ diagnostics }`: per diagnostic its file, rule (the part of `plugin(rule)` in parentheses; null for a syntax
-// error) and text (the message and the help, where a rule's own message stands).
+// `{ diagnostics, linted }`: per diagnostic its file, rule (the part of `plugin(rule)` in parentheses; null for a syntax
+// error) and text (the message and the help, where a rule's own message stands), and how many files it linted.
 export function parseDiagnostics({ stdout, stderr }) {
   let report;
   try {
@@ -453,18 +453,19 @@ export function parseDiagnostics({ stdout, stderr }) {
     text: `${d.message ?? ''} ${d.help ?? ''}`.trim(),
   }));
   const config = diagnostics.find((d) => d.rule === 'tsconfig-error');
-  return config ? { crashed: `the example's tsconfig.json is refused: ${config.text}` } : { diagnostics };
+  return config ? { crashed: `the example's tsconfig.json is refused: ${config.text}` } : { diagnostics, linted: report.number_of_files };
 }
 
 const shortName = (name) => bareName(name).split('/').at(-1);
 const lintableFiles = (files) => files.filter((f) => /\.[cm]?[jt]sx?$/.test(f.path)).map((f) => f.path);
 
 // One Oxlint run over a project of its own: the example's files (the ones Oxlint reads) linted with `config`, which sits
-// in the project folder so its globs resolve from there.
+// in the project folder so its globs resolve from there. A type-aware rule follows the nearest `tsconfig.json` or `jsconfig.json`,
+// and one with `noLib` silences it, so those of the example are left out and the pack's `tsconfig.json` holds.
 function lintProject(ctx, { stack, files, config }) {
   const lint = lintableFiles(files);
   if (lint.length === 0) return { diagnostics: [] };
-  return withProject(ctx.dir, { stack, files }, (cwd) => {
+  return withProject(ctx.dir, { stack, files: files.filter((f) => !/(?:^|\/)[jt]sconfig\.json$/i.test(f.path)) }, (cwd) => {
     writeFileSync(path.join(cwd, CONFIG), config);
     return parseDiagnostics(ctx.run({ config: CONFIG, files: lint, cwd }));
   });
@@ -505,9 +506,10 @@ export function proveNodeOxlint({ id, entry }, givenSpec, ctx, others = []) {
     });
     const result = judgeOxlint({ name, bad: countsOf(badRun), good: countsOf(goodRun), language: 'TypeScript' });
     if (!result.proven) return result;
-    if (!lintableFiles(goodFiles).some((file) => inScope(file, entrySpec))) {
-      return unproven(`The good example has no file inside the files of ${name} and outside its exempt globs, so passing proves nothing.`);
-    }
+    const main = goodFiles[0].path;
+    if (!lintableFiles(goodFiles).includes(main)) return unproven(`The main file of the good example, ${main}, is not a file that Oxlint lints, so passing proves nothing.`);
+    if (!inScope(main, entrySpec)) return unproven(`The main file of the good example, ${main}, is outside the files of ${name} or inside its exempt globs, so passing proves nothing.`);
+    if (goodRun.linted < lintableFiles(goodFiles).length) return unproven('Oxlint skipped a file of the good example, as it does for a name such as x.min.js, so passing proves nothing.');
   }
   const all = fragmentOf([{ id, spec: entrySpec, text, message }], { proof: true }).json;
   const conflicts = [];

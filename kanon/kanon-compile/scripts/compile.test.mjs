@@ -4946,6 +4946,27 @@ test('Node proofs: a tsc check is proven only when tsc reads the main file of bo
   assert.deepEqual(proveWith({}, [other]).conflicts, ['N-002'], 'the tsconfig.json of another entry does not hide a conflict');
 });
 
+test('Node proofs: an Oxlint check is proven only when its rules judge the main file of the good example, with the tsconfig.json of the pack', { skip: needsRegistry(), timeout: 600_000 }, () => {
+  const install = sharedInstall();
+  const ctx = { run: (job) => runOxlint(install.bin('oxlint'), job), dir: install.dir, stacks: ['node'], itemsOf: () => [] };
+  const proveWith = (spec, examples) => proveNodeOxlint({ id: 'N-001', entry: { scope: 'node', family: 'node-tooling', rule: 'r.', examples } }, spec, ctx);
+  const zone = { files: ['src/**'], rules: { 'no-console': 'error' } };
+  const bad = 'console.log(1);\nexport {};\n';
+  const helper = { path: 'src/b.ts', code: 'export const b = 1;\n' };
+  const at = (file, good = bad) => proveWith(zone, { bad, good, good_project: { path: file, files: [helper] } });
+  assert.deepEqual(at('src/a.ts', 'export {};\n'), { proven: true });
+  assert.equal(at('scripts/a.ts').reason, 'The main file of the good example, scripts/a.ts, is outside the files of no-console or inside its exempt globs, so passing proves nothing.');
+  assert.equal(at('src/a.txt').reason, 'The main file of the good example, src/a.txt, is not a file that Oxlint lints, so passing proves nothing.');
+  assert.equal(at('src/a.min.js').reason, 'Oxlint skipped a file of the good example, as it does for a name such as x.min.js, so passing proves nothing.');
+
+  const typed = { plugins: ['typescript'], typeAware: true, rules: { 'typescript/no-floating-promises': 'error' } };
+  const floating = 'const f = async (): Promise<number> => 1;\nexport const g = (): void => {\n  f();\n};\n';
+  for (const file of ['tsconfig.json', 'TSCONFIG.json', 'src/tsconfig.json', 'src/jsconfig.json']) {
+    const good_project = { files: [{ path: file, code: '{ "compilerOptions": { "noLib": true }, "include": ["**/*"] }' }] };
+    assert.match(proveWith(typed, { bad: floating, good: floating, good_project }).reason ?? 'proven', /^The good example trips typescript\/no-floating-promises/, file);
+  }
+});
+
 test('option sets: the real Oxlint reads a plan like globMatches does, for */**, a*/**, **/*.ts, a root-only region and ./dir globs written by an author', { skip: needsRegistry(), timeout: 300_000 }, (t) => {
   const install = sharedInstall();
   const dir = mkdtempSync(path.join(install.dir, 'plan-'));
