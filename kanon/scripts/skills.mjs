@@ -69,6 +69,7 @@ const KNOWN_TOKENS = {
     'scripts/new-brain.py': 'a script of the brain template',
     'scripts/new-repo.py': 'a script of the stack template',
     'scripts/sync-rules.py': 'a script of the product',
+    'scripts/sync-skills.py': 'a script of the Node template',
     'sync-rules.py': 'a script of the product',
     'wb_state.json': file('factory/event-model/examples/sample-product/wb_state.json'),
   },
@@ -90,6 +91,7 @@ const KNOWN_TOKENS = {
     'scripts/lib/sizeBudget.ts': 'a file of the onboarded project',
     'scripts/size-budget.baseline.json': 'a file of the onboarded project',
     'scripts/size-budget.ts': 'a file of the onboarded project',
+    'test/architectureRules.test.ts': 'a file of the onboarded project',
     'tests/setup.ts': 'a file of the onboarded project',
   },
   'factory-pickup': {
