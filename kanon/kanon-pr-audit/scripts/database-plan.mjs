@@ -40,7 +40,7 @@ export const DATABASE_ROUTES = {
   ],
 };
 // One package.json of a Nest CLI workspace holds several apps and libraries.
-DATABASE_ROUTES.nestjs = [...DATABASE_ROUTES.node, '**/src/config/**', '**/typeorm.config.*'];
+DATABASE_ROUTES.nestjs = [...DATABASE_ROUTES.node, 'apps/*/src/config/**', 'libs/*/src/config/**', '**/typeorm.config.*'];
 // The runs that node-packages.mjs plans with a database auditor. Every other framework of this script is PHP.
 export const isBackend = (framework) => framework === 'node' || framework === 'nestjs';
 

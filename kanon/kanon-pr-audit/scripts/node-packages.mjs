@@ -216,30 +216,36 @@ const EXTRA_ROUTES = {
   // has its code in src/notes/, and a rule on that code is broken there.
   'nestjs-modules': [
     `src/${CODE}`, // NESTMOD-005, 006, 009, 010: any injected class; 001, 007, 008: a module outside src/modules/; 003, 011: any file, any index.ts
-    '**/src/**/*.sql', // NESTMOD-003: a query on the table of another module
-    'test/architectureRules.test.ts', // NESTMOD-009: the allowlist of its guard row
+    'src/**/*.sql', // NESTMOD-003: a query on the table of another module
+    GUARD_TEST, // NESTMOD-009: the allowlist of its guard row
   ],
   'nestjs-handlers': [`src/${CODE}`], // NESTHAND-001, 002, 003: a service or controller outside src/modules/; 004: src/shared/events/ and who else names the emitter
   'nestjs-http': [`src/${CODE}`], // NESTHTTP-010: handlers and domain code; 002: src/app.module.ts; 003, 004, 008: decorators, middleware, src/shared/http/
   'nestjs-persistence': [
     `src/${CODE}`, // NESTPERS-001, 002, 004, 005, 006: a connection, a registration or a query outside src/modules/
-    'package.json', '.github/workflows/**', 'Dockerfile*', 'Procfile', // NESTPERS-007: the step that runs the migrations
-    '**/migrations/**', '**/*data-source.*', '**/ormconfig.*', '**/typeorm.config.*', // NESTPERS-007: a migration or a data source outside src/
+    'package.json', '.github/workflows/**', '**/Dockerfile*', 'Procfile', // NESTPERS-007: the step that runs the migrations
+    '**/migrations/**', '*data-source.*', 'ormconfig.*', 'typeorm.config.*', // NESTPERS-007: a migration or a data source outside src/
   ],
   'nestjs-testing': [
     `src/${CODE}`, // NESTTEST-003, 004: a change that ships without its test
-    'package.json', 'tsconfig*.json', 'nest-cli.json', // NESTTEST-001, 007: a compiler plugin, Jest, `types`; 003: `generateOptions`
+    'package.json', '**/tsconfig*.json', 'nest-cli.json', // NESTTEST-001, 007: a compiler plugin, Jest, `types`; 003: `generateOptions`
   ],
   'nestjs-tooling': [
     `src/${CODE}`, // NESTTOOL-002, 007: main.ts and app.module.ts; 003: an enum or a namespace; 004: a `!` field
-    'scripts/**', // NESTTOOL-003: scripts/ has its own tsconfig.json; 005, 006: a shell script with `nest build`
+    '**/tsconfig*.json', 'scripts/**', // NESTTOOL-003: scripts/ has its own tsconfig.json; 005, 006: a shell script with `nest build`
     '.prettierrc*', '.prettierignore', 'AGENTS.md', // NESTTOOL-001, 009, 002
-    '.github/{workflows,actions}/**', 'Dockerfile*', 'Procfile', // NESTTOOL-005, 006: `nest build` and `nest start`
+    '.github/{workflows,actions}/**', '**/Dockerfile*', 'Procfile', // NESTTOOL-005, 006: `nest build` and `nest start`
     'test/start.test.ts', // NESTTOOL-007
   ],
 };
 // One package.json of a Nest CLI workspace holds apps/<app>/ and libs/<library>/, each with such folders and files of its own.
-const IN_ANY_FOLDER = /^(?:(?:src|test|scripts)\/|tsconfig|vitest\.config|\.oxlintrc|\.prettierrc|prettier\.config|\.env|Dockerfile|\.dockerignore|compose|docker-compose)/;
+const IN_AN_APP = /^(?:(?:src|test|scripts)\/|tsconfig|vitest\.config|\.oxlintrc|\.prettierrc|prettier\.config|\.env|Dockerfile|\.dockerignore|compose|docker-compose|\*data-source|ormconfig|typeorm\.config)/;
+// What is below one of these folders is a fixture, a sample or output, and no app. A folder directly in apps/ or libs/ is an
+// app or a library, whatever its name is.
+const NO_APP = '(?<!^(?:apps|libs)/)(?:tests?|__tests__|fixtures|templates|docs|examples|dist|build|coverage)/';
+const NO_APP_FOLDERS = new RegExp(`(?<![^/])${NO_APP}`, 'g');
+const belowApp = (glob) => new RegExp(`^(?:(?!${NO_APP})[^/]+/)+${globToRegExp(glob).source.slice(1)}`, 's');
+const APP_SRC = belowApp('src/**');
 const TEST_FILE = globToRegExp('**/test/**/*.ts');
 
 const FAMILY_SKILLS = { core: 'core-kanon', ts: 'typescript-kanon', node: 'node-kanon', nestjs: 'nestjs-kanon', vue: 'vue-kanon', nuxt: 'nuxt-kanon' };
@@ -281,7 +287,7 @@ export function packFamilies(framework) {
 // `root` marks the workspace root of a backend: its config, lockfile and CI count, its code does not.
 // For a Vue or Nuxt app, `pack` lists the families of vue-kanon and nuxt-kanon that hold rules, as packFamilies returns them;
 // `core` also reads `.vue` files there, the other shared families do not (see TS_GAP).
-// In a NestJS package the globs of IN_ANY_FOLDER count in every folder, so an app or a library below it is read like the package.
+// In a NestJS package each glob of IN_AN_APP has a RegExp beside it, so an app or a library in any folder is read like the package.
 export function routesFor(kind, src, root = false, pack = []) {
   const routes = Object.fromEntries(SHARED_FAMILIES.map((family) => [family, SHARED_ROUTES[family]]));
   if (kind === 'vue' || kind === 'nuxt') {
@@ -297,10 +303,10 @@ export function routesFor(kind, src, root = false, pack = []) {
       routes[family] = globs.filter((glob) => !glob.startsWith('src/'));
       continue;
     }
-    const moved = src ? [] : globs.filter((glob) => glob.startsWith('src/')).map((glob) => (glob === 'src/**' ? CODE : glob.slice(4)));
+    const moved = src ? [] : globs.filter((glob) => glob.startsWith('src/') && !glob.endsWith('.sql')).map((glob) => (glob === 'src/**' ? CODE : glob.slice(4)));
     routes[family] = [...new Set([...globs, ...moved])];
   }
-  if (kind === 'nestjs') for (const family of Object.keys(routes)) routes[family] = [...new Set(routes[family].map((glob) => (IN_ANY_FOLDER.test(glob) ? `**/${glob}` : glob)))];
+  if (kind === 'nestjs') for (const family of Object.keys(routes)) routes[family] = routes[family].flatMap((glob) => (IN_AN_APP.test(glob) ? [glob, belowApp(glob)] : [glob]));
   return routes;
 }
 
@@ -404,7 +410,7 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     Object.assign(found, { kind: 'node', why: 'named with --node' });
   }
   takeRoots(tree, fw, named);
-  for (const p of packages.values()) if (p.kind === 'nestjs' && !p.root && p.src && tree.owned.get(p.dir).some((file) => /^(?!src\/).*\/src\//.test(file))) p.more_src = true;
+  for (const p of packages.values()) if (p.kind === 'nestjs' && !p.root && p.src && tree.owned.get(p.dir).some((file) => !file.startsWith('src/') && APP_SRC.test(file))) p.more_src = true;
 
   const isNodeRun = (p) => p.kind === 'node' || p.kind === 'typescript';
   const hasNodePackage = [...packages.values()].some(isNodeRun);
@@ -462,6 +468,9 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
   const hasDatabaseRun = databaseRun === fw;
   const databaseElsewhere = databaseRun !== undefined && !hasDatabaseRun;
   const leftToOther = []; // files of this run that the database routes name, when the other run has the auditor
+  // Code of a NestJS package that no node-* and no nestjs-* family reads: that of an app or a library, and that below a folder of NO_APP.
+  const outsideSrc = [];
+  const samples = [];
   const databaseFiles = [];
   const databaseReads = (file) => hasDatabaseRun && database.reads(file);
   const markOf = (file) => (globToRegExp(CODE).test(file) ? markedSince(file, read, readBase) : null);
@@ -526,10 +535,18 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     if (marked === 'ignored') ignoredMarks.push(file);
     if (!matchers.has(dir)) {
       const routes = found.kind === 'other' ? {} : routesFor(found.kind, found.src, found.root, pack);
-      matchers.set(dir, Object.entries(routes).map(([family, globs]) => [family, globs.map(globToRegExp)]));
+      matchers.set(dir, Object.entries(routes).map(([family, globs]) => [family, globs.map((glob) => (typeof glob === 'string' ? globToRegExp(glob) : glob))]));
     }
-    const hits = matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(inPackage)));
+    const hitsOf = (name) => matchers.get(dir).filter(([, globs]) => globs.some((re) => re.test(name)));
+    const hits = hitsOf(inPackage);
     for (const [family] of hits) families[family].push(file);
+    const hasBackend = (list) => list.some(([family]) => BACKEND_FAMILIES.nestjs.includes(family));
+    if (found.kind === 'nestjs' && globToRegExp(CODE).test(inPackage) && !hasBackend(hits)) {
+      const inApp = found.src && !found.root && /^(?:apps|libs)\//.test(inPackage);
+      const asApp = inPackage.replace(NO_APP_FOLDERS, 'app/');
+      if (asApp !== inPackage && (inApp || hasBackend(hitsOf(asApp)))) samples.push(file);
+      else if (asApp === inPackage && inApp) outsideSrc.push(file);
+    }
     let reached = hits.length > 0;
     if (readAnywhere || (inThisRun(found) && databaseReads(inPackage))) {
       databaseFiles.push(file);
@@ -631,6 +648,8 @@ export function planAudit({ files, changed, read, readBase, listBase = () => [],
     const where = `the database auditor belongs to the ${RUN_NAMES[databaseRun]} run. Of the packages of this run it gets only the migrations and the .sql files, and not the entities, repositories, queries and database settings`;
     notes.push(leftToOther.length > 0 ? `Not covered: ${where}: ${capNames(leftToOther, nameSpan)}` : `${where[0].toUpperCase()}${where.slice(1)}`);
   }
+  if (outsideSrc.length > 0) notes.push(`Not covered: no Node rule and no NestJS rule was checked on this code of an app or a library, because it is outside its src/ folder: ${capNames(outsideSrc, nameSpan)}`);
+  if (samples.length > 0) notes.push(`Read as a fixture, template, example, documentation or build output, by the core and TypeScript auditors only: ${capNames(samples, nameSpan)}`);
   // One plan names the files that no run reads, so no report says it twice: the Vue plan when the repository has a Vue or Vue 2
   // package, otherwise the Nuxt plan when it has a Nuxt or Nuxt 3 package. In a repository with neither, the notes of the Node
   // plan name them, in its own report or in that of a Next.js app at the root. Where neither report exists and there is a NestJS
@@ -764,7 +783,7 @@ function nestjsContext(family, planned) {
       '',
       ...forms,
       '',
-      'Another auditor reports what the NestJS rule states, under the NestJS id: leave that out. The rest of your rule still holds and is yours to report.',
+      'Another auditor reports what the title in a line states, under the NestJS id: leave only that out. Everything else in your rule still holds and is yours to report.',
       'When you are not sure which of the two a fault is, report it.'
     );
   }
